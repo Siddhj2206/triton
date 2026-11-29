@@ -1,0 +1,124 @@
+//! `UPower` (battery) and `power-profiles-daemon` (or `tuned-ppd`).
+
+use futures_util::stream::{self, StreamExt};
+use tokio::sync::mpsc;
+use tracing::{debug, warn};
+use zbus::Connection;
+use zbus::{OwnedVariant, Variant};
+
+use crate::dbus::{self, Changes, Props};
+use crate::model::{Battery, Command, Power, PowerProfile, Update};
+use crate::runtime::Sink;
+
+const UPOWER: &str = "org.freedesktop.UPower";
+const DISPLAY_DEVICE: &str = "/org/freedesktop/UPower/devices/DisplayDevice";
+const UPOWER_DEVICE: &str = "org.freedesktop.UPower.Device";
+const PROFILES: &str = "org.freedesktop.UPower.PowerProfiles";
+const PROFILES_PATH: &str = "/org/freedesktop/UPower/PowerProfiles";
+
+const TYPE_BATTERY: u32 = 2;
+const STATE_CHARGING: u32 = 1;
+const STATE_FULL: u32 = 4;
+const STATE_PENDING_CHARGE: u32 = 5;
+
+fn battery(props: &Props) -> Option<Battery> {
+    if !dbus::boolean(props, "IsPresent") || dbus::unsigned(props, "Type") != Some(TYPE_BATTERY) {
+        return None;
+    }
+    let state = dbus::unsigned(props, "State").unwrap_or(0);
+    let charging = matches!(state, STATE_CHARGING | STATE_FULL | STATE_PENDING_CHARGE);
+    let time = if state == STATE_CHARGING {
+        dbus::int64(props, "TimeToFull")
+    } else {
+        dbus::int64(props, "TimeToEmpty")
+    };
+    Some(Battery {
+        percent: dbus::double(props, "Percentage")
+            .unwrap_or(0.0)
+            .round()
+            .clamp(0.0, 100.0) as u8,
+        charging,
+        seconds_left: time.and_then(|t| u64::try_from(t).ok()).filter(|t| *t > 0),
+    })
+}
+
+fn profile_list(props: &Props) -> Vec<PowerProfile> {
+    let Some(value) = props.get("Profiles").and_then(|v| v.try_clone().ok()) else {
+        return Vec::new();
+    };
+    let Ok(entries) = Vec::<std::collections::HashMap<String, OwnedVariant>>::try_from(value)
+    else {
+        return Vec::new();
+    };
+    let mut profiles: Vec<PowerProfile> = entries
+        .iter()
+        .filter_map(|entry| dbus::string(entry, "Profile"))
+        .filter_map(|name| PowerProfile::from_wire(&name))
+        .collect();
+    profiles.dedup();
+    profiles
+}
+
+async fn read(conn: &Connection) -> Power {
+    let mut power = Power::default();
+    match dbus::get_all(conn, UPOWER, DISPLAY_DEVICE, UPOWER_DEVICE).await {
+        Ok(props) => power.battery = battery(&props),
+        Err(err) => debug!(%err, "UPower unavailable"),
+    }
+    match dbus::get_all(conn, PROFILES, PROFILES_PATH, PROFILES).await {
+        Ok(props) => {
+            power.profiles = profile_list(&props);
+            power.active_profile = dbus::string(&props, "ActiveProfile")
+                .and_then(|name| PowerProfile::from_wire(&name));
+        }
+        Err(err) => debug!(%err, "power profiles unavailable"),
+    }
+    power
+}
+
+pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>, sink: Sink) {
+    let mut watched = Vec::new();
+    for service in [UPOWER, PROFILES] {
+        match Changes::watch(&conn, service).await {
+            Ok(changes) => watched.push(Box::pin(stream::unfold(
+                changes,
+                |mut changes| async move { changes.next().await.then_some(((), changes)) },
+            ))),
+            Err(err) => warn!(%err, service, "cannot watch"),
+        }
+    }
+    let mut changes = stream::select_all(watched);
+    let mut state = read(&conn).await;
+    sink.update(Update::Power(state.clone()));
+
+    loop {
+        tokio::select! {
+            Some(()) = changes.next() => {}
+            command = commands.recv() => {
+                match command {
+                    None => return,
+                    Some(Command::SetPowerProfile(profile)) => {
+                        let set = dbus::set_property(
+                            &conn,
+                            PROFILES,
+                            PROFILES_PATH,
+                            PROFILES,
+                            "ActiveProfile",
+                            Variant::from(profile.wire_name()),
+                        )
+                        .await;
+                        if let Err(err) = set {
+                            warn!(%err, "setting the power profile failed");
+                        }
+                    }
+                    Some(_) => {}
+                }
+            }
+        }
+        let next = read(&conn).await;
+        if next != state {
+            state = next;
+            sink.update(Update::Power(state.clone()));
+        }
+    }
+}

@@ -1,0 +1,33 @@
+//! Triton's system integrations behind one seam.
+//!
+//! The shell renders [`SystemState`] and issues [`Command`]s. In development
+//! [`fake`] answers them in-process; under `--real-services` [`spawn`] runs the
+//! real clients on their own thread and reports [`Event`]s.
+//!
+//! No UI, Wayland rendering or shell types here: the settings app and lock
+//! screen are meant to reuse this crate.
+
+#![forbid(unsafe_code)]
+
+pub mod apps;
+mod audio;
+mod bluetooth;
+mod dbus;
+pub mod fake;
+pub mod icons;
+mod media;
+mod model;
+mod network;
+mod notifications;
+mod power;
+mod runtime;
+mod session;
+pub mod xdg;
+
+pub use model::{
+    AccessPoint, Audio, AudioDevice, Battery, Bluetooth, BluetoothDevice, CloseReason, Command,
+    DeviceKind, LinkState, MediaAction, MediaPlayer, Network, Notification, NotificationImage,
+    NotificationTimeout, Power, PowerProfile, Secret, SessionAction, SessionCaps, SystemState,
+    Update, Urgency,
+};
+pub use runtime::{Config, Event, ServiceHandle, spawn};

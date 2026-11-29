@@ -1,0 +1,223 @@
+//! `BlueZ`.
+
+use std::collections::HashSet;
+use zbus::{ObjectPath, Variant};
+
+use tokio::sync::mpsc;
+use tracing::{debug, warn};
+use zbus::{Connection, interface};
+
+use crate::dbus::{self, Changes, Objects};
+use crate::model::{Bluetooth, BluetoothDevice, Command, DeviceKind, LinkState, Update};
+use crate::runtime::Sink;
+
+const SERVICE: &str = "org.bluez";
+const ADAPTER: &str = "org.bluez.Adapter1";
+const DEVICE: &str = "org.bluez.Device1";
+const BATTERY: &str = "org.bluez.Battery1";
+const AGENT_PATH: &str = "/org/triton/bluez_agent";
+
+/// Accepts "just works" pairing. Devices that need a PIN are refused by
+/// `BlueZ` for an agent with no input or output.
+struct Agent;
+
+#[interface(name = "org.bluez.Agent1")]
+#[allow(clippy::unused_self, reason = "D-Bus methods take the object")]
+impl Agent {
+    fn release(&self) {}
+    fn cancel(&self) {}
+}
+
+fn kind(icon: Option<&str>) -> DeviceKind {
+    match icon.unwrap_or_default() {
+        "phone" => DeviceKind::Phone,
+        "computer" => DeviceKind::Computer,
+        "input-keyboard" => DeviceKind::Keyboard,
+        "input-mouse" | "input-tablet" => DeviceKind::Mouse,
+        "input-gaming" => DeviceKind::Gamepad,
+        icon if icon.starts_with("audio") => DeviceKind::Audio,
+        _ => DeviceKind::Other,
+    }
+}
+
+/// The adapter path and the state it and its devices report.
+fn parse(objects: &Objects, connecting: &HashSet<String>) -> (Option<String>, Bluetooth) {
+    let mut adapters: Vec<_> = objects
+        .iter()
+        .filter_map(|(path, interfaces)| Some((path.as_str(), interfaces.get(ADAPTER)?)))
+        .collect();
+    adapters.sort_by_key(|(path, _)| *path);
+    let Some((adapter, props)) = adapters.first() else {
+        return (None, Bluetooth::default());
+    };
+    let mut state = Bluetooth {
+        present: true,
+        powered: dbus::boolean(props, "Powered"),
+        discovering: dbus::boolean(props, "Discovering"),
+        devices: Vec::new(),
+    };
+    for (path, interfaces) in objects {
+        let Some(device) = interfaces.get(DEVICE) else {
+            continue;
+        };
+        // Scans turn up many anonymous radios; only named devices are listed.
+        let Some(name) = dbus::string(device, "Name") else {
+            continue;
+        };
+        let id = path.as_str().to_owned();
+        let link = if dbus::boolean(device, "Connected") {
+            LinkState::Connected
+        } else if connecting.contains(&id) {
+            LinkState::Connecting
+        } else {
+            LinkState::Idle
+        };
+        state.devices.push(BluetoothDevice {
+            name: dbus::string(device, "Alias").unwrap_or(name),
+            kind: kind(dbus::string(device, "Icon").as_deref()),
+            paired: dbus::boolean(device, "Paired"),
+            state: link,
+            battery: interfaces
+                .get(BATTERY)
+                .and_then(|b| dbus::byte(b, "Percentage")),
+            id,
+        });
+    }
+    state.sort();
+    (Some((*adapter).to_owned()), state)
+}
+
+async fn read(conn: &Connection, connecting: &HashSet<String>) -> (Option<String>, Bluetooth) {
+    match dbus::managed_objects(conn, SERVICE, "/").await {
+        Ok(objects) => parse(&objects, connecting),
+        Err(err) => {
+            debug!(%err, "BlueZ unavailable");
+            (None, Bluetooth::default())
+        }
+    }
+}
+
+async fn register_agent(conn: &Connection) -> zbus::Result<()> {
+    conn.object_server().at(AGENT_PATH, Agent).await?;
+    let path = ObjectPath::try_from(AGENT_PATH)?;
+    conn.call_method(
+        Some(SERVICE),
+        "/org/bluez",
+        Some("org.bluez.AgentManager1"),
+        "RegisterAgent",
+        &(&path, "NoInputNoOutput"),
+    )
+    .await
+    .map(drop)
+}
+
+async fn device_call(conn: &Connection, device: &str, method: &str) -> zbus::Result<()> {
+    conn.call_method(Some(SERVICE), device, Some(DEVICE), method, &())
+        .await
+        .map(drop)
+}
+
+/// Pair first if needed, trust so it reconnects by itself, then connect.
+async fn connect(conn: &Connection, device: &str, paired: bool) -> zbus::Result<()> {
+    if !paired {
+        device_call(conn, device, "Pair").await?;
+        dbus::set_property(
+            conn,
+            SERVICE,
+            device,
+            DEVICE,
+            "Trusted",
+            Variant::from(true),
+        )
+        .await?;
+    }
+    device_call(conn, device, "Connect").await
+}
+
+async fn run_command(conn: &Connection, adapter: &str, command: &Command) -> zbus::Result<()> {
+    match command {
+        Command::SetBluetooth(on) => {
+            dbus::set_property(
+                conn,
+                SERVICE,
+                adapter,
+                ADAPTER,
+                "Powered",
+                Variant::from(*on),
+            )
+            .await
+        }
+        Command::SetDiscovery(on) => {
+            let method = if *on {
+                "StartDiscovery"
+            } else {
+                "StopDiscovery"
+            };
+            conn.call_method(Some(SERVICE), adapter, Some(ADAPTER), method, &())
+                .await
+                .map(drop)
+        }
+        Command::DisconnectDevice(device) => device_call(conn, device, "Disconnect").await,
+        _ => Ok(()),
+    }
+}
+
+pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>, sink: Sink) {
+    let mut changes = match Changes::watch(&conn, SERVICE).await {
+        Ok(changes) => changes,
+        Err(err) => {
+            warn!(%err, "cannot watch BlueZ");
+            return;
+        }
+    };
+    if let Err(err) = register_agent(&conn).await {
+        debug!(%err, "no Bluetooth pairing agent");
+    }
+    let (done_tx, mut done_rx) = mpsc::channel::<String>(8);
+    let mut connecting = HashSet::new();
+    let (mut adapter, mut state) = read(&conn, &connecting).await;
+    sink.update(Update::Bluetooth(state.clone()));
+
+    loop {
+        tokio::select! {
+            alive = changes.next() => {
+                if !alive {
+                    return;
+                }
+            }
+            command = commands.recv() => {
+                match command {
+                    None => return,
+                    Some(Command::ConnectDevice(id)) => {
+                        let paired = state.devices.iter().any(|d| d.id == id && d.paired);
+                        connecting.insert(id.clone());
+                        let conn = conn.clone();
+                        let done = done_tx.clone();
+                        tokio::spawn(async move {
+                            if let Err(err) = connect(&conn, &id, paired).await {
+                                warn!(%err, "Bluetooth connect failed");
+                            }
+                            let _ = done.send(id).await;
+                        });
+                    }
+                    Some(command) => {
+                        if let Some(ref adapter) = adapter
+                            && let Err(err) = run_command(&conn, adapter, &command).await
+                        {
+                            warn!(%err, ?command, "BlueZ command failed");
+                        }
+                    }
+                }
+            }
+            Some(id) = done_rx.recv() => {
+                connecting.remove(&id);
+            }
+        }
+        let (next_adapter, next) = read(&conn, &connecting).await;
+        adapter = next_adapter;
+        if next != state {
+            state = next;
+            sink.update(Update::Bluetooth(state.clone()));
+        }
+    }
+}

@@ -1,0 +1,173 @@
+//! Shared D-Bus plumbing: snapshot an object tree, read typed properties, and
+//! wait for a service to change without polling.
+
+use std::collections::HashMap;
+use std::time::Duration;
+use zbus::{DynamicType, ObjectPath, OwnedObjectPath, OwnedVariant, Type, Variant};
+
+use futures_util::StreamExt;
+use futures_util::stream::{SelectAll, select_all};
+use serde::de::DeserializeOwned;
+use zbus::{Connection, MatchRule, MessageStream, message};
+
+/// Properties of one interface.
+pub(crate) type Props = HashMap<String, OwnedVariant>;
+/// Interfaces of one object.
+pub(crate) type Interfaces = HashMap<String, Props>;
+/// `org.freedesktop.DBus.ObjectManager.GetManagedObjects` reply.
+pub(crate) type Objects = HashMap<OwnedObjectPath, Interfaces>;
+
+/// How long to keep collecting signals before re-reading a service.
+const SETTLE: Duration = Duration::from_millis(80);
+
+/// Call `interface.method` on `destination` and decode the reply.
+pub(crate) async fn call<B, R>(
+    conn: &Connection,
+    destination: &str,
+    path: &str,
+    interface: &str,
+    method: &str,
+    body: &B,
+) -> zbus::Result<R>
+where
+    B: serde::Serialize + DynamicType,
+    R: DeserializeOwned + Type,
+{
+    let reply = conn
+        .call_method(Some(destination), path, Some(interface), method, body)
+        .await?;
+    reply.body().deserialize::<R>()
+}
+
+pub(crate) async fn managed_objects(
+    conn: &Connection,
+    destination: &str,
+    root: &str,
+) -> zbus::Result<Objects> {
+    call(
+        conn,
+        destination,
+        root,
+        "org.freedesktop.DBus.ObjectManager",
+        "GetManagedObjects",
+        &(),
+    )
+    .await
+}
+
+pub(crate) async fn get_all(
+    conn: &Connection,
+    destination: &str,
+    path: &str,
+    interface: &str,
+) -> zbus::Result<Props> {
+    call(
+        conn,
+        destination,
+        path,
+        "org.freedesktop.DBus.Properties",
+        "GetAll",
+        &(interface,),
+    )
+    .await
+}
+
+pub(crate) async fn set_property(
+    conn: &Connection,
+    destination: &str,
+    path: &str,
+    interface: &str,
+    name: &str,
+    value: Variant<'_>,
+) -> zbus::Result<()> {
+    conn.call_method(
+        Some(destination),
+        path,
+        Some("org.freedesktop.DBus.Properties"),
+        "Set",
+        &(interface, name, value),
+    )
+    .await
+    .map(drop)
+}
+
+pub(crate) fn boolean(props: &Props, name: &str) -> bool {
+    props
+        .get(name)
+        .and_then(|v| v.downcast_ref::<bool>().ok())
+        .unwrap_or(false)
+}
+
+pub(crate) fn string(props: &Props, name: &str) -> Option<String> {
+    props
+        .get(name)
+        .and_then(|v| v.downcast_ref::<&str>().ok().map(str::to_owned))
+}
+
+pub(crate) fn unsigned(props: &Props, name: &str) -> Option<u32> {
+    props.get(name).and_then(|v| v.downcast_ref::<u32>().ok())
+}
+
+pub(crate) fn byte(props: &Props, name: &str) -> Option<u8> {
+    props.get(name).and_then(|v| v.downcast_ref::<u8>().ok())
+}
+
+pub(crate) fn int64(props: &Props, name: &str) -> Option<i64> {
+    props.get(name).and_then(|v| v.downcast_ref::<i64>().ok())
+}
+
+pub(crate) fn double(props: &Props, name: &str) -> Option<f64> {
+    props.get(name).and_then(|v| v.downcast_ref::<f64>().ok())
+}
+
+pub(crate) fn object_path(props: &Props, name: &str) -> Option<String> {
+    props.get(name).and_then(|v| {
+        v.downcast_ref::<ObjectPath<'_>>()
+            .ok()
+            .map(|p| p.as_str().to_owned())
+            // `/` is D-Bus for "none".
+            .filter(|p| p != "/")
+    })
+}
+
+pub(crate) fn bytes(props: &Props, name: &str) -> Option<Vec<u8>> {
+    let value = props.get(name)?.try_clone().ok()?;
+    Vec::<u8>::try_from(value).ok()
+}
+
+/// Signals that mean "re-read this service": anything it emits, plus its name
+/// appearing or vanishing.
+pub(crate) struct Changes {
+    streams: SelectAll<MessageStream>,
+}
+
+impl Changes {
+    pub(crate) async fn watch(conn: &Connection, service: &str) -> zbus::Result<Self> {
+        let emitted = MatchRule::builder()
+            .msg_type(message::Type::Signal)
+            .sender(service)
+            .build()?;
+        let owner = MatchRule::builder()
+            .msg_type(message::Type::Signal)
+            .sender("org.freedesktop.DBus")
+            .member("NameOwnerChanged")
+            .arg(0, service)
+            .build()?;
+        let streams = select_all([
+            MessageStream::for_match_rule(emitted, conn, None).await?,
+            MessageStream::for_match_rule(owner, conn, None).await?,
+        ]);
+        Ok(Self { streams })
+    }
+
+    /// Wait for the next burst of signals and let it settle. Returns `false`
+    /// once the connection is gone. Cancel-safe up to the first signal.
+    pub(crate) async fn next(&mut self) -> bool {
+        if self.streams.next().await.is_none() {
+            return false;
+        }
+        let deadline = tokio::time::Instant::now() + SETTLE;
+        while let Ok(Some(_)) = tokio::time::timeout_at(deadline, self.streams.next()).await {}
+        true
+    }
+}

@@ -1,0 +1,310 @@
+//! The fake backend: believable hardware that reacts to commands, with no I/O.
+//!
+//! It is the default for development and for every headless test, so each
+//! command has the same visible effect a real service would report.
+
+use crate::model::{
+    AccessPoint, Audio, AudioDevice, Battery, Bluetooth, BluetoothDevice, Command, DeviceKind,
+    LinkState, MediaAction, MediaPlayer, Network, Power, PowerProfile, SessionCaps, SystemState,
+    Update,
+};
+
+/// The password the fake secure networks accept.
+pub const FAKE_PASSWORD: &str = "password123";
+
+/// A populated laptop: Wi-Fi, Bluetooth, audio, battery, backlight, a player.
+pub fn state() -> SystemState {
+    SystemState {
+        network: initial_network(),
+        bluetooth: initial_bluetooth(),
+        audio: initial_audio(),
+        power: initial_power(),
+        brightness: Some(70),
+        media: Some(initial_player()),
+        session: SessionCaps {
+            lock: true,
+            suspend: true,
+            log_out: true,
+            restart: true,
+            power_off: true,
+        },
+        night_light: Some(false),
+    }
+}
+
+fn initial_network() -> Network {
+    let ap = |ssid: &str, strength, secure, saved, state| AccessPoint {
+        ssid: ssid.to_owned(),
+        strength,
+        secure,
+        saved,
+        state,
+    };
+    let mut network = Network {
+        available: true,
+        wifi_present: true,
+        wifi_enabled: true,
+        access_points: vec![
+            ap("Neptune", 86, true, true, LinkState::Connected),
+            ap("Proteus", 64, true, true, LinkState::Idle),
+            ap("Nereid", 71, true, false, LinkState::Idle),
+            ap("Cafe Guest", 48, false, false, LinkState::Idle),
+        ],
+        ..Network::default()
+    };
+    network.sort();
+    network
+}
+
+fn initial_bluetooth() -> Bluetooth {
+    let device = |id: &str, name: &str, kind, battery| BluetoothDevice {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        kind,
+        paired: true,
+        state: LinkState::Idle,
+        battery: Some(battery),
+    };
+    Bluetooth {
+        present: true,
+        powered: false,
+        discovering: false,
+        devices: vec![
+            device("buds", "Pixel Buds", DeviceKind::Audio, 72),
+            device("mouse", "MX Master 3", DeviceKind::Mouse, 55),
+        ],
+    }
+}
+
+fn initial_audio() -> Audio {
+    let device = |id: &str, label: &str, is_default| AudioDevice {
+        id: id.to_owned(),
+        label: label.to_owned(),
+        is_default,
+    };
+    Audio {
+        available: true,
+        volume: 65,
+        mic_volume: 80,
+        outputs: vec![
+            device("speakers", "Speakers", true),
+            device("headphones", "Headphones", false),
+        ],
+        inputs: vec![device("mic", "Internal microphone", true)],
+        ..Audio::default()
+    }
+}
+
+fn initial_power() -> Power {
+    Power {
+        battery: Some(Battery {
+            percent: 84,
+            charging: false,
+            seconds_left: Some(5 * 3600 + 40 * 60),
+        }),
+        profiles: vec![
+            PowerProfile::PowerSaver,
+            PowerProfile::Balanced,
+            PowerProfile::Performance,
+        ],
+        active_profile: Some(PowerProfile::Balanced),
+    }
+}
+
+fn initial_player() -> MediaPlayer {
+    MediaPlayer {
+        id: "fake.player".to_owned(),
+        app: "Amberol".to_owned(),
+        title: "Triton Rising".to_owned(),
+        artist: "The Moons".to_owned(),
+        art_path: None,
+        playing: true,
+        can_previous: true,
+        can_next: true,
+        position_us: 72_000_000,
+        length_us: 214_000_000,
+    }
+}
+
+/// The updates a real backend would report after `command`.
+pub fn apply(current: &SystemState, command: &Command) -> Vec<Update> {
+    let mut next = current.clone();
+    match command {
+        Command::SetWifi(..)
+        | Command::ScanWifi
+        | Command::ConnectWifi { .. }
+        | Command::DisconnectWifi
+        | Command::ForgetWifi { .. } => network(&mut next.network, command),
+        Command::SetBluetooth(..)
+        | Command::SetDiscovery(..)
+        | Command::ConnectDevice(..)
+        | Command::DisconnectDevice(..) => bluetooth(&mut next.bluetooth, command),
+        Command::SetVolume(..)
+        | Command::SetMuted(..)
+        | Command::SetMicVolume(..)
+        | Command::SetMicMuted(..)
+        | Command::SetOutput(..)
+        | Command::SetInput(..) => audio(&mut next.audio, command),
+        Command::SetBrightness(percent) => {
+            next.brightness = next.brightness.map(|_| (*percent).min(100));
+        }
+        Command::SetPowerProfile(profile) => next.power.active_profile = Some(*profile),
+        Command::SetNightLight(on) => next.night_light = next.night_light.map(|_| *on),
+        Command::Media(id, action) => media(&mut next.media, id, *action),
+        Command::SeekMedia(id, position) => {
+            if let Some(player) = next.media.as_mut().filter(|p| p.id == *id) {
+                player.position_us = (*position).min(player.length_us);
+            }
+        }
+        // The fake session never locks or powers off the machine.
+        Command::Session(_)
+        | Command::Refresh
+        | Command::CloseNotification(..)
+        | Command::InvokeAction(..)
+        | Command::ReplyToNotification(..) => {}
+    }
+    diff(current, next)
+}
+
+fn diff(old: &SystemState, new: SystemState) -> Vec<Update> {
+    let mut updates = Vec::new();
+    if old.network != new.network {
+        updates.push(Update::Network(new.network));
+    }
+    if old.bluetooth != new.bluetooth {
+        updates.push(Update::Bluetooth(new.bluetooth));
+    }
+    if old.audio != new.audio {
+        updates.push(Update::Audio(new.audio));
+    }
+    if old.power != new.power {
+        updates.push(Update::Power(new.power));
+    }
+    if old.brightness != new.brightness {
+        updates.push(Update::Brightness(new.brightness));
+    }
+    if old.media != new.media {
+        updates.push(Update::Media(new.media));
+    }
+    if old.night_light != new.night_light {
+        updates.push(Update::NightLight(new.night_light));
+    }
+    updates
+}
+
+fn network(net: &mut Network, command: &Command) {
+    match command {
+        Command::SetWifi(on) => {
+            net.wifi_enabled = *on;
+            net.failed_ssid = None;
+            for ap in &mut net.access_points {
+                ap.state = LinkState::Idle;
+            }
+            if *on && let Some(ap) = net.access_points.iter_mut().find(|ap| ap.saved) {
+                ap.state = LinkState::Connected;
+            }
+        }
+        Command::ConnectWifi { ssid, password } => {
+            let Some(index) = net.access_points.iter().position(|ap| ap.ssid == *ssid) else {
+                return;
+            };
+            let ap = &net.access_points[index];
+            let wrong = ap.secure
+                && !ap.saved
+                && password
+                    .as_ref()
+                    .is_none_or(|p| p.expose() != FAKE_PASSWORD);
+            if wrong {
+                net.failed_ssid = Some(ssid.clone());
+                return;
+            }
+            net.failed_ssid = None;
+            for ap in &mut net.access_points {
+                ap.state = LinkState::Idle;
+            }
+            let ap = &mut net.access_points[index];
+            ap.state = LinkState::Connected;
+            ap.saved = true;
+        }
+        Command::DisconnectWifi => {
+            for ap in &mut net.access_points {
+                ap.state = LinkState::Idle;
+            }
+        }
+        Command::ForgetWifi { ssid } => {
+            for ap in net.access_points.iter_mut().filter(|ap| ap.ssid == *ssid) {
+                ap.saved = false;
+                ap.state = LinkState::Idle;
+            }
+        }
+        _ => {}
+    }
+    net.sort();
+}
+
+fn bluetooth(bt: &mut Bluetooth, command: &Command) {
+    match command {
+        Command::SetBluetooth(on) => {
+            bt.powered = *on;
+            if !on {
+                bt.discovering = false;
+                for device in &mut bt.devices {
+                    device.state = LinkState::Idle;
+                }
+            }
+        }
+        Command::SetDiscovery(on) => bt.discovering = *on && bt.powered,
+        Command::ConnectDevice(id) | Command::DisconnectDevice(id) => {
+            let connect = matches!(command, Command::ConnectDevice(_));
+            for device in bt.devices.iter_mut().filter(|d| d.id == *id) {
+                device.state = if connect && bt.powered {
+                    device.paired = true;
+                    LinkState::Connected
+                } else {
+                    LinkState::Idle
+                };
+            }
+        }
+        _ => {}
+    }
+    bt.sort();
+}
+
+fn audio(audio: &mut Audio, command: &Command) {
+    match command {
+        Command::SetVolume(percent) => {
+            audio.volume = (*percent).min(150);
+            audio.muted = false;
+        }
+        Command::SetMuted(muted) => audio.muted = *muted,
+        Command::SetMicVolume(percent) => {
+            audio.mic_volume = (*percent).min(150);
+            audio.mic_muted = false;
+        }
+        Command::SetMicMuted(muted) => audio.mic_muted = *muted,
+        Command::SetOutput(id) => {
+            for device in &mut audio.outputs {
+                device.is_default = device.id == *id;
+            }
+        }
+        Command::SetInput(id) => {
+            for device in &mut audio.inputs {
+                device.is_default = device.id == *id;
+            }
+        }
+        _ => {}
+    }
+}
+
+fn media(media: &mut Option<MediaPlayer>, id: &str, action: MediaAction) {
+    let Some(player) = media.as_mut().filter(|p| p.id == id) else {
+        return;
+    };
+    match action {
+        MediaAction::PlayPause => player.playing = !player.playing,
+        MediaAction::Next | MediaAction::Previous => {
+            player.position_us = 0;
+            player.playing = true;
+        }
+    }
+}

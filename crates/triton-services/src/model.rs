@@ -1,0 +1,454 @@
+//! Plain state the shell renders and the commands it issues.
+//!
+//! Every type here is plain data: no D-Bus, Wayland or runtime types leak out,
+//! so the fake and real backends are interchangeable.
+
+use std::fmt;
+use std::sync::Arc;
+
+/// A string that must never reach a log (Wi-Fi keys, passwords).
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Secret(String);
+
+impl Secret {
+    pub fn new(value: impl Into<String>) -> Self {
+        Self(value.into())
+    }
+
+    /// The raw value, for handing to the service that needs it.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Secret(..)")
+    }
+}
+
+/// Where a network or device is in its connection lifecycle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LinkState {
+    #[default]
+    Idle,
+    Connecting,
+    Connected,
+}
+
+/// One Wi-Fi network, merged across all access points sharing its SSID.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccessPoint {
+    pub ssid: String,
+    /// Signal strength, `0..=100`.
+    pub strength: u8,
+    pub secure: bool,
+    /// A saved connection profile exists, so no password prompt is needed.
+    pub saved: bool,
+    pub state: LinkState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[allow(clippy::struct_excessive_bools, reason = "independent hardware flags")]
+pub struct Network {
+    /// A network service is answering.
+    pub available: bool,
+    pub wifi_present: bool,
+    pub wifi_enabled: bool,
+    pub scanning: bool,
+    pub wired_connected: bool,
+    /// Connected network first, then saved, then by strength.
+    pub access_points: Vec<AccessPoint>,
+    /// SSID whose last connection attempt failed (usually a wrong password).
+    pub failed_ssid: Option<String>,
+}
+
+impl Network {
+    /// The Wi-Fi network currently connected or connecting.
+    pub fn active_wifi(&self) -> Option<&AccessPoint> {
+        self.access_points
+            .iter()
+            .find(|ap| ap.state != LinkState::Idle)
+    }
+
+    /// `true` when any link carries traffic.
+    pub fn online(&self) -> bool {
+        self.wired_connected
+            || self
+                .access_points
+                .iter()
+                .any(|ap| ap.state == LinkState::Connected)
+    }
+
+    /// Order networks the way they are listed.
+    pub fn sort(&mut self) {
+        self.access_points.sort_by(|a, b| {
+            (b.state != LinkState::Idle)
+                .cmp(&(a.state != LinkState::Idle))
+                .then(b.saved.cmp(&a.saved))
+                .then(b.strength.cmp(&a.strength))
+                .then_with(|| a.ssid.cmp(&b.ssid))
+        });
+    }
+}
+
+/// What a Bluetooth device is, for its icon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DeviceKind {
+    Audio,
+    Phone,
+    Computer,
+    Keyboard,
+    Mouse,
+    Gamepad,
+    #[default]
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BluetoothDevice {
+    /// Opaque identifier passed back in commands.
+    pub id: String,
+    pub name: String,
+    pub kind: DeviceKind,
+    pub paired: bool,
+    pub state: LinkState,
+    pub battery: Option<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Bluetooth {
+    /// An adapter exists.
+    pub present: bool,
+    pub powered: bool,
+    pub discovering: bool,
+    /// Connected first, then paired, then by name.
+    pub devices: Vec<BluetoothDevice>,
+}
+
+impl Bluetooth {
+    pub fn connected(&self) -> impl Iterator<Item = &BluetoothDevice> {
+        self.devices
+            .iter()
+            .filter(|d| d.state == LinkState::Connected)
+    }
+
+    pub fn sort(&mut self) {
+        self.devices.sort_by(|a, b| {
+            (b.state != LinkState::Idle)
+                .cmp(&(a.state != LinkState::Idle))
+                .then(b.paired.cmp(&a.paired))
+                .then_with(|| a.name.cmp(&b.name))
+        });
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AudioDevice {
+    /// Opaque identifier passed back in commands.
+    pub id: String,
+    pub label: String,
+    pub is_default: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[allow(clippy::struct_excessive_bools, reason = "independent hardware flags")]
+pub struct Audio {
+    pub available: bool,
+    /// Default output volume in percent; may exceed 100 when boosted.
+    pub volume: u8,
+    pub muted: bool,
+    pub mic_volume: u8,
+    pub mic_muted: bool,
+    /// Some application is capturing audio.
+    pub mic_in_use: bool,
+    pub outputs: Vec<AudioDevice>,
+    pub inputs: Vec<AudioDevice>,
+}
+
+impl Audio {
+    pub fn default_output(&self) -> Option<&AudioDevice> {
+        self.outputs.iter().find(|d| d.is_default)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Battery {
+    pub percent: u8,
+    pub charging: bool,
+    /// Time to empty, or to full while charging.
+    pub seconds_left: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PowerProfile {
+    PowerSaver,
+    Balanced,
+    Performance,
+}
+
+impl PowerProfile {
+    /// The `power-profiles-daemon` name.
+    pub const fn wire_name(self) -> &'static str {
+        match self {
+            Self::PowerSaver => "power-saver",
+            Self::Balanced => "balanced",
+            Self::Performance => "performance",
+        }
+    }
+
+    pub fn from_wire(name: &str) -> Option<Self> {
+        match name {
+            "power-saver" => Some(Self::PowerSaver),
+            "balanced" => Some(Self::Balanced),
+            "performance" => Some(Self::Performance),
+            _ => None,
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::PowerSaver => "Power saver",
+            Self::Balanced => "Balanced",
+            Self::Performance => "Performance",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Power {
+    pub battery: Option<Battery>,
+    pub profiles: Vec<PowerProfile>,
+    pub active_profile: Option<PowerProfile>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MediaPlayer {
+    /// Opaque identifier passed back in commands.
+    pub id: String,
+    pub app: String,
+    pub title: String,
+    pub artist: String,
+    /// Local path of the cover art, if the player published one.
+    pub art_path: Option<String>,
+    pub playing: bool,
+    pub can_previous: bool,
+    pub can_next: bool,
+    pub position_us: u64,
+    pub length_us: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Urgency {
+    Low,
+    #[default]
+    Normal,
+    Critical,
+}
+
+/// How long the sender wants a notification to stay up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum NotificationTimeout {
+    /// The shell's own timing.
+    #[default]
+    Default,
+    /// Until the user deals with it.
+    Never,
+    Millis(u32),
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub enum NotificationImage {
+    /// A file path or themed icon name.
+    Named(String),
+    /// Straight-alpha RGBA8 sent inline.
+    Pixels {
+        width: u32,
+        height: u32,
+        rgba: Arc<[u8]>,
+    },
+}
+
+impl fmt::Debug for NotificationImage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Named(name) => write!(f, "Named({name:?})"),
+            Self::Pixels { width, height, .. } => write!(f, "Pixels({width}x{height})"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Notification {
+    pub id: u32,
+    pub app_name: String,
+    /// A file path or themed icon name for the sending app.
+    pub app_icon: Option<String>,
+    /// Desktop file id of the sender, without `.desktop`.
+    pub desktop_entry: Option<String>,
+    pub summary: String,
+    pub body: String,
+    /// `(key, label)` buttons, excluding the default and reply actions.
+    pub actions: Vec<(String, String)>,
+    /// Activating the notification itself does something.
+    pub default_action: bool,
+    /// Set when the sender accepts a typed reply.
+    pub reply_placeholder: Option<String>,
+    pub urgency: Urgency,
+    pub timeout: NotificationTimeout,
+    pub image: Option<NotificationImage>,
+    pub progress: Option<u8>,
+    /// Do not keep in history.
+    pub transient: bool,
+    /// Stay after an action is invoked.
+    pub resident: bool,
+    pub category: Option<String>,
+}
+
+/// Why a notification went away, as the specification numbers it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseReason {
+    Expired,
+    Dismissed,
+    Closed,
+}
+
+impl CloseReason {
+    pub(crate) const fn code(self) -> u32 {
+        match self {
+            Self::Expired => 1,
+            Self::Dismissed => 2,
+            Self::Closed => 3,
+        }
+    }
+}
+
+/// What the session lets the user do; unavailable entries are not shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[allow(clippy::struct_excessive_bools, reason = "independent capabilities")]
+pub struct SessionCaps {
+    pub lock: bool,
+    pub suspend: bool,
+    pub log_out: bool,
+    pub restart: bool,
+    pub power_off: bool,
+}
+
+/// Everything the services know, in one snapshot.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SystemState {
+    pub network: Network,
+    pub bluetooth: Bluetooth,
+    pub audio: Audio,
+    pub power: Power,
+    /// Backlight level in percent; `None` without a controllable backlight.
+    pub brightness: Option<u8>,
+    pub media: Option<MediaPlayer>,
+    pub session: SessionCaps,
+    /// `None` when the compositor offers no gamma control.
+    pub night_light: Option<bool>,
+}
+
+/// A change reported by a service.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Update {
+    Network(Network),
+    Bluetooth(Bluetooth),
+    Audio(Audio),
+    Power(Power),
+    Brightness(Option<u8>),
+    Media(Option<MediaPlayer>),
+    Session(SessionCaps),
+    NightLight(Option<bool>),
+}
+
+impl SystemState {
+    /// Fold one update in. Returns `true` if anything changed.
+    pub fn apply(&mut self, update: Update) -> bool {
+        fn set<T: PartialEq>(slot: &mut T, value: T) -> bool {
+            let changed = *slot != value;
+            *slot = value;
+            changed
+        }
+        match update {
+            Update::Network(v) => set(&mut self.network, v),
+            Update::Bluetooth(v) => set(&mut self.bluetooth, v),
+            Update::Audio(v) => set(&mut self.audio, v),
+            Update::Power(v) => set(&mut self.power, v),
+            Update::Brightness(v) => set(&mut self.brightness, v),
+            Update::Media(v) => set(&mut self.media, v),
+            Update::Session(v) => set(&mut self.session, v),
+            Update::NightLight(v) => set(&mut self.night_light, v),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaAction {
+    PlayPause,
+    Next,
+    Previous,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionAction {
+    Lock,
+    Suspend,
+    LogOut,
+    Restart,
+    PowerOff,
+}
+
+impl Command {
+    /// `true` when a newer command of the same kind makes this one pointless.
+    pub fn supersedes(&self, older: &Self) -> bool {
+        matches!(
+            (self, older),
+            (Self::SetVolume(_), Self::SetVolume(_))
+                | (Self::SetMicVolume(_), Self::SetMicVolume(_))
+                | (Self::SetBrightness(_), Self::SetBrightness(_))
+                | (Self::SeekMedia(..), Self::SeekMedia(..))
+        )
+    }
+}
+
+/// A request from the shell to a service.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Command {
+    SetWifi(bool),
+    ScanWifi,
+    /// Join `ssid`; `password` is needed for unsaved secure networks.
+    ConnectWifi {
+        ssid: String,
+        password: Option<Secret>,
+    },
+    DisconnectWifi,
+    ForgetWifi {
+        ssid: String,
+    },
+    SetBluetooth(bool),
+    SetDiscovery(bool),
+    ConnectDevice(String),
+    DisconnectDevice(String),
+    SetVolume(u8),
+    SetMuted(bool),
+    SetMicVolume(u8),
+    SetMicMuted(bool),
+    SetOutput(String),
+    SetInput(String),
+    SetBrightness(u8),
+    SetPowerProfile(PowerProfile),
+    SetNightLight(bool),
+    Media(String, MediaAction),
+    /// Jump to a position in microseconds.
+    SeekMedia(String, u64),
+    Session(SessionAction),
+    /// Tell the sender its notification is gone.
+    CloseNotification(u32, CloseReason),
+    InvokeAction(u32, String),
+    ReplyToNotification(u32, String),
+    /// Re-read state that has no change notification (backlight).
+    Refresh,
+}

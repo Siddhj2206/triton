@@ -1,0 +1,361 @@
+//! BlueZ, UPower, power profiles and logind clients against fakes.
+
+// Fake D-Bus objects take `self` and unwrap by design.
+#![allow(
+    clippy::unused_self,
+    clippy::unwrap_used,
+    clippy::needless_pass_by_value,
+    clippy::used_underscore_binding,
+    clippy::too_many_lines
+)]
+
+mod common;
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use common::{Bus, eventually};
+use triton_services::{Command, DeviceKind, Event, LinkState, PowerProfile, SessionAction};
+use zbus::connection::Builder;
+use zbus::{Connection, Variant, fdo, interface};
+
+type Log = Arc<Mutex<Vec<String>>>;
+
+fn push(log: &Log, entry: impl Into<String>) {
+    log.lock().unwrap().push(entry.into());
+}
+
+struct Adapter {
+    powered: bool,
+    log: Log,
+}
+
+#[interface(name = "org.bluez.Adapter1")]
+impl Adapter {
+    #[zbus(property)]
+    fn powered(&self) -> bool {
+        self.powered
+    }
+
+    #[zbus(property)]
+    fn set_powered(&mut self, on: bool) {
+        push(&self.log, format!("powered={on}"));
+        self.powered = on;
+    }
+
+    #[zbus(property)]
+    fn discovering(&self) -> bool {
+        false
+    }
+
+    fn start_discovery(&self) {
+        push(&self.log, "discover");
+    }
+}
+
+struct Device {
+    name: Option<&'static str>,
+    icon: &'static str,
+    paired: bool,
+    connected: bool,
+    log: Log,
+}
+
+#[interface(name = "org.bluez.Device1")]
+impl Device {
+    #[zbus(property)]
+    fn name(&self) -> fdo::Result<String> {
+        self.name
+            .map(str::to_owned)
+            .ok_or_else(|| fdo::Error::UnknownProperty("no name".into()))
+    }
+
+    #[zbus(property)]
+    fn alias(&self) -> String {
+        self.name.unwrap_or("AA:BB").to_owned()
+    }
+
+    #[zbus(property)]
+    fn icon(&self) -> String {
+        self.icon.to_owned()
+    }
+
+    #[zbus(property)]
+    fn paired(&self) -> bool {
+        self.paired
+    }
+
+    #[zbus(property)]
+    fn connected(&self) -> bool {
+        self.connected
+    }
+
+    #[zbus(property)]
+    fn set_trusted(&mut self, on: bool) {
+        push(&self.log, format!("trusted={on}"));
+    }
+
+    #[zbus(property)]
+    fn trusted(&self) -> bool {
+        false
+    }
+
+    fn pair(&mut self) {
+        push(&self.log, "pair");
+        self.paired = true;
+    }
+
+    async fn connect(
+        &mut self,
+        #[zbus(signal_emitter)] emitter: zbus::object_server::SignalEmitter<'_>,
+    ) -> fdo::Result<()> {
+        push(&self.log, "connect");
+        self.connected = true;
+        self.connected_changed(&emitter).await?;
+        Ok(())
+    }
+
+    fn disconnect(&mut self) {
+        push(&self.log, "disconnect");
+        self.connected = false;
+    }
+}
+
+struct DisplayDevice;
+
+#[interface(name = "org.freedesktop.UPower.Device")]
+impl DisplayDevice {
+    #[zbus(property)]
+    fn is_present(&self) -> bool {
+        true
+    }
+    #[zbus(property, name = "Type")]
+    fn kind(&self) -> u32 {
+        2
+    }
+    #[zbus(property)]
+    fn state(&self) -> u32 {
+        2
+    }
+    #[zbus(property)]
+    fn percentage(&self) -> f64 {
+        41.6
+    }
+    #[zbus(property)]
+    fn time_to_empty(&self) -> i64 {
+        5400
+    }
+    #[zbus(property)]
+    fn time_to_full(&self) -> i64 {
+        0
+    }
+}
+
+struct Profiles {
+    active: String,
+    log: Log,
+}
+
+#[interface(name = "org.freedesktop.UPower.PowerProfiles")]
+impl Profiles {
+    #[zbus(property)]
+    fn active_profile(&self) -> String {
+        self.active.clone()
+    }
+
+    #[zbus(property)]
+    fn set_active_profile(&mut self, profile: String) {
+        push(&self.log, format!("profile={profile}"));
+        self.active = profile;
+    }
+
+    #[zbus(property)]
+    fn profiles(&self) -> Vec<HashMap<String, Variant<'_>>> {
+        ["power-saver", "balanced"]
+            .map(|name| HashMap::from([("Profile".to_owned(), Variant::from(name))]))
+            .to_vec()
+    }
+}
+
+struct Logind {
+    log: Log,
+}
+
+#[interface(name = "org.freedesktop.login1.Manager")]
+impl Logind {
+    fn can_suspend(&self) -> String {
+        "inhibited".into()
+    }
+    fn can_reboot(&self) -> String {
+        "challenge".into()
+    }
+    fn can_power_off(&self) -> String {
+        "no".into()
+    }
+    fn suspend(&self, interactive: bool) {
+        push(&self.log, format!("suspend {interactive}"));
+    }
+    fn reboot(&self, _interactive: bool) -> fdo::Result<()> {
+        Err(fdo::Error::AccessDenied("inhibited".into()))
+    }
+}
+
+struct Session {
+    log: Log,
+}
+
+#[interface(name = "org.freedesktop.login1.Session")]
+impl Session {
+    fn set_brightness(&self, subsystem: String, name: String, value: u32) {
+        push(&self.log, format!("brightness {subsystem}/{name}={value}"));
+    }
+}
+
+async fn fake(address: &str, log: Log) -> zbus::Result<Connection> {
+    let conn = Builder::address(address).build().await?;
+    let server = conn.object_server();
+    server.at("/", fdo::ObjectManager).await?;
+    server
+        .at(
+            "/org/bluez/hci0",
+            Adapter {
+                powered: true,
+                log: log.clone(),
+            },
+        )
+        .await?;
+    for (path, name, icon, paired) in [
+        ("/org/bluez/hci0/dev_1", Some("Buds"), "audio-headset", true),
+        ("/org/bluez/hci0/dev_2", Some("Mouse"), "input-mouse", false),
+        ("/org/bluez/hci0/dev_3", None, "", false),
+    ] {
+        server
+            .at(
+                path,
+                Device {
+                    name,
+                    icon,
+                    paired,
+                    connected: false,
+                    log: log.clone(),
+                },
+            )
+            .await?;
+    }
+    server
+        .at(
+            "/org/freedesktop/UPower/devices/DisplayDevice",
+            DisplayDevice,
+        )
+        .await?;
+    server
+        .at(
+            "/org/freedesktop/UPower/PowerProfiles",
+            Profiles {
+                active: "balanced".into(),
+                log: log.clone(),
+            },
+        )
+        .await?;
+    server
+        .at("/org/freedesktop/login1", Logind { log: log.clone() })
+        .await?;
+    server
+        .at("/org/freedesktop/login1/session/auto", Session { log })
+        .await?;
+    for name in [
+        "org.bluez",
+        "org.freedesktop.UPower",
+        "org.freedesktop.UPower.PowerProfiles",
+        "org.freedesktop.login1",
+    ] {
+        conn.request_name(name).await?;
+    }
+    Ok(conn)
+}
+
+#[test]
+fn bluetooth_power_and_session() {
+    let Some(bus) = Bus::start() else { return };
+    let backlight = bus.dir.path().join("backlight/panel0");
+    std::fs::create_dir_all(&backlight).unwrap();
+    std::fs::write(backlight.join("max_brightness"), "200\n").unwrap();
+    std::fs::write(backlight.join("brightness"), "100\n").unwrap();
+
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    let log: Log = Arc::default();
+    let _service = runtime
+        .block_on(fake(&bus.address, log.clone()))
+        .expect("fake services");
+    let (services, mut seen) = common::start(bus.config());
+    let logged = |entry: &str| log.lock().unwrap().iter().any(|e| e == entry);
+
+    seen.until("devices", |s| s.bluetooth.devices.len() == 2);
+    assert!(seen.state.bluetooth.present && seen.state.bluetooth.powered);
+    let mouse = seen.state.bluetooth.devices[1].clone();
+    assert_eq!(
+        (mouse.name.as_str(), mouse.kind),
+        ("Mouse", DeviceKind::Mouse)
+    );
+    assert!(!mouse.paired, "anonymous radios are not listed");
+
+    seen.until("battery", |s| s.power.battery.is_some());
+    let battery = seen.state.power.battery.unwrap();
+    assert_eq!(
+        (battery.percent, battery.charging, battery.seconds_left),
+        (42, false, Some(5400))
+    );
+    assert_eq!(
+        seen.state.power.active_profile,
+        Some(PowerProfile::Balanced)
+    );
+    assert_eq!(seen.state.power.profiles.len(), 2);
+
+    seen.until("session", |s| s.session.suspend);
+    assert!(seen.state.session.restart, "challenge still counts");
+    assert!(!seen.state.session.power_off);
+    assert!(!seen.state.session.lock, "no locker installed");
+    assert_eq!(seen.state.brightness, Some(50));
+
+    services.send(Command::ConnectDevice(mouse.id.clone()));
+    seen.until("mouse connected", |s| {
+        s.bluetooth
+            .devices
+            .iter()
+            .any(|d| d.id == mouse.id && d.state == LinkState::Connected)
+    });
+    for step in ["pair", "trusted=true", "connect"] {
+        assert!(logged(step), "{step}");
+    }
+
+    services.send(Command::SetDiscovery(true));
+    services.send(Command::SetBluetooth(false));
+    eventually("adapter off", || logged("powered=false"));
+    assert!(logged("discover"));
+
+    services.send(Command::SetPowerProfile(PowerProfile::PowerSaver));
+    eventually("profile", || logged("profile=power-saver"));
+
+    services.send(Command::SetBrightness(25));
+    seen.until("brightness", |s| s.brightness == Some(25));
+    assert!(logged("brightness backlight/panel0=50"));
+
+    services.send(Command::Session(SessionAction::Suspend));
+    eventually("suspend", || logged("suspend true"));
+
+    services.send(Command::Session(SessionAction::Restart));
+    services.send(Command::Session(SessionAction::LogOut));
+    // Any update folds into state; the two non-update events are collected.
+    std::fs::write(backlight.join("brightness"), "200\n").unwrap();
+    services.send(Command::Refresh);
+    seen.until("refresh", |s| s.brightness == Some(100));
+    assert!(
+        seen.others
+            .contains(&Event::SessionActionFailed(SessionAction::Restart))
+    );
+    assert!(seen.others.contains(&Event::LogOut));
+}

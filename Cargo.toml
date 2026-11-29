@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-default-members = ["crates/triton-engine", "crates/triton-kit", "crates/triton"]
+default-members = ["crates/triton-engine", "crates/triton-kit", "crates/triton-services", "crates/triton"]
 
 [workspace.package]
 edition = "2024"
@@ -14,7 +14,9 @@ publish = false
 triton-design = { path = "crates/triton-design" }
 triton-engine = { path = "crates/triton-engine" }
 triton-kit = { path = "crates/triton-kit" }
+triton-services = { path = "crates/triton-services" }
 # external (members re-enable the features they need)
+resvg = { version = "0.46", default-features = false }
 anyhow = { version = "1", default-features = false }
 image = { version = "0.25", default-features = false }
 cosmic-text = { version = "0.15", default-features = false }
@@ -31,6 +33,9 @@ tempfile = { version = "3", default-features = false }
 thiserror = "2"
 tracing = "0.1.44"
 wayland-client = { version = "0.31", default-features = false }
+tokio = { version = "1", default-features = false }
+zbus = { version = "6.5", default-features = false }
+futures-util = { version = "0.3", default-features = false }
 zeno = { version = "0.3", default-features = false }
 tracing-subscriber = { version = "0.3.23", default-features = false }
 
