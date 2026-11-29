@@ -308,6 +308,7 @@ fn parse_surface_flag(raw: &str) -> Result<Vec<SurfaceRole>, CliError> {
             SurfaceRole::Panel(PanelKind::Launcher),
             SurfaceRole::Panel(PanelKind::PowerMenu),
             SurfaceRole::Toasts,
+            SurfaceRole::Screenshot,
             SurfaceRole::Panel(PanelKind::Notifications),
             SurfaceRole::Panel(PanelKind::Media),
             SurfaceRole::Panel(PanelKind::Clipboard),
@@ -317,6 +318,7 @@ fn parse_surface_flag(raw: &str) -> Result<Vec<SurfaceRole>, CliError> {
         "bar" => Ok(vec![SurfaceRole::Bar]),
         "osd" => Ok(vec![SurfaceRole::Osd]),
         "toasts" => Ok(vec![SurfaceRole::Toasts]),
+        "screenshot" => Ok(vec![SurfaceRole::Screenshot]),
         "wallpaper" | "background" => Ok(vec![SurfaceRole::Background]),
         other => PanelKind::from_name(other)
             .map(|kind| vec![SurfaceRole::Panel(kind)])

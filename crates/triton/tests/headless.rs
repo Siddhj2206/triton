@@ -49,6 +49,7 @@ fn parses_headless_dev_flags() {
                 SurfaceRole::Panel(PanelKind::Launcher),
                 SurfaceRole::Panel(PanelKind::PowerMenu),
                 SurfaceRole::Toasts,
+                SurfaceRole::Screenshot,
                 SurfaceRole::Panel(PanelKind::Notifications),
                 SurfaceRole::Panel(PanelKind::Media),
                 SurfaceRole::Panel(PanelKind::Clipboard),

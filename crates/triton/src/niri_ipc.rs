@@ -525,9 +525,8 @@ impl StreamState {
                 self.casts.remove(&stream_id);
                 self.emit_casts(events)
             }
-            wire::Event::ScreenshotCaptured { .. } => {
-                trace!("ignoring niri event");
-                true
+            wire::Event::ScreenshotCaptured { path } => {
+                Self::push(events, ShellEvent::ScreenshotTaken(path.map(PathBuf::from)))
             }
         }
     }
@@ -912,7 +911,6 @@ mod wire {
             failed: bool,
         },
         ScreenshotCaptured {
-            #[expect(dead_code, reason = "not consumed by triton yet")]
             path: Option<String>,
         },
         CastsChanged {

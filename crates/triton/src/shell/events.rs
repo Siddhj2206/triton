@@ -85,6 +85,8 @@ impl TritonShell {
                 self.state.casts = casts;
                 redraw()
             }
+            ShellEvent::ScreenshotTaken(path) => self.screenshot_taken(path, now),
+            ShellEvent::ScreenshotRead { path, details } => self.screenshot_read(&path, details),
             ShellEvent::OverviewChanged(open) => {
                 self.state.overview_open = open;
                 redraw()
@@ -127,6 +129,9 @@ impl TritonShell {
         }
         if let Some(panel) = &mut self.state.panel {
             panel.presence.set_reduce_motion(enabled, now);
+        }
+        if let Some(shot) = &mut self.state.screenshot {
+            shot.presence.set_reduce_motion(enabled, now);
         }
         self.state.inbox.set_reduce_motion(enabled, now);
         vec![AppCommand::SetReduceMotion(enabled), AppCommand::RedrawAll]

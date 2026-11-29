@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use triton_engine::{AppCommand, Key, OutputInfo, SurfaceSpec};
 use triton_kit::{TextInputAction, TextInputState};
-use triton_services::{Command, Notification};
+use triton_services::{CloseReason, Command, Notification};
 
 use super::{SurfaceId, TritonShell};
 use crate::keys::KeyPress;
@@ -26,6 +26,11 @@ impl TritonShell {
     }
 
     pub(super) fn notified(&mut self, note: Notification, now: Instant) -> Commands {
+        // niri announces its own screenshots; the card already does.
+        if note.app_name == "niri" && note.summary == "Screenshot captured" {
+            let close = Command::CloseNotification(note.id, CloseReason::Dismissed);
+            return self.send(close, now);
+        }
         let watched = self.center_open();
         let commands = self.state.inbox.receive(note, watched, now);
         self.after_inbox(commands, now)

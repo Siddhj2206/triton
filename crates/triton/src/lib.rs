@@ -21,6 +21,7 @@ mod notifications;
 mod osd;
 mod pictures;
 mod presence;
+mod screenshot;
 mod shell;
 mod timer;
 mod wallpaper;
@@ -54,6 +55,7 @@ pub use panel::tray::TrayMsg;
 pub use panel::wallpapers::WallpaperMsg;
 pub use panel::{Panel, PanelKind, PanelView};
 pub use pictures::{Decoded, PictureKey};
+pub use screenshot::{SCREENSHOT_HOLD, Shot, ShotDetails, ShotMsg};
 pub use shell::{ShellMessage, SurfaceId, TIMER_WALLPAPER_SETTLE, TritonShell};
 pub use state::{
     BackendMode, BarMode, FocusedWindow, NetworkGlyph, OutputKey, ScreenCast, ShellEvent,

@@ -488,6 +488,8 @@ impl BarController {
             | TimerTag::MediaFade
             | TimerTag::MediaTick
             | TimerTag::MediaAnnounce
+            | TimerTag::ScreenshotHide
+            | TimerTag::ScreenshotReap
             | TimerTag::Paste => None,
         }
     }

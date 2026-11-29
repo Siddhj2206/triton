@@ -67,6 +67,8 @@ pub enum SurfaceRole {
     Osd,
     /// Notification toasts (`Layer::Overlay`).
     Toasts,
+    /// The card after a screenshot (`Layer::Overlay`).
+    Screenshot,
     /// A popover or modal panel (`Layer::Overlay`).
     Panel(PanelKind),
 }
@@ -79,6 +81,7 @@ impl SurfaceRole {
             Self::Bar => "triton-bar",
             Self::Osd => "triton-osd",
             Self::Toasts => "triton-toasts",
+            Self::Screenshot => "triton-screenshot",
             Self::Panel(kind) => kind.namespace(),
         }
     }
@@ -90,6 +93,7 @@ impl SurfaceRole {
             Self::Bar => "bar",
             Self::Osd => "osd",
             Self::Toasts => "toasts",
+            Self::Screenshot => "screenshot",
             Self::Panel(kind) => kind.as_str(),
         }
     }
@@ -209,6 +213,8 @@ pub struct ShellState {
     pub overview_open: bool,
     /// Screen captures in progress, as niri reports them.
     pub casts: Vec<ScreenCast>,
+    /// The card for the screenshot just taken.
+    pub screenshot: Option<crate::screenshot::Shot>,
     /// What the wallpaper picker offers.
     pub wallpapers: Vec<Wallpaper>,
     /// Installed applications, sorted by name.
@@ -244,6 +250,7 @@ impl ShellState {
             focused_window: None,
             overview_open: false,
             casts: Vec::new(),
+            screenshot: None,
             wallpapers: match backend {
                 BackendMode::Fake => wallpaper_library::samples(),
                 BackendMode::RealServices => Vec::new(),
@@ -476,6 +483,13 @@ pub enum ShellEvent {
     WallpapersScanned(Vec<Wallpaper>),
     /// The screen captures in progress changed.
     CastsChanged(Vec<ScreenCast>),
+    /// niri captured a screenshot; `None` when it was only copied.
+    ScreenshotTaken(Option<PathBuf>),
+    /// The size of a saved screenshot was read.
+    ScreenshotRead {
+        path: PathBuf,
+        details: crate::screenshot::ShotDetails,
+    },
     /// A system service reported something.
     Service(triton_services::Event),
     /// Open, close, or toggle a panel on `output` (or the focused output if

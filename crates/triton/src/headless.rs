@@ -362,6 +362,10 @@ fn setup_events(
             cmds.extend(app.handle_event(ShellEvent::Service(event), now));
         }
     }
+    if surfaces.contains(&SurfaceRole::Screenshot) {
+        let path = std::path::PathBuf::from("/sample/Screenshot.png");
+        cmds.extend(app.handle_event(ShellEvent::ScreenshotTaken(Some(path)), now));
+    }
     if surfaces.contains(&SurfaceRole::Osd) {
         let payload = args.osd.clone().unwrap_or(OsdPayload::Volume {
             level: 0.65,

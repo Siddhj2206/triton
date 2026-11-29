@@ -305,6 +305,7 @@ impl TritonShell {
                 wanted.extend(card::pictures(entry, &self.state, real));
             }
         }
+        wanted.extend(self.state.screenshot.as_ref().and_then(|s| s.picture(real)));
         if let Some(panel) = &self.state.panel
             && let PanelView::Clipboard(view) = &panel.view
         {

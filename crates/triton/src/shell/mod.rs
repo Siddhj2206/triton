@@ -10,6 +10,7 @@ mod ipc;
 mod media;
 mod notifications;
 mod panels;
+mod screenshot;
 mod system;
 mod wallpaper;
 
@@ -35,6 +36,7 @@ use crate::panel::{
     self, PanelKind, clipboard::ClipMsg, launcher::LauncherMsg, power::PowerMsg,
     quick_settings::QsMessage, tray::TrayMsg, wallpapers::WallpaperMsg,
 };
+use crate::screenshot::{self as shot, ShotMsg};
 use crate::state::{
     BackendMode, OutputKey, ShellEvent, ShellState, ShellStatusSnapshot, SurfaceRole,
     SurfaceSummary, variant_as_str,
@@ -72,6 +74,8 @@ pub enum ShellMessage {
     TrayClicked,
     /// The stop button of the screen sharing chip.
     StopSharing,
+    /// Interaction with the screenshot card.
+    Screenshot(ShotMsg),
     /// Click outside the open panel, or `Esc`.
     DismissPanel,
     /// Interaction inside Quick Settings.
@@ -367,6 +371,12 @@ impl ShellApp for TritonShell {
 
         specs.extend(self.toast_surface());
 
+        if let Some(shot) = &self.state.screenshot
+            && let Some(id) = self.surface_id(SurfaceRole::Screenshot, &shot.output)
+        {
+            specs.push((id, shot::surface_spec(&shot.output)));
+        }
+
         if let Some(open) = &self.state.panel
             && let Some(id) = self.surface_id(SurfaceRole::Panel(open.kind()), &open.output)
         {
@@ -415,6 +425,7 @@ impl ShellApp for TritonShell {
                 _ => box_(),
             },
             SurfaceRole::Toasts => toasts::view(&self.state, self.toast_top(id), ctx),
+            SurfaceRole::Screenshot => shot::view(&self.state, ctx),
         }
     }
 
@@ -443,6 +454,7 @@ impl ShellApp for TritonShell {
             ShellMessage::Clipboard(msg) => self.update_clipboard(msg, now),
             ShellMessage::Tray(msg) => self.update_tray(msg, now),
             ShellMessage::Wallpapers(msg) => self.update_wallpapers(msg, now),
+            ShellMessage::Screenshot(msg) => self.update_screenshot(msg, now),
             ShellMessage::StopSharing => {
                 let mut sessions: Vec<u64> = self
                     .state
@@ -496,6 +508,11 @@ impl ShellApp for TritonShell {
                 .as_ref()
                 .is_some_and(|p| !p.presence.is_settled(now)),
             SurfaceRole::Toasts => self.state.inbox.is_animating(now),
+            SurfaceRole::Screenshot => self
+                .state
+                .screenshot
+                .as_ref()
+                .is_some_and(|s| s.is_animating(now)),
         }
     }
 
@@ -522,6 +539,9 @@ impl ShellApp for TritonShell {
         if id.role == SurfaceRole::Toasts {
             return self.hold_toasts(true, now);
         }
+        if id.role == SurfaceRole::Screenshot {
+            return self.hold_screenshot(true, now);
+        }
         let Some(output_name) = self.output_name(id.output).map(str::to_owned) else {
             return Vec::new();
         };
@@ -536,6 +556,9 @@ impl ShellApp for TritonShell {
     ) -> Vec<AppCommand<Self::SurfaceId>> {
         if id.role == SurfaceRole::Toasts {
             return self.hold_toasts(false, now);
+        }
+        if id.role == SurfaceRole::Screenshot {
+            return self.hold_screenshot(false, now);
         }
         self.bar.on_pointer_leave(id, &self.state, now)
     }
@@ -558,6 +581,8 @@ impl ShellApp for TritonShell {
             TimerTag::MediaTick => self.media_ticked(),
             TimerTag::MediaAnnounce => self.announce_track(now),
             TimerTag::Paste => self.paste_keys(now),
+            TimerTag::ScreenshotHide => self.hide_screenshot(now),
+            TimerTag::ScreenshotReap => self.reap_screenshot(now),
             TimerTag::OsdHide => self.hide_osd(now),
             TimerTag::OsdReap => self.reap_osd(now),
             TimerTag::BarClock | TimerTag::BarReveal(_) | TimerTag::BarHide(_) => {
