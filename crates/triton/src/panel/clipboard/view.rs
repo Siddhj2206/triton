@@ -56,7 +56,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
     let current = found.get(selected).copied();
     let right = match current {
         _ if view.confirming => confirm(state, ctx),
-        Some(entry) => preview(entry, state, ctx),
+        Some(entry) => preview(entry, view.unmasked, state, ctx),
         None => empty(state),
     };
     let body = row()
@@ -83,7 +83,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         .clip()
         .child(body)
         .child(divider(Orientation::Horizontal, DividerStyle::OnGlass, theme).flex_shrink(0.0))
-        .child(footer(view, theme));
+        .child(footer(view, current.is_some_and(|e| e.sensitive), theme));
     Card {
         element,
         placement: Placement::Center,
@@ -269,7 +269,7 @@ fn countdown(
 }
 
 /// The content itself, on a veil.
-fn stage(clip: &ClipEntry, state: &ShellState) -> Element<ShellMessage> {
+fn stage(clip: &ClipEntry, unmasked: bool, state: &ShellState) -> Element<ShellMessage> {
     let theme = &state.theme;
     let on = Rgba::from_color(theme.scheme.on_surface);
     let quiet = Rgba::from_color(theme.scheme.on_surface_variant);
@@ -284,7 +284,7 @@ fn stage(clip: &ClipEntry, state: &ShellState) -> Element<ShellMessage> {
         .clip();
     let centred = |stage: Element<ShellMessage>| stage.items_center().justify_center();
     match &clip.content {
-        _ if clip.sensitive => centred(stage)
+        _ if clip.sensitive && !unmasked => centred(stage)
             .child(icon(Icon::Key, IconStyle::Outlined, m::SWATCH * 0.5, quiet))
             .child(text("Hidden", TypeStyle::BODY_M, quiet)),
         ClipContent::Image { width, height, .. } => {
@@ -333,6 +333,7 @@ fn stage(clip: &ClipEntry, state: &ShellState) -> Element<ShellMessage> {
 
 fn preview(
     clip: &ClipEntry,
+    unmasked: bool,
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
@@ -390,7 +391,7 @@ fn preview(
         .h_full()
         .flex_shrink(0.0)
         .gap(m::GAP)
-        .child(stage(clip, state))
+        .child(stage(clip, unmasked, state))
         .child(
             col()
                 .w_full()
@@ -509,7 +510,7 @@ fn confirm(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessag
     )
 }
 
-fn footer(view: &State, theme: &Theme) -> Element<ShellMessage> {
+fn footer(view: &State, secret: bool, theme: &Theme) -> Element<ShellMessage> {
     let hints = row()
         .h(m::FOOTER)
         .flex_shrink(0.0)
@@ -523,7 +524,12 @@ fn footer(view: &State, theme: &Theme) -> Element<ShellMessage> {
             .child(key_hint(&["↑", "↓"], "move", theme))
             .child(key_hint(&["Enter"], "paste", theme))
             .child(key_hint(&["Shift", "Enter"], "copy", theme))
-            .child(key_hint(&["Ctrl", "P"], "pin", theme))
+            // A secret cannot be pinned, but it can be looked at.
+            .child(if secret {
+                key_hint(&["Alt"], "show", theme)
+            } else {
+                key_hint(&["Ctrl", "P"], "pin", theme)
+            })
             .child(key_hint(&["Del"], "delete", theme))
     };
     hints

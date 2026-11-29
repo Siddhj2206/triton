@@ -671,6 +671,9 @@ impl ShellApp for TritonShell {
         if id.role == SurfaceRole::Switcher {
             return self.switcher_modifiers(modifiers.alt, now);
         }
+        if id.role == SurfaceRole::Panel(PanelKind::Clipboard) {
+            return self.update_clipboard(ClipMsg::Unmask(modifiers.alt), now);
+        }
         Vec::new()
     }
 

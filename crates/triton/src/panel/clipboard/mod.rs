@@ -66,6 +66,8 @@ pub struct State {
     pub selected: Option<usize>,
     /// Asking before the history is cleared.
     pub confirming: bool,
+    /// `Alt` is held: the selected secret is shown.
+    pub unmasked: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,6 +87,8 @@ pub enum ClipMsg {
     AskClear,
     Clear,
     Cancel,
+    /// Show the selected secret, or hide it again.
+    Unmask(bool),
 }
 
 /// Focus and hit-test key of the search field.
@@ -155,6 +159,7 @@ impl State {
                     Effect::Focus(search_key()),
                 ];
             }
+            ClipMsg::Unmask(unmasked) => self.unmasked = unmasked,
             ClipMsg::Cancel => {
                 self.confirming = false;
                 return vec![Effect::Focus(search_key())];

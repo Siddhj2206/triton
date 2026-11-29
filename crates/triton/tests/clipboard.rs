@@ -5,7 +5,7 @@ use triton::{
     BackendMode, ClipFilter, ClipMsg, PanelCommand, PanelKind, ShellEvent, ShellMessage,
     SurfaceRole, TimerTag, TritonShell,
 };
-use triton_engine::{AppCommand, HeadlessSession, InputEvent, Key, ShellApp};
+use triton_engine::{AppCommand, HeadlessSession, InputEvent, Key, Modifiers, ShellApp};
 use triton_services::Command;
 
 const PICKER: SurfaceRole = SurfaceRole::Panel(PanelKind::Clipboard);
@@ -123,4 +123,29 @@ fn shift_enter_only_copies_and_the_filter_narrows() {
             .iter()
             .any(|c| matches!(c, AppCommand::ScheduleTimer { tag, .. } if *tag == paste))
     );
+}
+
+#[test]
+fn holding_alt_shows_a_secret_and_letting_go_hides_it() {
+    let mut rig = Rig::open();
+    let (id, _) = rig
+        .shell
+        .surfaces()
+        .into_iter()
+        .find(|(id, _)| id.role == PICKER)
+        .expect("mounted");
+    let unmasked = |rig: &Rig| match rig.shell.state().panel.as_ref().map(|p| &p.view) {
+        Some(triton::PanelView::Clipboard(view)) => view.unmasked,
+        _ => panic!("picker gone"),
+    };
+    let held = Modifiers {
+        alt: true,
+        ..Modifiers::default()
+    };
+    let _ = rig.shell.on_modifiers(id, held, rig.session.now());
+    assert!(unmasked(&rig));
+    let _ = rig
+        .shell
+        .on_modifiers(id, Modifiers::default(), rig.session.now());
+    assert!(!unmasked(&rig));
 }
