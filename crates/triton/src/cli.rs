@@ -6,8 +6,9 @@ use thiserror::Error;
 use triton_design::color::Variant;
 
 use crate::headless::HeadlessArgs;
-use crate::ipc::{BarCommand, IpcCommand, OsdCommand, ThemeCommand};
+use crate::ipc::{BarCommand, IpcCommand, OsdCommand, PanelCommand, ThemeCommand};
 use crate::osd::OsdPayload;
+use crate::panel::PanelKind;
 use crate::state::{BackendMode, BarMode, SurfaceRole};
 
 /// Usage text printed for `triton --help`.
@@ -30,7 +31,7 @@ HEADLESS FLAGS (offscreen dev loop; always the fake backend, no Wayland):
     --snap <PATH>         Write offscreen EGL PNG snapshot(s) to a file or directory
     --tree <PATH>         Write semantic tree JSON to a file, directory, or `-` for stdout
     --script <PATH>       Replay a timestamped input-event script (JSON `events` array)
-    --surface <ROLE>      bar | osd | wallpaper | all (repeatable; default: bar)
+    --surface <ROLE>      bar | osd | quick-settings | launcher | wallpaper | all (repeatable; default: bar)
     --variant <V>         dark | light | both (default: dark)
     --mode <MODE>         autohide | pinned | hidden (Bar mode during the run)
     --osd <KIND>          volume | brightness | mic | layout | workspace | battery
@@ -51,6 +52,8 @@ MSG SUBCOMMANDS:
     osd workspace <LABEL> [--output <NAME>]
     osd battery <PERCENT> [--output <NAME>]
     osd hide
+    quick-settings [show|hide|toggle] [--output <NAME>]
+    launcher [show|hide|toggle] [--output <NAME>]
     wallpaper <PATH> [--output <NAME>]     Set wallpaper globally or per output
     theme <dark|light|toggle>              Switch theme variant
     theme reduce-motion <on|off>           Toggle reduced motion
@@ -287,21 +290,25 @@ fn parse_headless_flag(
     Ok(true)
 }
 
-/// `--surface bar|osd|wallpaper|all`; `all` expands in `surfaces()` order.
+/// `--surface bar|osd|quick-settings|wallpaper|all`; `all` expands in `surfaces()` order.
 fn parse_surface_flag(raw: &str) -> Result<Vec<SurfaceRole>, CliError> {
     match raw {
         "all" => Ok(vec![
             SurfaceRole::Background,
             SurfaceRole::Bar,
             SurfaceRole::Osd,
+            SurfaceRole::Panel(PanelKind::QuickSettings),
+            SurfaceRole::Panel(PanelKind::Launcher),
         ]),
         "bar" => Ok(vec![SurfaceRole::Bar]),
         "osd" => Ok(vec![SurfaceRole::Osd]),
         "wallpaper" | "background" => Ok(vec![SurfaceRole::Background]),
-        other => Err(CliError::InvalidValue {
-            flag: "--surface".to_owned(),
-            value: other.to_owned(),
-        }),
+        other => PanelKind::from_name(other)
+            .map(|kind| vec![SurfaceRole::Panel(kind)])
+            .ok_or_else(|| CliError::InvalidValue {
+                flag: "--surface".to_owned(),
+                value: other.to_owned(),
+            }),
     }
 }
 
@@ -417,6 +424,10 @@ fn parse_msg_args(tokens: &[String]) -> Result<MsgArgs, CliError> {
         }
         "bar" => parse_bar_command(&rest[1..])?,
         "osd" => parse_osd_command(&rest[1..])?,
+        name if PanelKind::from_name(name).is_some() => {
+            let kind = PanelKind::from_name(name).ok_or(CliError::MissingMsgSubcommand)?;
+            parse_panel_command(kind, &rest[1..])?
+        }
         "wallpaper" => parse_wallpaper_command(&rest[1..])?,
         "theme" => parse_theme_command(&rest[1..])?,
         other => return Err(CliError::UnknownArgument(other.to_owned())),
@@ -447,6 +458,22 @@ fn parse_bar_command(tokens: &[String]) -> Result<IpcCommand, CliError> {
         }
     };
     Ok(IpcCommand::Bar { action })
+}
+
+/// `<panel> [show|hide|toggle] [--output <NAME>]`; bare means toggle.
+fn parse_panel_command(panel: PanelKind, tokens: &[String]) -> Result<IpcCommand, CliError> {
+    let (action, rest) = match tokens.first().map(String::as_str) {
+        Some("show") => (PanelCommand::Show, &tokens[1..]),
+        Some("hide") => (PanelCommand::Hide, &tokens[1..]),
+        Some("toggle") => (PanelCommand::Toggle, &tokens[1..]),
+        _ => (PanelCommand::Toggle, tokens),
+    };
+    let output = parse_optional_output(rest)?;
+    Ok(IpcCommand::Panel {
+        panel,
+        action,
+        output,
+    })
 }
 
 fn parse_osd_command(tokens: &[String]) -> Result<IpcCommand, CliError> {

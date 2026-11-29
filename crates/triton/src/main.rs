@@ -14,7 +14,10 @@ use triton::{
     ShellEvent, ThemeSyncConfig, TritonShell, parse_args, resolve_socket_path, send_command,
 };
 use triton::{headless, niri_config, theme_pipeline};
-use triton_engine::{event_channel, run_with_events};
+use triton_engine::{EventSender, event_channel, run_with_events};
+
+/// Set by the nested dev session: live niri, pretend hardware.
+const FAKE_SERVICES_ENV: &str = "TRITON_FAKE_SERVICES";
 
 fn main() -> ExitCode {
     match run_cli() {
@@ -121,12 +124,27 @@ fn run_daemon(args: &DaemonArgs) -> Result<()> {
     // `WallpaperReady`/`WallpaperFailed` back into this same event loop.
     app.set_event_sender(event_tx.clone());
 
+    if args.backend == BackendMode::RealServices
+        && let Some(state_home) = triton_services::xdg::state_home()
+    {
+        app.set_history_path(state_home.join("triton/launcher.json"));
+    }
+
     // ADR-0004: the only write the host `config.kdl` ever gets, and only under
     // `--real-services`. The fake dev backend never touches niri config, GTK
     // CSS, or host `gsettings`.
     if args.backend == BackendMode::RealServices {
         install_niri_config(&app);
         configure_theme_sync(&mut app);
+    }
+
+    if args.backend == BackendMode::RealServices {
+        if std::env::var_os(FAKE_SERVICES_ENV).is_some_and(|v| v == "1") {
+            info!("simulating system services");
+            app.simulate_services();
+        } else {
+            connect_services(&mut app, event_tx.clone());
+        }
     }
 
     // Live niri IPC only under --real-services; default fake dev mode never
@@ -151,6 +169,20 @@ fn run_daemon(args: &DaemonArgs) -> Result<()> {
         .context("triton Wayland event loop exited with error")?;
 
     Ok(())
+}
+
+/// Start the system services and report their events into the shell loop.
+///
+/// A failure leaves the shell running with the controls it cannot back hidden.
+fn connect_services(app: &mut TritonShell, events: EventSender<ShellEvent>) {
+    let config = triton_services::Config::default();
+    let sink = move |event| {
+        let _ = events.send(ShellEvent::Service(event));
+    };
+    match triton_services::spawn(config, sink) {
+        Ok(handle) => app.set_services(handle),
+        Err(err) => error!(%err, "system services failed to start"),
+    }
 }
 
 /// ADR-0004 one-time owned-config install at `--real-services` startup.

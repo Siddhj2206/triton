@@ -19,6 +19,8 @@ pub enum TimerTag {
     OsdReap,
     /// Release outgoing wallpaper textures once a crossfade settles.
     WallpaperSettle,
+    /// Exit poll before unmounting a dismissed panel.
+    PanelReap,
     /// Autohide Bar hover-reveal timer for `output`.
     BarReveal(OutputKey),
     /// Autohide Bar pointer-leave hide timer for `output`.
@@ -33,6 +35,7 @@ impl TimerTag {
             Self::BarClock => 2,
             Self::OsdReap => 3,
             Self::WallpaperSettle => 4,
+            Self::PanelReap => 5,
             Self::BarReveal(output) => BAR_OUTPUT_BASE + output.0 * 2,
             Self::BarHide(output) => BAR_OUTPUT_BASE + output.0 * 2 + 1,
         }
@@ -45,6 +48,7 @@ impl TimerTag {
             2 => Some(Self::BarClock),
             3 => Some(Self::OsdReap),
             4 => Some(Self::WallpaperSettle),
+            5 => Some(Self::PanelReap),
             t if t >= BAR_OUTPUT_BASE => {
                 let offset = t - BAR_OUTPUT_BASE;
                 let key = OutputKey(offset / 2);

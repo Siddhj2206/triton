@@ -26,6 +26,7 @@ use triton_design::material::Material;
 use triton_design::shape::RADII;
 
 use crate::fs_util;
+use crate::panel::PanelKind;
 use crate::state::{BarMode, SurfaceRole};
 
 /// Directory inside the niri config dir that Triton owns outright.
@@ -187,10 +188,13 @@ pub fn render_layer_rules(variant: Variant, bar_mode: BarMode) -> String {
         BarMode::Pinned => Material::Mica,
         BarMode::Autohide | BarMode::Hidden => Material::Glass,
     };
+    let panels = PanelKind::ALL.map(|kind| (kind.namespace(), kind.material()));
     let surfaces = [
         (SurfaceRole::Bar.namespace(), bar_material),
         (SurfaceRole::Osd.namespace(), Material::Glass),
-    ];
+    ]
+    .into_iter()
+    .chain(panels);
 
     let mut out = String::from(GENERATED_HEADER);
     for (namespace, material) in surfaces {
@@ -263,6 +267,16 @@ pub fn install(
 /// muscle memory is stable — `triton msg clipboard` resolves once that command
 /// lands and fails harmlessly until then.
 const BINDS: &[Bind] = &[
+    Bind {
+        key: "Super+Space",
+        overlay_title: Some("Triton: Launcher"),
+        action: Action::Spawn(&["triton", "msg", "launcher", "toggle"]),
+    },
+    Bind {
+        key: "Super+A",
+        overlay_title: Some("Triton: Quick Settings"),
+        action: Action::Spawn(&["triton", "msg", "quick-settings", "toggle"]),
+    },
     Bind {
         key: "Super+B",
         overlay_title: Some("Triton: Toggle Bar"),

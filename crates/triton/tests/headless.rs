@@ -8,7 +8,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use tempfile::TempDir;
-use triton::{BarMode, CliCommand, HeadlessArgs, SurfaceRole, headless, parse_args};
+use triton::{BarMode, CliCommand, HeadlessArgs, PanelKind, SurfaceRole, headless, parse_args};
 use triton_design::color::Variant;
 
 const PNG_MAGIC: [u8; 8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
@@ -41,7 +41,13 @@ fn parses_headless_dev_flags() {
         .unwrap(),
         CliCommand::Headless(HeadlessArgs {
             snap: Some(PathBuf::from("snaps/")),
-            surfaces: vec![SurfaceRole::Background, SurfaceRole::Bar, SurfaceRole::Osd],
+            surfaces: vec![
+                SurfaceRole::Background,
+                SurfaceRole::Bar,
+                SurfaceRole::Osd,
+                SurfaceRole::Panel(PanelKind::QuickSettings),
+                SurfaceRole::Panel(PanelKind::Launcher),
+            ],
             variants: vec![Variant::Dark, Variant::Light],
             bar_mode: Some(BarMode::Pinned),
             scale: 2.0,

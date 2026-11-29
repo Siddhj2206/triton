@@ -1,0 +1,260 @@
+//! The panel host: one popover or modal at a time, on a full-output overlay.
+//!
+//! The overlay takes the keyboard and every click while open; a click outside
+//! the card or `Esc` dismisses it, and while it leaves it takes neither. Each
+//! panel provides its card, its key handling and its messages; placement,
+//! motion and lifetime live here.
+
+pub mod launcher;
+pub mod quick_settings;
+
+use std::time::Instant;
+
+use serde::{Deserialize, Serialize};
+use triton_design::material::Material;
+use triton_design::metric;
+use triton_engine::{
+    Edges, Element, InputEvent, NodeKey, SubtreeTransform, SurfaceAnchor, SurfaceKeyboard,
+    SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, col,
+};
+use triton_services::Command;
+
+use crate::keys::KeyPress;
+use crate::niri_ipc::NiriAction;
+use crate::presence::{Presence, input_transparent};
+use crate::shell::ShellMessage;
+use crate::state::{BarMode, ShellState};
+
+/// Which panel; also names its layer surface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[non_exhaustive]
+pub enum PanelKind {
+    QuickSettings,
+    Launcher,
+}
+
+impl PanelKind {
+    pub const ALL: [Self; 2] = [Self::QuickSettings, Self::Launcher];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::QuickSettings => "quick-settings",
+            Self::Launcher => "launcher",
+        }
+    }
+
+    pub const fn namespace(self) -> &'static str {
+        match self {
+            Self::QuickSettings => "triton-quick-settings",
+            Self::Launcher => "triton-launcher",
+        }
+    }
+
+    /// What the panel's card is made of, for the compositor's layer rules.
+    pub const fn material(self) -> Material {
+        match self {
+            Self::QuickSettings => Material::Glass,
+            Self::Launcher => Material::Thick,
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.as_str() == name)
+    }
+}
+
+/// What a panel remembers between frames.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub enum PanelView {
+    QuickSettings(quick_settings::State),
+    Launcher(launcher::State),
+}
+
+/// The open (or leaving) panel and the output it is bound to.
+#[derive(Debug, Clone)]
+pub struct Panel {
+    pub output: String,
+    pub view: PanelView,
+    pub(crate) presence: Presence,
+}
+
+/// What a panel asks the shell to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Effect {
+    Service(Command),
+    /// Give this node of the panel the keyboard.
+    Focus(NodeKey),
+    Close,
+    Niri(NiriAction),
+    /// An application was launched, for ranking.
+    Launched(String),
+    ToggleTheme,
+    SetBarMode(BarMode),
+}
+
+impl PanelView {
+    /// The view a panel opens with.
+    pub(crate) fn new(kind: PanelKind) -> Self {
+        match kind {
+            PanelKind::QuickSettings => Self::QuickSettings(quick_settings::State::default()),
+            PanelKind::Launcher => Self::Launcher(launcher::State::default()),
+        }
+    }
+}
+
+impl Panel {
+    pub(crate) fn entering(
+        kind: PanelKind,
+        output: String,
+        reduce_motion: bool,
+        now: Instant,
+    ) -> Self {
+        Self {
+            output,
+            view: PanelView::new(kind),
+            presence: Presence::entering(reduce_motion, now),
+        }
+    }
+
+    pub fn kind(&self) -> PanelKind {
+        match self.view {
+            PanelView::QuickSettings(_) => PanelKind::QuickSettings,
+            PanelView::Launcher(_) => PanelKind::Launcher,
+        }
+    }
+
+    /// `true` while open; `false` once dismissal started.
+    pub fn is_open(&self) -> bool {
+        !self.presence.is_exiting()
+    }
+
+    /// Work to do as the panel opens.
+    pub(crate) fn on_open(&self, _state: &ShellState) -> Vec<Effect> {
+        match self.view {
+            // Brightness has no change signal, so re-read it when it matters.
+            PanelView::QuickSettings(_) => vec![Effect::Service(Command::Refresh)],
+            PanelView::Launcher(_) => vec![Effect::Focus(launcher::search_key())],
+        }
+    }
+
+    /// Work to undo as the panel closes.
+    pub(crate) fn on_close(&mut self) -> Vec<Effect> {
+        match &mut self.view {
+            PanelView::QuickSettings(view) => view.leave(),
+            PanelView::Launcher(_) => Vec::new(),
+        }
+    }
+}
+
+/// Full-output overlay for `panel`.
+pub(crate) fn surface_spec(panel: &Panel) -> SurfaceSpec {
+    let open = panel.is_open();
+    SurfaceSpec {
+        namespace: panel.kind().namespace().to_owned(),
+        layer: SurfaceLayer::Overlay,
+        anchor: SurfaceAnchor::TOP
+            | SurfaceAnchor::BOTTOM
+            | SurfaceAnchor::LEFT
+            | SurfaceAnchor::RIGHT,
+        margin: (0, 0, 0, 0),
+        keyboard: if open {
+            SurfaceKeyboard::Exclusive
+        } else {
+            SurfaceKeyboard::None
+        },
+        exclusive_zone: -1,
+        sizing: SurfaceSize::Stretch,
+        shaped_input: !open,
+        output: Some(panel.output.clone()),
+    }
+}
+
+/// Where a card sits on its overlay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Placement {
+    /// Hanging under the right bar island.
+    TopRight,
+    /// A modal in the middle of the output.
+    Center,
+}
+
+pub(crate) type CardKeys = Box<dyn Fn(&KeyPress) -> Option<ShellMessage>>;
+
+/// A panel's contribution to one frame.
+pub(crate) struct Card {
+    pub element: Element<ShellMessage>,
+    pub placement: Placement,
+    /// Handles keys the card wants before the host's `Esc`.
+    pub on_key: CardKeys,
+}
+
+pub(crate) fn view(
+    panel: &Panel,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
+    let card = match &panel.view {
+        PanelView::QuickSettings(view) => quick_settings::card(view, state, ctx),
+        PanelView::Launcher(view) => launcher::card(view, state, ctx),
+    };
+    frame(panel, card, state, ctx)
+}
+
+/// Backdrop, placement and the enter/exit motion around a card.
+fn frame(
+    panel: &Panel,
+    card: Card,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
+    let progress = panel.presence.progress(ctx.now);
+    let opacity = progress.clamp(0.0, 1.0);
+    // Enter moves in from the anchor; exit and reduced motion only fade.
+    let transform = if state.reduce_motion || !panel.is_open() {
+        SubtreeTransform {
+            opacity,
+            ..SubtreeTransform::IDENTITY
+        }
+    } else {
+        let scale = metric::popover::ENTER_SCALE;
+        SubtreeTransform {
+            translate_y: (progress - 1.0) * metric::popover::RISE,
+            scale: scale + (1.0 - scale) * progress,
+            opacity,
+            ..SubtreeTransform::IDENTITY
+        }
+    };
+
+    let Card {
+        element,
+        placement,
+        on_key,
+    } = card;
+    let root = col().id(NodeKey::named("panel-backdrop")).w_full().h_full();
+    let root = match placement {
+        Placement::TopRight => root.items_end().p(Edges::new(
+            metric::popover::TOP,
+            metric::bar::SIDE,
+            0.0,
+            0.0,
+        )),
+        Placement::Center => root.items_center().justify_center(),
+    };
+    let root = root
+        .on_click(|| ShellMessage::DismissPanel)
+        .on_key(move |event: &InputEvent| {
+            let press = KeyPress::from_event(event)?;
+            on_key(&press).or_else(|| {
+                (press.key == triton_engine::Key::Escape).then_some(ShellMessage::DismissPanel)
+            })
+        })
+        .child(element.input_opaque().transform(transform));
+
+    if panel.is_open() {
+        root
+    } else {
+        input_transparent(root)
+    }
+}

@@ -9,10 +9,16 @@
 
 #![forbid(unsafe_code)]
 
+mod calc;
 mod fs_util;
+mod fuzzy;
+mod history;
 mod ipc;
+mod keys;
 mod niri_ipc;
 mod osd;
+mod pictures;
+mod presence;
 mod shell;
 mod timer;
 mod wallpaper;
@@ -21,21 +27,27 @@ pub mod bar;
 pub mod cli;
 pub mod headless;
 pub mod niri_config;
+pub mod panel;
 pub mod state;
 pub mod theme_pipeline;
 
 pub use cli::{CliCommand, CliError, DaemonArgs, MsgArgs, parse_args};
 pub use headless::HeadlessArgs;
 pub use ipc::{
-    BarCommand, IpcCommand, IpcResponse, IpcServer, OsdCommand, ThemeCommand, resolve_socket_path,
-    send_command,
+    BarCommand, IpcCommand, IpcResponse, IpcServer, OsdCommand, PanelCommand, ThemeCommand,
+    resolve_socket_path, send_command,
 };
+pub use keys::KeyPress;
 pub use niri_ipc::{NiriAction, NiriIpc, NiriIpcError};
 pub use osd::{OsdPayload, TIMER_OSD_HIDE, TIMER_OSD_REAP};
+pub use panel::launcher::{LauncherMsg, Scope};
+pub use panel::quick_settings::{Page, QsMessage};
+pub use panel::{Panel, PanelKind, PanelView};
+pub use pictures::{Decoded, PictureKey};
 pub use shell::{ShellMessage, SurfaceId, TIMER_WALLPAPER_SETTLE, TritonShell};
 pub use state::{
-    BackendMode, BarMode, FocusedWindow, OutputKey, ShellEvent, ShellStatusSnapshot, StatusSummary,
-    SurfaceRole, WorkspaceInfo,
+    BackendMode, BarMode, FocusedWindow, NetworkGlyph, OutputKey, ShellEvent, ShellStatusSnapshot,
+    StatusSummary, SurfaceRole, WindowInfo, WorkspaceInfo,
 };
 pub use theme_pipeline::{
     ThemeSyncConfig, apply_gsettings, extract_scheme, extract_source_color,

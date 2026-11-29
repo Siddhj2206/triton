@@ -21,6 +21,7 @@ use triton_engine::{
 };
 
 use crate::bar::BarClock;
+use crate::ipc::PanelCommand;
 use crate::osd::OsdPayload;
 use crate::shell::{SurfaceId, TritonShell};
 use crate::state::{BackendMode, BarMode, ShellEvent, SurfaceRole, variant_as_str};
@@ -48,7 +49,7 @@ pub struct HeadlessArgs {
     pub tree: Option<PathBuf>,
     /// `--script <FILE.json>`: replay a timestamped input-event script.
     pub script: Option<PathBuf>,
-    /// `--surface <bar|osd|wallpaper|all>` (repeatable; default `bar`).
+    /// `--surface <bar|osd|quick-settings|wallpaper|all>` (repeatable; default `bar`).
     pub surfaces: Vec<SurfaceRole>,
     /// `--variant <dark|light|both>` (default `dark`).
     pub variants: Vec<Variant>,
@@ -150,9 +151,6 @@ pub fn run(args: &HeadlessArgs) -> Result<HeadlessReport, HeadlessError> {
         dedup_roles(&args.surfaces)
     };
     let single_target = surfaces.len() == 1 && variants.len() == 1;
-    let snap_is_file = has_extension(args.snap.as_deref(), "png");
-    let tree_is_file =
-        args.tree.as_deref() == Some(Path::new("-")) || has_extension(args.tree.as_deref(), "json");
 
     let mut report = HeadlessReport::default();
 
@@ -179,6 +177,22 @@ pub fn run(args: &HeadlessArgs) -> Result<HeadlessReport, HeadlessError> {
         }
 
         for &role in &surfaces {
+            // One panel at a time: open each as its turn comes.
+            if let SurfaceRole::Panel(kind) = role {
+                let until = session.now() + Duration::from_millis(args.settle_ms);
+                let cmds = app.handle_event(
+                    ShellEvent::Panel {
+                        kind,
+                        action: PanelCommand::Show,
+                        output: None,
+                    },
+                    session.now(),
+                );
+                pump_commands(&mut app, &mut session, cmds, until);
+                if session.now() < until {
+                    session.advance(until - session.now());
+                }
+            }
             let (id, spec) =
                 find_surface(&app, role).ok_or(HeadlessError::SurfaceNotMounted(role.as_str()))?;
 
@@ -204,36 +218,59 @@ pub fn run(args: &HeadlessArgs) -> Result<HeadlessReport, HeadlessError> {
             session.render_surface(&mut app, id, spec.sizing);
 
             let stem = format!("{}-{}", role.as_str(), variant_as_str(variant));
-            if let (Some(base), Some(r)) = (&args.snap, renderer.as_mut()) {
-                let out = artifact_path(base, snap_is_file, single_target, &stem, "png");
-                if let Some(parent) = out.parent()
-                    && !parent.as_os_str().is_empty()
-                {
-                    fs::create_dir_all(parent)?;
-                }
-                r.snap_png_with_backdrop(&mut session, backdrop(args, variant), &out)?;
-                report.snapshots.push(out);
-            }
-            if let Some(base) = &args.tree {
-                let json = session.tree_json();
-                if base.as_os_str() == "-" {
-                    println!("{json}");
-                    report.trees.push(PathBuf::from("-"));
-                } else {
-                    let out = artifact_path(base, tree_is_file, single_target, &stem, "json");
-                    if let Some(parent) = out.parent()
-                        && !parent.as_os_str().is_empty()
-                    {
-                        fs::create_dir_all(parent)?;
-                    }
-                    fs::write(&out, json)?;
-                    report.trees.push(out);
-                }
-            }
+            let target = Target {
+                stem: &stem,
+                single: single_target,
+                variant,
+            };
+            write_artifacts(args, &target, &mut session, renderer.as_mut(), &mut report)?;
         }
     }
 
     Ok(report)
+}
+
+/// Which `(surface, variant)` is being written out.
+struct Target<'a> {
+    stem: &'a str,
+    single: bool,
+    variant: Variant,
+}
+
+/// Write the `--snap` PNG and `--tree` JSON for the frame in `session`.
+fn write_artifacts(
+    args: &HeadlessArgs,
+    target: &Target<'_>,
+    session: &mut HeadlessSession<crate::ShellMessage>,
+    renderer: Option<&mut HeadlessRenderer>,
+    report: &mut HeadlessReport,
+) -> Result<(), HeadlessError> {
+    let create_parent = |out: &Path| match out.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => fs::create_dir_all(parent),
+        _ => Ok(()),
+    };
+    if let (Some(base), Some(renderer)) = (&args.snap, renderer) {
+        let is_file = has_extension(Some(base), "png");
+        let out = artifact_path(base, is_file, target.single, target.stem, "png");
+        create_parent(&out)?;
+        renderer.snap_png_with_backdrop(session, backdrop(args, target.variant), &out)?;
+        report.snapshots.push(out);
+    }
+    let Some(base) = &args.tree else {
+        return Ok(());
+    };
+    let json = session.tree_json();
+    if base.as_os_str() == "-" {
+        println!("{json}");
+        report.trees.push(PathBuf::from("-"));
+    } else {
+        let is_file = has_extension(Some(base), "json");
+        let out = artifact_path(base, is_file, target.single, target.stem, "json");
+        create_parent(&out)?;
+        fs::write(&out, json)?;
+        report.trees.push(out);
+    }
+    Ok(())
 }
 
 fn dedup_roles(surfaces: &[SurfaceRole]) -> Vec<SurfaceRole> {

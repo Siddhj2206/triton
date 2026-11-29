@@ -13,16 +13,17 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use triton_design::icon::Icon;
-use triton_design::material::Material;
-use triton_design::motion::{Animated, Motion, Spring};
-use triton_design::shape::{RADII, SIZE, SPACE};
+use triton_design::material::{Material, ShadowToken};
+use triton_design::metric;
+use triton_design::shape::RADII;
 use triton_design::typography::TypeStyle;
 use triton_engine::{
-    Element, NodeKey, SubtreeTransform, SurfaceAnchor, SurfaceKeyboard, SurfaceLayer, SurfaceSize,
-    SurfaceSpec, Theme, ViewContext, box_, row, text,
+    DropShadow, Edges, Element, NodeKey, SubtreeTransform, SurfaceAnchor, SurfaceKeyboard,
+    SurfaceLayer, SurfaceSize, SurfaceSpec, Theme, ViewContext, box_, row, text,
 };
 use triton_kit::{Progress, icon_disc_styled, panel, shadow_gutter, wavy_progress};
 
+use crate::presence::{Presence, REAP_INTERVAL, input_transparent};
 use crate::state::SurfaceRole;
 use crate::timer::TimerTag;
 
@@ -39,28 +40,16 @@ pub const TIMER_OSD_REAP: u32 = TimerTag::OsdReap.to_u32();
 pub const OSD_HOLD_DURATION: Duration = Duration::from_millis(1200);
 
 /// Re-check cadence while the exit morph is in flight.
-pub const OSD_REAP_INTERVAL: Duration = Duration::from_millis(100);
+pub const OSD_REAP_INTERVAL: Duration = REAP_INTERVAL;
 
 /// Stable max extent for the pill: the layer surface and EGL buffer are
 /// allocated once so every payload switch and level change morphs in place.
 const OSD_EXTENT_W: u32 = 420;
-const OSD_EXTENT_H: u32 = 224;
+const OSD_EXTENT_H: u32 = 168;
 
-/// Logical width of the slot next to the icon disc (progress track or label).
-const CONTENT_W: f32 = 160.0;
-
-/// Upward travel across the enter/exit morph, in logical px.
-const LIFT_PX: f32 = 12.0;
-
-/// Scale at the start and end of the morph (`progress = 0`).
-const MIN_SCALE: f32 = 0.92;
-
-/// Settle epsilon for the presence channel (dimensionless `0.0..=1.0`).
-const PRESENCE_EPSILON: f32 = 0.001;
-
-/// Spatial spring driving the morph; `Motion::pick` swaps it for a 120 ms
-/// linear fade under `reduce_motion` (`docs/design-spec.md`).
-const MORPH_SPRING: Spring = Spring::SPATIAL;
+/// Width of the slot next to the icon disc: level, gap and value, so every
+/// payload gives the same pill.
+const CONTENT_W: f32 = metric::osd::LEVEL + metric::osd::GAP + metric::osd::VALUE;
 
 /// Typed payload displayed by the morph-in-place OSD pill.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -76,11 +65,7 @@ pub enum OsdPayload {
 }
 
 /// Active OSD state: the payload, the output the pill is bound to, and the
-/// app-owned presence animation that drives the enter/exit morph.
-///
-/// `presence` is owned here (not on the frame [`triton_engine::Animator`]) so
-/// `is_animating` can keep frames flowing during the morph and `surfaces()`
-/// can keep the surface listed until the exit settles.
+/// presence animation that drives the enter/exit morph.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OsdState {
     pub payload: OsdPayload,
@@ -89,7 +74,7 @@ pub struct OsdState {
     /// Logical visibility: `true` while shown, `false` while the exit morph is
     /// in flight. The surface stays mounted until reaped.
     pub visible: bool,
-    presence: Animated,
+    presence: Presence,
 }
 
 impl OsdState {
@@ -100,13 +85,11 @@ impl OsdState {
         reduce_motion: bool,
         now: Instant,
     ) -> Self {
-        let mut presence = Animated::new(0.0, Self::motion(reduce_motion), PRESENCE_EPSILON, now);
-        presence.set_target(1.0, now);
         Self {
             payload,
             output,
             visible: true,
-            presence,
+            presence: Presence::entering(reduce_motion, now),
         }
     }
 
@@ -117,19 +100,19 @@ impl OsdState {
         self.payload = payload;
         self.output = output;
         self.visible = true;
-        self.presence.set_target(1.0, now);
+        self.presence.show(now);
     }
 
     /// Begin the exit morph; the surface stays mounted until
     /// [`Self::is_settled`], then is unmounted by the reap timer.
     pub fn dismiss(&mut self, now: Instant) {
         self.visible = false;
-        self.presence.set_target(0.0, now);
+        self.presence.dismiss(now);
     }
 
     /// `true` once the exit morph was requested.
     pub fn is_exiting(&self) -> bool {
-        self.presence.target() < 0.5
+        self.presence.is_exiting()
     }
 
     /// `true` when the presence channel reached its target — safe to unmount
@@ -141,18 +124,14 @@ impl OsdState {
     /// Swap the morph motion when the global `reduce_motion` flag flips,
     /// without jumping the in-flight value.
     pub fn set_reduce_motion(&mut self, reduce_motion: bool, now: Instant) {
-        self.presence.set_motion(Self::motion(reduce_motion), now);
+        self.presence.set_reduce_motion(reduce_motion, now);
     }
 
     /// Current morph progress. The spatial spring may overshoot `1.0`
     /// slightly; callers clamp for opacity and let the overshoot read as the
     /// spring's settle.
     pub fn progress(&self, now: Instant) -> f32 {
-        self.presence.value(now)
-    }
-
-    fn motion(reduce_motion: bool) -> Motion {
-        Motion::pick(MORPH_SPRING, reduce_motion)
+        self.presence.progress(now)
     }
 }
 
@@ -166,7 +145,7 @@ pub fn surface_spec(output_name: &str) -> SurfaceSpec {
         namespace: SurfaceRole::Osd.namespace().to_owned(),
         layer: SurfaceLayer::Overlay,
         anchor: SurfaceAnchor::BOTTOM,
-        margin: (0, 0, 48, 0),
+        margin: (0, 0, 0, 0),
         keyboard: SurfaceKeyboard::None,
         exclusive_zone: 0,
         sizing: SurfaceSize::StableExtent {
@@ -203,20 +182,34 @@ pub fn view<M>(
     } else {
         SubtreeTransform {
             translate_x: 0.0,
-            translate_y: (1.0 - progress) * LIFT_PX,
-            scale: MIN_SCALE + (1.0 - MIN_SCALE) * progress,
+            translate_y: (1.0 - progress) * metric::osd::RISE,
+            scale: metric::osd::ENTER_SCALE + (1.0 - metric::osd::ENTER_SCALE) * progress,
             opacity: progress,
             ..SubtreeTransform::IDENTITY
         }
     };
 
+    // The shadow gutter is deeper than the gap to the screen edge, so it hangs
+    // off the bottom of the surface and the pill itself sits `osd::BOTTOM` up.
+    let gutter = DropShadow::from(ShadowToken::FLOATING).gutter();
     let pill = shadow_gutter(
         panel(Material::Glass, RADII.full, theme)
-            .px(SPACE[4])
-            .py(SPACE[2])
-            .items_center()
+            .h(metric::osd::HEIGHT)
+            .p(Edges::new(
+                0.0,
+                metric::osd::PAD_END,
+                0.0,
+                metric::osd::PAD_START,
+            ))
+            .justify_center()
             .child(content),
     )
+    .m(Edges::new(
+        0.0,
+        0.0,
+        metric::osd::BOTTOM - gutter.bottom,
+        0.0,
+    ))
     .transform(tf);
 
     input_transparent(
@@ -224,22 +217,9 @@ pub fn view<M>(
             .w_full()
             .h_full()
             .items_center()
-            .justify_center()
+            .justify_end()
             .child(pill),
     )
-}
-
-/// Clear `captures_input` across the whole subtree.
-///
-/// Painted elements claim pointer input by default (`.bg`/`.material` set
-/// `captures_input`), which is what `shaped_input` surfaces turn into Wayland
-/// input rects. The OSD must be fully pointer-transparent, so the composed
-/// pill tree is stripped post-composition — `input_rects` stays empty and
-/// clicks and drags pass straight through to windows underneath.
-fn input_transparent<M>(mut el: Element<M>) -> Element<M> {
-    el.captures_input = false;
-    el.children = el.children.into_iter().map(input_transparent).collect();
-    el
 }
 
 /// Icon disc + payload slot (progress track or label), uniform across
@@ -256,11 +236,22 @@ fn payload_content<M>(
             } else {
                 Icon::VolumeUp
             },
-            Slot::Level(level.clamp(0.0, 1.0)),
+            Slot::Level {
+                level: level.clamp(0.0, 1.0),
+                value: if *muted {
+                    "Muted".to_owned()
+                } else {
+                    percent_text(*level)
+                },
+            },
         ),
-        OsdPayload::Brightness { level } => {
-            (Icon::BrightnessHigh, Slot::Level(level.clamp(0.0, 1.0)))
-        }
+        OsdPayload::Brightness { level } => (
+            Icon::BrightnessHigh,
+            Slot::Level {
+                level: level.clamp(0.0, 1.0),
+                value: percent_text(*level),
+            },
+        ),
         OsdPayload::Mic { muted } => (
             if *muted { Icon::MicOff } else { Icon::Mic },
             Slot::Label(if *muted {
@@ -280,29 +271,44 @@ fn payload_content<M>(
     let disc = if matches!(payload, OsdPayload::LowBattery { .. }) {
         icon_disc_styled(
             glyph,
-            SIZE.control_m,
+            metric::osd::DISC,
             theme.scheme.error_container,
             theme.scheme.on_error_container,
         )
     } else {
         icon_disc_styled(
             glyph,
-            SIZE.control_m,
+            metric::osd::DISC,
             theme.scheme.secondary_container,
             theme.scheme.on_secondary_container,
         )
     };
 
+    let value_style = if matches!(payload, OsdPayload::Volume { muted: true, .. }) {
+        TypeStyle::LABEL_L
+    } else {
+        TypeStyle::NUMERAL
+    };
+
     let slot_el = match slot {
-        Slot::Level(level) => wavy_progress(
-            NodeKey::named("osd-progress"),
-            CONTENT_W,
-            4.0,
-            Progress::Determinate(level),
-            theme,
-            ctx.anim,
-        ),
-        Slot::Label(label) => box_().w(CONTENT_W).clip().items_center().child(text(
+        Slot::Level { level, value } => row()
+            .w(CONTENT_W)
+            .gap(metric::osd::GAP)
+            .items_center()
+            .child(wavy_progress(
+                NodeKey::named("osd-progress"),
+                metric::osd::LEVEL,
+                metric::osd::STROKE,
+                Progress::Determinate(level),
+                theme,
+                ctx.anim,
+            ))
+            .child(row().w(metric::osd::VALUE).justify_end().child(text(
+                value,
+                value_style,
+                theme.scheme.on_surface,
+            ))),
+        Slot::Label(label) => row().w(CONTENT_W).clip().items_center().child(text(
             label,
             TypeStyle::LABEL_L,
             theme.scheme.on_surface,
@@ -310,13 +316,17 @@ fn payload_content<M>(
     };
 
     row()
-        .gap(SPACE[3])
+        .gap(metric::osd::GAP)
         .items_center()
         .child(disc)
         .child(slot_el)
 }
 
+fn percent_text(level: f32) -> String {
+    format!("{:.0}", level.clamp(0.0, 1.0) * 100.0)
+}
+
 enum Slot {
-    Level(f32),
+    Level { level: f32, value: String },
     Label(String),
 }

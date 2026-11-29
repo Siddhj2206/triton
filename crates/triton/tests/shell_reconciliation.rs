@@ -105,9 +105,9 @@ fn bar_mode_transitions_reconcile_autohide_pinned_and_hidden() {
         .into_iter()
         .find(|(id, _)| id.role == SurfaceRole::Bar)
         .expect("bar mounted in Pinned");
-    assert_eq!(pinned_bar.1.exclusive_zone, 56);
+    assert_eq!(pinned_bar.1.exclusive_zone, 36);
     assert!(!pinned_bar.1.shaped_input);
-    assert_eq!(pinned_bar.1.sizing, SurfaceSize::Fixed(1920, 56));
+    assert_eq!(pinned_bar.1.sizing, SurfaceSize::Fixed(1920, 36));
 
     session.render_surface(&mut shell, pinned_bar.0, pinned_bar.1.sizing);
     assert!(!session.draw_list().batches.is_empty());

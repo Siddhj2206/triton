@@ -7,9 +7,14 @@ use std::sync::{Arc, mpsc};
 use serde::{Deserialize, Serialize};
 use triton_design::color::{Scheme, Variant};
 use triton_engine::{OutputInfo, Theme};
+use triton_services::SystemState;
+use triton_services::apps::{self, App};
 
-use crate::ipc::{IpcCommand, IpcResponse};
+use crate::history::LaunchHistory;
+use crate::ipc::{IpcCommand, IpcResponse, PanelCommand};
 use crate::osd::{OsdPayload, OsdState};
+use crate::panel::{Panel, PanelKind};
+use crate::pictures::Pictures;
 use crate::wallpaper::{BRIGHT_BACKDROP_THRESHOLD, WallpaperImage};
 
 /// Selects whether the daemon runs against the safe fake dev backend or live
@@ -55,6 +60,10 @@ pub enum SurfaceRole {
     Bar,
     /// Single focused-output OSD overlay (`Layer::Overlay`).
     Osd,
+    /// Notification toasts (`Layer::Overlay`).
+    Toasts,
+    /// A popover or modal panel (`Layer::Overlay`).
+    Panel(PanelKind),
 }
 
 impl SurfaceRole {
@@ -64,6 +73,8 @@ impl SurfaceRole {
             Self::Background => "triton-wallpaper",
             Self::Bar => "triton-bar",
             Self::Osd => "triton-osd",
+            Self::Toasts => "triton-toasts",
+            Self::Panel(kind) => kind.namespace(),
         }
     }
 
@@ -73,6 +84,8 @@ impl SurfaceRole {
             Self::Background => "background",
             Self::Bar => "bar",
             Self::Osd => "osd",
+            Self::Toasts => "toasts",
+            Self::Panel(kind) => kind.as_str(),
         }
     }
 }
@@ -104,28 +117,39 @@ pub struct FocusedWindow {
     pub output: Option<String>,
 }
 
-/// Aggregate system status summary rendered in the Bar status pill & bell.
+/// An open window, for the launcher and switcher.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StatusSummary {
-    pub network_connected: bool,
-    pub volume_percent: u8,
-    pub muted: bool,
-    pub battery_percent: Option<u8>,
-    pub charging: bool,
-    pub unread_notifications: u32,
+pub struct WindowInfo {
+    pub id: u64,
+    pub title: String,
+    pub app_id: Option<String>,
+    pub workspace_id: Option<u64>,
+    pub is_focused: bool,
+    pub is_urgent: bool,
+    /// Monotonic focus time for most-recently-used order; opaque otherwise.
+    pub focused_at: u128,
 }
 
-impl Default for StatusSummary {
-    fn default() -> Self {
-        Self {
-            network_connected: true,
-            volume_percent: 65,
-            muted: false,
-            battery_percent: Some(84),
-            charging: false,
-            unread_notifications: 0,
-        }
-    }
+/// Which link the status pill draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NetworkGlyph {
+    Wifi,
+    Wired,
+    Offline,
+}
+
+/// What the Bar status pill and bell show, derived from [`ShellState`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatusSummary {
+    /// `None` when no network service answers.
+    pub network: Option<NetworkGlyph>,
+    /// `(percent, muted)`; `None` without an audio service.
+    pub volume: Option<(u8, bool)>,
+    pub battery_percent: Option<u8>,
+    pub charging: bool,
+    pub mic_in_use: bool,
+    pub unread_notifications: u32,
+    pub do_not_disturb: bool,
 }
 
 /// Per-output wallpaper paths and adaptive Mica luminance state (#18).
@@ -164,17 +188,53 @@ pub struct ShellState {
     pub bar_mode: BarMode,
     pub last_visible_bar_mode: BarMode,
     pub workspaces: Vec<WorkspaceInfo>,
+    /// All windows, most recently focused first.
+    pub windows: Vec<WindowInfo>,
     pub focused_window: Option<FocusedWindow>,
-    pub status: StatusSummary,
+    pub overview_open: bool,
+    /// Installed applications, sorted by name.
+    pub apps: Arc<Vec<App>>,
+    /// Command prefix that runs a program in a terminal.
+    pub terminal: Option<Vec<String>>,
+    pub(crate) history: LaunchHistory,
+    /// Everything the system services report.
+    pub system: SystemState,
     pub osd: Option<OsdState>,
+    /// The one open (or leaving) panel.
+    pub panel: Option<Panel>,
+    pub pictures: Pictures,
     pub wallpaper: WallpaperState,
     pub theme: Theme,
     pub reduce_motion: bool,
 }
 
 impl ShellState {
-    /// Safe fake dev backend state with synthetic output, workspaces, focused
-    /// window, and status summary. Never touches host config or `gsettings`.
+    fn empty(backend: BackendMode) -> Self {
+        Self {
+            backend,
+            outputs: Vec::new(),
+            focused_output: None,
+            bar_mode: BarMode::Autohide,
+            last_visible_bar_mode: BarMode::Autohide,
+            workspaces: Vec::new(),
+            windows: Vec::new(),
+            focused_window: None,
+            overview_open: false,
+            apps: Arc::new(Vec::new()),
+            terminal: None,
+            history: LaunchHistory::default(),
+            system: SystemState::default(),
+            osd: None,
+            panel: None,
+            pictures: Pictures::default(),
+            wallpaper: WallpaperState::default(),
+            theme: Theme::dark(),
+            reduce_motion: false,
+        }
+    }
+
+    /// Safe fake dev backend state with a synthetic output, workspaces, windows,
+    /// apps and hardware. Never touches host config or services.
     pub fn fake_dev() -> Self {
         let output_name = "eDP-1".to_owned();
         let outputs = vec![OutputInfo::new(output_name.clone(), (1920, 1080))];
@@ -197,39 +257,35 @@ impl ShellState {
             is_fullscreen: false,
             output: Some(output_name.clone()),
         });
+        let window = |id: u64, title: &str, app_id: &str, workspace| WindowInfo {
+            id,
+            title: title.to_owned(),
+            app_id: Some(app_id.to_owned()),
+            workspace_id: Some(workspace),
+            is_focused: id == 10,
+            is_urgent: false,
+            focused_at: u128::from(100 - id),
+        };
         Self {
-            backend: BackendMode::Fake,
-            outputs,
             focused_output: Some(output_name),
-            bar_mode: BarMode::Autohide,
-            last_visible_bar_mode: BarMode::Autohide,
+            outputs,
             workspaces,
+            windows: vec![
+                window(10, "Triton — Dev Session", "triton.dev", 1),
+                window(20, "Inbox — Mail", "org.gnome.Geary", 2),
+            ],
             focused_window,
-            status: StatusSummary::default(),
-            osd: None,
-            wallpaper: WallpaperState::default(),
-            theme: Theme::dark(),
-            reduce_motion: false,
+            apps: Arc::new(apps::fake()),
+            terminal: Some(vec!["ghostty".to_owned(), "-e".to_owned()]),
+            system: triton_services::fake::state(),
+            ..Self::empty(BackendMode::Fake)
         }
     }
 
-    /// Live-services initial state: starts with an empty output inventory that
-    /// Wayland (`on_outputs_changed`) and niri IPC (#15) populate.
+    /// Live-services initial state: everything is empty until Wayland, niri and
+    /// the services report.
     pub fn real_services() -> Self {
-        Self {
-            backend: BackendMode::RealServices,
-            outputs: Vec::new(),
-            focused_output: None,
-            bar_mode: BarMode::Autohide,
-            last_visible_bar_mode: BarMode::Autohide,
-            workspaces: Vec::new(),
-            focused_window: None,
-            status: StatusSummary::default(),
-            osd: None,
-            wallpaper: WallpaperState::default(),
-            theme: Theme::dark(),
-            reduce_motion: false,
-        }
+        Self::empty(BackendMode::RealServices)
     }
 
     /// Construct initial state for `backend`.
@@ -237,6 +293,30 @@ impl ShellState {
         match backend {
             BackendMode::Fake => Self::fake_dev(),
             BackendMode::RealServices => Self::real_services(),
+        }
+    }
+
+    /// The Bar's view of the system.
+    pub fn status(&self) -> StatusSummary {
+        let network = &self.system.network;
+        let audio = &self.system.audio;
+        let battery = self.system.power.battery;
+        StatusSummary {
+            network: network.available.then(|| {
+                if network.wired_connected {
+                    NetworkGlyph::Wired
+                } else if network.online() {
+                    NetworkGlyph::Wifi
+                } else {
+                    NetworkGlyph::Offline
+                }
+            }),
+            volume: audio.available.then_some((audio.volume, audio.muted)),
+            battery_percent: battery.map(|b| b.percent),
+            charging: battery.is_some_and(|b| b.charging),
+            mic_in_use: audio.mic_in_use,
+            unread_notifications: 0,
+            do_not_disturb: false,
         }
     }
 
@@ -349,8 +429,28 @@ pub enum ShellEvent {
     WorkspacesUpdated(Vec<WorkspaceInfo>),
     /// Focused window updated (from niri IPC #15).
     FocusedWindowChanged(Option<FocusedWindow>),
-    /// Aggregate system status summary updated (network, audio, battery, unread notifications).
-    StatusUpdated(StatusSummary),
+    /// Window list updated (from niri IPC).
+    WindowsUpdated(Vec<WindowInfo>),
+    /// The active keyboard layout changed.
+    KeyboardLayout(String),
+    /// niri's overview opened or closed.
+    OverviewChanged(bool),
+    /// A system service reported something.
+    Service(triton_services::Event),
+    /// Open, close, or toggle a panel on `output` (or the focused output if
+    /// `None`).
+    Panel {
+        kind: PanelKind,
+        action: PanelCommand,
+        output: Option<String>,
+    },
+    /// The installed applications were read.
+    AppsScanned {
+        apps: Vec<App>,
+        terminal: Option<Vec<String>>,
+    },
+    /// A picture finished decoding on a worker thread.
+    PictureReady(crate::pictures::Decoded),
     /// Shut down the daemon cleanly.
     Quit,
 }

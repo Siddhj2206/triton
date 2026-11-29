@@ -15,6 +15,7 @@ use tracing::{debug, warn};
 use triton_engine::EventSender;
 
 use crate::osd::OsdPayload;
+use crate::panel::PanelKind;
 use crate::state::ShellEvent;
 
 /// Environment variable overriding the default `$XDG_RUNTIME_DIR/triton.sock` path.
@@ -85,6 +86,16 @@ pub enum ThemeCommand {
     ReduceMotion { enabled: bool },
 }
 
+/// Open/close subcommands for a panel, e.g. `triton msg quick-settings`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "kebab-case")]
+#[non_exhaustive]
+pub enum PanelCommand {
+    Show,
+    Hide,
+    Toggle,
+}
+
 /// Structured command sent from `triton msg` to the running daemon.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "kebab-case")]
@@ -104,6 +115,12 @@ pub enum IpcCommand {
     },
     Theme {
         action: ThemeCommand,
+    },
+    Panel {
+        panel: PanelKind,
+        action: PanelCommand,
+        #[serde(default)]
+        output: Option<String>,
     },
     Quit,
 }

@@ -1,0 +1,228 @@
+//! The panel host: opening, closing, holding the bar and running effects.
+
+use std::time::Instant;
+
+use triton_design::color::Variant;
+use triton_engine::AppCommand;
+
+use super::events::redraw;
+use super::{SurfaceId, TritonShell};
+use crate::ipc::PanelCommand;
+use crate::panel::launcher::LauncherMsg;
+use crate::panel::quick_settings::QsMessage;
+use crate::panel::{Effect, Panel, PanelKind, PanelView};
+use crate::presence::REAP_INTERVAL;
+use crate::state::{BarMode, ShellEvent, SurfaceRole};
+use crate::timer::TimerTag;
+
+type Commands = Vec<AppCommand<SurfaceId>>;
+
+impl TritonShell {
+    pub(super) fn panel_command(
+        &mut self,
+        kind: PanelKind,
+        action: PanelCommand,
+        output: Option<String>,
+        now: Instant,
+    ) -> Commands {
+        let open_kind = self
+            .state
+            .panel
+            .as_ref()
+            .is_some_and(|p| p.is_open() && p.kind() == kind);
+        match action {
+            PanelCommand::Show => self.open_panel(kind, output, now),
+            PanelCommand::Hide if open_kind => self.close_panel(now),
+            PanelCommand::Hide => Vec::new(),
+            PanelCommand::Toggle => self.toggle_panel(kind, output, now),
+        }
+    }
+
+    /// Close `kind` if it is open on the target output, else open it there.
+    pub(super) fn toggle_panel(
+        &mut self,
+        kind: PanelKind,
+        output: Option<String>,
+        now: Instant,
+    ) -> Commands {
+        let target = self.resolve_output(output);
+        let open_here =
+            self.state.panel.as_ref().is_some_and(|p| {
+                p.is_open() && p.kind() == kind && Some(&p.output) == target.as_ref()
+            });
+        if open_here {
+            self.close_panel(now)
+        } else {
+            self.open_panel(kind, target, now)
+        }
+    }
+
+    pub(super) fn open_panel(
+        &mut self,
+        kind: PanelKind,
+        output: Option<String>,
+        now: Instant,
+    ) -> Commands {
+        let Some(output) = self.resolve_output(output) else {
+            return Vec::new();
+        };
+        let mut cmds = Vec::new();
+        match self.state.panel.as_mut() {
+            Some(panel) if panel.kind() == kind && panel.output == output => {
+                if panel.is_open() {
+                    return Vec::new();
+                }
+                // Reopening mid-exit turns the same surface around, afresh.
+                panel.view = PanelView::new(kind);
+                panel.presence.show(now);
+            }
+            _ => {
+                cmds.extend(self.drop_panel(now));
+                self.state.panel =
+                    Some(Panel::entering(kind, output, self.state.reduce_motion, now));
+            }
+        }
+        let effects = self
+            .state
+            .panel
+            .as_ref()
+            .map_or_else(Vec::new, |p| p.on_open(&self.state));
+        cmds.extend(self.run_effects(effects, now));
+        // The bar only needs to stay up for what hangs from it.
+        cmds.extend(self.hold_bar(kind == PanelKind::QuickSettings, now));
+        if kind == PanelKind::Launcher {
+            // Pick up what was installed since the last scan.
+            self.scan_apps();
+        }
+        self.refresh_pictures();
+        cmds.push(AppCommand::CancelTimer(TimerTag::PanelReap.to_u32()));
+        cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+
+    /// Start the exit; the surface unmounts once it settles.
+    pub(super) fn close_panel(&mut self, now: Instant) -> Commands {
+        let Some(panel) = self.state.panel.as_mut().filter(|p| p.is_open()) else {
+            return Vec::new();
+        };
+        let effects = panel.on_close();
+        panel.presence.dismiss(now);
+        let mut cmds = self.run_effects(effects, now);
+        cmds.extend(self.hold_bar(false, now));
+        cmds.push(AppCommand::ScheduleTimer {
+            tag: TimerTag::PanelReap.to_u32(),
+            delay: REAP_INTERVAL,
+        });
+        cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+
+    /// Unmount the panel at once, without an exit.
+    pub(super) fn drop_panel(&mut self, now: Instant) -> Commands {
+        let mut cmds = self.close_panel(now);
+        self.state.panel = None;
+        cmds.push(AppCommand::CancelTimer(TimerTag::PanelReap.to_u32()));
+        cmds
+    }
+
+    /// Keep the bar on the panel's output up while the panel hangs from it.
+    fn hold_bar(&mut self, held: bool, now: Instant) -> Commands {
+        let key = self
+            .state
+            .panel
+            .as_ref()
+            .and_then(|p| self.name_to_key.get(&p.output).copied());
+        match key {
+            Some(key) if self.state.bar_mode == BarMode::Autohide => {
+                self.bar.set_held(key, held, now)
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    pub(super) fn reap_panel(&mut self, now: Instant) -> Commands {
+        let Some(panel) = self.state.panel.as_ref().filter(|p| !p.is_open()) else {
+            return Vec::new();
+        };
+        if panel.presence.is_settled(now) {
+            self.state.panel = None;
+            redraw()
+        } else {
+            vec![AppCommand::ScheduleTimer {
+                tag: TimerTag::PanelReap.to_u32(),
+                delay: REAP_INTERVAL,
+            }]
+        }
+    }
+
+    pub(super) fn run_effects(&mut self, effects: Vec<Effect>, now: Instant) -> Commands {
+        let mut cmds = Vec::new();
+        for effect in effects {
+            match effect {
+                Effect::Service(command) => cmds.extend(self.send(command, now)),
+                Effect::Close => cmds.extend(self.close_panel(now)),
+                Effect::Niri(action) => self.niri_action(action),
+                Effect::Launched(id) => {
+                    self.state.history.record(&id);
+                }
+                Effect::ToggleTheme => {
+                    let variant = match self.state.theme.variant {
+                        Variant::Dark => Variant::Light,
+                        Variant::Light => Variant::Dark,
+                    };
+                    let event = ShellEvent::ApplyTheme {
+                        scheme: None,
+                        variant: Some(variant),
+                        mean_luminance: None,
+                    };
+                    cmds.extend(self.handle_event(event, now));
+                }
+                Effect::SetBarMode(mode) => {
+                    cmds.extend(self.handle_event(ShellEvent::SetBarMode(mode), now));
+                }
+                Effect::Focus(key) => {
+                    let id = self
+                        .state
+                        .panel
+                        .as_ref()
+                        .and_then(|p| self.surface_id(SurfaceRole::Panel(p.kind()), &p.output));
+                    cmds.extend(id.map(|id| AppCommand::Focus(id, key)));
+                }
+            }
+        }
+        cmds
+    }
+
+    pub(super) fn update_launcher(&mut self, msg: LauncherMsg, now: Instant) -> Commands {
+        // Taken out so the launcher can read the rest of the state.
+        let Some(mut panel) = self.state.panel.take() else {
+            return Vec::new();
+        };
+        // A leaving launcher takes no more input.
+        let effects = match &mut panel.view {
+            PanelView::Launcher(view) if !panel.presence.is_exiting() => {
+                view.update(msg, &self.state)
+            }
+            _ => Vec::new(),
+        };
+        self.state.panel = Some(panel);
+        let mut cmds = self.run_effects(effects, now);
+        self.refresh_pictures();
+        cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+
+    pub(super) fn update_quick_settings(&mut self, msg: QsMessage, now: Instant) -> Commands {
+        let Some(Panel {
+            view: PanelView::QuickSettings(view),
+            ..
+        }) = self.state.panel.as_mut()
+        else {
+            return Vec::new();
+        };
+        let effects = view.update(msg, &self.state.system);
+        let mut cmds = self.run_effects(effects, now);
+        cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+}

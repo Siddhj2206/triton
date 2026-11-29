@@ -87,6 +87,13 @@ if [ "${TRITON_NESTED_PRIVATE_BUS:-0}" != "1" ]; then
     unset DBUS_SESSION_BUS_ADDRESS
 fi
 
+# The system bus, the sound server and logind are the real machine's: a toggle
+# in this window must never switch the host's Wi-Fi, volume, brightness or
+# power. Point every route to them nowhere and let triton pretend instead.
+export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$REAL_RT/no-system-bus"
+unset PULSE_SERVER PIPEWIRE_REMOTE
+export TRITON_FAKE_SERVICES=1
+
 # Foreground child + `wait`, never `exec`: `exec` would replace this shell so
 # the EXIT trap above would never run and $RT/$REAL_RT would leak.
 niri -c "$XDG_CONFIG_HOME/niri/config.kdl" -- "$BIN" "$@" &

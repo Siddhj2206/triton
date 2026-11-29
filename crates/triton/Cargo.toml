@@ -17,6 +17,7 @@ workspace = true
 [dependencies]
 anyhow = { workspace = true, features = ["std"] }
 image = { workspace = true, features = ["png", "jpeg", "webp", "gif"] }
+resvg.workspace = true
 material-colors = { workspace = true, features = ["std", "quantize"] }
 serde = { workspace = true, features = ["derive", "std"] }
 serde_json.workspace = true
@@ -26,6 +27,7 @@ tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }
 triton-design.workspace = true
 triton-engine.workspace = true
 triton-kit.workspace = true
+triton-services.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -2,11 +2,11 @@
 //! and `triton-kit` view composition.
 //!
 //! Supports all three display modes from `docs/design-spec.md`:
-//! - **Autohide:** 2 px top reveal edge per output triggering floating 56 px
-//!   Glass islands (offset 8 px from the top edge, dropping in on
+//! - **Autohide:** 2 px top reveal edge per output triggering floating
+//!   Glass islands (inset from the top and side edges, dropping in on
 //!   `Spring::SPATIAL`) after a 120 ms normal delay (configurable), a 300 ms
 //!   delay when the output has a fullscreen window, and a 600 ms hide delay.
-//! - **Pinned:** Full-width 56 px Mica strip with `exclusive_zone: 56` and
+//! - **Pinned:** Full-width Mica strip reserving its own height, with
 //!   adaptive bright-wallpaper alpha (`Material::fill_adaptive`).
 //! - **Hidden:** Cleanly unmounts bar surfaces.
 
@@ -18,21 +18,26 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::{Material, ShadowToken};
+use triton_design::metric;
 use triton_design::motion::{Animated, Motion, Spring};
 use triton_design::shape::{RADII, SIZE, SPACE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{
-    AppCommand, DropShadow, Edges, Element, NodeKey, OutputInfo, Rgba, SubtreeTransform,
-    SurfaceAnchor, SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec, Theme, ViewContext,
-    box_, icon, row, text,
+    AppCommand, DropShadow, Edges, Element, FontSpec, ImageStyle, NodeKey, OutputInfo, Rgba,
+    SubtreeTransform, SurfaceAnchor, SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec,
+    Theme, ViewContext, box_, icon, image, row, text,
 };
 use triton_kit::{
-    Badge, ButtonSize, ButtonTone, IconButton, PillStatus, badged, icon_button, island, panel,
-    pill, shadow_gutter, status_pill,
+    Badge, ButtonSize, ButtonTone, DividerStyle, IconButton, Orientation, PillStatus, badged,
+    divider, icon_button, island, panel, pill, shadow_gutter, status_pill,
 };
+use triton_services::apps;
 
+use crate::pictures::PictureKey;
 use crate::shell::{ShellMessage, SurfaceId};
-use crate::state::{BarMode, OutputKey, ShellState, StatusSummary, SurfaceRole, WorkspaceInfo};
+use crate::state::{
+    BarMode, NetworkGlyph, OutputKey, ShellState, StatusSummary, SurfaceRole, WorkspaceInfo,
+};
 use crate::timer::TimerTag;
 
 /// Timer tag for minute-aligned live clock ticks (0% idle CPU between ticks).
@@ -41,8 +46,8 @@ pub const TIMER_BAR_CLOCK: u32 = TimerTag::BarClock.to_u32();
 /// Height in logical pixels of the Autohide top reveal edge.
 pub const BAR_REVEAL_EDGE_HEIGHT: f32 = 2.0;
 
-/// Top offset in logical pixels for floating Autohide Glass islands (`SPACE[1]`).
-pub const BAR_TOP_OFFSET: f32 = SPACE[1];
+/// Top offset in logical pixels for floating Autohide Glass islands.
+pub const BAR_TOP_OFFSET: f32 = metric::bar::TOP;
 
 /// Default pointer-hover delay before revealing the Autohide bar (`120 ms`).
 pub const BAR_REVEAL_DELAY_DEFAULT: Duration = Duration::from_millis(120);
@@ -53,18 +58,12 @@ pub const BAR_REVEAL_DELAY_FULLSCREEN: Duration = Duration::from_millis(300);
 /// Pointer-leave delay before retracting a revealed Autohide bar (`600 ms`).
 pub const BAR_HIDE_DELAY: Duration = Duration::from_millis(600);
 
-/// Stable max extent height for the floating Autohide bar (8 px top offset +
-/// 56 px bar height + `ShadowToken::FLOATING` bottom gutter).
-pub const BAR_AUTOHIDE_EXTENT_H: u32 = 224;
+/// Stable max extent height for the floating Autohide bar (top offset + bar
+/// height + `ShadowToken::FLOATING` bottom gutter).
+pub const BAR_AUTOHIDE_EXTENT_H: u32 = 144;
 
 /// Default logical width used when an output has not reported its logical size.
 const DEFAULT_OUTPUT_WIDTH: u32 = 1920;
-
-/// Maximum logical width of the focused window title before horizontal edge fade.
-const BAR_TITLE_MAX_W: f32 = 320.0;
-
-/// Edge-fade width on each horizontal edge of the focused window title.
-const BAR_TITLE_EDGE_FADE: f32 = 24.0;
 
 /// Settle threshold for the 0..=1 bar reveal animation.
 const REVEAL_EPSILON: f32 = 0.001;
@@ -216,6 +215,8 @@ fn civil_from_days(days_since_epoch: i64) -> (i64, u32, u32) {
 struct OutputBarState {
     pointer_inside: bool,
     revealed: bool,
+    /// A panel hanging from this bar is open: stay revealed.
+    held: bool,
     reveal_anim: Animated,
 }
 
@@ -224,6 +225,7 @@ impl OutputBarState {
         Self {
             pointer_inside: false,
             revealed: false,
+            held: false,
             reveal_anim: Animated::new(
                 0.0,
                 Motion::pick(Spring::SPATIAL, reduce_motion),
@@ -332,6 +334,35 @@ impl BarController {
         }
     }
 
+    /// Keep the Autohide bar on `output` revealed while a panel hangs from it,
+    /// then hide it as usual once released.
+    pub fn set_held(
+        &mut self,
+        output: OutputKey,
+        held: bool,
+        now: Instant,
+    ) -> Vec<AppCommand<SurfaceId>> {
+        let Some(out) = self.outputs.get_mut(&output) else {
+            return Vec::new();
+        };
+        out.held = held;
+        if held {
+            out.revealed = true;
+            out.reveal_anim.set_target(1.0, now);
+            vec![
+                AppCommand::CancelTimer(bar_reveal_timer_tag(output)),
+                AppCommand::CancelTimer(bar_hide_timer_tag(output)),
+            ]
+        } else if out.pointer_inside {
+            Vec::new()
+        } else {
+            vec![AppCommand::ScheduleTimer {
+                tag: bar_hide_timer_tag(output),
+                delay: self.config.hide_delay,
+            }]
+        }
+    }
+
     /// Handle pointer entering a Bar surface.
     pub fn on_pointer_enter(
         &mut self,
@@ -426,7 +457,7 @@ impl BarController {
             }
             TimerTag::BarHide(output_key) => {
                 let out = self.outputs.get_mut(&output_key)?;
-                if state.bar_mode == BarMode::Autohide && !out.pointer_inside {
+                if state.bar_mode == BarMode::Autohide && !out.pointer_inside && !out.held {
                     out.revealed = false;
                     out.reveal_anim.set_target(0.0, now);
                     return Some(vec![AppCommand::Redraw(SurfaceId {
@@ -436,7 +467,10 @@ impl BarController {
                 }
                 Some(Vec::new())
             }
-            TimerTag::OsdHide | TimerTag::OsdReap | TimerTag::WallpaperSettle => None,
+            TimerTag::OsdHide
+            | TimerTag::OsdReap
+            | TimerTag::WallpaperSettle
+            | TimerTag::PanelReap => None,
         }
     }
 
@@ -507,27 +541,22 @@ impl BarController {
         let adaptive_fill =
             Material::Mica.fill_adaptive(&theme.scheme, theme.variant, bright_backdrop);
 
-        let workspaces = view_workspaces(output_name, state, ctx);
-        let title = view_focused_title(output_name, state);
+        let left = view_left_cluster(output_name, state, ctx);
         let right = self.view_right_cluster(output_name, state, ctx);
-
-        let mut content = row()
+        let content = row()
             .w_full()
             .items_center()
             .justify_between()
             .gap(SPACE[2])
-            .child(workspaces);
-        if let Some(title_el) = title {
-            content = content.child(title_el);
-        }
-        content = content.child(right);
+            .child(left)
+            .child(right);
 
         panel(Material::Mica, RADII.tiled, theme)
             .id(NodeKey::named(&format!("bar-pinned-{output_name}")))
             .bg(Rgba::from_color(adaptive_fill))
             .w_full()
             .h(SIZE.bar_height)
-            .px(SPACE[3])
+            .px(metric::bar::SIDE)
             .justify_center()
             .child(content)
     }
@@ -557,7 +586,7 @@ impl BarController {
         let mut root = box_().w_full().h_full().child(reveal_edge);
 
         if revealed || progress > REVEAL_EPSILON {
-            let gutter_top = DropShadow::from(ShadowToken::FLOATING).gutter().top;
+            let gutter = DropShadow::from(ShadowToken::FLOATING).gutter();
             let opacity = progress.clamp(0.0, 1.0);
             let translate_y = if state.reduce_motion {
                 0.0
@@ -565,31 +594,26 @@ impl BarController {
                 -(SIZE.bar_height + BAR_TOP_OFFSET) * (1.0 - progress)
             };
 
-            let mut left_content =
-                row()
-                    .gap(SPACE[2])
-                    .items_center()
-                    .child(view_workspaces(output_name, state, ctx));
-            if let Some(title_el) = view_focused_title(output_name, state) {
-                left_content = left_content.child(title_el);
-            }
-
+            // The shadow gutter pads each island; pull it back so the island
+            // itself sits `bar::SIDE` from the screen edge.
             let left_island = shadow_gutter(
                 island(theme)
                     .id(NodeKey::named(&format!("bar-island-left-{output_name}")))
-                    .child(left_content),
-            );
+                    .child(view_left_cluster(output_name, state, ctx)),
+            )
+            .m(Edges::new(0.0, 0.0, 0.0, metric::bar::SIDE - gutter.left));
 
             let right_island = shadow_gutter(
                 island(theme)
                     .id(NodeKey::named(&format!("bar-island-right-{output_name}")))
                     .child(self.view_right_cluster(output_name, state, ctx)),
-            );
+            )
+            .m(Edges::new(0.0, metric::bar::SIDE - gutter.right, 0.0, 0.0));
 
             let islands_row = row()
                 .id(NodeKey::named(&format!("bar-islands-{output_name}")))
                 .absolute()
-                .inset_xy(0.0, BAR_TOP_OFFSET - gutter_top)
+                .inset_xy(0.0, BAR_TOP_OFFSET - gutter.top)
                 .w_full()
                 .justify_between()
                 .items_center()
@@ -615,11 +639,12 @@ impl BarController {
     ) -> Element<ShellMessage> {
         let theme = &state.theme;
         let clock_el = view_clock(&self.clock, output_name, theme, ctx.now);
-        let status_el = view_status_pill(output_name, &state.status, theme, ctx);
-        let bell_el = view_notification_bell(output_name, &state.status, theme, ctx);
+        let status = state.status();
+        let status_el = view_status_pill(output_name, &status, theme, ctx);
+        let bell_el = view_notification_bell(output_name, &status, theme, ctx);
 
         row()
-            .gap(SPACE[1])
+            .gap(metric::bar::GAP)
             .items_center()
             .child(clock_el)
             .child(status_el)
@@ -652,6 +677,40 @@ fn focused_window_for_output<'a>(
     }
 }
 
+/// Launcher button, workspaces and the focused window.
+fn view_left_cluster(
+    output_name: &str,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
+    let mut left = row()
+        .gap(metric::bar::GAP)
+        .items_center()
+        .child(view_launcher_button(output_name, &state.theme))
+        .child(view_workspaces(output_name, state, ctx));
+    if let Some(title) = view_focused_title(output_name, state, ctx) {
+        left = left.child(title);
+    }
+    left
+}
+
+/// The wave identity button. It emits [`ShellMessage::LauncherClicked`].
+fn view_launcher_button(output_name: &str, theme: &Theme) -> Element<ShellMessage> {
+    let bg = Rgba::from_color(theme.scheme.primary_container);
+    let fg = Rgba::from_color(theme.scheme.on_primary_container);
+    box_()
+        .id(NodeKey::named(&format!("bar-launcher-{output_name}")))
+        .size(metric::bar::ITEM, metric::bar::ITEM)
+        .items_center()
+        .justify_center()
+        .wave()
+        .bg(bg)
+        .hover_bg(bg.over(fg, STATE_LAYER.hover))
+        .press_bg(bg.over(fg, STATE_LAYER.press))
+        .on_click(|| ShellMessage::LauncherClicked)
+        .child(icon(Icon::Apps, IconStyle::Outlined, SIZE.icon_m, fg))
+}
+
 fn view_workspaces(
     output_name: &str,
     state: &ShellState,
@@ -674,7 +733,7 @@ fn view_workspaces(
         BarMode::Autohide | BarMode::Hidden => theme.material_fill(Material::Glass),
     };
 
-    let mut ws_row = row().gap(SPACE[0]).items_center();
+    let mut ws_row = row().gap(metric::bar::GAP).items_center();
     for ws in workspaces {
         let label = ws.name.clone().unwrap_or_else(|| ws.idx.to_string());
         let ws_id = ws.id;
@@ -694,29 +753,67 @@ fn view_workspaces(
     ws_row
 }
 
-fn view_focused_title(output_name: &str, state: &ShellState) -> Option<Element<ShellMessage>> {
+/// Divider, window glyph and title. The title fades out on the right, only
+/// when it does not fit.
+/// The window's application icon, or a generic one.
+fn window_icon(win: &crate::state::FocusedWindow, state: &ShellState) -> Element<ShellMessage> {
+    let loaded = win
+        .app_id
+        .as_deref()
+        .and_then(|id| apps::find_by_app_id(&state.apps, id))
+        .and_then(|app| app.icon.clone())
+        .and_then(|name| state.pictures.get(&PictureKey::Icon(name)));
+    match loaded {
+        Some(id) => image(id, ImageStyle::default())
+            .size(SIZE.icon_s, SIZE.icon_s)
+            .flex_shrink(0.0),
+        None => icon(
+            Icon::WebAsset,
+            IconStyle::Outlined,
+            SIZE.icon_s,
+            Rgba::from_color(state.theme.scheme.on_surface_variant),
+        ),
+    }
+}
+
+fn view_focused_title(
+    output_name: &str,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Option<Element<ShellMessage>> {
     let win = focused_window_for_output(state, output_name)?;
     if win.title.is_empty() {
         return None;
     }
     let theme = &state.theme;
+    let font = FontSpec::from(TypeStyle::LABEL_L);
+    let overflows =
+        ctx.text.measure_caret_x(&win.title, win.title.len(), &font) > metric::bar::TITLE_MAX;
+
+    let mut title = box_()
+        .id(NodeKey::named(&format!("bar-title-{output_name}")))
+        .max_w(metric::bar::TITLE_MAX)
+        .clip()
+        .child(text(
+            win.title.clone(),
+            font,
+            Rgba::from_color(theme.scheme.on_surface),
+        ));
+    if overflows {
+        title = title.edge_fade(Edges::new(0.0, metric::bar::TITLE_FADE, 0.0, 0.0));
+    }
+
     Some(
-        box_()
-            .id(NodeKey::named(&format!("bar-title-{output_name}")))
-            .max_w(BAR_TITLE_MAX_W)
-            .px(SPACE[1])
-            .clip()
-            .edge_fade(Edges::new(
-                0.0,
-                BAR_TITLE_EDGE_FADE,
-                0.0,
-                BAR_TITLE_EDGE_FADE,
-            ))
-            .child(text(
-                win.title.clone(),
-                TypeStyle::LABEL_L,
-                Rgba::from_color(theme.scheme.on_surface),
-            )),
+        row()
+            .gap(SPACE[1])
+            .px(SPACE[0])
+            .items_center()
+            .child(
+                divider(Orientation::Vertical, DividerStyle::OnGlass, theme)
+                    .h(metric::bar::DIVIDER),
+            )
+            .child(window_icon(win, state))
+            .child(title),
     )
 }
 
@@ -728,12 +825,12 @@ fn view_clock(
 ) -> Element<ShellMessage> {
     row()
         .id(NodeKey::named(&format!("bar-clock-{output_name}")))
-        .px(SPACE[2])
-        .gap(SPACE[1])
+        .px(metric::bar::CLOCK_PAD)
+        .gap(metric::bar::CLOCK_GAP)
         .items_center()
         .child(text(
             clock.format_time(now),
-            TypeStyle::HEADLINE_M,
+            TypeStyle::CLOCK,
             Rgba::from_color(theme.scheme.on_surface),
         ))
         .child(text(
@@ -750,7 +847,8 @@ fn pill_status_for(status: &StatusSummary) -> PillStatus {
     {
         return PillStatus::Urgent;
     }
-    if !status.network_connected || status.muted {
+    let muted = status.volume.is_some_and(|(_, muted)| muted);
+    if status.network == Some(NetworkGlyph::Offline) || muted {
         return PillStatus::Attention;
     }
     PillStatus::Primary
@@ -766,10 +864,10 @@ fn status_fg(status: PillStatus, theme: &Theme) -> Rgba {
     Rgba::from_color(color)
 }
 
-fn volume_icon(status: &StatusSummary) -> Icon {
-    if status.muted || status.volume_percent == 0 {
+fn volume_icon(percent: u8, muted: bool) -> Icon {
+    if muted || percent == 0 {
         Icon::VolumeOff
-    } else if status.volume_percent < 40 {
+    } else if percent < 40 {
         Icon::VolumeDown
     } else {
         Icon::VolumeUp
@@ -791,6 +889,40 @@ fn battery_icon(percent: u8, charging: bool) -> Icon {
     }
 }
 
+/// Only what the machine has: link, volume, battery and a live microphone.
+fn status_items(status: &StatusSummary, fg: Rgba) -> Vec<Element<ShellMessage>> {
+    let glyph = |g| icon(g, IconStyle::Outlined, SIZE.icon_m, fg);
+    let level = |g, percent: u8| {
+        row()
+            .gap(SPACE[0])
+            .items_center()
+            .child(glyph(g))
+            .child(text(format!("{percent}%"), TypeStyle::LABEL_L, fg))
+    };
+    let mut items = Vec::new();
+    if status.mic_in_use {
+        items.push(glyph(Icon::Mic));
+    }
+    if let Some(network) = status.network {
+        items.push(glyph(match network {
+            NetworkGlyph::Wifi => Icon::Wifi,
+            NetworkGlyph::Wired => Icon::Lan,
+            NetworkGlyph::Offline => Icon::WifiOff,
+        }));
+    }
+    if let Some((percent, muted)) = status.volume {
+        items.push(level(volume_icon(percent, muted), percent));
+    }
+    if let Some(pct) = status.battery_percent {
+        items.push(level(battery_icon(pct, status.charging), pct));
+    }
+    // The pill is also the way into Quick Settings, so it never vanishes.
+    if items.is_empty() {
+        items.push(glyph(Icon::Tune));
+    }
+    items
+}
+
 fn view_status_pill(
     output_name: &str,
     status: &StatusSummary,
@@ -798,49 +930,7 @@ fn view_status_pill(
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
     let tone = pill_status_for(status);
-    let fg = status_fg(tone, theme);
-
-    let mut items: Vec<Element<ShellMessage>> = vec![
-        icon(
-            if status.network_connected {
-                Icon::Wifi
-            } else {
-                Icon::WifiOff
-            },
-            IconStyle::Outlined,
-            SIZE.icon_m,
-            fg,
-        ),
-        row()
-            .gap(SPACE[0])
-            .items_center()
-            .child(icon(
-                volume_icon(status),
-                IconStyle::Outlined,
-                SIZE.icon_m,
-                fg,
-            ))
-            .child(text(
-                format!("{}%", status.volume_percent),
-                TypeStyle::LABEL_L,
-                fg,
-            )),
-    ];
-
-    if let Some(pct) = status.battery_percent {
-        items.push(
-            row()
-                .gap(SPACE[0])
-                .items_center()
-                .child(icon(
-                    battery_icon(pct, status.charging),
-                    IconStyle::Outlined,
-                    SIZE.icon_m,
-                    fg,
-                ))
-                .child(text(format!("{pct}%"), TypeStyle::LABEL_L, fg)),
-        );
-    }
+    let items = status_items(status, status_fg(tone, theme));
 
     status_pill(
         NodeKey::named(&format!("bar-status-{output_name}")),
@@ -864,10 +954,14 @@ fn view_notification_bell(
         ctx.anim,
         IconButton {
             key: NodeKey::named(&format!("bar-bell-{output_name}")),
-            icon: Icon::Notifications,
+            icon: if status.do_not_disturb {
+                Icon::NotificationsOff
+            } else {
+                Icon::Notifications
+            },
             toggled: false,
             tone: ButtonTone::Veil,
-            size: ButtonSize::M,
+            size: ButtonSize::S,
             disabled: false,
             on_click: Some(Box::new(|| ShellMessage::NotificationBellClicked)),
         },

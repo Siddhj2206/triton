@@ -1,0 +1,212 @@
+//! Small bitmaps the surfaces draw (cover art, icons), decoded off the UI
+//! thread and handed to the engine's [`ImageStore`] on its next sync.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+use triton_engine::{ImageData, ImageId, ImageStore};
+use triton_services::icons;
+
+/// Longest side kept after decoding; enough for any in-panel use at 2×.
+const MAX_SIDE: u32 = 128;
+/// Icons are only ever drawn small.
+const ICON_SIDE: u32 = 80;
+/// Refuse to decode absurd inputs.
+const MAX_SOURCE_SIDE: u32 = 8192;
+const MAX_SVG_BYTES: u64 = 2 * 1024 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum PictureKey {
+    File(PathBuf),
+    /// A themed application icon name, or an absolute path.
+    Icon(String),
+}
+
+/// The result of one decode; `data` is `None` when the file could not be read.
+#[derive(Debug)]
+pub struct Decoded {
+    pub key: PictureKey,
+    pub data: Option<ImageData>,
+}
+
+#[derive(Debug, Clone)]
+enum Slot {
+    Loading,
+    Pending(ImageData),
+    Ready(ImageId),
+    Failed,
+}
+
+/// Every picture currently wanted by some surface.
+#[derive(Debug, Clone, Default)]
+pub struct Pictures {
+    slots: HashMap<PictureKey, Slot>,
+    releases: Vec<ImageId>,
+}
+
+impl Pictures {
+    /// The engine handle, once uploaded.
+    pub fn get(&self, key: &PictureKey) -> Option<ImageId> {
+        match self.slots.get(key) {
+            Some(Slot::Ready(id)) => Some(*id),
+            _ => None,
+        }
+    }
+
+    /// Keep `wanted`, plus every icon already loaded: they are small and wanted
+    /// again at the next keystroke. Returns the keys that now need decoding.
+    pub fn retain(&mut self, wanted: HashSet<PictureKey>) -> Vec<PictureKey> {
+        let releases = &mut self.releases;
+        self.slots.retain(|key, slot| {
+            let keep = matches!(key, PictureKey::Icon(_)) || wanted.contains(key);
+            if !keep && let Slot::Ready(id) = slot {
+                releases.push(*id);
+            }
+            keep
+        });
+        wanted
+            .into_iter()
+            .filter(|key| {
+                let new = !self.slots.contains_key(key);
+                if new {
+                    self.slots.insert(key.clone(), Slot::Loading);
+                }
+                new
+            })
+            .collect()
+    }
+
+    /// Store a decode result, if that picture is still wanted.
+    pub fn finish(&mut self, decoded: Decoded) {
+        if let Some(slot) = self.slots.get_mut(&decoded.key) {
+            *slot = decoded.data.map_or(Slot::Failed, Slot::Pending);
+        }
+    }
+
+    /// Upload what arrived and free what is no longer wanted.
+    pub fn sync(&mut self, store: &mut ImageStore) {
+        for id in self.releases.drain(..) {
+            store.remove(id);
+        }
+        for slot in self.slots.values_mut() {
+            if let Slot::Pending(data) = slot {
+                let data = std::mem::replace(
+                    data,
+                    ImageData {
+                        width: 0,
+                        height: 0,
+                        rgba: Vec::new(),
+                    },
+                );
+                *slot = Slot::Ready(store.insert(data));
+            }
+        }
+    }
+}
+
+fn load(path: &Path, max_side: u32) -> Option<ImageData> {
+    if path.extension().is_some_and(|e| e == "svg") {
+        return render_svg(path, max_side);
+    }
+    let reader = image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?;
+    let (width, height) = reader.into_dimensions().ok()?;
+    if width > MAX_SOURCE_SIDE || height > MAX_SOURCE_SIDE {
+        return None;
+    }
+    let mut image = image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?
+        .decode()
+        .ok()?;
+    if width > max_side || height > max_side {
+        image = image.thumbnail(max_side, max_side);
+    }
+    let rgba = image.into_rgba8();
+    ImageData::from_rgba(rgba.width(), rgba.height(), rgba.into_raw())
+}
+
+/// Rasterize an SVG to fit a `side` square.
+fn render_svg(path: &Path, side: u32) -> Option<ImageData> {
+    use resvg::tiny_skia::{Pixmap, Transform};
+    use resvg::usvg::{Options, Tree};
+
+    if std::fs::metadata(path).ok()?.len() > MAX_SVG_BYTES {
+        return None;
+    }
+    let tree = Tree::from_data(&std::fs::read(path).ok()?, &Options::default()).ok()?;
+    let size = tree.size();
+    let scale = side as f32 / size.width().max(size.height());
+    let width = (size.width() * scale).round().max(1.0) as u32;
+    let height = (size.height() * scale).round().max(1.0) as u32;
+    let mut pixmap = Pixmap::new(width, height)?;
+    resvg::render(
+        &tree,
+        Transform::from_scale(scale, scale),
+        &mut pixmap.as_mut(),
+    );
+    // tiny-skia premultiplies; the engine wants straight alpha.
+    let rgba = pixmap
+        .pixels()
+        .iter()
+        .flat_map(|pixel| {
+            let color = pixel.demultiply();
+            [color.red(), color.green(), color.blue(), color.alpha()]
+        })
+        .collect();
+    ImageData::from_rgba(width, height, rgba)
+}
+
+/// Decode `key`. Blocking: run it off the UI thread.
+pub(crate) fn decode(key: PictureKey) -> Decoded {
+    let data = match &key {
+        PictureKey::File(path) => load(path, MAX_SIDE),
+        PictureKey::Icon(name) => icons::Theme::current()
+            .lookup(name, ICON_SIDE)
+            .and_then(|path| load(&path, ICON_SIDE)),
+    };
+    Decoded { key, data }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(name: &str) -> PictureKey {
+        PictureKey::File(PathBuf::from(name))
+    }
+
+    #[test]
+    fn requests_once_uploads_and_frees() {
+        let mut pictures = Pictures::default();
+        let mut store = ImageStore::default();
+        let wanted = || HashSet::from([key("a")]);
+        assert_eq!(pictures.retain(wanted()), vec![key("a")]);
+        assert_eq!(pictures.retain(wanted()), vec![], "already loading");
+        pictures.finish(Decoded {
+            key: key("a"),
+            data: ImageData::from_rgba(1, 1, vec![0; 4]),
+        });
+        assert_eq!(pictures.get(&key("a")), None, "not uploaded yet");
+        pictures.sync(&mut store);
+        let id = pictures.get(&key("a")).expect("uploaded");
+        assert_eq!(store.dimensions(id), Some((1, 1)));
+        pictures.retain(HashSet::new());
+        pictures.sync(&mut store);
+        assert_eq!(store.dimensions(id), None);
+    }
+
+    #[test]
+    fn large_files_are_downscaled_and_bad_ones_fail() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("big.png");
+        image::RgbaImage::new(640, 320).save(&path).expect("write");
+        let data = decode(PictureKey::File(path)).data.expect("decoded");
+        assert_eq!((data.width, data.height), (128, 64));
+        assert!(decode(key("/nonexistent")).data.is_none());
+    }
+}
