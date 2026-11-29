@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use thiserror::Error;
 use triton_design::color::Variant;
 
-use crate::headless::HeadlessArgs;
+use crate::headless::{Capture, HeadlessArgs};
 use crate::ipc::{
     BarCommand, DndCommand, IpcCommand, LevelKey, MediaKey, OsdCommand, PanelCommand, ThemeCommand,
 };
@@ -39,10 +39,11 @@ HEADLESS FLAGS (offscreen dev loop; always the fake backend, no Wayland):
     --osd <KIND>          volume | brightness | mic | layout | workspace | battery | track
     --reveal              Simulate a hover on the Autohide reveal edge (shows islands)
     --scale <N>           Logical to physical scale (default: 1.75)
-    --size <WxH>          Canvas for Stretch surfaces (default: 1920x1080)
+    --size <WxH>          Logical size of the dev output (default: 1920x1080)
     --settle <MS>         Virtual settle budget before output (default: 800)
     --reduce-motion       Use 120ms linear fades instead of springs
     --transparent         Keep alpha in PNGs instead of a flat backdrop
+    --composite           Snap the whole output: the surface in place over the Bar
 
 MSG SUBCOMMANDS:
     status                                 Show daemon status and active surfaces
@@ -289,6 +290,10 @@ fn parse_headless_flag(
         }
         "--reveal" => {
             headless.reveal = true;
+            modifier();
+        }
+        "--composite" => {
+            headless.capture = Capture::Output;
             modifier();
         }
         "--transparent" => {

@@ -22,6 +22,9 @@ use crate::pictures::Pictures;
 use crate::wallpaper::{BRIGHT_BACKDROP_THRESHOLD, WallpaperImage};
 use crate::wallpaper_library::{self, Wallpaper};
 
+/// Name of the fake dev backend's one output.
+pub(crate) const FAKE_OUTPUT: &str = "eDP-1";
+
 /// Selects whether the daemon runs against the safe fake dev backend or live
 /// system integrations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -274,7 +277,7 @@ impl ShellState {
     /// Safe fake dev backend state with a synthetic output, workspaces, windows,
     /// apps and hardware. Never touches host config or services.
     pub fn fake_dev() -> Self {
-        let output_name = "eDP-1".to_owned();
+        let output_name = FAKE_OUTPUT.to_owned();
         let outputs = vec![OutputInfo::new(output_name.clone(), (1920, 1080))];
         let workspaces = (1..=4_u8)
             .map(|idx| WorkspaceInfo {

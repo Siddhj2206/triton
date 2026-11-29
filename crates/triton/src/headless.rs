@@ -16,8 +16,9 @@ use std::time::{Duration, Instant};
 use thiserror::Error;
 use triton_design::color::Variant;
 use triton_engine::{
-    AppCommand, EngineError, HeadlessRenderer, HeadlessSession, Rgba, Script, ScriptOutcome,
-    ShellApp,
+    AppCommand, CompositeLayer, EngineError, HeadlessRenderer, HeadlessSession, OutputInfo, Rgba,
+    Script, ScriptOutcome, ShellApp, SurfaceAnchor, SurfaceSpec, composite_surfaces, place_surface,
+    write_png,
 };
 
 use crate::bar::BarClock;
@@ -25,7 +26,7 @@ use crate::ipc::PanelCommand;
 use crate::osd::OsdPayload;
 use crate::panel::PanelKind;
 use crate::shell::{SurfaceId, TritonShell};
-use crate::state::{BackendMode, BarMode, ShellEvent, SurfaceRole, variant_as_str};
+use crate::state::{BackendMode, BarMode, FAKE_OUTPUT, ShellEvent, SurfaceRole, variant_as_str};
 
 /// Default logical→physical scale for headless rendering (design canvas).
 pub const DEFAULT_SCALE: f32 = 1.75;
@@ -64,8 +65,8 @@ pub struct HeadlessArgs {
     pub reveal: bool,
     /// `--scale <N>`: logical→physical scale (default [`DEFAULT_SCALE`]).
     pub scale: f32,
-    /// `--size <WxH>`: canvas for `Stretch` surfaces like the wallpaper
-    /// (default: the fake dev output's logical size).
+    /// `--size <WxH>`: logical size of the dev output
+    /// (default: 1920x1080).
     pub size: Option<(u32, u32)>,
     /// `--settle <MS>`: virtual settle budget before output
     /// (default [`DEFAULT_SETTLE_MS`]).
@@ -74,6 +75,19 @@ pub struct HeadlessArgs {
     pub reduce_motion: bool,
     /// `--transparent`: keep alpha in PNGs instead of a flat backdrop.
     pub transparent: bool,
+    /// `--composite`: what `--snap` captures.
+    pub capture: Capture,
+}
+
+/// What a `--snap` PNG shows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Capture {
+    /// The surface alone, at its own size.
+    #[default]
+    Surface,
+    /// The whole output: the surface where the compositor would put it, with
+    /// the Bar under it.
+    Output,
 }
 
 impl Default for HeadlessArgs {
@@ -92,6 +106,7 @@ impl Default for HeadlessArgs {
             settle_ms: DEFAULT_SETTLE_MS,
             reduce_motion: false,
             transparent: false,
+            capture: Capture::Surface,
         }
     }
 }
@@ -211,78 +226,189 @@ pub fn run(args: &HeadlessArgs) -> Result<HeadlessReport, HeadlessError> {
             session.advance(Duration::from_millis(args.settle_ms));
             session.render_surface(&mut app, id, spec.sizing);
             if let Some(ref script) = script {
-                let mut pending = Vec::new();
-                // `view` borrows `&app` while `update` needs `&mut app`; the
-                // RefCell borrows never overlap because run_script calls the
-                // two closures strictly in alternation.
-                let outcome: ScriptOutcome = {
-                    let cell = RefCell::new(&mut app);
-                    session.run_script(
-                        script,
-                        |ctx| cell.borrow().view(id, ctx),
-                        |msg, now| pending.extend(cell.borrow_mut().update(id, msg, now)),
-                    )?
-                };
-                report.events_dispatched += outcome.events_dispatched;
-                report.marks.extend(outcome.marks);
+                let pending = replay(script, id, &mut app, &mut session, &mut report)?;
                 // Fire any timers the interactions armed, then settle.
                 pump_commands(&mut app, &mut session, pending, settle_until);
             }
             session.render_surface(&mut app, id, spec.sizing);
+            // Taken before `--composite` renders the Bar over this frame.
+            let tree = args.tree.is_some().then(|| session.tree_json());
 
             let stem = format!("{}-{}", role.as_str(), variant_as_str(variant));
             let target = Target {
                 stem: &stem,
                 single: single_target,
-                variant,
             };
-            write_artifacts(args, &target, &mut session, renderer.as_mut(), &mut report)?;
+            if let (Some(base), Some(renderer)) = (&args.snap, renderer.as_mut()) {
+                let out = prepare(base, "png", &target)?;
+                let shot = Shot {
+                    id,
+                    spec: &spec,
+                    variant,
+                };
+                snap(args, &shot, &mut app, &mut session, renderer, &out)?;
+                report.snapshots.push(out);
+            }
+            if let (Some(base), Some(json)) = (&args.tree, tree) {
+                write_tree(base, &target, &json, &mut report)?;
+            }
         }
     }
 
     Ok(report)
 }
 
+/// Replay `--script` against surface `id`, returning the commands its
+/// messages produced.
+fn replay(
+    script: &Script,
+    id: SurfaceId,
+    app: &mut TritonShell,
+    session: &mut HeadlessSession<crate::ShellMessage>,
+    report: &mut HeadlessReport,
+) -> Result<Vec<AppCommand<SurfaceId>>, HeadlessError> {
+    let mut pending = Vec::new();
+    // `view` borrows `app` while `update` needs it mutably; the RefCell borrows
+    // never overlap because run_script calls the two closures strictly in
+    // alternation.
+    let outcome: ScriptOutcome = {
+        let cell = RefCell::new(app);
+        session.run_script(
+            script,
+            |ctx| cell.borrow().view(id, ctx),
+            |msg, now| pending.extend(cell.borrow_mut().update(id, msg, now)),
+        )?
+    };
+    report.events_dispatched += outcome.events_dispatched;
+    report.marks.extend(outcome.marks);
+    Ok(pending)
+}
+
 /// Which `(surface, variant)` is being written out.
 struct Target<'a> {
     stem: &'a str,
     single: bool,
-    variant: Variant,
 }
 
-/// Write the `--snap` PNG and `--tree` JSON for the frame in `session`.
-fn write_artifacts(
-    args: &HeadlessArgs,
+/// The output path for one artifact, with its directory created.
+fn prepare(base: &Path, ext: &str, target: &Target<'_>) -> Result<PathBuf, HeadlessError> {
+    let is_file = has_extension(Some(base), ext);
+    let out = artifact_path(base, is_file, target.single, target.stem, ext);
+    if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent)?;
+    }
+    Ok(out)
+}
+
+/// Write the `--tree` JSON, to stdout for `-`.
+fn write_tree(
+    base: &Path,
     target: &Target<'_>,
-    session: &mut HeadlessSession<crate::ShellMessage>,
-    renderer: Option<&mut HeadlessRenderer>,
+    json: &str,
     report: &mut HeadlessReport,
 ) -> Result<(), HeadlessError> {
-    let create_parent = |out: &Path| match out.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => fs::create_dir_all(parent),
-        _ => Ok(()),
-    };
-    if let (Some(base), Some(renderer)) = (&args.snap, renderer) {
-        let is_file = has_extension(Some(base), "png");
-        let out = artifact_path(base, is_file, target.single, target.stem, "png");
-        create_parent(&out)?;
-        renderer.snap_png_with_backdrop(session, backdrop(args, target.variant), &out)?;
-        report.snapshots.push(out);
-    }
-    let Some(base) = &args.tree else {
-        return Ok(());
-    };
-    let json = session.tree_json();
     if base.as_os_str() == "-" {
         println!("{json}");
         report.trees.push(PathBuf::from("-"));
     } else {
-        let is_file = has_extension(Some(base), "json");
-        let out = artifact_path(base, is_file, target.single, target.stem, "json");
-        create_parent(&out)?;
+        let out = prepare(base, "json", target)?;
         fs::write(&out, json)?;
         report.trees.push(out);
     }
+    Ok(())
+}
+
+/// The surface a `--snap` is about.
+struct Shot<'a> {
+    id: SurfaceId,
+    spec: &'a SurfaceSpec,
+    variant: Variant,
+}
+
+/// Write the `--snap` PNG for the frame in `session`.
+fn snap(
+    args: &HeadlessArgs,
+    shot: &Shot<'_>,
+    app: &mut TritonShell,
+    session: &mut HeadlessSession<crate::ShellMessage>,
+    renderer: &mut HeadlessRenderer,
+    out: &Path,
+) -> Result<(), HeadlessError> {
+    if args.capture == Capture::Output && shot.id.role != SurfaceRole::Bar {
+        return snap_output(args, shot, app, session, renderer, out);
+    }
+    renderer.snap_png_with_backdrop(session, backdrop(args, shot.variant), out)?;
+    Ok(())
+}
+
+/// One surface's pixels and where they land on the output.
+struct Placed {
+    at: (f32, f32),
+    size: (u32, u32),
+    rgba: Vec<u8>,
+}
+
+/// Rasterize the frame in `session` and place it by `spec` below a Bar that
+/// reserves `reserved` px.
+fn placed(
+    args: &HeadlessArgs,
+    spec: &SurfaceSpec,
+    reserved: i32,
+    session: &mut HeadlessSession<crate::ShellMessage>,
+    renderer: &mut HeadlessRenderer,
+) -> Result<Placed, HeadlessError> {
+    let (w, h, rgba) = renderer.render_rgba(session)?;
+    let mut spec = spec.clone();
+    // The compositor moves a surface that respects exclusive zones.
+    if spec.exclusive_zone == 0 && spec.anchor.contains(SurfaceAnchor::TOP) {
+        spec.margin.0 += reserved;
+    }
+    let size = (w as f32 / args.scale, h as f32 / args.scale);
+    let rect = place_surface(&spec, size, session_size(args));
+    Ok(Placed {
+        at: (rect.x, rect.y),
+        size: (w, h),
+        rgba,
+    })
+}
+
+/// Write the whole output: the backdrop, the Bar, then the surface in `shot`.
+/// Under `--mode hidden` there is no Bar to draw.
+fn snap_output(
+    args: &HeadlessArgs,
+    shot: &Shot<'_>,
+    app: &mut TritonShell,
+    session: &mut HeadlessSession<crate::ShellMessage>,
+    renderer: &mut HeadlessRenderer,
+    out: &Path,
+) -> Result<(), HeadlessError> {
+    let bar = find_surface(app, SurfaceRole::Bar).filter(|(id, _)| id.output == shot.id.output);
+    let reserved = bar
+        .as_ref()
+        .map_or(0, |(_, spec)| spec.exclusive_zone.max(0));
+    let mut layers = vec![placed(args, shot.spec, reserved, session, renderer)?];
+    if let Some((id, spec)) = bar {
+        session.set_size(session_size(args));
+        session.render_surface(app, id, spec.sizing);
+        session.advance(Duration::from_millis(args.settle_ms));
+        session.render_surface(app, id, spec.sizing);
+        layers.insert(0, placed(args, &spec, 0, session, renderer)?);
+    }
+    let layers: Vec<_> = layers
+        .iter()
+        .map(|layer| CompositeLayer {
+            at: layer.at,
+            size: layer.size,
+            rgba: &layer.rgba,
+        })
+        .collect();
+    let (w, h, rgba) = composite_surfaces(
+        session_size(args),
+        args.scale,
+        backdrop(args, shot.variant),
+        &layers,
+    );
+    write_png(out, w, h, &rgba)?;
     Ok(())
 }
 
@@ -314,10 +440,7 @@ fn artifact_path(
     }
 }
 
-fn find_surface(
-    app: &TritonShell,
-    role: SurfaceRole,
-) -> Option<(SurfaceId, triton_engine::SurfaceSpec)> {
+fn find_surface(app: &TritonShell, role: SurfaceRole) -> Option<(SurfaceId, SurfaceSpec)> {
     app.surfaces().into_iter().find(|(id, _)| id.role == role)
 }
 
@@ -348,6 +471,11 @@ fn setup_events(
     now: Instant,
 ) -> Vec<AppCommand<SurfaceId>> {
     let mut cmds = Vec::new();
+    // The dev output takes `--size`, so the Bar spans the same canvas.
+    if let Some((w, h)) = args.size {
+        let output = OutputInfo::new(FAKE_OUTPUT.to_owned(), (w, h));
+        cmds.extend(app.handle_event(ShellEvent::OutputsChanged(vec![output]), now));
+    }
     if args.reduce_motion {
         cmds.extend(app.handle_event(ShellEvent::SetReduceMotion(true), now));
     }

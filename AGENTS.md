@@ -18,7 +18,7 @@ Everything runs through mise. Run `mise tasks` to see the full list.
 | `mise run dev` | Launch `triton --real-services` inside an isolated nested-niri child session (`target/nested-niri`; scratch `HOME`/`XDG_*`, private `XDG_RUNTIME_DIR`, `GSETTINGS_BACKEND=memory`, `unset NIRI_SOCKET`) — live niri IPC and `triton/*.kdl` live-reload stay strictly inside the child. System services (Wi-Fi, audio, power) are simulated there (`TRITON_FAKE_SERVICES=1`), so nothing reaches the real machine |
 | `mise run dev:showcase` | Same isolated session running the `triton-kit` showcase gallery |
 | `mise run msg -- ...` | Forward `triton msg` to the nested session's private socket (`target/nested-niri/runtime/triton.sock`) — e.g. `mise run msg -- status`, `mise run msg -- osd volume 70` |
-| `mise run snap -- <args>` | Headless `triton` snapshot: `mise run snap -- target/snap --surface all`, `--tree <path|->`, `--script <file>`, `--surface`, `--variant`, `--mode`, `--osd`, `--reveal`, `--scale`, `--size`, `--reduce-motion`, `--transparent` |
+| `mise run snap -- <args>` | Headless `triton` snapshot: `mise run snap -- target/snap --surface all`, `--tree <path|->`, `--script <file>`, `--surface`, `--variant`, `--mode`, `--osd`, `--reveal`, `--scale`, `--size`, `--reduce-motion`, `--transparent`, `--composite` (the whole output: the surface in place over the Bar) |
 
 `cargo run -p triton-services --example probe` reads the real hardware without changing anything.
 
