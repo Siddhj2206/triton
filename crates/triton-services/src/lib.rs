@@ -23,6 +23,7 @@ mod model;
 mod network;
 mod night_light;
 mod notifications;
+mod polkit;
 mod power;
 mod runtime;
 mod session;
@@ -32,10 +33,11 @@ pub mod xdg;
 
 pub use history::{ClipContent, ClipEntry, History, SECRET_TTL};
 pub use model::{
-    AccessPoint, Audio, AudioDevice, Battery, Bluetooth, BluetoothDevice, CloseReason, Command,
-    DeviceKind, LinkState, MediaAction, MediaPlayer, Network, Notification, NotificationImage,
-    NotificationTimeout, Power, PowerProfile, Repeat, Secret, SessionAction, SessionCaps,
-    SystemState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency,
+    AccessPoint, Audio, AudioDevice, AuthRequest, Battery, Bluetooth, BluetoothDevice, CloseReason,
+    Command, DeviceKind, LinkState, MediaAction, MediaPlayer, Network, Notification,
+    NotificationImage, NotificationTimeout, Power, PowerProfile, Repeat, Secret, SessionAction,
+    SessionCaps, SystemState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency,
 };
 pub use night_light::wayland_socket_from_env;
+pub use polkit::Helper as PolkitHelper;
 pub use runtime::{Config, Event, ServiceHandle, spawn};

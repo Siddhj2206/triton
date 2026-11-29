@@ -178,6 +178,13 @@ pub fn run(args: &HeadlessArgs) -> Result<HeadlessReport, HeadlessError> {
         }
 
         for &role in &surfaces {
+            // The password prompt appears only when something asks.
+            if role == SurfaceRole::Panel(PanelKind::Auth) {
+                let request = triton_services::fake::auth_request();
+                let update = triton_services::Update::Auth(Some(request));
+                let event = triton_services::Event::Update(update);
+                let _ = app.handle_event(ShellEvent::Service(event), session.now());
+            }
             // One panel at a time: open each as its turn comes.
             if let SurfaceRole::Panel(kind) = role {
                 let until = session.now() + Duration::from_millis(args.settle_ms);

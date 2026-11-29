@@ -425,6 +425,30 @@ pub struct SystemState {
     pub tray: Vec<TrayItem>,
     /// The menu last asked for.
     pub tray_menu: Option<TrayMenu>,
+    /// The password prompt that should be on screen.
+    pub auth: Option<AuthRequest>,
+}
+
+/// Something asking the user to prove who they are, from polkit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthRequest {
+    /// Names this prompt in commands.
+    pub serial: u64,
+    pub action_id: String,
+    /// What needs the permission, in polkit's words.
+    pub message: String,
+    /// Whose password is wanted.
+    pub user: String,
+    /// What to ask for; empty until the helper says.
+    pub prompt: String,
+    /// The answer may be shown as typed.
+    pub echo: bool,
+    pub info: Option<String>,
+    pub error: Option<String>,
+    /// Wrong answers so far.
+    pub failures: u32,
+    /// An answer is being checked, or the question has not arrived.
+    pub busy: bool,
 }
 
 /// A change reported by a service.
@@ -442,6 +466,7 @@ pub enum Update {
     Clipboard(Option<Vec<ClipEntry>>),
     Tray(Vec<TrayItem>),
     TrayMenu(Option<TrayMenu>),
+    Auth(Option<AuthRequest>),
 }
 
 impl SystemState {
@@ -464,6 +489,7 @@ impl SystemState {
             Update::Clipboard(v) => set(&mut self.clipboard, v),
             Update::Tray(v) => set(&mut self.tray, v),
             Update::TrayMenu(v) => set(&mut self.tray_menu, v),
+            Update::Auth(v) => set(&mut self.auth, v),
         }
     }
 }
@@ -560,4 +586,8 @@ pub enum Command {
     ReplyToNotification(u32, String),
     /// Re-read state that has no change notification (backlight).
     Refresh,
+    /// Answer the polkit prompt named by its serial.
+    AuthRespond(u64, Secret),
+    /// Dismiss the polkit prompt.
+    AuthCancel(u64),
 }

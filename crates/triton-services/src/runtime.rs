@@ -12,7 +12,8 @@ use zbus::connection::Builder;
 
 use crate::model::{Command, Notification, SessionAction, Update};
 use crate::{
-    audio, bluetooth, clipboard, media, network, night_light, notifications, power, session, tray,
+    audio, bluetooth, clipboard, media, network, night_light, notifications, polkit, power,
+    session, tray,
 };
 
 /// Commands queued per domain before new ones are dropped.
@@ -62,6 +63,8 @@ pub struct Config {
     /// The compositor's socket, for night light and the clipboard. `None`
     /// leaves it alone.
     pub wayland_socket: Option<PathBuf>,
+    /// Be the session's polkit agent, checking passwords with this helper.
+    pub polkit: Option<polkit::Helper>,
 }
 
 impl Default for Config {
@@ -74,6 +77,7 @@ impl Default for Config {
             has_locker: false,
             serve_notifications: true,
             wayland_socket: None,
+            polkit: Some(polkit::Helper::default()),
         }
     }
 }
@@ -106,6 +110,7 @@ enum Domain {
     Clipboard,
     Notifications,
     Tray,
+    Polkit,
 }
 
 fn domain(command: &Command) -> Domain {
@@ -148,6 +153,7 @@ fn domain(command: &Command) -> Domain {
         | Command::TrayOpenSubmenu(..)
         | Command::TrayCloseMenu
         | Command::TrayClick(..) => Domain::Tray,
+        Command::AuthRespond(..) | Command::AuthCancel(_) => Domain::Polkit,
     }
 }
 
@@ -202,6 +208,14 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
         ));
     }
     if let Some(conn) = system {
+        if let Some(helper) = config.polkit {
+            tokio::spawn(polkit::run(
+                conn.clone(),
+                helper,
+                route(Domain::Polkit),
+                sink.clone(),
+            ));
+        }
         tokio::spawn(network::run(
             conn.clone(),
             route(Domain::Network),

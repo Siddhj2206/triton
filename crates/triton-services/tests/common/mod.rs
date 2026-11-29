@@ -95,6 +95,7 @@ impl Bus {
             has_locker: false,
             serve_notifications: true,
             wayland_socket: None,
+            polkit: None,
         }
     }
 }

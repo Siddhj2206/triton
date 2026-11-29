@@ -7,8 +7,8 @@ use std::time::{Duration, SystemTime};
 
 use crate::history::{ClipContent, ClipEntry, History};
 use crate::model::{
-    AccessPoint, Audio, AudioDevice, Battery, Bluetooth, BluetoothDevice, Command, DeviceKind,
-    LinkState, MediaAction, MediaPlayer, Network, Notification, NotificationImage,
+    AccessPoint, Audio, AudioDevice, AuthRequest, Battery, Bluetooth, BluetoothDevice, Command,
+    DeviceKind, LinkState, MediaAction, MediaPlayer, Network, Notification, NotificationImage,
     NotificationTimeout, Power, PowerProfile, Repeat, SessionCaps, SystemState, TrayEntry,
     TrayIcon, TrayItem, TrayMenu, Update, Urgency,
 };
@@ -78,6 +78,35 @@ pub fn notifications() -> Vec<Notification> {
 }
 
 /// A populated laptop: Wi-Fi, Bluetooth, audio, battery, backlight, a player.
+/// Answer the pretend prompt: only "wrong" is wrong; `None` dismisses it.
+fn auth(prompt: &mut Option<AuthRequest>, serial: u64, answer: Option<&str>) {
+    let Some(request) = prompt.as_mut().filter(|r| r.serial == serial) else {
+        return;
+    };
+    if answer == Some("wrong") {
+        request.failures += 1;
+        request.error = Some("That didn't work. Try again.".to_owned());
+    } else {
+        *prompt = None;
+    }
+}
+
+/// A sample password prompt.
+pub fn auth_request() -> AuthRequest {
+    AuthRequest {
+        serial: 1,
+        action_id: "org.freedesktop.systemd1.manage-units".to_owned(),
+        message: "Authentication is required to restart the Bluetooth service.".to_owned(),
+        user: "triton".to_owned(),
+        prompt: "Password".to_owned(),
+        echo: false,
+        info: None,
+        error: None,
+        failures: 0,
+        busy: false,
+    }
+}
+
 pub fn state() -> SystemState {
     SystemState {
         network: initial_network(),
@@ -97,6 +126,7 @@ pub fn state() -> SystemState {
         clipboard: Some(initial_clipboard()),
         tray: initial_tray(),
         tray_menu: None,
+        auth: None,
     }
 }
 
@@ -407,6 +437,10 @@ pub fn apply(current: &SystemState, command: &Command) -> Vec<Update> {
         | Command::PinClip(..)
         | Command::DeleteClip(_)
         | Command::ClearClipboard => clipboard(&mut next.clipboard, command),
+        Command::AuthRespond(serial, answer) => {
+            auth(&mut next.auth, *serial, Some(answer.expose()));
+        }
+        Command::AuthCancel(serial) => auth(&mut next.auth, *serial, None),
         Command::TrayOpenMenu(_) | Command::TrayCloseMenu | Command::TrayClick(..) => {
             tray(&mut next, command);
         }
@@ -474,6 +508,9 @@ fn diff(old: &SystemState, new: SystemState) -> Vec<Update> {
     }
     if old.tray_menu != new.tray_menu {
         updates.push(Update::TrayMenu(new.tray_menu));
+    }
+    if old.auth != new.auth {
+        updates.push(Update::Auth(new.auth));
     }
     if old.clipboard != new.clipboard {
         updates.push(Update::Clipboard(new.clipboard));

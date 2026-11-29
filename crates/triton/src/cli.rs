@@ -317,6 +317,7 @@ fn parse_surface_flag(raw: &str) -> Result<Vec<SurfaceRole>, CliError> {
             SurfaceRole::Panel(PanelKind::Clipboard),
             SurfaceRole::Panel(PanelKind::Tray),
             SurfaceRole::Panel(PanelKind::Wallpapers),
+            SurfaceRole::Panel(PanelKind::Auth),
         ]),
         "bar" => Ok(vec![SurfaceRole::Bar]),
         "osd" => Ok(vec![SurfaceRole::Osd]),

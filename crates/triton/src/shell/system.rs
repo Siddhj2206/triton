@@ -195,6 +195,11 @@ impl TritonShell {
             view.sync(&self.state.system);
         }
         self.refresh_pictures();
+        // Only a new or ended prompt moves the card; the rest just redraws.
+        let serial = |s: &SystemState| s.auth.as_ref().map(|r| r.serial);
+        if serial(&before) != serial(&self.state.system) {
+            cmds.extend(self.auth_changed(now));
+        }
         if before.tray != self.state.system.tray {
             cmds.extend(self.tray_changed(now));
         }

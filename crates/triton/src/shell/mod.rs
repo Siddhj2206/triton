@@ -33,7 +33,7 @@ use crate::notifications::card::NotifyMsg;
 use crate::notifications::toasts;
 use crate::osd;
 use crate::panel::{
-    self, PanelKind, clipboard::ClipMsg, launcher::LauncherMsg, power::PowerMsg,
+    self, PanelKind, auth::AuthMsg, clipboard::ClipMsg, launcher::LauncherMsg, power::PowerMsg,
     quick_settings::QsMessage, tray::TrayMsg, wallpapers::WallpaperMsg,
 };
 use crate::screenshot::{self as shot, ShotMsg};
@@ -74,6 +74,8 @@ pub enum ShellMessage {
     TrayClicked,
     /// The stop button of the screen sharing chip.
     StopSharing,
+    /// Interaction with the password prompt.
+    Auth(AuthMsg),
     /// Interaction with the screenshot card.
     Screenshot(ShotMsg),
     /// Click outside the open panel, or `Esc`.
@@ -458,6 +460,7 @@ impl ShellApp for TritonShell {
             ShellMessage::Tray(msg) => self.update_tray(msg, now),
             ShellMessage::Wallpapers(msg) => self.update_wallpapers(msg, now),
             ShellMessage::Screenshot(msg) => self.update_screenshot(msg, now),
+            ShellMessage::Auth(msg) => self.update_auth(msg, now),
             ShellMessage::StopSharing => {
                 let mut sessions: Vec<u64> = self
                     .state

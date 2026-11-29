@@ -5,6 +5,7 @@
 //! panel provides its card, its key handling and its messages; placement,
 //! motion and lifetime live here.
 
+pub mod auth;
 pub mod clipboard;
 pub mod launcher;
 pub mod media;
@@ -52,10 +53,12 @@ pub enum PanelKind {
     Tray,
     /// The wallpaper picker.
     Wallpapers,
+    /// A password prompt from polkit.
+    Auth,
 }
 
 impl PanelKind {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::QuickSettings,
         Self::Launcher,
         Self::PowerMenu,
@@ -64,6 +67,7 @@ impl PanelKind {
         Self::Clipboard,
         Self::Tray,
         Self::Wallpapers,
+        Self::Auth,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -76,6 +80,7 @@ impl PanelKind {
             Self::Clipboard => "clipboard",
             Self::Tray => "tray",
             Self::Wallpapers => "wallpapers",
+            Self::Auth => "auth",
         }
     }
 
@@ -89,6 +94,7 @@ impl PanelKind {
             Self::Clipboard => "triton-clipboard",
             Self::Tray => "triton-tray",
             Self::Wallpapers => "triton-wallpapers",
+            Self::Auth => "triton-auth",
         }
     }
 
@@ -98,7 +104,7 @@ impl PanelKind {
             Self::QuickSettings | Self::Notifications | Self::Media | Self::Tray => Material::Glass,
             Self::Launcher | Self::Clipboard => Material::Thick,
             // Full screen: no corners or shadow; they ask for their own blur.
-            Self::PowerMenu | Self::Wallpapers => Material::Solid,
+            Self::PowerMenu | Self::Wallpapers | Self::Auth => Material::Solid,
         }
     }
 
@@ -119,6 +125,7 @@ pub enum PanelView {
     Clipboard(clipboard::State),
     Tray(tray::State),
     Wallpapers(wallpapers::State),
+    Auth(auth::State),
 }
 
 /// The open (or leaving) panel and the output it is bound to.
@@ -170,6 +177,7 @@ impl PanelView {
             PanelKind::Clipboard => Self::Clipboard(clipboard::State::default()),
             PanelKind::Tray => Self::Tray(tray::State::default()),
             PanelKind::Wallpapers => Self::Wallpapers(wallpapers::State::default()),
+            PanelKind::Auth => Self::Auth(auth::State::default()),
         }
     }
 }
@@ -198,6 +206,7 @@ impl Panel {
             PanelView::Clipboard(_) => PanelKind::Clipboard,
             PanelView::Tray(_) => PanelKind::Tray,
             PanelView::Wallpapers(_) => PanelKind::Wallpapers,
+            PanelView::Auth(_) => PanelKind::Auth,
         }
     }
 
@@ -213,6 +222,7 @@ impl Panel {
             PanelView::QuickSettings(_) => vec![Effect::Service(Command::Refresh)],
             PanelView::Launcher(_) => vec![Effect::Focus(launcher::search_key())],
             PanelView::Clipboard(_) => vec![Effect::Focus(clipboard::search_key())],
+            PanelView::Auth(_) => vec![Effect::Focus(auth::field_key())],
             PanelView::PowerMenu(_)
             | PanelView::Notifications(_)
             | PanelView::Media
@@ -232,6 +242,7 @@ impl Panel {
             PanelView::PowerMenu(view) => view.stop(),
             PanelView::Tray(view) => view.leave(),
             PanelView::Wallpapers(view) => view.leave(),
+            PanelView::Auth(view) => view.leave(),
         }
     }
 }
@@ -302,6 +313,7 @@ pub(crate) fn view(
         PanelView::Clipboard(view) => clipboard::card(view, state, ctx),
         PanelView::Tray(view) => tray::card(view, state, ctx),
         PanelView::Wallpapers(view) => wallpapers::card(view, state, ctx),
+        PanelView::Auth(view) => auth::card(view, state, ctx),
     };
     frame(panel, card, state, ctx)
 }

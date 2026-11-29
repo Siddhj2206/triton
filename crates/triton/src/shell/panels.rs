@@ -9,6 +9,7 @@ use triton_services::{Command, SessionAction};
 use super::events::redraw;
 use super::{SurfaceId, TritonShell};
 use crate::ipc::PanelCommand;
+use crate::panel::auth::AuthMsg;
 use crate::panel::clipboard::ClipMsg;
 use crate::panel::launcher::LauncherMsg;
 use crate::panel::power::{Greeting, PowerMsg};
@@ -85,6 +86,10 @@ impl TritonShell {
         let Some(output) = self.resolve_output(output) else {
             return Vec::new();
         };
+        // There is no prompt without something asking.
+        if kind == PanelKind::Auth && self.state.system.auth.is_none() {
+            return Vec::new();
+        }
         let mut cmds = Vec::new();
         match self.state.panel.as_mut() {
             Some(panel) if panel.kind() == kind && panel.output == output => {
@@ -107,6 +112,9 @@ impl TritonShell {
             {
                 view.greeting = greeting;
             }
+        }
+        if let Some(PanelView::Auth(view)) = self.state.panel.as_mut().map(|p| &mut p.view) {
+            view.serial = self.state.system.auth.as_ref().map(|r| r.serial);
         }
         let effects = self
             .state
@@ -309,6 +317,46 @@ impl TritonShell {
         let mut cmds = self.run_effects(effects, now);
         cmds.push(AppCommand::RedrawAll);
         cmds
+    }
+
+    pub(super) fn update_auth(&mut self, msg: AuthMsg, now: Instant) -> Commands {
+        let effects = match self.state.panel.as_mut().filter(|p| p.is_open()) {
+            Some(Panel {
+                view: PanelView::Auth(view),
+                ..
+            }) => view.update(msg, self.state.system.auth.as_ref()),
+            _ => Vec::new(),
+        };
+        let mut cmds = self.run_effects(effects, now);
+        cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+
+    /// Put the password prompt up, keep it, or take it down.
+    pub(super) fn auth_changed(&mut self, now: Instant) -> Commands {
+        let serial = self.state.system.auth.as_ref().map(|r| r.serial);
+        let showing = match self.state.panel.as_mut().filter(|p| p.is_open()) {
+            Some(Panel {
+                view: PanelView::Auth(view),
+                ..
+            }) => Some(view),
+            _ => None,
+        };
+        match (showing, serial) {
+            (Some(view), None) => {
+                // Over already: closing must not refuse it.
+                view.serial = None;
+                self.close_panel(now)
+            }
+            // The next one in line takes the same card.
+            (Some(view), Some(serial)) if view.serial != Some(serial) => {
+                *view = crate::panel::auth::State::default();
+                view.serial = Some(serial);
+                Vec::new()
+            }
+            (None, Some(_)) => self.open_panel(PanelKind::Auth, None, now),
+            _ => Vec::new(),
+        }
     }
 
     pub(super) fn update_launcher(&mut self, msg: LauncherMsg, now: Instant) -> Commands {

@@ -47,6 +47,7 @@ pub use niri_ipc::{NiriAction, NiriIpc, NiriIpcError};
 pub use notifications::card::NotifyMsg;
 pub use notifications::{Inbox, TOAST_TIMEOUT, VISIBLE_TOASTS};
 pub use osd::{OsdPayload, TIMER_OSD_HIDE, TIMER_OSD_REAP};
+pub use panel::auth::AuthMsg;
 pub use panel::clipboard::{ClipFilter, ClipMsg};
 pub use panel::launcher::{LauncherMsg, Scope};
 pub use panel::power::{COUNTDOWN as POWER_COUNTDOWN, Greeting, PowerMsg};
