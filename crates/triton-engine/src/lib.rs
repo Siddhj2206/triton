@@ -35,6 +35,7 @@ pub mod style;
 pub mod text;
 pub mod timer;
 pub mod ui;
+pub mod vector;
 
 pub use anim::{Animatable, Animator, Direction, Keyframes, Presence, Repeat, Transition};
 pub use damage::{DamageRect, DamageTracker};
@@ -54,6 +55,9 @@ pub use timer::TimerScheduler;
 pub use triton_design::motion::{Easing, Motion, Spring};
 pub use ui::{
     BlurRect, BuiltFrame, Element, InputEvent, InteractionState, Key, LayoutTree, NodeFlags,
-    NodeInfo, NodeKey, NodeKind, ScrollbarStyle, TextAlign, box_, col, icon, image, polyline, row,
-    text,
+    NodeInfo, NodeKey, NodeKind, PathContent, ScrollbarStyle, TextAlign, box_, col, icon, image,
+    path, polyline, row, text,
+};
+pub use vector::{
+    ColorStop, FillRule, Gradient, GradientShape, LineCap, LineJoin, Paint, Path, Stroke,
 };

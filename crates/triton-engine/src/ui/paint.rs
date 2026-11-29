@@ -8,15 +8,17 @@ use super::frame::compute_scrollbar_geometry;
 use super::layout::TextMeasureContext;
 use super::{
     BLUR_OPACITY_THRESHOLD, BlurRect, BuiltFrame, Element, ElementContent, HitEntry,
-    InteractionState, NodeFlags, NodeInfo, NodeKey, NodeKind, TextAlign,
+    InteractionState, NodeFlags, NodeInfo, NodeKey, NodeKind, PathContent, TextAlign,
 };
 use crate::gpu::{
-    DrawList, EdgeFade, IMAGE_CLIP_ROUNDED, IMAGE_CLIP_WAVE, ImageInstance, KIND_CAPSULE,
-    KIND_FILL, KIND_SHADOW, KIND_TOP_HIGHLIGHT, KIND_WAVE, QuadInstance, ScissorRect,
+    DrawList, EdgeFade, GlyphInstance, IMAGE_CLIP_ROUNDED, IMAGE_CLIP_WAVE, ImageInstance,
+    KIND_CAPSULE, KIND_FILL, KIND_SHADOW, KIND_TOP_HIGHLIGHT, KIND_WAVE, MASK_GRADIENT_LINEAR,
+    MASK_SOLID, QuadInstance, ScissorRect,
 };
 use crate::image::{ImageFit, ImageStore, compute_contain_dst, compute_uv_rect};
 use crate::style::{DropShadow, Edges, Rect, Rgba, SubtreeTransform};
-use crate::text::TextEngine;
+use crate::text::{MAX_PATH_MASK, TextEngine};
+use crate::vector::{FillRule, LineCap, LineJoin, Paint, Path, Stroke};
 
 /// Frame-invariant state threaded through the paint walk.
 pub(super) struct PaintCtx<'a> {
@@ -95,7 +97,15 @@ pub(super) fn paint_node<M>(
         return;
     }
 
+    // `placed` is the element's unrotated frame on screen; own primitives are
+    // emitted there and then spun about its center. `screen_rect` is the
+    // axis-aligned bounds used for clipping, culling and regions.
+    let placed = tf.place(local_rect);
     let screen_rect = tf.map_rect(local_rect);
+    let pivot = (
+        (placed.x + placed.w * 0.5) * scale,
+        (placed.y + placed.h * 0.5) * scale,
+    );
     let scissor = clip_rect.map(|c| rect_to_scissor(c, scale));
     let eff_scale = scale * tf.scale;
 
@@ -137,14 +147,15 @@ pub(super) fn paint_node<M>(
 
         // Map an FBO-local rect back into real screen (logical surface) coords:
         // shift from FBO space into layout space, then apply the outer tf.
-        let to_screen = |r: Rect| {
-            tf.map_rect(Rect::new(
+        let to_layout = |r: Rect| {
+            Rect::new(
                 local_rect.x - local_pad.left + r.x,
                 local_rect.y - local_pad.top + r.y,
                 r.w,
                 r.h,
-            ))
+            )
         };
+        let to_screen = |r: Rect| tf.map_rect(to_layout(r));
         if tf.opacity >= BLUR_OPACITY_THRESHOLD {
             for br in &local_frame.blur_rects {
                 let mapped = to_screen(br.rect);
@@ -170,7 +181,10 @@ pub(super) fn paint_node<M>(
             }
         }
         for mut hit in local_frame.hits {
-            hit.rect = to_screen(hit.rect);
+            // Inner hits are unrotated in FBO space; re-place them through the
+            // outer transform and carry its rotation for exact hit tests.
+            hit.rect = tf.place(to_layout(hit.rect));
+            hit.rotation += tf.rotate;
             hit.clip = match hit.clip {
                 Some(inner) => Some(match clip_rect {
                     Some(outer) => to_screen(inner).intersect(outer),
@@ -192,6 +206,7 @@ pub(super) fn paint_node<M>(
                 None => clip_rect,
             };
             node.opacity = (node.opacity * tf.opacity).clamp(0.0, 1.0);
+            node.rotation += tf.rotate;
             frame.nodes.push(node);
         }
 
@@ -200,12 +215,13 @@ pub(super) fn paint_node<M>(
         // so tf.scale == 1.0 maps texels 1:1 even at fractional display scales.
         let snapped_lw = fbo_w as f32 / scale;
         let snapped_lh = fbo_h as f32 / scale;
-        let dst_r = tf.map_rect(Rect::new(
+        let dst_r = tf.place(Rect::new(
             local_rect.x - local_pad.left,
             local_rect.y - local_pad.top,
             snapped_lw,
             snapped_lh,
         ));
+        let mark = draw_list.mark();
         draw_list.push_cached_layer(
             layer_key.0,
             fbo_w,
@@ -222,6 +238,13 @@ pub(super) fn paint_node<M>(
             edge_fade,
             layer_draw_list,
         );
+        if tf.is_rotated() {
+            let (lcx, lcy) = tf.map_point(
+                local_rect.x - local_pad.left + snapped_lw * 0.5,
+                local_rect.y - local_pad.top + snapped_lh * 0.5,
+            );
+            draw_list.rotate_since(mark, lcx * scale, lcy * scale, tf.rotate);
+        }
         return;
     }
 
@@ -229,13 +252,14 @@ pub(super) fn paint_node<M>(
     //    For translucent fills (Glass/Thick/alpha < 0.99), request an interior
     //    caster cutout so the dark shadow never bleeds through and muddies the glass.
     let in_viewport = clip_rect.is_none_or(|c| !screen_rect.intersect(c).is_empty());
+    let own_mark = draw_list.mark();
     if let Some(sh) = elem.visual.shadow {
         let pad = sh.blur * 2.0;
-        let sx = screen_rect.x + sh.offset_x * tf.scale - sh.spread * tf.scale - pad * tf.scale;
-        let sy = screen_rect.y + sh.offset_y * tf.scale - sh.spread * tf.scale - pad * tf.scale;
-        let sw = screen_rect.w + (sh.spread + pad) * 2.0 * tf.scale;
-        let sh_h = screen_rect.h + (sh.spread + pad) * 2.0 * tf.scale;
-        let shadow_rect = Rect::new(sx, sy, sw, sh_h);
+        let sx = placed.x + sh.offset_x * tf.scale - sh.spread * tf.scale - pad * tf.scale;
+        let sy = placed.y + sh.offset_y * tf.scale - sh.spread * tf.scale - pad * tf.scale;
+        let sw = placed.w + (sh.spread + pad) * 2.0 * tf.scale;
+        let sh_h = placed.h + (sh.spread + pad) * 2.0 * tf.scale;
+        let shadow_rect = crate::style::rotated_bounds(Rect::new(sx, sy, sw, sh_h), tf.rotate);
         if clip_rect.is_none_or(|c| !shadow_rect.intersect(c).is_empty()) {
             let radii = elem
                 .visual
@@ -262,6 +286,7 @@ pub(super) fn paint_node<M>(
                         sh.blur * eff_scale,
                         tf.opacity,
                     ],
+                    xf: [0.0; 4],
                 },
             );
         }
@@ -284,13 +309,28 @@ pub(super) fn paint_node<M>(
     // or under it. An explicit `fill` still paints a shape quad behind the
     // image (e.g. a `Contain` letterbox backdrop).
     let is_image = matches!(elem.content, ElementContent::Image { .. });
+    let solid_override = (pressed && elem.visual.press_fill.is_some())
+        || (hovered && elem.visual.hover_fill.is_some());
+    let gradient = elem
+        .visual
+        .fill_gradient
+        .as_ref()
+        .filter(|_| !solid_override);
     let has_shape = fill.is_some()
+        || gradient.is_some()
         || elem.visual.top_highlight.is_some()
         || (!is_image && (elem.visual.border_width > 0.0 || elem.wave.is_some()));
 
     let clamped_radii = elem.visual.radii.clamped(local_rect.w, local_rect.h);
-    if has_shape && in_viewport && screen_rect.w > 0.0 && screen_rect.h > 0.0 {
-        let fill_arr = fill.unwrap_or(Rgba::TRANSPARENT).to_array();
+    if has_shape && in_viewport && placed.w > 0.0 && placed.h > 0.0 {
+        let (fill_arr, grad_xf) = match gradient {
+            Some(g) => {
+                let (geom, kind) = g.geometry(placed.w * scale, placed.h * scale);
+                let row = pc.text.gradient_ramp(g);
+                (geom, [0.0, row + 1.0, kind, 0.0])
+            }
+            None => (fill.unwrap_or(Rgba::TRANSPARENT).to_array(), [0.0; 4]),
+        };
         let quad_border_w = if is_image {
             0.0
         } else {
@@ -329,15 +369,16 @@ pub(super) fn paint_node<M>(
             edge_fade,
             QuadInstance {
                 dst: [
-                    screen_rect.x * scale,
-                    screen_rect.y * scale,
-                    screen_rect.w * scale,
-                    screen_rect.h * scale,
+                    placed.x * scale,
+                    placed.y * scale,
+                    placed.w * scale,
+                    placed.h * scale,
                 ],
                 radii,
                 fill: fill_arr,
                 border: border_arr,
                 misc: [kind, elem.visual.smoothing, border_w, tf.opacity],
+                xf: grad_xf,
             },
         );
     }
@@ -406,8 +447,8 @@ pub(super) fn paint_node<M>(
             content,
             font,
             max_w,
-            screen_rect.x + dx * tf.scale,
-            screen_rect.y + dy * tf.scale,
+            placed.x + dx * tf.scale,
+            placed.y + dy * tf.scale,
             eff_scale,
             *color,
             tf.opacity,
@@ -419,15 +460,13 @@ pub(super) fn paint_node<M>(
     // 4. Image content (textured quad batch, z-ordered with quads/glyphs)
     if in_viewport
         && let ElementContent::Image { id, style } = &elem.content
-        && !screen_rect.is_empty()
+        && !placed.is_empty()
     {
         let (src_w, src_h) = pc
             .images
             .dimensions(*id)
-            .map_or((screen_rect.w, screen_rect.h), |(w, h)| {
-                (w as f32, h as f32)
-            });
-        let full_rect = [screen_rect.x, screen_rect.y, screen_rect.w, screen_rect.h];
+            .map_or((placed.w, placed.h), |(w, h)| (w as f32, h as f32));
+        let full_rect = [placed.x, placed.y, placed.w, placed.h];
         let (dst_rect, uv0) = match style.fit {
             ImageFit::Contain => (
                 compute_contain_dst(src_w, src_h, full_rect),
@@ -435,7 +474,7 @@ pub(super) fn paint_node<M>(
             ),
             ImageFit::Cover | ImageFit::Fill => (
                 full_rect,
-                compute_uv_rect(src_w, src_h, screen_rect.w, screen_rect.h, style.fit),
+                compute_uv_rect(src_w, src_h, placed.w, placed.h, style.fit),
             ),
         };
         // Independent Cover/Contain/Fill UVs for the crossfade target so two
@@ -444,7 +483,7 @@ pub(super) fn paint_node<M>(
             pc.images
                 .dimensions(to_id)
                 .map_or([0.0, 0.0, 1.0, 1.0], |(w, h)| {
-                    compute_uv_rect(w as f32, h as f32, screen_rect.w, screen_rect.h, style.fit)
+                    compute_uv_rect(w as f32, h as f32, placed.w, placed.h, style.fit)
                 })
         });
         let (clip_mode, radii) = if let Some((phase, amp)) = elem.wave {
@@ -488,6 +527,7 @@ pub(super) fn paint_node<M>(
                     style.desaturate.clamp(0.0, 1.0),
                     0.0,
                 ],
+                xf: [0.0; 4],
             },
         );
     }
@@ -507,8 +547,8 @@ pub(super) fn paint_node<M>(
         let pad = radius + 2.0;
         let to_buf = |pt: Point| -> (f32, f32) {
             (
-                (screen_rect.x + pt.x * tf.scale) * scale,
-                (screen_rect.y + pt.y * tf.scale) * scale,
+                (placed.x + pt.x * tf.scale) * scale,
+                (placed.y + pt.y * tf.scale) * scale,
             )
         };
         let emit_capsule = |draw_list: &mut DrawList, p0: (f32, f32), p1: (f32, f32)| {
@@ -530,6 +570,7 @@ pub(super) fn paint_node<M>(
                     fill: color.to_array(),
                     border: [0.0; 4],
                     misc: [KIND_CAPSULE, 0.0, radius, tf.opacity],
+                    xf: [0.0; 4],
                 },
             );
         };
@@ -543,10 +584,23 @@ pub(super) fn paint_node<M>(
         }
     }
 
+    // 4c. Vector path content (cached coverage masks, GPU-colored).
+    if in_viewport && let ElementContent::Path(content) = &elem.content {
+        paint_path(
+            pc,
+            content,
+            local_rect,
+            placed,
+            tf,
+            (scissor, edge_fade),
+            draw_list,
+        );
+    }
+
     // 5. Optional text caret (rendered inside this node's clip)
     if let Some((cx_off, ch, ccol)) = elem.visual.caret {
-        let caret_x = screen_rect.x + cx_off * tf.scale;
-        let caret_y = screen_rect.y + (screen_rect.h - ch * tf.scale) * 0.5;
+        let caret_x = placed.x + cx_off * tf.scale;
+        let caret_y = placed.y + (placed.h - ch * tf.scale) * 0.5;
         draw_list.push_quad_faded(
             scissor,
             edge_fade,
@@ -561,8 +615,12 @@ pub(super) fn paint_node<M>(
                 fill: ccol.to_array(),
                 border: [0.0; 4],
                 misc: [KIND_FILL, 0.0, 0.0, tf.opacity],
+                xf: [0.0; 4],
             },
         );
+    }
+    if tf.is_rotated() {
+        draw_list.rotate_since(own_mark, pivot.0, pivot.1, tf.rotate);
     }
 
     // 6. Scroll, clipping, and edge-fade setup for children
@@ -642,11 +700,13 @@ pub(super) fn paint_node<M>(
             ElementContent::Text { text: content, .. } => NodeKind::Text(content.clone()),
             ElementContent::Image { .. } => NodeKind::Image,
             ElementContent::Polyline { .. } => NodeKind::Polyline,
+            ElementContent::Path(_) => NodeKind::Path,
         };
         frame.nodes.push(NodeInfo {
             key: elem.key,
             path: pc.key_path.clone(),
             rect: screen_rect,
+            rotation: tf.rotate,
             clip: clip_rect,
             kind: node_kind,
             opacity: tf.opacity,
@@ -674,7 +734,8 @@ pub(super) fn paint_node<M>(
     {
         frame.hits.push(HitEntry {
             key: elem.key,
-            rect: screen_rect,
+            rect: placed,
+            rotation: tf.rotate,
             clip: clip_rect,
             scrollable: elem.scrollable,
             scrollbar: elem.scrollbar,
@@ -728,10 +789,11 @@ pub(super) fn paint_node<M>(
         let (track_h, thumb_h, max_scroll) =
             compute_scrollbar_geometry(local_rect.h, content_height, sb);
         let progress = (scroll_y / max_scroll).clamp(0.0, 1.0);
-        let thumb_y = screen_rect.y + (sb.track_inset + progress * (track_h - thumb_h)) * tf.scale;
+        let thumb_y = placed.y + (sb.track_inset + progress * (track_h - thumb_h)) * tf.scale;
         let thumb_w = sb.width;
-        let thumb_x = screen_rect.x + screen_rect.w - (thumb_w + sb.margin) * tf.scale;
+        let thumb_x = placed.x + placed.w - (thumb_w + sb.margin) * tf.scale;
         let scroll_scissor = child_clip.map(|c| rect_to_scissor(c, scale));
+        let mark = draw_list.mark();
         draw_list.push_quad_faded(
             scroll_scissor,
             edge_fade,
@@ -746,9 +808,223 @@ pub(super) fn paint_node<M>(
                 fill: sb.color.to_array(),
                 border: [0.0; 4],
                 misc: [KIND_FILL, 0.0, 0.0, tf.opacity],
+                xf: [0.0; 4],
             },
         );
+        if tf.is_rotated() {
+            draw_list.rotate_since(mark, pivot.0, pivot.1, tf.rotate);
+        }
     }
+}
+
+/// Mask style of one path pass.
+#[derive(Clone, Copy)]
+enum MaskStyle<'a> {
+    Fill(FillRule),
+    Stroke(&'a Stroke),
+}
+
+/// Emit the fill and stroke of a path element as cached coverage masks.
+fn paint_path(
+    pc: &mut PaintCtx<'_>,
+    content: &PathContent,
+    local_rect: Rect,
+    placed: Rect,
+    tf: SubtreeTransform,
+    regions: (Option<ScissorRect>, Option<EdgeFade>),
+    draw_list: &mut DrawList,
+) {
+    let scale = pc.scale;
+    let (k, off_x, off_y) = match content.view_box {
+        Some((vw, vh)) if vw > 0.0 && vh > 0.0 => {
+            let k = (local_rect.w / vw).min(local_rect.h / vh);
+            (
+                k,
+                (local_rect.w - vw * k) * 0.5,
+                (local_rect.h - vh * k) * 0.5,
+            )
+        }
+        _ => (1.0, 0.0, 0.0),
+    };
+    let units_to_px = scale * tf.scale * k;
+    if units_to_px <= 1e-4 || content.trim.1 <= content.trim.0 {
+        return;
+    }
+    let origin = (
+        (placed.x + off_x * tf.scale) * scale,
+        (placed.y + off_y * tf.scale) * scale,
+    );
+    let box_px = [
+        placed.x * scale,
+        placed.y * scale,
+        placed.w * scale,
+        placed.h * scale,
+    ];
+    let job = PathJob {
+        path: &content.path,
+        trim: content.trim,
+        origin,
+        units_to_px,
+        box_px,
+        opacity: tf.opacity,
+        regions,
+    };
+    if let Some(fill) = &content.fill {
+        emit_path_mask(
+            pc,
+            &job,
+            MaskStyle::Fill(content.fill_rule),
+            fill,
+            draw_list,
+        );
+    }
+    if let Some((stroke, paint)) = &content.stroke
+        && stroke.width > 0.0
+    {
+        emit_path_mask(pc, &job, MaskStyle::Stroke(stroke), paint, draw_list);
+    }
+}
+
+struct PathJob<'a> {
+    path: &'a Path,
+    trim: (f32, f32),
+    /// Buffer-px position of path-space `(0, 0)`.
+    origin: (f32, f32),
+    units_to_px: f32,
+    box_px: [f32; 4],
+    opacity: f32,
+    regions: (Option<ScissorRect>, Option<EdgeFade>),
+}
+
+#[allow(clippy::many_single_char_names, clippy::too_many_lines)]
+fn emit_path_mask(
+    pc: &mut PaintCtx<'_>,
+    job: &PathJob<'_>,
+    style: MaskStyle<'_>,
+    paint: &Paint,
+    draw_list: &mut DrawList,
+) {
+    use std::hash::Hasher;
+
+    // Quantize scale (1/64) and subpixel phase (1/4 px) so animated moves
+    // and springs reuse cached masks instead of re-rasterizing every frame.
+    let s = (job.units_to_px * 64.0).round() / 64.0;
+    let (bx, by) = (job.origin.0.floor(), job.origin.1.floor());
+    let mut sub = (
+        ((job.origin.0 - bx) * 4.0).round() / 4.0,
+        ((job.origin.1 - by) * 4.0).round() / 4.0,
+    );
+    // Masks beyond the atlas limit rasterize smaller and stretch.
+    let b = job.path.bounds();
+    let stroke_pad = match style {
+        MaskStyle::Stroke(st) => st.width * st.miter_limit.max(1.0),
+        MaskStyle::Fill(_) => 0.0,
+    };
+    let est = (b.w.max(b.h) + stroke_pad + 2.0) * s;
+    let limit = (MAX_PATH_MASK - 4) as f32;
+    let d = if est > limit { limit / est } else { 1.0 };
+    if d < 1.0 {
+        sub = (0.0, 0.0);
+    }
+    let rs = s * d;
+
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    job.path.hash_into(&mut h);
+    h.write_u32(job.trim.0.to_bits());
+    h.write_u32(job.trim.1.to_bits());
+    match style {
+        MaskStyle::Fill(rule) => {
+            h.write_u8(0);
+            h.write_u8(rule as u8);
+        }
+        MaskStyle::Stroke(st) => {
+            h.write_u8(1);
+            st.hash_into(&mut h);
+        }
+    }
+    h.write_u32(rs.to_bits());
+    h.write_u32(sub.0.to_bits());
+    h.write_u32(sub.1.to_bits());
+    let key = h.finish();
+
+    let Some(slot) = pc.text.path_mask(key, || {
+        let trimmed;
+        let geometry = if job.trim.0 > 0.0 || job.trim.1 < 1.0 {
+            trimmed = job.path.trim(job.trim.0, job.trim.1);
+            &trimmed
+        } else {
+            job.path
+        };
+        if geometry.is_empty() {
+            return None;
+        }
+        let mut cmds = Vec::new();
+        geometry.emit(&mut cmds);
+        let mut mask = zeno::Mask::new(&cmds[..]);
+        mask.transform(Some(zeno::Transform::scale(rs, rs)))
+            .offset([sub.0, sub.1]);
+        match style {
+            MaskStyle::Fill(rule) => {
+                mask.style(match rule {
+                    FillRule::NonZero => zeno::Fill::NonZero,
+                    FillRule::EvenOdd => zeno::Fill::EvenOdd,
+                });
+            }
+            MaskStyle::Stroke(st) => {
+                let mut zs = zeno::Stroke::new(st.width);
+                zs.cap(match st.cap {
+                    LineCap::Butt => zeno::Cap::Butt,
+                    LineCap::Round => zeno::Cap::Round,
+                    LineCap::Square => zeno::Cap::Square,
+                })
+                .join(match st.join {
+                    LineJoin::Miter => zeno::Join::Miter,
+                    LineJoin::Round => zeno::Join::Round,
+                    LineJoin::Bevel => zeno::Join::Bevel,
+                })
+                .miter_limit(st.miter_limit);
+                if !st.dash.is_empty() && st.dash.iter().any(|&v| v > 0.0) {
+                    zs.dash(&st.dash, st.dash_offset);
+                }
+                mask.style(zs);
+            }
+        }
+        let (data, pl) = mask.render();
+        Some((data, pl.width, pl.height, pl.left, pl.top))
+    }) else {
+        return;
+    };
+
+    let dst = [
+        bx + slot.left as f32 / d,
+        by + slot.top as f32 / d,
+        slot.width as f32 / d,
+        slot.height as f32 / d,
+    ];
+    let (color, kind, row) = match paint {
+        Paint::Solid(c) => (c.to_array(), MASK_SOLID, 0.0),
+        Paint::Gradient(g) => {
+            let (mut geom, gkind) = g.geometry(job.box_px[2], job.box_px[3]);
+            let (dx, dy) = (job.box_px[0] - dst[0], job.box_px[1] - dst[1]);
+            geom[0] += dx;
+            geom[1] += dy;
+            if gkind == crate::gpu::GRADIENT_LINEAR {
+                geom[2] += dx;
+                geom[3] += dy;
+            }
+            (geom, MASK_GRADIENT_LINEAR + gkind, pc.text.gradient_ramp(g))
+        }
+    };
+    draw_list.push_glyphs_faded(
+        job.regions.0,
+        job.regions.1,
+        &[GlyphInstance {
+            dst,
+            uv: slot.uv,
+            color,
+            misc: [kind, job.opacity, 0.0, row],
+        }],
+    );
 }
 
 fn rect_contains(outer: Rect, inner: Rect) -> bool {

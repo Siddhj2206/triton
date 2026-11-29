@@ -14,7 +14,10 @@ use super::{
 )]
 pub struct HitEntry<M> {
     pub key: Option<NodeKey>,
+    /// Unrotated placed rectangle (logical surface px); see [`Self::rotation`].
     pub rect: Rect,
+    /// Clockwise rotation (radians) of `rect` about its center.
+    pub rotation: f32,
     pub clip: Option<Rect>,
     pub scrollable: bool,
     pub scrollbar: ScrollbarStyle,
@@ -31,6 +34,27 @@ pub struct HitEntry<M> {
     pub on_click: Option<ClickHandler<M>>,
     pub on_drag: Option<DragHandler<M>>,
     pub on_key: Option<KeyHandler<M>>,
+}
+
+impl<M> HitEntry<M> {
+    /// Whether `(x, y)` lies inside this entry's (possibly rotated) rect and
+    /// its clip.
+    pub fn contains(&self, x: f32, y: f32) -> bool {
+        if self.clip.is_some_and(|c| !c.contains(x, y)) {
+            return false;
+        }
+        if self.rotation.abs() <= 1e-6 {
+            return self.rect.contains(x, y);
+        }
+        let (cx, cy) = (
+            self.rect.x + self.rect.w * 0.5,
+            self.rect.y + self.rect.h * 0.5,
+        );
+        let (s, c) = (-self.rotation).sin_cos();
+        let (dx, dy) = (x - cx, y - cy);
+        self.rect
+            .contains(cx + c * dx - s * dy, cy + s * dx + c * dy)
+    }
 }
 
 impl<M> std::fmt::Debug for HitEntry<M> {
@@ -50,6 +74,8 @@ pub enum NodeKind {
     Container,
     Text(String),
     Image,
+    /// Vector [`crate::Path`] leaf.
+    Path,
     Polyline,
 }
 
@@ -75,8 +101,10 @@ pub struct NodeInfo {
     pub key: Option<NodeKey>,
     /// Key path from the outermost keyed ancestor down to this node (inclusive if keyed).
     pub path: Vec<NodeKey>,
-    /// Post-transform rectangle in logical surface coordinates.
+    /// Post-transform axis-aligned bounds in logical surface coordinates.
     pub rect: Rect,
+    /// Compounded clockwise rotation (radians) of the node.
+    pub rotation: f32,
     /// Active clip rectangle in logical surface coordinates, if clipped by an ancestor.
     pub clip: Option<Rect>,
     pub kind: NodeKind,
@@ -164,6 +192,7 @@ impl<M> BuiltFrame<M> {
                     NodeKind::Text(s) => serde_json::json!({ "text": s }),
                     NodeKind::Image => serde_json::json!("image"),
                     NodeKind::Polyline => serde_json::json!("polyline"),
+                    NodeKind::Path => serde_json::json!("path"),
                 };
                 serde_json::json!({
                     "key": n.key.map(fmt_key),
@@ -172,6 +201,7 @@ impl<M> BuiltFrame<M> {
                     "clip": n.clip.map(rect_val),
                     "kind": kind,
                     "opacity": n.opacity,
+                    "rotation": n.rotation,
                     "flags": {
                         "scrollable": n.flags.scrollable,
                         "focusable": n.flags.focusable,
@@ -370,8 +400,7 @@ impl<M> BuiltFrame<M> {
     fn top_interactive_at(&self, x: f32, y: f32) -> Option<&HitEntry<M>> {
         self.hits.iter().rev().find(|e| {
             (e.on_click.is_some() || e.on_drag.is_some() || e.focusable || e.input_opaque)
-                && e.rect.contains(x, y)
-                && e.clip.is_none_or(|c| c.contains(x, y))
+                && e.contains(x, y)
         })
     }
 
@@ -381,7 +410,7 @@ impl<M> BuiltFrame<M> {
     /// still route to their enclosing scroller.
     fn top_scrollable_at(&self, x: f32, y: f32) -> Option<&HitEntry<M>> {
         for e in self.hits.iter().rev() {
-            if !e.rect.contains(x, y) || e.clip.is_some_and(|c| !c.contains(x, y)) {
+            if !e.contains(x, y) {
                 continue;
             }
             if e.scrollable {
@@ -389,12 +418,11 @@ impl<M> BuiltFrame<M> {
             }
             if e.input_opaque {
                 let anc = e.scroll_ancestor?;
-                return self.hits.iter().rev().find(|h| {
-                    h.scrollable
-                        && h.key == Some(anc)
-                        && h.rect.contains(x, y)
-                        && h.clip.is_none_or(|c| c.contains(x, y))
-                });
+                return self
+                    .hits
+                    .iter()
+                    .rev()
+                    .find(|h| h.scrollable && h.key == Some(anc) && h.contains(x, y));
             }
         }
         None
@@ -405,7 +433,7 @@ impl<M> BuiltFrame<M> {
     fn hovered_keys_at(&self, x: f32, y: f32) -> Vec<NodeKey> {
         let mut keys = Vec::new();
         for e in self.hits.iter().rev() {
-            if !e.rect.contains(x, y) || e.clip.is_some_and(|c| !c.contains(x, y)) {
+            if !e.contains(x, y) {
                 continue;
             }
             if let Some(k) = e.key

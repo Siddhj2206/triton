@@ -1087,6 +1087,7 @@ dependencies = [
  "tracing-subscriber",
  "triton-design",
  "wayland-client",
+ "zeno",
 ]
 
 [[package]]
