@@ -651,9 +651,40 @@ impl ShowcaseApp {
 
     fn view_gallery_header(&self, ctx: &mut ViewContext<'_>) -> Element<Msg> {
         let t = &self.theme;
+        // The close button is concentric with the panel corner: the same gap
+        // above and beside it, whatever the height of the title block.
+        let pull = (PANEL_RADIUS - SIZE.control_m * 0.5) - PANEL_PAD;
+        let close = icon_button(
+            t,
+            ctx.interaction,
+            ctx.anim,
+            IconButton {
+                key: NodeKey::named("btn-close-gallery"),
+                icon: Icon::Close,
+                tone: ButtonTone::Veil,
+                on_click: Some(Box::new(|| Msg::CloseGallery)),
+                ..Default::default()
+            },
+        );
+        let theme_chip = chip(
+            t,
+            Chip {
+                key: NodeKey::named("theme-chip"),
+                label: match t.variant {
+                    Variant::Dark => "Dark".to_owned(),
+                    Variant::Light => "Light".to_owned(),
+                },
+                icon: Some(match t.variant {
+                    Variant::Dark => Icon::DarkMode,
+                    Variant::Light => Icon::LightMode,
+                }),
+                kind: ChipKind::StatusNeutral,
+                ..Default::default()
+            },
+        );
         row()
             .w_full()
-            .items_center()
+            .items_start()
             .gap(14.0)
             .child(
                 col()
@@ -666,34 +697,14 @@ impl ShowcaseApp {
                         onv(t),
                     )),
             )
-            .child(chip(
-                t,
-                Chip {
-                    key: NodeKey::named("theme-chip"),
-                    label: match t.variant {
-                        Variant::Dark => "Dark".to_owned(),
-                        Variant::Light => "Light".to_owned(),
-                    },
-                    icon: Some(match t.variant {
-                        Variant::Dark => Icon::DarkMode,
-                        Variant::Light => Icon::LightMode,
-                    }),
-                    kind: ChipKind::StatusNeutral,
-                    ..Default::default()
-                },
-            ))
-            .child(icon_button(
-                t,
-                ctx.interaction,
-                ctx.anim,
-                IconButton {
-                    key: NodeKey::named("btn-close-gallery"),
-                    icon: Icon::Close,
-                    tone: ButtonTone::Veil,
-                    on_click: Some(Box::new(|| Msg::CloseGallery)),
-                    ..Default::default()
-                },
-            ))
+            .child(
+                row()
+                    .m(Edges::new(pull, pull, 0.0, 0.0))
+                    .gap(8.0)
+                    .items_center()
+                    .child(theme_chip)
+                    .child(close),
+            )
     }
 
     fn view_gallery_footer(&self, ctx: &mut ViewContext<'_>) -> Element<Msg> {
@@ -1061,7 +1072,7 @@ impl ShowcaseApp {
         }
 
         vec![
-            sec_label("button · tones (press morphs to r12)", t),
+            sec_label("button · tones (press tightens the corners)", t),
             tone_row,
             sec_label("button · sizes + disabled", t),
             size_row,
@@ -1298,7 +1309,7 @@ impl ShowcaseApp {
             .child(ib_row)
             .child(sec_label("chip · filter + status + dismissible", t))
             .child(chip_row)
-            .child(sec_label("toggle_tile · r36 veil ↔ r20 primary", t))
+            .child(sec_label("toggle_tile · veil pill ↔ primary squircle", t))
             .child(tiles)
             .child(sec_label("segmented · Standard / Large / Veil", t))
             .child(segs)
@@ -1999,7 +2010,7 @@ impl ShowcaseApp {
             .flex_1()
             .gap(14.0)
             .child(sec_label("tooltip · glass", t))
-            .child(shadow_gutter(tooltip("Glass tooltip · r12 · 32px", t)))
+            .child(shadow_gutter(tooltip("Glass tooltip", t)))
             .child(text(
                 "menu: shortcuts, separators, a disabled row, and a nested \
                  submenu (click “Share…”)",
@@ -3035,13 +3046,24 @@ mod tests {
         app.section = 0;
         let (frame, mut interaction, _dl) = paint(&mut app, SurfaceId::Gallery, false);
         // Tab cells derive their keys from the group key via XOR salt — click
-        // each hit whose rect top matches the tab bar row.
+        // each hit in the tab bar row.
         let tab_hits: Vec<_> = frame
             .hits
             .iter()
-            .filter(|e| e.on_click.is_some() && e.rect.h > 40.0 && e.rect.h < 48.0)
+            .filter(|e| {
+                let tab = triton_design::metric::segmented::HEIGHT;
+                e.on_click.is_some() && (e.rect.h - tab).abs() < 0.5
+            })
             .map(|e| e.rect)
             .collect();
+        // Other controls share the height; the tab bar is the topmost full row.
+        let row = |y: f32| tab_hits.iter().filter(move |r| (r.y - y).abs() < 0.5);
+        let top = tab_hits
+            .iter()
+            .map(|r| r.y)
+            .filter(|&y| row(y).count() == SECTIONS.len())
+            .fold(f32::MAX, f32::min);
+        let tab_hits: Vec<_> = row(top).copied().collect();
         assert_eq!(
             tab_hits.len(),
             SECTIONS.len(),

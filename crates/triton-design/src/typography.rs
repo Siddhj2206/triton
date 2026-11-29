@@ -78,6 +78,10 @@ impl TypeStyle {
     pub const LABEL_L: TypeStyle = tokens::TYPE_LABEL_L;
     pub const LABEL_S: TypeStyle = tokens::TYPE_LABEL_S;
     pub const MONO: TypeStyle = tokens::TYPE_MONO;
+    /// Jost numerals: bar clock, workspace labels, OSD value.
+    pub const CLOCK: TypeStyle = tokens::TYPE_CLOCK;
+    pub const WORKSPACE: TypeStyle = tokens::TYPE_WORKSPACE;
+    pub const NUMERAL: TypeStyle = tokens::TYPE_NUMERAL;
 
     /// Line height as a multiple of the size.
     pub fn line_height_relative(self) -> f32 {

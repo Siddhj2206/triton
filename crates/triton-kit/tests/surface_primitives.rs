@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 use triton_design::color::STATE_LAYER;
 use triton_design::material::{Material, ShadowToken};
-use triton_design::shape::CORNER_SMOOTHING;
+use triton_design::metric;
+use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE};
 use triton_engine::anim::Animator;
 use triton_engine::gpu::{
     DrawBatch, DrawList, EdgeFade, KIND_FILL, KIND_SHADOW, KIND_TOP_HIGHLIGHT, QuadInstance,
@@ -26,6 +27,8 @@ use triton_kit::{
 };
 
 const EPS: f32 = 1e-3;
+const THUMB: f32 = metric::scrollbar::WIDTH;
+const THUMB_ACTIVE: f32 = metric::scrollbar::WIDTH_ACTIVE;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Msg {
@@ -226,7 +229,7 @@ fn island_is_glass_pill_with_floating_shadow_and_gutter() {
     );
     // gutter: FLOATING blur40 → pad 80; y offset 16 → top 64, bottom 96.
     let g = DropShadow::from(ShadowToken::FLOATING).gutter();
-    let h = 56.0 + g.top + g.bottom;
+    let h = SIZE.bar_height + g.top + g.bottom;
     assert!(
         (frame.content_size.1 - h).abs() < EPS,
         "island+gutter height"
@@ -237,8 +240,8 @@ fn island_is_glass_pill_with_floating_shadow_and_gutter() {
         .iter()
         .find(|q| q.2.misc[0] == KIND_TOP_HIGHLIGHT)
         .expect("island quad");
-    // Pill: radii clamp to h/2 = 28, smoothing 0.
-    assert!((island_fill.2.radii[0] - 28.0).abs() < EPS);
+    // Pill: radii clamp to h/2, smoothing 0.
+    assert!((island_fill.2.radii[0] - SIZE.bar_height * 0.5).abs() < EPS);
     assert!(
         (island_fill.2.misc[1] - 0.0).abs() < EPS,
         "pill smoothing 0"
@@ -248,12 +251,12 @@ fn island_is_glass_pill_with_floating_shadow_and_gutter() {
 // ── card ──────────────────────────────────────────────────────────────────────
 
 #[test]
-fn card_uses_container_low_r24_and_20x22_padding() {
+fn card_uses_container_low_radius_and_padding() {
     let mut text = TextEngine::new();
     let mut dl = DrawList::default();
     let theme = Theme::dark();
     paint::<Msg>(
-        card(&theme).child(box_().w(30.0).h(10.0).bg(Rgba::WHITE)),
+        card(&theme).child(box_().w(30.0).h(20.0).bg(Rgba::WHITE)),
         (300.0, 200.0),
         1.0,
         &InteractionState::default(),
@@ -266,9 +269,10 @@ fn card_uses_container_low_r24_and_20x22_padding() {
         card_q.fill,
         Rgba::from_color(theme.scheme.surface_container_low).to_array()
     );
-    assert!((card_q.radii[0] - 24.0).abs() < EPS);
-    // Child sits at padding (22, 20).
-    assert!((qs[1].2.dst[0] - 22.0).abs() < EPS && (qs[1].2.dst[1] - 20.0).abs() < EPS);
+    assert!((card_q.radii[0] - metric::card::RADIUS).abs() < EPS);
+    // Child sits inside the card padding.
+    let pad = metric::card::PAD;
+    assert!((qs[1].2.dst[0] - pad).abs() < EPS && (qs[1].2.dst[1] - pad).abs() < EPS);
 }
 
 // ── scrim + dialog ────────────────────────────────────────────────────────────
@@ -706,7 +710,12 @@ fn list_group_assigns_outer_inner_and_single_corners() {
             .filter(|q| q.misc[0] == KIND_FILL)
             .collect();
         assert_eq!(row_quads.len(), 3);
-        let expect = [[24.0, 24.0, 6.0, 6.0], [6.0; 4], [6.0, 6.0, 24.0, 24.0]];
+        let (outer, inner) = (RADII.list_outer, RADII.list_inner);
+        let expect = [
+            [outer, outer, inner, inner],
+            [inner; 4],
+            [inner, inner, outer, outer],
+        ];
         for (i, q) in row_quads.iter().enumerate() {
             for c in 0..4 {
                 assert!(
@@ -720,7 +729,7 @@ fn list_group_assigns_outer_inner_and_single_corners() {
             );
         }
     }
-    // Single-item group → [24;4].
+    // Single-item group → all outer.
     let mut dl = DrawList::default();
     paint(
         build(1),
@@ -731,7 +740,7 @@ fn list_group_assigns_outer_inner_and_single_corners() {
         &mut dl,
     );
     let q = quads(&dl)[0].2;
-    assert!(q.radii.iter().all(|&r| (r - 24.0).abs() < EPS));
+    assert!(q.radii.iter().all(|&r| (r - RADII.list_outer).abs() < EPS));
 }
 
 #[test]
@@ -821,7 +830,7 @@ fn scroll_area_clips_fades_scrolls_and_morphs_thumb() {
     let frame = scroll_frame(&interaction, &mut anim, &theme, &mut text, &mut dl);
     let qs = quads(&dl);
     let thumb = qs.last().expect("thumb").2;
-    assert!((thumb.dst[2] - 4.0).abs() < EPS, "rest thumb width 4px");
+    assert!((thumb.dst[2] - THUMB).abs() < EPS, "rest thumb width");
     assert!((thumb.fill[3] - 0.5).abs() < EPS, "rest alpha .5");
     // Children are scissored to the scroll rect and carry the edge fade.
     assert!(
@@ -855,7 +864,7 @@ fn scroll_area_clips_fades_scrolls_and_morphs_thumb() {
     );
     assert!((interaction.scroll_offset(NodeKey::named("sa")) - 60.0).abs() < EPS);
 
-    // Hover inside → scroll_hovered → thumb springs toward 10px/@.75.
+    // Hover inside → scroll_hovered → thumb springs toward the active width/@.75.
     frame.dispatch_event(
         &InputEvent::PointerMove { x: 30.0, y: 30.0 },
         &mut interaction,
@@ -877,7 +886,7 @@ fn scroll_area_clips_fades_scrolls_and_morphs_thumb() {
     scroll_frame(&interaction, &mut anim, &theme, &mut text, &mut dl);
     let w_mid = quads(&dl).last().unwrap().2.dst[2];
     assert!(
-        w_mid > 4.0 && w_mid < 10.0,
+        w_mid > THUMB && w_mid < THUMB_ACTIVE,
         "thumb widening mid-flight: {w_mid}"
     );
 
@@ -885,8 +894,8 @@ fn scroll_area_clips_fades_scrolls_and_morphs_thumb() {
     scroll_frame(&interaction, &mut anim, &theme, &mut text, &mut dl);
     let thumb2 = quads(&dl).last().unwrap().2;
     assert!(
-        (thumb2.dst[2] - 10.0).abs() < 0.6,
-        "hover thumb width ~10px: {}",
+        (thumb2.dst[2] - THUMB_ACTIVE).abs() < 0.6,
+        "hover thumb width: {}",
         thumb2.dst[2]
     );
     assert!(thumb2.fill[3] > 0.6, "hover alpha toward .75");
@@ -926,7 +935,7 @@ fn scroll_area_thumb_respects_reduce_motion() {
     interaction.scroll_hovered = None;
     anim.begin_frame(t0, true);
     scroll_frame(&interaction, &mut anim, &theme, &mut text, &mut dl);
-    assert!((quads(&dl).last().unwrap().2.dst[2] - 4.0).abs() < EPS);
+    assert!((quads(&dl).last().unwrap().2.dst[2] - THUMB).abs() < EPS);
 
     // Hover under reduce_motion: 120ms fade completes deterministically.
     interaction.scroll_hovered = Some(NodeKey::named("sa"));
@@ -936,7 +945,7 @@ fn scroll_area_thumb_respects_reduce_motion() {
     scroll_frame(&interaction, &mut anim, &theme, &mut text, &mut dl);
     let w = quads(&dl).last().unwrap().2.dst[2];
     assert!(
-        (w - 10.0).abs() < EPS,
-        "reduce_motion fade reaches 10px: {w}"
+        (w - THUMB_ACTIVE).abs() < EPS,
+        "reduce_motion fade reaches the active width: {w}"
     );
 }

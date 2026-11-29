@@ -5,6 +5,8 @@
 
 use std::time::{Duration, Instant};
 
+use triton_design::metric;
+use triton_design::shape::{RADII, SIZE};
 use triton_engine::anim::Animator;
 use triton_engine::gpu::{
     DrawBatch, DrawList, IMAGE_CLIP_WAVE, KIND_CAPSULE, KIND_FILL, KIND_WAVE, QuadInstance,
@@ -22,6 +24,8 @@ use triton_kit::{
 };
 
 const EPS: f32 = 1e-3;
+const WS: f32 = metric::bar::WORKSPACE;
+const WS_ACTIVE: f32 = metric::bar::WORKSPACE_ACTIVE;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Msg {
@@ -86,7 +90,7 @@ fn fill_quad(dl: &DrawList) -> QuadInstance {
 // ── pill (workspace dot-to-pill morph) ───────────────────────────────────────
 
 #[test]
-fn pill_spring_morphs_40_to_56_and_dispatches_click() {
+fn pill_spring_morphs_to_active_and_dispatches_click() {
     let mut text = TextEngine::new();
     let mut dl = DrawList::default();
     let mut anim = Animator::new();
@@ -95,7 +99,7 @@ fn pill_spring_morphs_40_to_56_and_dispatches_click() {
     let t0 = Instant::now();
 
     for scale in [1.0_f32, 1.75] {
-        // Idle pill: 40px wide, full-pill radius, veil fill, onv text.
+        // Idle pill: round, full-pill radius, veil fill, onv text.
         anim.begin_frame(t0, false);
         let frame = paint(
             pill("ws", "1", false, &theme, &mut anim, || Msg::Select),
@@ -106,9 +110,9 @@ fn pill_spring_morphs_40_to_56_and_dispatches_click() {
             &mut dl,
         );
         let q = fill_quad(&dl);
-        assert!((q.dst[2] - 40.0 * scale).abs() < EPS, "idle width {scale}x");
+        assert!((q.dst[2] - WS * scale).abs() < EPS, "idle width {scale}x");
         assert!(
-            (q.radii[0] - 20.0 * scale).abs() < EPS,
+            (q.radii[0] - WS * 0.5 * scale).abs() < EPS,
             "idle radius {scale}x"
         );
         assert!(
@@ -118,11 +122,11 @@ fn pill_spring_morphs_40_to_56_and_dispatches_click() {
         );
 
         // Click dispatches the message.
-        let cx = 40.0 * 0.5 + 0.0;
+        let cx = WS * 0.5;
         frame.dispatch_event(
             &InputEvent::PointerDown {
                 x: cx,
-                y: 20.0,
+                y: WS * 0.5,
                 button: 272,
             },
             &mut interaction,
@@ -130,14 +134,14 @@ fn pill_spring_morphs_40_to_56_and_dispatches_click() {
         let (msgs, _) = frame.dispatch_event(
             &InputEvent::PointerUp {
                 x: cx,
-                y: 20.0,
+                y: WS * 0.5,
                 button: 272,
             },
             &mut interaction,
         );
         assert_eq!(msgs, vec![Msg::Select]);
 
-        // Activate → width springs 40 → 56, radius 20 → 12, fill → primary.
+        // Activate → width and radius spring, fill → primary.
         let t_act = t0 + Duration::from_millis(100);
         anim.begin_frame(t_act, false);
         paint(
@@ -150,7 +154,7 @@ fn pill_spring_morphs_40_to_56_and_dispatches_click() {
         );
         let w0 = fill_quad(&dl).dst[2];
         assert!(
-            (w0 - 40.0 * scale).abs() < EPS,
+            (w0 - WS * scale).abs() < EPS,
             "retarget frame still at start: {w0}"
         );
 
@@ -165,7 +169,7 @@ fn pill_spring_morphs_40_to_56_and_dispatches_click() {
         );
         let w_mid = fill_quad(&dl).dst[2];
         assert!(
-            w_mid > 40.0 * scale && w_mid < 56.0 * scale,
+            w_mid > WS * scale && w_mid < WS_ACTIVE * scale,
             "mid-morph width {w_mid} at {scale}x"
         );
 
@@ -179,10 +183,13 @@ fn pill_spring_morphs_40_to_56_and_dispatches_click() {
             &mut dl,
         );
         let q = fill_quad(&dl);
-        assert!((q.dst[2] - 56.0 * scale).abs() < 0.5, "settled 56px");
         assert!(
-            (q.radii[0] - 12.0 * scale).abs() < 0.5,
-            "settled r12 squircle"
+            (q.dst[2] - WS_ACTIVE * scale).abs() < 0.5,
+            "settled active width"
+        );
+        assert!(
+            (q.radii[0] - RADII.xs * scale).abs() < 0.5,
+            "settled squircle"
         );
         assert!(
             fill_is(&q, Rgba::from_color(theme.scheme.primary).to_array()),
@@ -210,7 +217,7 @@ fn pill_reduce_motion_fades_to_active() {
         &mut text,
         &mut dl,
     );
-    assert!((fill_quad(&dl).dst[2] - 40.0).abs() < EPS);
+    assert!((fill_quad(&dl).dst[2] - WS).abs() < EPS);
 
     anim.begin_frame(t0 + Duration::from_millis(100), true);
     paint(
@@ -232,15 +239,15 @@ fn pill_reduce_motion_fades_to_active() {
         &mut dl,
     );
     assert!(
-        (fill_quad(&dl).dst[2] - 56.0).abs() < EPS,
-        "reduce_motion fade reaches 56px"
+        (fill_quad(&dl).dst[2] - WS_ACTIVE).abs() < EPS,
+        "reduce_motion fade reaches the active width"
     );
 }
 
 // ── status_pill ──────────────────────────────────────────────────────────────
 
 #[test]
-fn status_pill_paints_h44_r22_per_status() {
+fn status_pill_paints_bar_height_per_status() {
     let mut text = TextEngine::new();
     let theme = Theme::dark();
 
@@ -289,12 +296,12 @@ fn status_pill_paints_h44_r22_per_status() {
             let q = qs[i];
             assert_eq!(q.fill, *color, "{status:?} fill");
             assert!(
-                (q.dst[3] - 44.0 * scale).abs() < EPS,
-                "{status:?} h44 at {scale}x"
+                (q.dst[3] - metric::bar::ITEM * scale).abs() < EPS,
+                "{status:?} height at {scale}x"
             );
             assert!(
-                (q.radii[0] - 22.0 * scale).abs() < EPS,
-                "{status:?} r22 at {scale}x"
+                (q.radii[0] - metric::bar::ITEM * 0.5 * scale).abs() < EPS,
+                "{status:?} radius at {scale}x"
             );
             assert!(q.misc[1].abs() < EPS, "{status:?} pill smoothing 0");
         }
@@ -365,8 +372,11 @@ fn overflow_pill_shows_icon_count_and_clicks() {
     assert!(glyph_count(&dl) >= 6, "icon + '7 more' glyphs");
     let q = fill_quad(&dl);
     assert_eq!(q.fill, theme.veil().to_array(), "veil overflow pill");
-    assert!((q.dst[3] - 40.0).abs() < EPS, "h40");
-    assert!((q.radii[0] - 20.0).abs() < EPS, "full pill radius");
+    assert!((q.dst[3] - SIZE.control_s).abs() < EPS, "height");
+    assert!(
+        (q.radii[0] - SIZE.control_s * 0.5).abs() < EPS,
+        "full pill radius"
+    );
 
     frame.dispatch_event(
         &InputEvent::PointerDown {
@@ -404,10 +414,16 @@ fn icon_disc_is_smoothing_zero_circle() {
                 &mut dl,
             );
             let q = fill_quad(&dl);
-            assert!((q.dst[2] - 40.0 * scale).abs() < EPS, "40px disc");
-            assert!((q.dst[3] - 40.0 * scale).abs() < EPS);
+            assert!(
+                (q.dst[2] - metric::disc::SIZE * scale).abs() < EPS,
+                "disc size"
+            );
+            assert!((q.dst[3] - metric::disc::SIZE * scale).abs() < EPS);
             for r in q.radii {
-                assert!((r - 20.0 * scale).abs() < EPS, "circular radius");
+                assert!(
+                    (r - metric::disc::SIZE * 0.5 * scale).abs() < EPS,
+                    "circular radius"
+                );
             }
             assert!(q.misc[1].abs() < EPS, "smoothing 0");
             assert_eq!(
@@ -511,7 +527,7 @@ fn wave_avatar_image_clips_to_wave() {
 // ── badge / badged ───────────────────────────────────────────────────────────
 
 #[test]
-fn badge_dot_is_10px_tertiary_with_2px_ring() {
+fn badge_dot_is_tertiary_with_surface_ring() {
     let mut text = TextEngine::new();
     let mut dl = DrawList::default();
     let theme = Theme::dark();
@@ -525,12 +541,20 @@ fn badge_dot_is_10px_tertiary_with_2px_ring() {
         &mut dl,
     );
     let q = fill_quad(&dl);
-    // 14px element = 10px dot + 2px ring on each side.
-    assert!((q.dst[2] - 14.0 * 1.75).abs() < EPS, "14px incl ring");
-    assert!(q.radii.iter().all(|&r| (r - 7.0 * 1.75).abs() < EPS));
+    let outer = metric::badge::DOT;
+    // The ring is drawn inside the dot's box.
+    assert!((q.dst[2] - outer * 1.75).abs() < EPS, "dot size");
+    assert!(
+        q.radii
+            .iter()
+            .all(|&r| (r - outer * 0.5 * 1.75).abs() < EPS)
+    );
     assert_eq!(q.fill, Rgba::from_color(theme.scheme.tertiary).to_array());
     assert_eq!(q.border, ring.to_array(), "ring uses parent surface color");
-    assert!((q.misc[2] - 2.0 * 1.75).abs() < EPS, "2px ring at 1.75x");
+    assert!(
+        (q.misc[2] - metric::badge::RING * 1.75).abs() < EPS,
+        "ring width at 1.75x"
+    );
 }
 
 #[test]
@@ -548,9 +572,18 @@ fn badge_count_pill_min_width_and_clamp() {
             &mut dl,
         );
         let q = fill_quad(&dl);
-        assert!(q.dst[2] >= 20.0 - EPS, "min-w 20: {}", q.dst[2]);
-        assert!((q.dst[3] - 20.0).abs() < EPS, "h20");
-        assert!(q.radii.iter().all(|&r| (r - 10.0).abs() < EPS), "r10");
+        assert!(
+            q.dst[2] >= metric::badge::COUNT - EPS,
+            "min width: {}",
+            q.dst[2]
+        );
+        assert!((q.dst[3] - metric::badge::COUNT).abs() < EPS, "height");
+        assert!(
+            q.radii
+                .iter()
+                .all(|&r| (r - metric::badge::COUNT * 0.5).abs() < EPS),
+            "radius"
+        );
         assert_eq!(q.fill, Rgba::from_color(theme.scheme.tertiary).to_array());
         assert!(
             glyph_count(&dl) >= min_glyphs,
@@ -588,21 +621,18 @@ fn badged_overlays_top_right_corner() {
         let qs = quads(&dl);
         let dot = qs
             .iter()
-            .find(|q| (q.misc[2] - 2.0 * scale).abs() < EPS)
-            .expect("dot with 2px ring");
-        // Overhangs the host's top-right corner.
-        assert!(dot.dst[1] < 0.0, "dot extends above host top");
-        assert!(
-            dot.dst[0] + dot.dst[2] > 40.0 * scale,
-            "dot extends past host right edge"
-        );
+            .find(|q| (q.misc[2] - metric::badge::RING * scale).abs() < EPS)
+            .expect("ringed dot");
+        // Sits in the host's top-right corner.
+        assert!(dot.dst[1] + dot.dst[3] < 20.0 * scale, "dot is at the top");
+        assert!(dot.dst[0] > 20.0 * scale, "dot is on the right");
     }
 }
 
 // ── keycap ───────────────────────────────────────────────────────────────────
 
 #[test]
-fn keycap_flat_is_24px_r7_bordered() {
+fn keycap_flat_is_small_and_bordered() {
     let mut text = TextEngine::new();
     for scale in [1.0_f32, 1.75] {
         let mut dl = DrawList::default();
@@ -616,9 +646,13 @@ fn keycap_flat_is_24px_r7_bordered() {
             &mut dl,
         );
         let q = fill_quad(&dl);
-        assert!(q.dst[2] >= 24.0 * scale - EPS, "min-w 24");
-        assert!((q.dst[3] - 24.0 * scale).abs() < EPS, "h24");
-        assert!(q.radii.iter().all(|&r| (r - 7.0 * scale).abs() < EPS), "r7");
+        assert!(q.dst[2] >= metric::keycap::SIZE * scale - EPS, "min width");
+        assert!(
+            (q.dst[3] - metric::keycap::SIZE * scale).abs() < EPS,
+            "height"
+        );
+        let radius = metric::keycap::RADIUS * scale;
+        assert!(q.radii.iter().all(|&r| (r - radius).abs() < EPS), "radius");
         assert!((q.misc[2] - scale).abs() < EPS, "1px border");
         assert!(q.border[3] > 0.0, "border painted");
         assert!(glyph_count(&dl) >= 1, "key label");
@@ -648,9 +682,19 @@ fn keycap_raised_has_darker_bottom_edge() {
             )
         })
         .expect("surface_container_high body");
-    assert!(body.dst[2] >= 30.0 - EPS, "min-w 30");
-    assert!((body.dst[3] - 30.0).abs() < EPS, "h30");
-    assert!(body.radii.iter().all(|&r| (r - 8.0).abs() < EPS), "r8");
+    assert!(
+        body.dst[2] >= metric::keycap::SIZE_RAISED - EPS,
+        "min width"
+    );
+    assert!(
+        (body.dst[3] - metric::keycap::SIZE_RAISED).abs() < EPS,
+        "height"
+    );
+    let radius = metric::keycap::RADIUS;
+    assert!(
+        body.radii.iter().all(|&r| (r - radius).abs() < EPS),
+        "radius"
+    );
     // 2px darker strip hugging the bottom edge.
     let strip = qs
         .iter()

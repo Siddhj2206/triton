@@ -21,6 +21,7 @@ fn main() {
     state_layer(&t, &mut out);
     shape(&t, &mut out);
     space_and_size(&t, &mut out);
+    components(&t, &mut out);
     type_scale(&t, &mut out);
     materials(&t, &mut out);
     elevation(&t, &mut out);
@@ -196,6 +197,7 @@ fn shape(t: &Value, out: &mut String) {
         "xl",
         "full",
         "floating_window",
+        "panel",
         "list_outer",
         "list_inner",
         "connected_end",
@@ -244,12 +246,12 @@ fn space_and_size(t: &Value, out: &mut String) {
     let n = |path: &str| f(num(t, path));
     writeln!(
         out,
-        "pub(crate) const SIZE: Size = Size {{\n    control_s: {},\n    control_m: {},\n    control_l: {},\n    control_xl: {},\n    touch_min: {},\n    icon_s: {},\n    icon_m: {},\n    icon_l: {},\n    icon_xl: {},\n    bar_height: {},\n    switch: {},\n    slider_track: {},\n    slider_handle: {},\n    search_field: {},\n    list_row_min: {},\n}};\n",
+        "pub(crate) const SIZE: Size = Size {{\n    control_s: {},\n    control_m: {},\n    control_l: {},\n    control_xl: {},\n    hit_min: {},\n    icon_s: {},\n    icon_m: {},\n    icon_l: {},\n    icon_xl: {},\n    bar_height: {},\n    switch: {},\n    slider_track: {},\n    slider_handle: {},\n    search_field: {},\n    list_row_min: {},\n}};\n",
         n("size.control.s"),
         n("size.control.m"),
         n("size.control.l"),
         n("size.control.xl"),
-        n("size.touch_min"),
+        n("size.hit_min"),
         n("size.icon.s"),
         n("size.icon.m"),
         n("size.icon.l"),
@@ -262,6 +264,25 @@ fn space_and_size(t: &Value, out: &mut String) {
         n("size.list_row_min"),
     )
     .unwrap_or_default();
+}
+
+/// Per-component sizes: `component.<name>.<key>` becomes `metric::<name>::<KEY>`.
+fn components(t: &Value, out: &mut String) {
+    out.push_str("pub mod metric {\n");
+    for name in object(t, "component").keys() {
+        writeln!(out, "    pub mod {name} {{").unwrap_or_default();
+        for key in object(t, &format!("component.{name}")).keys() {
+            writeln!(
+                out,
+                "        pub const {}: f32 = {};",
+                key.to_uppercase(),
+                f(num(t, &format!("component.{name}.{key}")))
+            )
+            .unwrap_or_default();
+        }
+        out.push_str("    }\n");
+    }
+    out.push_str("}\n\n");
 }
 
 fn type_scale(t: &Value, out: &mut String) {

@@ -11,10 +11,12 @@
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::ShadowToken;
+use triton_design::metric;
 use triton_design::motion::Spring;
 use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE, connected_corners};
+use triton_design::typography::TypeStyle;
 use triton_engine::anim::Animator;
-use triton_engine::style::{Corners, Edges, FontSpec, Rgba, Theme};
+use triton_engine::style::{Corners, Edges, Rgba, Theme};
 use triton_engine::ui::{
     ClickHandler, Element, InteractionState, NodeKey, box_, col, icon, row, text,
 };
@@ -45,18 +47,18 @@ pub enum ButtonTone {
     Destructive,
 }
 
-/// Triton control height token for [`button`] and [`icon_button`]: 32/40/48/56.
+/// Triton control height token for [`button`] and [`icon_button`] (`SIZE.control_*`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum ButtonSize {
-    /// `control_s` 32px: pad `0 16`, 13px label.
+    /// `control_s`.
     S,
-    /// `control_m` 40px: pad `0 24`, 14px/600 label — the default `.t-btn`.
+    /// `control_m` — the default `.t-btn`.
     #[default]
     M,
-    /// `control_l` 48px: pad `0 28`, 16px label.
+    /// `control_l`.
     L,
-    /// `control_xl` 56px: pad `0 32`, 17px label.
+    /// `control_xl`.
     Xl,
 }
 
@@ -73,21 +75,18 @@ impl ButtonSize {
     /// Horizontal padding for the solid/tonal tones (`.t-btn` per-size rules).
     fn padding(self) -> f32 {
         match self {
-            Self::S => 16.0,
-            Self::M => 24.0,
-            Self::L => 28.0,
-            Self::Xl => 32.0,
+            Self::S => metric::button::PAD_S,
+            Self::M => metric::button::PAD_M,
+            Self::L => metric::button::PAD_L,
+            Self::Xl => metric::button::PAD_XL,
         }
     }
 
-    fn font(self) -> FontSpec {
-        let px = match self {
-            Self::S => 13.0,
-            Self::M => 14.0,
-            Self::L => 16.0,
-            Self::Xl => 17.0,
-        };
-        FontSpec::ui(px).weight(600)
+    fn font(self) -> TypeStyle {
+        match self {
+            Self::S | Self::M | Self::L => TypeStyle::LABEL_L,
+            Self::Xl => TypeStyle::TITLE_M,
+        }
     }
 
     /// Leading-glyph size: `icon_s` under `S`, `icon_m` otherwise.
@@ -155,7 +154,7 @@ pub struct Button<M> {
     /// Hit-test and animation key.
     pub key: NodeKey,
     pub label: String,
-    /// Optional leading icon before the label (`.t-btn` 8px gap).
+    /// Optional leading icon before the label.
     pub lead_icon: Option<Icon>,
     pub tone: ButtonTone,
     pub size: ButtonSize,
@@ -197,7 +196,7 @@ impl<M> std::fmt::Debug for Button<M> {
 const CORNER_SALT: u64 = 0xb770_c0de_0000_0001;
 
 /// `.t-btn` pill button: hover/press state layers, spring press
-/// corner-tightening to `RADII.sm` (12px, board `:active{border-radius:12px}`)
+/// corner-tightening to a squircle
 /// on `Spring::SPATIAL_FAST`, optional leading icon, and M3 disabled alphas.
 pub fn button<M: 'static>(
     theme: &Theme,
@@ -218,10 +217,10 @@ pub fn button<M: 'static>(
         (bg, fg, outline)
     };
 
-    // Press morphs the pill into a 12px squircle; release springs back.
+    // Press morphs the pill into a squircle; release springs back.
     let rest = h * 0.5;
     let target_r = if interaction.is_pressed(spec.key) {
-        RADII.sm
+        metric::button::PRESS_RADIUS
     } else {
         rest
     };
@@ -232,7 +231,7 @@ pub fn button<M: 'static>(
     );
 
     let pad = if spec.tone == ButtonTone::Text {
-        14.0 // `.t-btn.text` tightens to 0 14 regardless of size
+        metric::button::PAD_TEXT // `.t-btn.text` is tight at every size
     } else {
         spec.size.padding()
     };
@@ -241,7 +240,7 @@ pub fn button<M: 'static>(
         .id(spec.key)
         .h(h)
         .px(pad)
-        .gap(8.0)
+        .gap(metric::button::GAP)
         .items_center()
         .justify_center()
         .rounded(corners)
@@ -315,7 +314,7 @@ const TOGGLE_SALT: u64 = 0xb770_c0de_0000_0002;
 const PRESS_SALT: u64 = 0xb770_c0de_0000_000d;
 
 /// `.t-ibtn` icon button: a circle at rest that morphs into a squircle when
-/// `toggled` (`.toggled` r12 at 40px, r14 at 48px — `diameter * 0.3`), flips
+/// `toggled` (radius `diameter * 0.3`), flips
 /// the glyph to `IconStyle::Filled`, and takes the `primary` fill. The morph
 /// runs on one `Spring::SPATIAL` progress channel so radius and smoothing move
 /// together; a pointer press pre-tightens toward the same squircle on
@@ -355,7 +354,7 @@ pub fn icon_button<M: 'static>(
         (bg, fg, outline)
     };
 
-    // r = d/2 at rest → d*0.3 toggled (12 @40px, ~14 @48px); 0 → 0.6 smoothing.
+    // r = d/2 at rest → d*0.3 toggled; 0 → 0.6 smoothing.
     let toggled_r = (d * 0.3).round();
     let radius = (d * 0.5) + (toggled_r - d * 0.5) * morph;
     let smoothing = CORNER_SMOOTHING * morph;
@@ -454,7 +453,7 @@ impl<M> std::fmt::Debug for Chip<M> {
 
 const CHIP_DISMISS_SALT: u64 = 0xb770_c0de_0000_0003;
 
-/// `.t-chip` 36px r10 chip: filter chips carry an `outline` hairline until
+/// `.t-chip` chip: filter chips carry an `outline` hairline until
 /// `selected` swaps it for `secondary_container` + a leading `check`; status
 /// chips are read-only container fills. `on_dismiss` adds a trailing `close`
 /// hit area (`input` chips).
@@ -499,15 +498,15 @@ pub fn chip<M: 'static>(theme: &Theme, spec: Chip<M>) -> Element<M> {
 
     let mut el = row()
         .id(spec.key)
-        .h(36.0)
-        .px(14.0)
-        .gap(8.0)
+        .h(metric::chip::HEIGHT)
+        .px(metric::chip::PAD)
+        .gap(metric::chip::GAP)
         .items_center()
-        .rounded(10.0)
+        .rounded(metric::chip::RADIUS)
         .smoothing(CORNER_SMOOTHING)
         .bg(bg)
         .child_opt(lead.map(|ic| icon(ic, IconStyle::Outlined, SIZE.icon_s, fg)))
-        .child(text(spec.label, FontSpec::ui(14.0).weight(500), fg));
+        .child(text(spec.label, TypeStyle::LABEL_L, fg));
 
     if outlined {
         el = el.border(1.0, Rgba::from_color(s.outline));
@@ -523,10 +522,10 @@ pub fn chip<M: 'static>(theme: &Theme, spec: Chip<M>) -> Element<M> {
     if let Some(dismiss) = spec.on_dismiss {
         let close = box_()
             .id(NodeKey(spec.key.0 ^ CHIP_DISMISS_SALT))
-            .size(24.0, 24.0)
+            .size(metric::chip::DISMISS, metric::chip::DISMISS)
             .items_center()
             .justify_center()
-            .rounded(12.0)
+            .rounded(metric::chip::DISMISS * 0.5)
             .smoothing(0.0)
             .hover_bg(Rgba::TRANSPARENT.over(fg, STATE_LAYER.hover))
             .press_bg(Rgba::TRANSPARENT.over(fg, STATE_LAYER.press))
@@ -545,7 +544,7 @@ pub struct ToggleTile<M> {
     pub key: NodeKey,
     pub icon: Icon,
     pub title: String,
-    /// Supporting line under the title (`.tile span`, 13px).
+    /// Supporting line under the title (`.tile span`).
     pub subtitle: Option<String>,
     /// `primary`/`on_primary` when on, veil when off.
     pub on: bool,
@@ -587,10 +586,9 @@ const TILE_BG_SALT: u64 = 0xb770_c0de_0000_0005;
 const TILE_FG_SALT: u64 = 0xb770_c0de_0000_0006;
 const TILE_CHEVRON_SALT: u64 = 0xb770_c0de_0000_0007;
 
-/// Quick Settings `.tile`: a 72px r36 veil pill that morphs on `Spring::SPATIAL`
-/// into an r20 `primary` squircle when `on` — corners, fill, and content color
-/// all run through `anim`. Carries icon + 15px/600 title + optional 13px
-/// subtitle, and a trailing `chevron_right` with a separate handler when the
+/// Quick Settings `.tile`: a veil pill that morphs on `Spring::SPATIAL`
+/// into a `primary` squircle when `on` — corners, fill, and content color
+/// all run through `anim`. Carries icon, title and optional subtitle, and a trailing `chevron_right` with a separate handler when the
 /// toggle owns a sub-page.
 pub fn toggle_tile<M: 'static>(
     theme: &Theme,
@@ -598,7 +596,7 @@ pub fn toggle_tile<M: 'static>(
     spec: ToggleTile<M>,
 ) -> Element<M> {
     let s = &theme.scheme;
-    let h = 72.0;
+    let h = metric::tile::HEIGHT;
     let (target_bg, target_fg, target_sub) = if spec.on {
         (
             Rgba::from_color(s.primary),
@@ -614,7 +612,11 @@ pub fn toggle_tile<M: 'static>(
     };
     let corners = anim.corners(
         NodeKey(spec.key.0 ^ TILE_CORNER_SALT),
-        Corners::all(if spec.on { RADII.lg } else { h * 0.5 }),
+        Corners::all(if spec.on {
+            metric::tile::ON_RADIUS
+        } else {
+            h * 0.5
+        }),
         Spring::SPATIAL,
     );
     let bg = anim.color(
@@ -628,21 +630,24 @@ pub fn toggle_tile<M: 'static>(
         Spring::EFFECTS,
     );
 
-    let mut texts =
-        col()
-            .flex_1()
-            .gap(2.0)
-            .child(text(spec.title, FontSpec::ui(15.0).weight(600), fg));
+    let mut texts = col()
+        .flex_1()
+        .child(text(spec.title, TypeStyle::LABEL_L, fg));
     if let Some(sub) = spec.subtitle {
-        texts = texts.child(text(sub, FontSpec::ui(13.0), target_sub));
+        texts = texts.child(text(sub, TypeStyle::BODY_S, target_sub));
     }
 
     let mut el = row()
         .id(spec.key)
         .h(h)
         .w_full()
-        .p(Edges::new(0.0, 10.0, 0.0, 12.0))
-        .gap(12.0)
+        .p(Edges::new(
+            0.0,
+            metric::tile::PAD_END,
+            0.0,
+            metric::tile::PAD,
+        ))
+        .gap(metric::tile::GAP)
         .items_center()
         .rounded(corners)
         .smoothing(CORNER_SMOOTHING)
@@ -653,10 +658,10 @@ pub fn toggle_tile<M: 'static>(
     if let Some(sub_page) = spec.on_sub_page {
         let chevron = box_()
             .id(NodeKey(spec.key.0 ^ TILE_CHEVRON_SALT))
-            .size(SIZE.control_m, SIZE.control_m)
+            .size(metric::tile::DRILL, metric::tile::DRILL)
             .items_center()
             .justify_center()
-            .rounded(SIZE.control_m * 0.5)
+            .rounded(metric::tile::DRILL * 0.5)
             .smoothing(0.0)
             .hover_bg(Rgba::TRANSPARENT.over(fg, STATE_LAYER.hover))
             .press_bg(Rgba::TRANSPARENT.over(fg, STATE_LAYER.press))
@@ -686,14 +691,14 @@ pub fn toggle_tile<M: 'static>(
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum SegmentedStyle {
-    /// h44 cells on `surface_container_high`, `connected_end` (22px) outer radii.
+    /// Cells on `surface_container_high`, `connected_end` outer radii.
     #[default]
     Standard,
-    /// `.t-seg.l` — h48 cells, 24px outer radii, 15px labels.
+    /// `.t-seg.l` — taller cells with pill ends.
     Large,
     /// `.t-seg.veil` — standard sizing, `theme.veil()` cells on Glass/scrim.
     Veil,
-    /// `.t-seg.l.veil` — Large sizing (h48, r24 ends, 15px labels) with
+    /// `.t-seg.l.veil` — Large sizing with
     /// `theme.veil()` cells for Glass/Thick/scrim surfaces.
     LargeVeil,
 }
@@ -701,22 +706,22 @@ pub enum SegmentedStyle {
 impl SegmentedStyle {
     fn height(self) -> f32 {
         match self {
-            Self::Large | Self::LargeVeil => SIZE.control_l,
-            _ => 44.0,
+            Self::Large | Self::LargeVeil => metric::segmented::HEIGHT_LARGE,
+            _ => metric::segmented::HEIGHT,
         }
     }
 
     fn end_radius(self) -> f32 {
         match self {
-            Self::Large | Self::LargeVeil => 24.0,
+            Self::Large | Self::LargeVeil => self.height() * 0.5,
             _ => RADII.connected_end,
         }
     }
 
-    fn font(self) -> FontSpec {
+    fn font(self) -> TypeStyle {
         match self {
-            Self::Large | Self::LargeVeil => FontSpec::ui(15.0).weight(600),
-            _ => FontSpec::ui(14.0).weight(600),
+            Self::Large | Self::LargeVeil => TypeStyle::TITLE_M,
+            _ => TypeStyle::LABEL_L,
         }
     }
 
@@ -731,7 +736,7 @@ impl SegmentedStyle {
 
 /// One cell of a [`segmented`] group.
 pub struct SegmentedItem<M> {
-    /// Leading 20px glyph.
+    /// Leading glyph.
     pub icon: Option<Icon>,
     pub label: Option<String>,
     pub on_click: Option<ClickHandler<M>>,
@@ -749,8 +754,8 @@ impl<M> std::fmt::Debug for SegmentedItem<M> {
 
 const SEG_CELL_SALT: u64 = 0xb770_c0de_0000_0008;
 
-/// `.t-seg` connected button group: `flex:1` cells with a 3px gap and
-/// [`connected_corners`] joins (8px inner, `connected_end` outer). The
+/// `.t-seg` connected button group: `flex:1` cells with a small gap and
+/// [`connected_corners`] joins. The
 /// `selected` cell paints `primary`/`on_primary` (`.on`); unselected cells
 /// take the style fill — `surface_container_high`, or `theme.veil()` on Glass.
 pub fn segmented<M: 'static>(
@@ -778,8 +783,8 @@ pub fn segmented<M: 'static>(
             .id(cell_key)
             .h(h)
             .flex_1()
-            .px(20.0)
-            .gap(8.0)
+            .px(metric::segmented::PAD)
+            .gap(metric::button::GAP)
             .items_center()
             .justify_center()
             .rounded(Corners(connected_corners(i, count, end)))
@@ -799,7 +804,11 @@ pub fn segmented<M: 'static>(
         cell
     });
 
-    row().id(group_key).w_full().gap(3.0).children(cells)
+    row()
+        .id(group_key)
+        .w_full()
+        .gap(metric::segmented::GAP)
+        .children(cells)
 }
 
 // ── power_menu ───────────────────────────────────────────────────────────────
@@ -819,7 +828,7 @@ pub enum PowerCellTone {
 
 /// One cell of a [`power_menu`] row.
 pub struct PowerItem<M> {
-    /// 44px glyph at rest (52px Filled when expanded).
+    /// Glyph; larger and Filled when expanded.
     pub icon: Icon,
     /// Compact caption and the expanded title.
     pub label: String,
@@ -841,11 +850,11 @@ impl<M> std::fmt::Debug for PowerItem<M> {
     }
 }
 
-const POWER_CELL: f32 = 140.0;
-const POWER_EXPANDED: f32 = 300.0;
-/// Power-board inner join radius (`border-radius:14px` on unfocused cells) —
-/// larger than `connected_inner` since the cells are much taller.
-const POWER_INNER: f32 = 14.0;
+const POWER_CELL: f32 = metric::power::CELL;
+const POWER_EXPANDED: f32 = metric::power::EXPANDED;
+/// Inner join radius on unfocused cells — larger than `connected_inner` since
+/// the cells are much taller.
+const POWER_INNER: f32 = metric::power::INNER;
 const POWER_PROGRESS_SALT: u64 = 0xb770_c0de_0000_0009;
 const POWER_BG_SALT: u64 = 0xb770_c0de_0000_000a;
 const POWER_FG_SALT: u64 = 0xb770_c0de_0000_000b;
@@ -869,9 +878,8 @@ fn power_tone_colors(tone: PowerCellTone, theme: &Theme) -> (Rgba, Rgba) {
     }
 }
 
-/// Power-board connected row: 140×140 cells (`70/14` end caps, 6px gap) where
-/// the `focused` cell expands on `Spring::SPATIAL` into a ~300px `tertiary`
-/// pill — icon + Jost title + hint — while the rest stay compact icon+label
+/// Power-board connected row: square cells with round end caps, where the
+/// `focused` cell expands on `Spring::SPATIAL` into a wide `tertiary` pill — icon + Jost title + hint — while the rest stay compact icon+label
 /// tiles. One progress channel drives width, radii, smoothing, and the
 /// compact/expanded content crossfade so every property moves together.
 pub fn power_menu<M: 'static>(
@@ -915,37 +923,42 @@ pub fn power_menu<M: 'static>(
         let corners = Corners::each(left, right, right, left).clamped(width, POWER_CELL);
         let smoothing = CORNER_SMOOTHING * (1.0 - progress.clamp(0.0, 1.0));
 
-        // Compact content: icon over 15px caption (`.btn` column layout).
+        // Compact content: icon over caption (`.btn` column layout).
         let compact = col()
             .absolute()
             .inset_all(0.0)
             .items_center()
             .justify_center()
-            .gap(10.0)
+            .gap(8.0)
             .opacity(1.0 - progress)
-            .child(icon(item.icon, IconStyle::Outlined, 44.0, fg))
-            .child(text(item.label.clone(), FontSpec::ui(15.0).weight(600), fg));
+            .child(icon(
+                item.icon,
+                IconStyle::Outlined,
+                metric::power::ICON,
+                fg,
+            ))
+            .child(text(item.label.clone(), TypeStyle::LABEL_L, fg));
 
-        // Expanded content: row of Filled 52px glyph + Jost title + hint.
-        let mut texts =
-            col()
-                .gap(6.0)
-                .child(text(item.label, FontSpec::display(32.0).weight(600), fg));
+        // Expanded content: row of Filled glyph + Jost title + hint.
+        let mut texts = col()
+            .gap(2.0)
+            .child(text(item.label, TypeStyle::HEADLINE_M, fg));
         if let Some(hint) = item.hint {
-            texts = texts.child(text(
-                hint,
-                FontSpec::ui(13.0).weight(500),
-                fg.with_alpha(0.8),
-            ));
+            texts = texts.child(text(hint, TypeStyle::BODY_S, fg.with_alpha(0.8)));
         }
         let expanded = row()
             .absolute()
             .inset_all(0.0)
             .items_center()
             .justify_center()
-            .gap(16.0)
+            .gap(10.0)
             .opacity(progress)
-            .child(icon(item.icon, IconStyle::Filled, 52.0, fg))
+            .child(icon(
+                item.icon,
+                IconStyle::Filled,
+                metric::power::ICON_FOCUSED,
+                fg,
+            ))
             .child(texts);
 
         let mut cell = box_()
@@ -974,7 +987,7 @@ pub fn power_menu<M: 'static>(
 
     row()
         .id(group_key)
-        .gap(6.0)
+        .gap(metric::power::GAP)
         .items_center()
         .justify_center()
         .children(cells)

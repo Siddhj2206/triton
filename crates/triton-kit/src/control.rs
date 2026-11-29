@@ -7,6 +7,7 @@
 
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
+use triton_design::metric;
 use triton_design::motion::Spring;
 use triton_design::shape::{CORNER_SMOOTHING, SIZE};
 use triton_engine::anim::Animator;
@@ -34,16 +35,16 @@ fn quad_el<M>(x: f32, y: f32, w: f32, h: f32, radii: Corners, col: Rgba) -> Elem
         .bg(col)
 }
 
-/// `SIZE.touch_min` circular hover/press/drag state layer centered on `(cx, cy)`,
+/// `SIZE.hit_min` circular hover/press/drag state layer centered on `(cx, cy)`,
 /// emitted only while its faded alpha is visible.
 fn state_halo<M>(cx: f32, cy: f32, col: Rgba, alpha: f32) -> Option<Element<M>> {
     (alpha > 0.004).then(|| {
         quad_el(
-            cx - SIZE.touch_min * 0.5,
-            cy - SIZE.touch_min * 0.5,
-            SIZE.touch_min,
-            SIZE.touch_min,
-            Corners::all(SIZE.touch_min * 0.5),
+            cx - SIZE.hit_min * 0.5,
+            cy - SIZE.hit_min * 0.5,
+            SIZE.hit_min,
+            SIZE.hit_min,
+            Corners::all(SIZE.hit_min * 0.5),
             col.with_alpha(alpha),
         )
     })
@@ -81,12 +82,12 @@ fn state_layer_alpha(
 
 // ── Switch ───────────────────────────────────────────────────────────────────
 
-/// Material 3 switch (`SIZE.switch` = `52×32` pill track).
+/// Material 3 switch on a `SIZE.switch` pill track.
 ///
 /// `Components.dc.html` `.t-switch`: off = `surface_container_highest` + 2px
-/// `outline` border, thumb 16px `outline` resting left; on = `primary`
-/// track+border, thumb 24px `on_primary` at right with a `check` icon. The
-/// thumb slide/diameter and the M3 40px hover/press state layer behind the
+/// `outline` border, small `outline` thumb resting left; on = `primary`
+/// track+border, larger `on_primary` thumb at right with a `check` icon. The
+/// thumb slide/diameter and the M3 hover/press state layer behind the
 /// thumb all animate through `anim` — no per-widget animation state needed.
 pub fn switch<M: 'static>(
     key: impl Into<NodeKey>,
@@ -126,8 +127,10 @@ pub fn switch<M: 'static>(
     let border_col = off_border.lerp(on_border, t);
     let thumb_col = off_thumb.lerp(on_thumb, t);
 
-    let thumb_d = 16.0 + 8.0 * t; // 16px off -> 24px on
-    let thumb_cx = 16.0 + 20.0 * t; // center travels 16 -> 36 (board: 8+16t left edge)
+    let thumb_d =
+        metric::switch::THUMB_OFF + (metric::switch::THUMB_ON - metric::switch::THUMB_OFF) * t;
+    // The center travels between the two endcap centers.
+    let thumb_cx = track_h * 0.5 + (track_w - track_h) * t;
     let thumb_cy = track_h * 0.5;
     let thumb_x = thumb_cx - thumb_d * 0.5;
     let thumb_y = thumb_cy - thumb_d * 0.5;
@@ -153,7 +156,7 @@ pub fn switch<M: 'static>(
         thumb = thumb.child(icon(
             Icon::Check,
             IconStyle::Filled,
-            16.0,
+            metric::switch::MARK,
             check_col.with_alpha(check_alpha),
         ));
     }
@@ -186,10 +189,10 @@ pub enum CheckState {
     Indeterminate,
 }
 
-/// Material 3 checkbox: a `20px` smooth squircle centered in the `40px`
-/// (`SIZE.touch_min`) hit target. Off = 2px `outline` border over transparent;
+/// Material 3 checkbox: a smooth squircle centered in a `SIZE.hit_min` hit
+/// target. Off = 2px `outline` border over transparent;
 /// checked/indeterminate = `primary` fill + `check`/`remove` mark that crossfades.
-/// The state layer is the 40px circle itself, faded through `anim`.
+/// The state layer is the hit circle itself, faded through `anim`.
 pub fn checkbox<M: 'static>(
     key: impl Into<NodeKey>,
     state: CheckState,
@@ -236,7 +239,7 @@ pub fn checkbox<M: 'static>(
     let layer_col = on_surface.lerp(Rgba::from_color(theme.scheme.primary), t);
 
     let mut bx = box_()
-        .size(20.0, 20.0)
+        .size(metric::toggle::BOX, metric::toggle::BOX)
         .items_center()
         .justify_center()
         .rounded(4.0)
@@ -255,7 +258,7 @@ pub fn checkbox<M: 'static>(
                 .child(icon(
                     Icon::Check,
                     IconStyle::Filled,
-                    18.0,
+                    metric::toggle::MARK,
                     mark_col.with_alpha(check_a),
                 )),
         );
@@ -270,7 +273,7 @@ pub fn checkbox<M: 'static>(
                 .child(icon(
                     Icon::Remove,
                     IconStyle::Filled,
-                    18.0,
+                    metric::toggle::MARK,
                     mark_col.with_alpha(dash_a),
                 )),
         );
@@ -278,10 +281,10 @@ pub fn checkbox<M: 'static>(
 
     let mut target = box_()
         .id(key)
-        .size(SIZE.touch_min, SIZE.touch_min)
+        .size(SIZE.hit_min, SIZE.hit_min)
         .items_center()
         .justify_center()
-        .rounded(SIZE.touch_min * 0.5)
+        .rounded(SIZE.hit_min * 0.5)
         .smoothing(0.0)
         .bg(layer_col.with_alpha(layer_a))
         .child(bx);
@@ -293,10 +296,9 @@ pub fn checkbox<M: 'static>(
 
 // ── Radio ────────────────────────────────────────────────────────────────────
 
-/// Material 3 radio: a `20px` circular ring centered in the `40px`
-/// (`SIZE.touch_min`) hit target. Off = 2px `outline` ring; selected = `primary`
-/// ring + a `10px` inner dot that springs in. The state layer is the 40px
-/// circle itself, faded through `anim`.
+/// Material 3 radio: a circular ring centered in a `SIZE.hit_min` hit target.
+/// Off = 2px `outline` ring; selected = `primary` ring + an inner dot that
+/// springs in. The state layer is the hit circle itself, faded through `anim`.
 pub fn radio<M: 'static>(
     key: impl Into<NodeKey>,
     selected: bool,
@@ -328,10 +330,11 @@ pub fn radio<M: 'static>(
     };
     let layer_col = on_surface.lerp(Rgba::from_color(theme.scheme.primary), t);
 
-    let dot_d = 10.0 * t;
+    let dot_d = metric::toggle::DOT * t;
+    let ring_d = metric::toggle::BOX;
     let mut ring = box_()
-        .size(20.0, 20.0)
-        .rounded(10.0)
+        .size(ring_d, ring_d)
+        .rounded(ring_d * 0.5)
         .smoothing(0.0)
         .border(2.0, ring_col)
         .bg(Rgba::TRANSPARENT);
@@ -339,7 +342,7 @@ pub fn radio<M: 'static>(
         ring = ring.child(
             box_()
                 .absolute()
-                .inset_xy(10.0 - dot_d * 0.5, 10.0 - dot_d * 0.5)
+                .inset_xy((ring_d - dot_d) * 0.5, (ring_d - dot_d) * 0.5)
                 .size(dot_d, dot_d)
                 .rounded(dot_d * 0.5)
                 .smoothing(0.0)
@@ -349,10 +352,10 @@ pub fn radio<M: 'static>(
 
     let mut target = box_()
         .id(key)
-        .size(SIZE.touch_min, SIZE.touch_min)
+        .size(SIZE.hit_min, SIZE.hit_min)
         .items_center()
         .justify_center()
-        .rounded(SIZE.touch_min * 0.5)
+        .rounded(SIZE.hit_min * 0.5)
         .smoothing(0.0)
         .bg(layer_col.with_alpha(layer_a))
         .child(ring);
@@ -371,7 +374,7 @@ pub enum SliderMode {
     /// Free `0.0..=1.0` values.
     Continuous,
     /// `steps` equal intervals (`steps + 1` stops). Emitted values snap to the
-    /// nearest stop and `4×4` stop dots render along the track — `on_primary`
+    /// nearest stop and stop dots render along the track — `on_primary`
     /// on the active side, `primary` on the inactive side (`.sld .d` board rule).
     Stepped { steps: u32 },
 }
@@ -394,7 +397,7 @@ pub struct SliderOptions {
     pub surface: SliderSurface,
     /// Greyed-out, non-interactive presentation.
     pub disabled: bool,
-    /// Handle `(w, h)` in logical px; default `SIZE.slider_handle` = `4×44`.
+    /// Handle `(w, h)` in logical px; default `SIZE.slider_handle`.
     /// The container is `max(h, SIZE.slider_track)` tall, so taller handles
     /// overshoot the track top/bottom as on the boards.
     pub handle: (f32, f32),
@@ -422,7 +425,7 @@ fn snapped(v: f32, mode: SliderMode) -> f32 {
     }
 }
 
-/// `4×4` r2 stop dots, one per stop — `on_primary` on the active side,
+/// Round stop dots, one per stop — `on_primary` on the active side,
 /// `primary` on the inactive side (`.sld .d` board rule).
 fn stop_dots<M>(
     steps: u32,
@@ -436,12 +439,13 @@ fn stop_dots<M>(
     (0..=steps.max(1)).map(move |i| {
         let stop_t = i as f32 / steps_f;
         let col = if stop_t <= t { dot_on } else { dot_off };
+        let d = metric::slider::DOT;
         quad_el(
-            stop_t * total_w - 2.0,
-            center_y - 2.0,
-            4.0,
-            4.0,
-            Corners::all(2.0),
+            stop_t * total_w - d * 0.5,
+            center_y - d * 0.5,
+            d,
+            d,
+            Corners::all(d * 0.5),
             col,
         )
     })
@@ -449,13 +453,13 @@ fn stop_dots<M>(
 
 /// M3 Expressive split-track horizontal slider matching `.t-slider`/`.sld` on
 /// `Controls.dc.html`, `QuickSettings.dc.html`, and `SettingsStates.dc.html`:
-/// `16px` (`SIZE.slider_track`) track split 6px around a `4×44`
-/// (`SIZE.slider_handle`) handle centered at `value * width`, active radii
-/// `[8,2,2,8]` `primary`, inactive `[2,8,8,2]` `surface_container_highest`.
+/// `SIZE.slider_track` track split around a `SIZE.slider_handle` handle
+/// centered at `value * width`, round outer and tight inner radii, `primary`
+/// active, `surface_container_highest` inactive.
 ///
 /// `on_drag` covers click-to-seek (the engine fires it on pointer-down) and
 /// captures the pointer outside horizontal bounds. While dragging the handle
-/// tracks 1:1; programmatic value changes spring via `anim`. The 40px
+/// tracks 1:1; programmatic value changes spring via `anim`. The
 /// hover/press/drag state-layer halo behind the handle fades through `anim`.
 #[expect(
     clippy::too_many_arguments,
@@ -477,9 +481,12 @@ pub fn slider<M: 'static>(
     let t = value.clamp(0.0, 1.0);
     let track_h = SIZE.slider_track;
     let (handle_w, handle_h) = options.handle;
-    let total_w = width.max(SIZE.touch_min);
+    let total_w = width.max(SIZE.hit_min);
     let height = handle_h.max(track_h);
-    let gap = 6.0;
+    // From the handle centre; the token is the clear space beside the handle.
+    let gap = handle_w * 0.5 + metric::slider::GAP;
+    let outer = track_h * 0.5;
+    let inner = metric::slider::INNER_RADIUS;
 
     let dragging = !options.disabled && interaction.is_dragging(key);
     let target_cx = t * total_w;
@@ -537,7 +544,7 @@ pub fn slider<M: 'static>(
             track_y,
             active_w,
             track_h,
-            Corners::each(8.0, 2.0, 2.0, 8.0),
+            Corners::each(outer, inner, inner, outer),
             active_col,
         ));
     }
@@ -547,7 +554,7 @@ pub fn slider<M: 'static>(
             track_y,
             inactive_w,
             track_h,
-            Corners::each(2.0, 8.0, 8.0, 2.0),
+            Corners::each(inner, outer, outer, inner),
             inactive_col,
         ));
     }

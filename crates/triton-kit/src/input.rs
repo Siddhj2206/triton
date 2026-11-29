@@ -11,6 +11,7 @@
 
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
+use triton_design::metric;
 use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE};
 use triton_engine::anim::Animator;
 use triton_engine::style::{Edges, FontSpec, Rgba, SubtreeTransform, Theme};
@@ -206,9 +207,11 @@ fn next_char_boundary(s: &str, mut idx: usize) -> usize {
 
 // ── Shared field pieces ──────────────────────────────────────────────────────
 
-/// Field body type: 17px/500 UI text (the `.t-field` query grammar).
+/// Field body type (the `.t-field` query grammar).
 fn field_font() -> FontSpec {
-    FontSpec::ui(17.0).weight(500).line_height(22.0)
+    FontSpec::ui(metric::field::TEXT)
+        .weight(500)
+        .line_height(18.0)
 }
 
 /// The field border grammar: `2px` `primary` while focused, `error` whenever
@@ -245,23 +248,23 @@ fn field_text<M>(
     let caret_x = (focused && state.caret_visible)
         .then(|| text_engine.measure_caret_x(shown, caret_byte, &font));
 
-    let mut strip = box_().flex_1().h(26.0).items_center().clip().child(text(
+    let mut strip = box_().flex_1().h(20.0).items_center().clip().child(text(
         shown.to_owned(),
         font,
         text_color,
     ));
 
     if let Some(caret_x) = caret_x {
-        strip = strip.caret(caret_x + 1.0, 22.0, Rgba::from_color(theme.scheme.primary));
+        strip = strip.caret(caret_x + 1.0, 16.0, Rgba::from_color(theme.scheme.primary));
     }
     strip
 }
 
-/// 13px/500 supporting line under a field (`scheme.error` for errors).
+/// Supporting line under a field (`scheme.error` for errors).
 fn error_text<M>(message: &str, theme: &Theme) -> Element<M> {
     text(
         message.to_owned(),
-        FontSpec::ui(13.0).weight(500),
+        FontSpec::ui(12.0).weight(500),
         Rgba::from_color(theme.scheme.error),
     )
 }
@@ -277,7 +280,7 @@ pub struct TextInput<M> {
     /// Optional leading glyph, tinted `primary` while focused.
     pub lead_icon: Option<Icon>,
     /// Corner radius in logical px. `RADII.full` (the default) renders the
-    /// `52px` `.t-field` pill; pass a smaller concentric radius when the field
+    /// `.t-field` pill; pass a smaller concentric radius when the field
     /// sits inside a rounded panel.
     pub radius: f32,
     /// Inline error text below the field; also swaps the border to `error`.
@@ -313,7 +316,7 @@ impl<M> std::fmt::Debug for TextInput<M> {
     }
 }
 
-/// `.t-field` single-line text input: a `52px` veil pill with a `2px`
+/// `.t-field` single-line text input: a veil pill with a `2px`
 /// `primary` focus ring (`error` when [`TextInput::error`] is set), optional
 /// leading icon, live measured caret, and optional inline error text below.
 ///
@@ -333,7 +336,7 @@ pub fn text_input<M: 'static>(
 
     // Pills take true semicircle endcaps (smoothing 0); smaller radii keep the
     // squircle smoothing that matches surrounding panels.
-    let smoothing = if spec.radius >= SIZE.search_field * 0.5 {
+    let smoothing = if spec.radius >= metric::field::HEIGHT * 0.5 {
         0.0
     } else {
         CORNER_SMOOTHING
@@ -348,9 +351,9 @@ pub fn text_input<M: 'static>(
     let mut field = row()
         .id(spec.key)
         .w_full()
-        .h(SIZE.search_field)
-        .px(16.0)
-        .gap(12.0)
+        .h(metric::field::HEIGHT)
+        .px(metric::field::PAD)
+        .gap(metric::field::GAP)
         .items_center()
         .rounded(spec.radius)
         .smoothing(smoothing)
@@ -362,7 +365,7 @@ pub fn text_input<M: 'static>(
             icon(
                 ic,
                 IconStyle::Outlined,
-                22.0,
+                SIZE.icon_m,
                 if focused {
                     Rgba::from_color(theme.scheme.primary)
                 } else {
@@ -383,11 +386,10 @@ pub fn text_input<M: 'static>(
         field = field.on_key(on_event);
     }
 
-    col()
-        .w_full()
-        .gap(6.0)
-        .child(field)
-        .child_opt(spec.error.map(|e| error_text(&e, theme).px(16.0)))
+    col().w_full().gap(6.0).child(field).child_opt(
+        spec.error
+            .map(|e| error_text(&e, theme).px(metric::field::PAD)),
+    )
 }
 
 // ── search_field ─────────────────────────────────────────────────────────────
@@ -480,7 +482,7 @@ impl<M> std::fmt::Debug for SearchField<M> {
 /// field key, so two search fields on one surface never collide).
 const SEARCH_CLEAR_SALT: u64 = 0x5ea2_c11e_a700_0001;
 
-/// The `52px` launcher search pill: mode-aware `40px` Wave icon disc (the
+/// The launcher search pill: mode-aware Wave icon disc (the
 /// `.hx` grammar — 9-lobe SDF, never a circle), veil background, `primary`
 /// focus ring, live caret, optional trailing clear button and [`keycap`] hint.
 pub fn search_field<M: 'static>(
@@ -495,7 +497,7 @@ pub fn search_field<M: 'static>(
     let (disc_bg, disc_fg) = spec.mode.colors(theme);
 
     let disc = box_()
-        .size(SIZE.control_m, SIZE.control_m)
+        .size(metric::search::DISC, metric::search::DISC)
         .items_center()
         .justify_center()
         .wave()
@@ -503,7 +505,7 @@ pub fn search_field<M: 'static>(
         .child(icon(
             spec.mode.icon(),
             IconStyle::Outlined,
-            SIZE.icon_l,
+            SIZE.icon_m,
             disc_fg,
         ));
 
@@ -517,8 +519,8 @@ pub fn search_field<M: 'static>(
         .id(spec.key)
         .w_full()
         .h(SIZE.search_field)
-        .p(Edges::new(0.0, 12.0, 0.0, 8.0))
-        .gap(12.0)
+        .p(Edges::new(0.0, 10.0, 0.0, 6.0))
+        .gap(metric::field::GAP)
         .items_center()
         .rounded(RADII.full)
         .smoothing(0.0)
@@ -543,10 +545,10 @@ pub fn search_field<M: 'static>(
         field = field.child(
             box_()
                 .id(NodeKey(spec.key.0 ^ SEARCH_CLEAR_SALT))
-                .size(36.0, 36.0)
+                .size(metric::search::CLEAR, metric::search::CLEAR)
                 .items_center()
                 .justify_center()
-                .rounded(18.0)
+                .rounded(metric::search::CLEAR * 0.5)
                 .smoothing(0.0)
                 .hover_bg(fg.with_alpha(STATE_LAYER.hover))
                 .press_bg(fg.with_alpha(STATE_LAYER.press))
@@ -706,7 +708,7 @@ fn password_trailing<M: 'static>(
     (eye, submit)
 }
 
-/// The Lock-board `56px` password pill: veil background, `2px` `primary`
+/// The Lock-board password pill: veil background, `2px` `primary`
 /// focus ring (`error` on error), `•`-masked dots with a live caret, trailing
 /// eye reveal toggle + `arrow_forward` submit disc, a Caps Lock warning
 /// [`chip`], optional inline error text, and the wrong-password shake driven
@@ -747,8 +749,8 @@ pub fn password_field<M: 'static>(
         .id(spec.key)
         .w_full()
         .h(SIZE.control_xl)
-        .p(Edges::new(0.0, 8.0, 0.0, 18.0))
-        .gap(12.0)
+        .p(Edges::new(0.0, 6.0, 0.0, 14.0))
+        .gap(metric::field::GAP)
         .items_center()
         .rounded(RADII.full)
         .smoothing(0.0)
@@ -797,8 +799,8 @@ pub fn password_field<M: 'static>(
     if chip_el.is_some() || error_el.is_some() {
         root = root.child(
             row()
-                .px(18.0)
-                .gap(8.0)
+                .px(14.0)
+                .gap(metric::field::GAP)
                 .items_center()
                 .child_opt(chip_el)
                 .child_opt(error_el),

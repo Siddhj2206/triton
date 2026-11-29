@@ -35,6 +35,8 @@ pub struct Radii {
     /// A pill: clamp to half the height when drawing.
     pub full: f32,
     pub floating_window: f32,
+    /// Shell panels: Quick Settings, Notification Center.
+    pub panel: f32,
     /// Outer corners of the first and last row in a grouped list.
     pub list_outer: f32,
     /// Corners between rows in a grouped list.
@@ -56,7 +58,8 @@ pub struct Size {
     pub control_m: f32,
     pub control_l: f32,
     pub control_xl: f32,
-    pub touch_min: f32,
+    /// Smallest pointer target.
+    pub hit_min: f32,
     pub icon_s: f32,
     pub icon_m: f32,
     pub icon_l: f32,

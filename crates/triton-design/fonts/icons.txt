@@ -144,7 +144,9 @@ shuffle
 signal_wifi_off
 skip_next
 skip_previous
+smartphone
 speaker
+sports_esports
 stacks
 star
 stop

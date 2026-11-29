@@ -84,8 +84,14 @@ fn concentric_corners_share_a_center() {
     // The large segmented toolbar: 24 px ends, 8 px inset.
     assert_eq!(concentric(24.0, 8.0), 32.0);
     assert_eq!(nested(concentric(24.0, 8.0), 8.0), 24.0);
-    // An island already obeys it: 40 px controls, 8 px inset, 56 px pill.
-    assert_eq!(concentric(20.0, 8.0), triton_design::SIZE.bar_height / 2.0);
+    // An island already obeys it: its items sit `bar::PAD` inside the pill.
+    assert_eq!(
+        concentric(
+            triton_design::metric::bar::ITEM / 2.0,
+            triton_design::metric::bar::PAD
+        ),
+        triton_design::SIZE.bar_height / 2.0
+    );
     assert_eq!(nested(6.0, 8.0), 0.0);
 }
 

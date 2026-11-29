@@ -7,6 +7,8 @@
 use std::time::{Duration, Instant};
 
 use triton_design::icon::Icon;
+use triton_design::metric;
+use triton_design::shape::SIZE;
 use triton_engine::anim::Animator;
 use triton_engine::gpu::{DrawBatch, DrawList, GlyphInstance, KIND_FILL, KIND_WAVE, QuadInstance};
 use triton_engine::image::ImageStore;
@@ -21,6 +23,12 @@ use triton_kit::{
 };
 
 const EPS: f32 = 1e-3;
+const FIELD_H: f32 = metric::field::HEIGHT;
+const FIELD_PAD: f32 = metric::field::PAD;
+const SEARCH_H: f32 = SIZE.search_field;
+const PASSWORD_H: f32 = SIZE.control_xl;
+/// The password submit disc is a medium icon button.
+const SUBMIT: f32 = SIZE.control_m;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Msg {
@@ -214,7 +222,7 @@ fn text_input_focus_ring_swaps_hairline_for_primary_2px() {
         );
 
         // Resting hairline: 1px `outline_variant` at low alpha.
-        let field = field_quad(&dl, 400.0, 52.0, scale);
+        let field = field_quad(&dl, 400.0, FIELD_H, scale);
         assert!(
             (field.misc[2] - 1.0 * scale).abs() < EPS,
             "resting border 1px @ {scale}x"
@@ -240,7 +248,7 @@ fn text_input_focus_ring_swaps_hairline_for_primary_2px() {
             &mut text,
             &mut dl,
         );
-        let field = field_quad(&dl, 400.0, 52.0, scale);
+        let field = field_quad(&dl, 400.0, FIELD_H, scale);
         assert!(
             (field.misc[2] - 2.0 * scale).abs() < EPS,
             "focused border 2px @ {scale}x"
@@ -297,9 +305,9 @@ fn text_input_keyboard_routes_events_and_caret_tracks_cursor() {
         &mut dl,
     );
     let caret = caret_quad(&dl, 1.0).expect("caret");
-    // Field px(16) → text box at x=16; caret offset = measured 'é' advance + 1.
-    let font = FontSpec::ui(17.0).weight(500);
-    let expected = 16.0 + text.measure_caret_x(&state.value, state.cursor, &font) + 1.0;
+    // The text box starts after the field padding; caret offset = measured 'é' advance + 1.
+    let font = FontSpec::ui(metric::field::TEXT).weight(500);
+    let expected = FIELD_PAD + text.measure_caret_x(&state.value, state.cursor, &font) + 1.0;
     assert!(
         (caret.dst[0] - expected).abs() < 0.5,
         "caret lands at measured x: got {}, want {expected}",
@@ -352,8 +360,8 @@ fn text_input_error_paints_error_border_and_inline_text() {
             &mut text,
             &mut dl,
         );
-        // Error copy lives below the 52px field.
-        assert!(frame.content_size.1 > 52.0, "error row extends height");
+        // Error copy lives below the field.
+        assert!(frame.content_size.1 > FIELD_H, "error row extends height");
         let err = Rgba::from_color(theme.scheme.error).to_array();
         let err_glyphs: Vec<GlyphInstance> = glyphs(&dl)
             .into_iter()
@@ -369,7 +377,7 @@ fn text_input_error_paints_error_border_and_inline_text() {
         );
 
         // Unfocused error state still carries the error border.
-        let field = field_quad(&dl, 400.0, 52.0, 1.0);
+        let field = field_quad(&dl, 400.0, FIELD_H, 1.0);
         assert_rgba(field.border, err, "error border");
         dl.clear();
     }
@@ -389,8 +397,8 @@ fn sf_spec() -> SearchField<Msg> {
 fn wave_disc(dl: &DrawList, scale: f32) -> Option<QuadInstance> {
     quads(dl).into_iter().find(|q| {
         q.misc[0] == KIND_WAVE
-            && (q.dst[2] - 40.0 * scale).abs() < 0.5
-            && (q.dst[3] - 40.0 * scale).abs() < 0.5
+            && (q.dst[2] - metric::search::DISC * scale).abs() < 0.5
+            && (q.dst[3] - metric::search::DISC * scale).abs() < 0.5
     })
 }
 
@@ -442,7 +450,7 @@ fn search_field_paints_mode_aware_wave_disc() {
 }
 
 #[test]
-fn search_field_is_a_52px_pill_with_primary_focus_ring() {
+fn search_field_is_a_pill_with_primary_focus_ring() {
     let mut text = TextEngine::new();
     let theme = Theme::dark();
     let state = TextInputState::default();
@@ -458,9 +466,12 @@ fn search_field_is_a_52px_pill_with_primary_focus_ring() {
             &mut text,
             &mut dl,
         );
-        let field = field_quad(&dl, 420.0, 52.0, scale);
+        let field = field_quad(&dl, 420.0, SEARCH_H, scale);
         // True pill: radius clamped to h/2, zero corner smoothing.
-        assert!((field.radii[0] - 26.0 * scale).abs() < EPS, "pill radius");
+        assert!(
+            (field.radii[0] - SEARCH_H * 0.5 * scale).abs() < EPS,
+            "pill radius"
+        );
         assert!(field.misc[1].abs() < EPS, "pill smoothing 0");
         assert_rgba(field.fill, theme.veil().to_array(), "veil bg");
 
@@ -476,7 +487,7 @@ fn search_field_is_a_52px_pill_with_primary_focus_ring() {
             &mut text,
             &mut dl,
         );
-        let field = field_quad(&dl, 420.0, 52.0, scale);
+        let field = field_quad(&dl, 420.0, SEARCH_H, scale);
         assert!((field.misc[2] - 2.0 * scale).abs() < EPS, "2px ring");
         assert_rgba(
             field.border,
@@ -514,10 +525,10 @@ fn search_field_keycap_hint_and_clear_button() {
         &mut text,
         &mut dl,
     );
-    // Flat keycap: 24px-tall bordered cap with on_surface@.35 hairline.
+    // Flat keycap: small bordered cap with on_surface@.35 hairline.
     let cap = quads(&dl)
         .into_iter()
-        .find(|q| (q.dst[3] - 24.0).abs() < 0.5 && q.border[3] > 0.2)
+        .find(|q| (q.dst[3] - metric::keycap::SIZE).abs() < 0.5 && q.border[3] > 0.2)
         .expect("flat keycap");
     let cap_border = Rgba::from_color(theme.scheme.on_surface)
         .with_alpha(0.35)
@@ -528,7 +539,7 @@ fn search_field_keycap_hint_and_clear_button() {
             &frame,
             &mut interaction,
             cap.dst[0] + 4.0,
-            cap.dst[1] + 12.0
+            cap.dst[1] + metric::keycap::SIZE * 0.5
         )
         .is_empty(),
         "keycap is inert"
@@ -692,7 +703,7 @@ fn password_field_masks_with_bullets_and_reveals_cleanly() {
         (440.0, 90.0),
     );
     let rect = hit_rect(&frame, "pw");
-    assert!((rect.h - 56.0).abs() < EPS, "Lock-board 56px pill");
+    assert!((rect.h - PASSWORD_H).abs() < EPS, "password pill height");
     let masked_abc = value_glyphs(&dl, 3);
 
     // A different value paints the same bullet shapes when masked.
@@ -728,9 +739,10 @@ fn password_field_masks_with_bullets_and_reveals_cleanly() {
         (440.0, 90.0),
     );
     let caret = caret_quad(&dl, 1.0).expect("caret");
-    let font = FontSpec::ui(17.0).weight(500);
+    let font = FontSpec::ui(metric::field::TEXT).weight(500);
     let dots = "•".repeat(3);
-    let expected = 18.0 + text.measure_caret_x(&dots, dots.len(), &font) + 1.0;
+    // Password pills pad 14 on the left.
+    let expected = 14.0 + text.measure_caret_x(&dots, dots.len(), &font) + 1.0;
     assert!(
         (caret.dst[0] - expected).abs() < 0.5,
         "caret measured on masked dots: got {}, want {expected}",
@@ -798,9 +810,9 @@ fn password_field_reveal_toggle_and_submit_disc() {
     let disc = quads(&dl)
         .into_iter()
         .find(|q| {
-            (q.dst[2] - 40.0).abs() < 0.01 && (q.dst[3] - 40.0).abs() < 0.01 && q.fill[3] > 0.05
+            (q.dst[2] - SUBMIT).abs() < 0.01 && (q.dst[3] - SUBMIT).abs() < 0.01 && q.fill[3] > 0.05
         })
-        .expect("40px submit disc");
+        .expect("submit disc");
     let expected = Rgba::from_color(theme.scheme.on_surface)
         .with_alpha(0.12)
         .to_array();
@@ -835,9 +847,9 @@ fn password_field_reveal_toggle_and_submit_disc() {
     let disc = quads(&dl)
         .into_iter()
         .find(|q| {
-            (q.dst[2] - 40.0).abs() < 0.01 && (q.dst[3] - 40.0).abs() < 0.01 && q.fill[3] > 0.05
+            (q.dst[2] - SUBMIT).abs() < 0.01 && (q.dst[3] - SUBMIT).abs() < 0.01 && q.fill[3] > 0.05
         })
-        .expect("40px submit disc");
+        .expect("submit disc");
     assert_rgba(
         disc.fill,
         Rgba::from_color(theme.scheme.primary).to_array(),
@@ -900,9 +912,9 @@ fn password_field_caps_lock_chip() {
     );
     let chip_quad = quads(&dl)
         .into_iter()
-        .find(|q| rgba_eq(q.fill, warm) && (q.dst[3] - 36.0).abs() < 0.5)
+        .find(|q| rgba_eq(q.fill, warm) && (q.dst[3] - metric::chip::HEIGHT).abs() < 0.5)
         .expect("StatusWarm caps-lock chip");
-    assert!(chip_quad.dst[1] > 56.0, "chip sits below the field");
+    assert!(chip_quad.dst[1] > PASSWORD_H, "chip sits below the field");
 
     // Explicit override forces the chip even when caps lock is off.
     interaction.caps_lock = false;
@@ -923,7 +935,7 @@ fn password_field_caps_lock_chip() {
     assert!(
         quads(&dl)
             .iter()
-            .any(|q| rgba_eq(q.fill, warm) && (q.dst[3] - 36.0).abs() < 0.5),
+            .any(|q| rgba_eq(q.fill, warm) && (q.dst[3] - metric::chip::HEIGHT).abs() < 0.5),
         "override shows the chip"
     );
 }
@@ -949,7 +961,7 @@ fn password_field_shake_oscillates_and_respects_reduce_motion() {
         &mut dl,
         (440.0, 90.0),
     );
-    let rest_x = field_quad(&dl, 440.0, 56.0, 1.0).dst[0];
+    let rest_x = field_quad(&dl, 440.0, PASSWORD_H, 1.0).dst[0];
     assert!(rest_x.abs() < EPS, "field rests at x=0");
 
     // Wrong password: trigger the shake, then repaint at two phases.
@@ -967,7 +979,7 @@ fn password_field_shake_oscillates_and_respects_reduce_motion() {
         &mut dl,
         (440.0, 90.0),
     );
-    let early = field_quad(&dl, 440.0, 56.0, 1.0).dst[0];
+    let early = field_quad(&dl, 440.0, PASSWORD_H, 1.0).dst[0];
 
     anim.begin_frame(t0 + Duration::from_millis(75), false);
     let mut dl = DrawList::default();
@@ -981,7 +993,7 @@ fn password_field_shake_oscillates_and_respects_reduce_motion() {
         &mut dl,
         (440.0, 90.0),
     );
-    let late = field_quad(&dl, 440.0, 56.0, 1.0).dst[0];
+    let late = field_quad(&dl, 440.0, PASSWORD_H, 1.0).dst[0];
 
     assert!(early.abs() > 0.5, "shake displaces the field: {early}");
     assert!(
@@ -1002,7 +1014,7 @@ fn password_field_shake_oscillates_and_respects_reduce_motion() {
         &mut dl,
         (440.0, 90.0),
     );
-    let settled = field_quad(&dl, 440.0, 56.0, 1.0).dst[0];
+    let settled = field_quad(&dl, 440.0, PASSWORD_H, 1.0).dst[0];
     assert!(settled.abs() < EPS, "shake settles back to 0: {settled}");
 
     // reduce_motion: the trigger is a no-op and the field never moves.
@@ -1021,7 +1033,7 @@ fn password_field_shake_oscillates_and_respects_reduce_motion() {
             &mut dl,
             (440.0, 90.0),
         );
-        let x = field_quad(&dl, 440.0, 56.0, 1.0).dst[0];
+        let x = field_quad(&dl, 440.0, PASSWORD_H, 1.0).dst[0];
         assert!(x.abs() < EPS, "reduce_motion never shakes: {x} @ {dt}ms");
     }
 }
@@ -1050,7 +1062,7 @@ fn password_field_error_ring_and_text() {
         (440.0, 110.0),
     );
     let err = Rgba::from_color(theme.scheme.error).to_array();
-    let field = field_quad(&dl, 440.0, 56.0, 1.0);
+    let field = field_quad(&dl, 440.0, PASSWORD_H, 1.0);
     assert_rgba(field.border, err, "error border on lock pill");
     assert!(
         glyphs(&dl).iter().filter(|g| rgba_eq(g.color, err)).count() >= 10,

@@ -7,11 +7,12 @@
 use triton_design::color::{Color, STATE_LAYER};
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::{Material, ShadowToken};
+use triton_design::metric;
 use triton_design::motion::Spring;
 use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE, list_corners, nested};
 use triton_design::typography::TypeStyle;
 use triton_engine::anim::Animator;
-use triton_engine::style::{Corners, DropShadow, Edges, FontSpec, Rgba, Theme};
+use triton_engine::style::{Corners, DropShadow, Edges, Rgba, Theme};
 use triton_engine::ui::{
     ClickHandler, Element, InteractionState, NodeKey, ScrollbarStyle, box_, col, icon, row, text,
 };
@@ -40,12 +41,12 @@ pub fn panel<M>(material: Material, radius: f32, theme: &Theme) -> Element<M> {
     el
 }
 
-/// Top-bar floating Glass island (pill-shaped, 56px or custom height, circular endcaps).
+/// Top-bar floating Glass island: a `SIZE.bar_height` pill with circular endcaps.
 pub fn island<M>(theme: &Theme) -> Element<M> {
     row()
         .h(SIZE.bar_height)
-        .px(6.0)
-        .gap(4.0)
+        .px(metric::bar::PAD)
+        .gap(metric::bar::GAP)
         .items_center()
         .material(Material::Glass, theme)
         .rounded(RADII.full)
@@ -70,16 +71,16 @@ pub fn shadow_gutter<M>(element: Element<M>) -> Element<M> {
 
 // ── Cards ────────────────────────────────────────────────────────────────────
 
-/// `.t-card` reading surface: `surface_container_low`, r24, pad 20×22.
+/// `.t-card` reading surface on `surface_container_low`.
 ///
 /// Rows inside a card step up one tone — build them with [`ListFill::Raised`]
 /// or `surface_container_high` fills (`.t-card .t-li`).
 pub fn card<M>(theme: &Theme) -> Element<M> {
     col()
         .bg(Rgba::from_color(theme.scheme.surface_container_low))
-        .rounded(24.0)
+        .rounded(metric::card::RADIUS)
         .smoothing(CORNER_SMOOTHING)
-        .p(Edges::xy(22.0, 20.0))
+        .p(Edges::all(metric::card::PAD))
 }
 
 // ── Scrim & dialog ───────────────────────────────────────────────────────────
@@ -154,16 +155,16 @@ pub fn dialog<M: 'static>(theme: &Theme, spec: Dialog<M>) -> Element<M> {
 
     let mut card = panel(Material::Thick, RADII.xl, theme)
         .id(spec.key)
-        .p(Edges::new(28.0, 28.0, 22.0, 28.0))
-        .gap(14.0)
+        .p(Edges::all(metric::dialog::PAD))
+        .gap(metric::dialog::GAP)
         .input_opaque();
 
     if spec.icon.is_some() || spec.title.is_some() {
-        let mut header = row().gap(16.0).items_center();
+        let mut header = row().gap(metric::dialog::HEADER_GAP).items_center();
         if let Some(glyph) = spec.icon {
             header = header.child(
                 box_()
-                    .size(56.0, 56.0)
+                    .size(metric::dialog::DISC, metric::dialog::DISC)
                     .items_center()
                     .justify_center()
                     .wave()
@@ -171,7 +172,7 @@ pub fn dialog<M: 'static>(theme: &Theme, spec: Dialog<M>) -> Element<M> {
                     .child(icon(
                         glyph,
                         IconStyle::Filled,
-                        24.0,
+                        SIZE.icon_l,
                         Rgba::from_color(theme.scheme.on_tertiary_container),
                     )),
             );
@@ -270,11 +271,18 @@ pub fn empty_state<M>(
     let onv = Rgba::from_color(theme.scheme.on_surface_variant);
     col()
         .flex_1()
-        .min_h(80.0)
+        .min_h(metric::empty::MIN_HEIGHT)
         .items_center()
         .justify_center()
         .gap(8.0)
-        .child_opt(glyph.map(|g| icon(g, IconStyle::Outlined, 32.0, onv.with_alpha(0.8))))
+        .child_opt(glyph.map(|g| {
+            icon(
+                g,
+                IconStyle::Outlined,
+                metric::empty::ICON,
+                onv.with_alpha(0.8),
+            )
+        }))
         .child(text(title, TypeStyle::TITLE_M, onv))
         .child_opt(subtitle.map(|s| text(s, TypeStyle::BODY_S, onv.with_alpha(0.8))))
 }
@@ -305,9 +313,8 @@ impl ListFill {
     }
 }
 
-/// `.t-list` grouped list: a 2px-gap column that assigns each row its
-/// [`list_corners`] radii — `24px` outer ends, `6px` inner joins, `[24; 4]`
-/// for a single-item group — and fills unstyled rows with `fill`.
+/// `.t-list` grouped list: a tight column that assigns each row its
+/// [`list_corners`] radii and fills unstyled rows with `fill`.
 pub fn list_group<M>(
     fill: ListFill,
     theme: &Theme,
@@ -317,7 +324,7 @@ pub fn list_group<M>(
     let count = rows.len();
     let fill_color = fill.color(theme);
     col()
-        .gap(2.0)
+        .gap(metric::list::GROUP_GAP)
         .children(rows.into_iter().enumerate().map(|(i, mut row)| {
             row.visual.radii = Corners(list_corners(i, count));
             if row.visual.fill.is_none() {
@@ -327,9 +334,9 @@ pub fn list_group<M>(
         }))
 }
 
-/// `.t-li` list row: `min-height 64`, pad `12×20`, `16px` gap, centered items.
+/// `.t-li` list row: `SIZE.list_row_min` tall, centered items.
 ///
-/// Standalone it gets only-child corners (`[24; 4]`); inside [`list_group`] its
+/// Standalone it gets only-child corners; inside [`list_group`] its
 /// radii are reassigned by position. `selected` paints the
 /// `secondary_container`/`on_secondary_container` `.on` state; `on_click` adds
 /// the interactive state layer.
@@ -355,9 +362,9 @@ pub fn list_row<M: 'static>(
     let mut el = row()
         .id(key)
         .min_h(SIZE.list_row_min)
-        .px(20.0)
-        .py(12.0)
-        .gap(16.0)
+        .px(metric::list::PAD_X)
+        .py(metric::list::PAD_Y)
+        .gap(metric::list::GAP)
         .items_center()
         .rounded(Corners(list_corners(0, 1)))
         .smoothing(CORNER_SMOOTHING)
@@ -373,7 +380,7 @@ pub fn list_row<M: 'static>(
     el
 }
 
-/// `.g` growing text block for a [`list_row`]: 16px/500 title over a 13px
+/// `.g` growing text block for a [`list_row`]: title over an
 /// `on_surface_variant` supporting line.
 pub fn list_row_text<M>(
     title: &str,
@@ -395,8 +402,8 @@ pub fn list_row_text<M>(
     col()
         .flex_1()
         .gap(1.0)
-        .child(text(title, FontSpec::ui(16.0).weight(500), title_col))
-        .child_opt(supporting.map(|s| text(s, FontSpec::ui(13.0), sub_col)))
+        .child(text(title, TypeStyle::LABEL_L, title_col))
+        .child_opt(supporting.map(|s| text(s, TypeStyle::BODY_S, sub_col)))
 }
 
 // ── Scroll area ──────────────────────────────────────────────────────────────
@@ -418,8 +425,8 @@ const SB_WIDTH_SALT: u64 = 0x5cb0_1111_2222_3333;
 const SB_COLOR_SALT: u64 = 0x5cb0_4444_5555_6666;
 
 /// Clipped vertical scroll container with wheel scrolling, an optional edge
-/// fade, and the board scrollbar: a `4px`/`on_surface@.5` thumb at rest that
-/// springs to `10px`/`@.75` while the pointer is over the viewport
+/// fade, and the board scrollbar: a thin `on_surface@.5` thumb at rest that
+/// widens to `@.75` while the pointer is over the viewport
 /// (`InteractionState::is_scroll_hovered`) or it is being dragged.
 ///
 /// The morph runs through `anim` (`Spring::EFFECTS`), so `reduce_motion`
@@ -440,7 +447,11 @@ pub fn scroll_area<M>(
 
     let width = anim.spring_px(
         NodeKey(key.0 ^ SB_WIDTH_SALT),
-        if active { 10.0 } else { 4.0 },
+        if active {
+            metric::scrollbar::WIDTH_ACTIVE
+        } else {
+            metric::scrollbar::WIDTH
+        },
         Spring::EFFECTS,
     );
     let base = Rgba::from_color(theme.scheme.on_surface);
@@ -459,9 +470,9 @@ pub fn scroll_area<M>(
         .scroll_y()
         .scrollbar_style(ScrollbarStyle {
             width,
-            margin: 4.0,
-            track_inset: 8.0,
-            min_thumb: 24.0,
+            margin: metric::scrollbar::MARGIN,
+            track_inset: metric::scrollbar::INSET,
+            min_thumb: metric::scrollbar::THUMB_MIN,
             color,
         })
         .children(children);
