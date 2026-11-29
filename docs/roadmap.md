@@ -108,7 +108,7 @@ Every surface is built against the fake backend first, so engine and kit gaps sh
 - ✅ **Popover host:** full-output overlay, outside click and `Esc` dismiss, exclusive keyboard, enter and exit, bar held open. Still written for Quick Settings; generalise it with the second panel.
 - ⏳ **Quick Settings** (done: title, battery, tiles, sliders; next: drill pages, footer, media row, empty states): 340 px r24 Glass panel (title, battery, settings; footer with All settings and power), up to 2×2 toggle tiles, sliders, in-place Wi-Fi/Bluetooth/Sound sub-pages, empty/offline states.
 - **Launcher:** 720 px Thick Glass modal without scrim, fuzzy app/window/command (`>`) / math (`=`) search, scope chips, top-hit card, keycap footer, no-results state. Brings the desktop-entry lookup that also gives the bar real app icons.
-- ✅ **Notifications:** top-right toasts (newest 4, 6 s hover-pause, "N more" pill), inline reply and progress, grouped Notification Center (380 px), DND (`triton msg dnd`), empty state. The `org.freedesktop.Notifications` server feeds them. DND survives restarts. Still to do: call notifications, sender-only text on the lock screen.
+- ✅ **Notifications:** top-right toasts (newest 4, 6 s hover-pause, "N more" pill), inline reply and progress, grouped Notification Center (380 px), DND (`triton msg dnd`), empty state. The `org.freedesktop.Notifications` server feeds them. DND survives restarts. Incoming calls have their own card. Still to do: sender-only text on the lock screen.
 - **Power Menu:** connected button group (focused cell grows to labeled pill), keyboard nav (`←→`, `1–5`, `Enter`, `Esc`).
 
 ### Phase 1D — Real services
@@ -123,7 +123,7 @@ Every surface is built against the fake backend first, so engine and kit gaps sh
 **Phase 1 done when:** you can log into `niri-session` and daily-drive Triton end to end.
 
 ### Phase 2 — Complete Shell
-✅ Media pill + popover (MPRIS), ✅ clipboard history (`Super+V`, sensitive masking + 30 s TTL), ✅ SNI tray popover with DBusMenu menus, ✅ post-capture screenshot card (capture itself is niri's own UI), ✅ wallpaper bottom-shelf picker, dynamic day/dusk/night sets, ✅ mic-in-use and screen-share chips, recording bar chip, rich notifications (inline reply, progress, call), 5 s cancellable power countdown on a wavy ring + `org.gnome.SessionManager` unsaved-work interception (first verify how many apps register inhibitors; Wayland has no list of unsaved documents), workspace preview popover.
+✅ Media pill + popover (MPRIS), ✅ clipboard history (`Super+V`, sensitive masking + 30 s TTL), ✅ SNI tray popover with DBusMenu menus, ✅ post-capture screenshot card (capture itself is niri's own UI), ✅ wallpaper bottom-shelf picker, dynamic day/dusk/night sets, ✅ mic-in-use and screen-share chips, recording bar chip, ✅ rich notifications (inline reply, progress, call), 5 s cancellable power countdown on a wavy ring + `org.gnome.SessionManager` unsaved-work interception (first verify how many apps register inhibitors; Wayland has no list of unsaved documents), workspace preview popover.
 
 ### Phase 3 — Settings (`triton-settings`)
 - **Engine extension:** add `xdg-shell` floating toplevel window support to `triton-engine::platform`.

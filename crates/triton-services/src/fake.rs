@@ -91,6 +91,21 @@ fn auth(prompt: &mut Option<AuthRequest>, serial: u64, answer: Option<&str>) {
     }
 }
 
+/// A sample incoming call.
+pub fn call() -> Notification {
+    let mut note = notifications().remove(0);
+    note.id = 90;
+    "Calls".clone_into(&mut note.app_name);
+    "Mia Kovac".clone_into(&mut note.summary);
+    "Incoming call".clone_into(&mut note.body);
+    note.actions = vec![
+        ("accept".to_owned(), "Accept".to_owned()),
+        ("decline".to_owned(), "Decline".to_owned()),
+    ];
+    note.category = Some("call.incoming".to_owned());
+    note
+}
+
 /// A sample password prompt.
 pub fn auth_request() -> AuthRequest {
     AuthRequest {

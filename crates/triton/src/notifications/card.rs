@@ -115,6 +115,9 @@ fn identity(entry: &Entry, state: &ShellState) -> ToastIdentity {
     if let Some(id) = loaded(app_icon_key(&entry.note, state)) {
         return ToastIdentity::AppImage(id, ImageStyle::default());
     }
+    if entry.call() {
+        return ToastIdentity::Initials(initials(&entry.note.summary));
+    }
     ToastIdentity::AppIcon(if entry.critical() {
         Icon::Error
     } else {
@@ -122,20 +125,57 @@ fn identity(entry: &Entry, state: &ShellState) -> ToastIdentity {
     })
 }
 
-fn actions(note: &Notification) -> Vec<ToastAction<ShellMessage>> {
-    note.actions
+/// Up to two initials of a caller's name.
+fn initials(name: &str) -> String {
+    name.split_whitespace()
+        .filter_map(|word| word.chars().find(|c| c.is_alphanumeric()))
+        .take(2)
+        .flat_map(char::to_uppercase)
+        .collect()
+}
+
+/// How a call's button looks, going by what the sender named it.
+fn call_answer(key: &str) -> Option<(ToastActionTone, Icon)> {
+    let key = key.to_ascii_lowercase();
+    if ["decline", "reject", "hangup", "hang-up"]
         .iter()
-        .enumerate()
-        .map(|(index, (key, label))| ToastAction {
-            key: NodeKey::named(&format!("note-action-{}-{index}", note.id)),
-            label: label.clone(),
-            icon: None,
-            tone: if index == 0 {
-                ToastActionTone::Primary
-            } else {
-                ToastActionTone::Tonal
-            },
-            on_click: Some(send(NotifyMsg::Act(note.id, key.clone()))),
+        .any(|word| key.contains(word))
+    {
+        Some((ToastActionTone::Destructive, Icon::CallEnd))
+    } else if ["accept", "answer"].iter().any(|word| key.contains(word)) {
+        Some((ToastActionTone::Accept, Icon::Call))
+    } else {
+        None
+    }
+}
+
+fn actions(entry: &Entry) -> Vec<ToastAction<ShellMessage>> {
+    let note = &entry.note;
+    let mut ordered: Vec<_> = note.actions.iter().enumerate().collect();
+    // Decline sits on the left, whatever order the sender used.
+    if entry.call() {
+        ordered.sort_by_key(|(_, (key, _))| {
+            !matches!(call_answer(key), Some((ToastActionTone::Destructive, _)))
+        });
+    }
+    ordered
+        .into_iter()
+        .map(|(index, (key, label))| {
+            let answer = call_answer(key).filter(|_| entry.call());
+            ToastAction {
+                key: NodeKey::named(&format!("note-action-{}-{index}", note.id)),
+                label: label.clone(),
+                icon: answer.map(|(_, icon)| icon),
+                tone: answer.map_or(
+                    if index == 0 {
+                        ToastActionTone::Primary
+                    } else {
+                        ToastActionTone::Tonal
+                    },
+                    |(tone, _)| tone,
+                ),
+                on_click: Some(send(NotifyMsg::Act(note.id, key.clone()))),
+            }
         })
         .collect()
 }
@@ -249,7 +289,7 @@ pub(crate) fn card(
             title: Some(title),
             timestamp: (!hovered).then(|| age(ctx.now.saturating_duration_since(entry.arrived))),
             body: (!note.body.is_empty()).then(|| note.body.clone()),
-            actions: actions(note),
+            actions: actions(entry),
             on_dismiss: hovered.then(|| send(NotifyMsg::Dismiss(note.id))),
             on_activate: Some(send(NotifyMsg::Activate(note.id))),
             row: place.row,

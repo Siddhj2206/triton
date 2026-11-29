@@ -364,7 +364,11 @@ fn setup_events(
         )
     });
     if notified {
-        for note in triton_services::fake::notifications() {
+        let call = triton_services::fake::call();
+        for note in triton_services::fake::notifications()
+            .into_iter()
+            .chain([call])
+        {
             let event = triton_services::Event::Notified(Box::new(note));
             cmds.extend(app.handle_event(ShellEvent::Service(event), now));
         }

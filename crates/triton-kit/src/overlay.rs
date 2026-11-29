@@ -645,16 +645,17 @@ fn toast_actions<M: 'static>(
     critical: bool,
     theme: &Theme,
 ) -> Element<M> {
+    // A call's two answers share the width between them.
+    let split = actions.iter().any(|a| a.tone == ToastActionTone::Accept);
     row()
         .w_full()
         .gap(8.0)
         .items_center()
         .m(Edges::new(8.0, 0.0, 0.0, 0.0))
-        .children(
-            actions
-                .into_iter()
-                .map(|a| toast_action(a, content, critical, theme)),
-        )
+        .children(actions.into_iter().map(|a| {
+            let pill = toast_action(a, content, critical, theme);
+            if split { pill.flex_1() } else { pill }
+        }))
 }
 
 /// `.b` toast action pill. `Tonal` paints the

@@ -49,8 +49,13 @@ impl Entry {
         self.note.urgency == Urgency::Critical
     }
 
+    /// Someone is calling.
+    pub fn call(&self) -> bool {
+        self.note.category.as_deref() == Some("call.incoming")
+    }
+
     fn sticky(&self) -> bool {
-        self.critical() || self.note.timeout == NotificationTimeout::Never
+        self.critical() || self.call() || self.note.timeout == NotificationTimeout::Never
     }
 
     /// Changes with every arrival, so an update is a new picture.
@@ -177,7 +182,8 @@ impl Inbox {
             kept: true,
             toast: None,
         };
-        let pops = entry.critical() || (!self.dnd && !watched);
+        // A ringing call gets through, like anything critical.
+        let pops = entry.critical() || entry.call() || (!self.dnd && !watched);
         if pops {
             // An update keeps its place on screen and restarts the clock.
             let mut shown = old.and_then(|o| o.toast).and_then(|t| t.shown);
@@ -468,6 +474,22 @@ mod tests {
         assert_eq!(settle(&mut inbox, t + secs(6)), []);
         assert_eq!(showing(&inbox), [2, 1]);
         assert_eq!(inbox.history().count(), 6);
+    }
+
+    #[test]
+    fn a_call_rings_through_do_not_disturb_until_answered() {
+        let t = Instant::now();
+        let mut inbox = Inbox {
+            dnd: true,
+            ..Inbox::default()
+        };
+        let call = Notification {
+            category: Some("call.incoming".to_owned()),
+            ..note(1)
+        };
+        let _ = inbox.receive(call, false, t);
+        assert_eq!(settle(&mut inbox, t + secs(600)), []);
+        assert_eq!(showing(&inbox), [1]);
     }
 
     #[test]
