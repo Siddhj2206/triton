@@ -538,8 +538,8 @@ pub fn toast_card<M: 'static>(
             .shadow(ShadowToken::FLOATING)
     };
     card = card
-        // The tight corner is bottom-left.
-        .rounded(Corners::each(radius, radius, radius, tail))
+        // The tight corner is bottom-right.
+        .rounded(Corners::each(radius, radius, tail, radius))
         .smoothing(CORNER_SMOOTHING)
         .p(Edges::all(metric::toast::PAD))
         .gap(metric::toast::GAP);
