@@ -378,6 +378,14 @@ impl TritonShell {
         if !real {
             return wanted;
         }
+        if let Some(preview) = &self.state.preview {
+            let windows = crate::preview::windows_on(&self.state, preview.workspace);
+            wanted.extend(
+                windows
+                    .iter()
+                    .filter_map(|w| crate::preview::icon_key(w, &self.state)),
+            );
+        }
         if let Some(app_id) = self
             .state
             .focused_window

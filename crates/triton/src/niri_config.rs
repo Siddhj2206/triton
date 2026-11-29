@@ -196,6 +196,7 @@ pub fn render_layer_rules(variant: Variant, bar_mode: BarMode) -> String {
     let surfaces = [
         (SurfaceRole::Bar.namespace(), bar_material),
         (SurfaceRole::Osd.namespace(), Material::Glass),
+        (SurfaceRole::Preview.namespace(), Material::Glass),
     ]
     .into_iter()
     .chain(panels);

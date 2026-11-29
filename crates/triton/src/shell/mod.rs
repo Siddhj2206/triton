@@ -10,6 +10,7 @@ mod ipc;
 mod media;
 mod notifications;
 mod panels;
+mod preview;
 mod screenshot;
 mod system;
 mod wallpaper;
@@ -37,6 +38,7 @@ use crate::panel::{
     self, PanelKind, auth::AuthMsg, clipboard::ClipMsg, launcher::LauncherMsg, power::PowerMsg,
     quick_settings::QsMessage, tray::TrayMsg, wallpapers::WallpaperMsg,
 };
+use crate::preview::{self as peek, PreviewMsg};
 use crate::screenshot::{self as shot, ShotMsg};
 use crate::state::{
     BackendMode, OutputKey, ShellEvent, ShellState, ShellStatusSnapshot, SurfaceRole,
@@ -102,6 +104,8 @@ pub enum ShellMessage {
     Notify(NotifyMsg),
     /// Something done to a media player.
     Media(MediaMsg),
+    /// The pointer over the workspace numbers or their preview.
+    Preview(PreviewMsg),
 }
 
 /// Main Triton desktop shell application implementing [`ShellApp`].
@@ -127,6 +131,8 @@ pub struct TritonShell {
     /// Scroll left over from the Bar's wheel targets.
     workspace_wheel: wheel::Wheel,
     volume_wheel: wheel::Wheel,
+    /// What of the workspace preview is under the pointer.
+    preview_hover: preview::Hover,
     /// The brightness to go back to after idle dimming.
     dimmed_from: Option<u8>,
     /// The lowest battery level warned about this discharge.
@@ -167,6 +173,7 @@ impl TritonShell {
             keyboard_layout: None,
             workspace_wheel: wheel::Wheel::default(),
             volume_wheel: wheel::Wheel::default(),
+            preview_hover: preview::Hover::default(),
             dimmed_from: None,
             battery_warned: None,
             toasts_output: None,
@@ -377,6 +384,11 @@ impl TritonShell {
                     self.refresh_pictures();
                 }
             }
+            SurfaceRole::Preview => {
+                self.state
+                    .preview
+                    .take_if(|p| !p.open && p.output == output);
+            }
             SurfaceRole::Background | SurfaceRole::Bar | SurfaceRole::Toasts => {}
         }
         Vec::new()
@@ -420,6 +432,12 @@ impl ShellApp for TritonShell {
         }
 
         specs.extend(self.toast_surface());
+
+        if let Some(open) = self.state.preview.as_ref().filter(|p| p.open)
+            && let Some(id) = self.surface_id(SurfaceRole::Preview, &open.output)
+        {
+            specs.push((id, peek::surface_spec(&open.output)));
+        }
 
         if let Some(shot) = self.state.screenshot.as_ref().filter(|s| s.open)
             && let Some(id) = self.surface_id(SurfaceRole::Screenshot, &shot.output)
@@ -480,6 +498,10 @@ impl ShellApp for TritonShell {
             },
             SurfaceRole::Toasts => toasts::view(&self.state, self.toast_top(id), ctx),
             SurfaceRole::Screenshot => shot::view(&self.state, ctx),
+            SurfaceRole::Preview => match &self.state.preview {
+                Some(open) if here(&open.output) => peek::view(open, &self.state, ctx),
+                _ => box_(),
+            },
         }
     }
 
@@ -490,7 +512,12 @@ impl ShellApp for TritonShell {
         now: Instant,
     ) -> Vec<AppCommand<Self::SurfaceId>> {
         match msg {
-            ShellMessage::FocusWorkspace(ws_id) => self.focus_workspace(ws_id),
+            ShellMessage::FocusWorkspace(ws_id) => {
+                let mut cmds = self.close_preview(now);
+                cmds.extend(self.focus_workspace(ws_id));
+                cmds
+            }
+            ShellMessage::Preview(msg) => self.update_preview(id, msg, now),
             ShellMessage::ScrollWorkspaces(dy) => {
                 let steps = self.workspace_wheel.notches(dy);
                 self.walk_workspaces(id, steps)
@@ -556,7 +583,7 @@ impl ShellApp for TritonShell {
             SurfaceRole::Background => self.wallpapers.is_animating(id.output, now),
             SurfaceRole::Bar => self.bar.is_animating(id.output, now),
             // Enter and exit run on the engine's animator.
-            SurfaceRole::Osd | SurfaceRole::Panel(_) => false,
+            SurfaceRole::Osd | SurfaceRole::Preview | SurfaceRole::Panel(_) => false,
             SurfaceRole::Toasts => self.state.inbox.is_animating(now),
             SurfaceRole::Screenshot => self
                 .state
@@ -634,6 +661,8 @@ impl ShellApp for TritonShell {
             TimerTag::Paste => self.paste_keys(now),
             TimerTag::ScreenshotHide => self.hide_screenshot(),
             TimerTag::OsdHide => self.hide_osd(),
+            TimerTag::PreviewShow => self.open_preview(now),
+            TimerTag::PreviewHide => self.close_preview(now),
             TimerTag::BarClock | TimerTag::BarReveal(_) | TimerTag::BarHide(_) => {
                 self.bar.on_timer(tag, &self.state, now).unwrap_or_default()
             }

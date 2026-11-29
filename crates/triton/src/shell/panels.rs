@@ -88,7 +88,7 @@ impl TritonShell {
         if kind == PanelKind::Auth && self.state.system.auth.is_none() {
             return Vec::new();
         }
-        let mut cmds = Vec::new();
+        let mut cmds = self.close_preview(now);
         match self.state.panel.as_mut() {
             Some(panel) if panel.kind() == kind && panel.output == output => {
                 if panel.is_open() {

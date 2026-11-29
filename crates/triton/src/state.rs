@@ -72,6 +72,8 @@ pub enum SurfaceRole {
     Toasts,
     /// The card after a screenshot (`Layer::Overlay`).
     Screenshot,
+    /// The windows of a workspace, under its number in the Bar.
+    Preview,
     /// A popover or modal panel (`Layer::Overlay`).
     Panel(PanelKind),
 }
@@ -85,6 +87,7 @@ impl SurfaceRole {
             Self::Osd => "triton-osd",
             Self::Toasts => "triton-toasts",
             Self::Screenshot => "triton-screenshot",
+            Self::Preview => "triton-preview",
             Self::Panel(kind) => kind.namespace(),
         }
     }
@@ -97,6 +100,7 @@ impl SurfaceRole {
             Self::Osd => "osd",
             Self::Toasts => "toasts",
             Self::Screenshot => "screenshot",
+            Self::Preview => "preview",
             Self::Panel(kind) => kind.as_str(),
         }
     }
@@ -217,6 +221,8 @@ pub struct ShellState {
     /// Screen captures in progress, as niri reports them.
     pub casts: Vec<ScreenCast>,
     /// The card for the screenshot just taken.
+    /// The workspace preview, while it shows or leaves.
+    pub preview: Option<crate::preview::Preview>,
     pub screenshot: Option<crate::screenshot::Shot>,
     /// What the wallpaper picker offers.
     pub wallpapers: Vec<Wallpaper>,
@@ -253,6 +259,7 @@ impl ShellState {
             focused_window: None,
             overview_open: false,
             casts: Vec::new(),
+            preview: None,
             screenshot: None,
             wallpapers: match backend {
                 BackendMode::Fake => wallpaper_library::samples(),

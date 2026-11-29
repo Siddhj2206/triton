@@ -31,6 +31,10 @@ pub enum TimerTag {
     Paste,
     /// The screenshot card has been up long enough.
     ScreenshotHide,
+    /// The pointer has rested on a workspace number.
+    PreviewShow,
+    /// The pointer has left the number and the preview.
+    PreviewHide,
     /// Autohide Bar hover-reveal timer for `output`.
     BarReveal(OutputKey),
     /// Autohide Bar pointer-leave hide timer for `output`.
@@ -51,6 +55,8 @@ impl TimerTag {
             Self::MediaAnnounce => 10,
             Self::Paste => 11,
             Self::ScreenshotHide => 12,
+            Self::PreviewShow => 14,
+            Self::PreviewHide => 15,
             Self::BarReveal(output) => BAR_OUTPUT_BASE + output.0 * 2,
             Self::BarHide(output) => BAR_OUTPUT_BASE + output.0 * 2 + 1,
         }
@@ -69,6 +75,8 @@ impl TimerTag {
             10 => Some(Self::MediaAnnounce),
             11 => Some(Self::Paste),
             12 => Some(Self::ScreenshotHide),
+            14 => Some(Self::PreviewShow),
+            15 => Some(Self::PreviewHide),
             t if t >= BAR_OUTPUT_BASE => {
                 let offset = t - BAR_OUTPUT_BASE;
                 let key = OutputKey(offset / 2);

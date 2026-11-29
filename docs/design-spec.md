@@ -24,6 +24,7 @@ Triton is a desktop shell, not a touch one. The boards' sizes are too large in r
 | Screenshot card | `280` wide, thumbnail `140`, pad `14`, radius `20` |
 | Wallpaper picker | full width less `14` each side; thumbnails `160×96`; colours card `300` |
 | Background apps | `264` wide, tiles `44`, three across |
+| Workspace preview | at least `240` wide, tiles `112×88`, pad `14` |
 | Power menu cell | `104`, focused `232` |
 | Settings window | `920×640`, minimum `560×440` |
 
@@ -32,6 +33,7 @@ Type, as size/line: display `36/44`, headline `28/32` and `22/26`, title `15/20`
 ## Surface Layouts
 
 - **Bar:** floating Glass islands. Left: wave launcher button, workspaces, divider, app icon and focused title (edge-faded, max `200`). Centre: media pill, only while a player exists. Right: clock and date, status pill, bell. Modes: autohide (default), pinned, hidden. The wheel walks workspaces over their row and steps the volume over the status pill.
+- **Workspace preview:** resting `300 ms` on a workspace number shows its windows under it: the name and count, then up to four tiles (app icon and title; niri gives no thumbnails), the workspace's active window filled. A tile focuses its window. It waits `200 ms` for the pointer to cross over, holds an autohide bar up, and gives way to any panel. An empty workspace has none.
 - **OSD:** disc, wavy level (kept on purpose; the board draws a straight slider), number; the pill is as wide as what it holds. Muted and microphone off turn the disc into a warm wave. Microphone off stays until unmuted. Low battery warns at 20, 10 and 5 percent, holds 6 s (stays at 5) and carries the one button, a power-saver switch.
 - **Media:** the bar's centre island, only while a player exists: art in the wave, title, artist, a level meter while playing, play/pause; previous and next widen in under the pointer. A pause of two minutes takes it away until playback resumes. Clicking the text opens the popover (`400` wide): art, titles, a seekable wavy bar, transport with a wave play button, the player's volume, and the other players. `Space` play/pause, `←→` previous/next, `↑↓` volume. The player that last started is the one shown. Media keys (`triton msg media`) show the OSD's track variant instead of revealing the bar.
 - **Quick Settings:** title with the power button; 2-column grid of up to four tiles (Wi-Fi, Bluetooth, Sound, Night light); brightness and volume sliders; media row while playing. The settings entries wait for the Settings app. Drill pages end in "All … settings". Height follows content. Hangs `8` below the bar and `8` from the side; the padding is measured to what is visible, so the title and the bottom row sit as far from their edge as from the side. Opened by the status pill or `Super+A`; closed by a click outside or `Esc`.

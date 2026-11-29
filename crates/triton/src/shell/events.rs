@@ -60,7 +60,9 @@ impl TritonShell {
             }
             ShellEvent::WorkspacesUpdated(workspaces) => {
                 self.state.workspaces = workspaces;
-                redraw()
+                let mut cmds = self.prune_preview(now);
+                cmds.extend(redraw());
+                cmds
             }
             ShellEvent::FocusedWindowChanged(window) => {
                 self.state.focused_window = window;
@@ -69,8 +71,10 @@ impl TritonShell {
             }
             ShellEvent::WindowsUpdated(windows) => {
                 self.state.windows = windows;
+                let mut cmds = self.prune_preview(now);
                 self.refresh_pictures();
-                redraw()
+                cmds.extend(redraw());
+                cmds
             }
             ShellEvent::AppsScanned { apps, terminal } => {
                 self.state.apps = Arc::new(apps);
@@ -114,7 +118,8 @@ impl TritonShell {
         if changed {
             self.sync_layer_rules();
         }
-        let mut cmds = self.bar.on_mode_changed(self.state.bar_mode, now);
+        let mut cmds = self.close_preview(now);
+        cmds.extend(self.bar.on_mode_changed(self.state.bar_mode, now));
         cmds.push(AppCommand::RedrawAll);
         cmds
     }

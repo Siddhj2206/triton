@@ -396,7 +396,8 @@ fn workspaces_and_edge_faded_title_compose_kit_and_update_live() {
 
     // Clicking inactive workspace 2 emits FocusWorkspace(2) and updates active state.
     let msgs = session.tap_key("bar-ws-eDP-1-2").expect("click ws 2");
-    assert_eq!(msgs, vec![ShellMessage::FocusWorkspace(2)]);
+    // The pointer resting there is also what opens the preview.
+    assert_eq!(msgs.last(), Some(&ShellMessage::FocusWorkspace(2)));
     for msg in msgs {
         let _ = shell.update(bar_id, msg, session.now());
     }

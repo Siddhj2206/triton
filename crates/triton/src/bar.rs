@@ -36,6 +36,7 @@ use triton_services::apps;
 use crate::media;
 use crate::panel::PanelKind;
 use crate::pictures::PictureKey;
+use crate::preview::PreviewMsg;
 use crate::shell::{ShellMessage, SurfaceId};
 use crate::state::{
     BarMode, NetworkGlyph, OutputKey, ShellState, StatusSummary, SurfaceRole, WorkspaceInfo,
@@ -487,6 +488,8 @@ impl BarController {
             | TimerTag::MediaTick
             | TimerTag::MediaAnnounce
             | TimerTag::ScreenshotHide
+            | TimerTag::PreviewShow
+            | TimerTag::PreviewHide
             | TimerTag::Paste => None,
         }
     }
@@ -802,7 +805,8 @@ fn view_workspaces(
         let key = NodeKey::named(&format!("bar-ws-{output_name}-{ws_id}"));
         let mut el = pill(key, label, ws.is_active, theme, ctx.anim, move || {
             ShellMessage::FocusWorkspace(ws_id)
-        });
+        })
+        .on_hover(move |inside| ShellMessage::Preview(PreviewMsg::Pill(ws_id, inside)));
         if ws.is_urgent {
             el = badged(el, Badge::Dot(ring), theme);
         }
