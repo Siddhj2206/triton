@@ -106,6 +106,20 @@ pub enum MediaKey {
     Previous,
 }
 
+/// `triton msg volume` and `brightness`: what a hardware key does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "step", rename_all = "kebab-case")]
+#[non_exhaustive]
+pub enum LevelKey {
+    Up,
+    Down,
+    /// Toggle mute; sound only.
+    Mute,
+    Set {
+        value: u8,
+    },
+}
+
 /// `triton msg dnd`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -143,6 +157,16 @@ pub enum IpcCommand {
     Media {
         action: MediaKey,
     },
+    /// A volume key.
+    Volume {
+        action: LevelKey,
+    },
+    /// A brightness key.
+    Brightness {
+        action: LevelKey,
+    },
+    /// Mute or unmute the microphone.
+    MicMute,
     Panel {
         panel: PanelKind,
         action: PanelCommand,

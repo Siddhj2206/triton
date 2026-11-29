@@ -193,6 +193,9 @@ fn binds_cover_resolved_board_shortcuts() {
     assert!(binds.contains("Super+V"));
     assert!(binds.contains("Super+Shift+V"));
     assert!(binds.contains("toggle-window-floating"));
+    assert!(binds.contains(
+        "XF86AudioRaiseVolume allow-when-locked=true { spawn \"triton\" \"msg\" \"volume\" \"up\"; }"
+    ));
 }
 
 #[test]

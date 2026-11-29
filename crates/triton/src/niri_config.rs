@@ -96,6 +96,10 @@ pub fn render_binds() -> String {
     for bind in BINDS {
         out.push_str("    ");
         out.push_str(bind.key);
+        // Hardware keys work behind a lock screen too.
+        if bind.key.starts_with("XF86") {
+            out.push_str(" allow-when-locked=true");
+        }
         if let Some(title) = bind.overlay_title {
             let _ = write!(out, " hotkey-overlay-title=\"{title}\"");
         }
@@ -282,6 +286,36 @@ const BINDS: &[Bind] = &[
         key: "Super+N",
         overlay_title: Some("Triton: Notifications"),
         action: Action::Spawn(&["triton", "msg", "notifications", "toggle"]),
+    },
+    Bind {
+        key: "XF86AudioRaiseVolume",
+        overlay_title: None,
+        action: Action::Spawn(&["triton", "msg", "volume", "up"]),
+    },
+    Bind {
+        key: "XF86AudioLowerVolume",
+        overlay_title: None,
+        action: Action::Spawn(&["triton", "msg", "volume", "down"]),
+    },
+    Bind {
+        key: "XF86AudioMute",
+        overlay_title: None,
+        action: Action::Spawn(&["triton", "msg", "volume", "mute"]),
+    },
+    Bind {
+        key: "XF86AudioMicMute",
+        overlay_title: None,
+        action: Action::Spawn(&["triton", "msg", "mic", "mute"]),
+    },
+    Bind {
+        key: "XF86MonBrightnessUp",
+        overlay_title: None,
+        action: Action::Spawn(&["triton", "msg", "brightness", "up"]),
+    },
+    Bind {
+        key: "XF86MonBrightnessDown",
+        overlay_title: None,
+        action: Action::Spawn(&["triton", "msg", "brightness", "down"]),
     },
     Bind {
         key: "XF86AudioPlay",

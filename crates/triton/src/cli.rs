@@ -7,7 +7,7 @@ use triton_design::color::Variant;
 
 use crate::headless::HeadlessArgs;
 use crate::ipc::{
-    BarCommand, DndCommand, IpcCommand, MediaKey, OsdCommand, PanelCommand, ThemeCommand,
+    BarCommand, DndCommand, IpcCommand, LevelKey, MediaKey, OsdCommand, PanelCommand, ThemeCommand,
 };
 use crate::osd::OsdPayload;
 use crate::panel::PanelKind;
@@ -60,6 +60,9 @@ MSG SUBCOMMANDS:
     notifications [show|hide|toggle] [--output <NAME>]
     player [show|hide|toggle] [--output <NAME>]
     media <play-pause|next|previous>       Media keys; the OSD says what plays
+    volume <up|down|mute|0..100>           Volume keys, with the OSD
+    brightness <up|down|0..100>            Brightness keys, with the OSD
+    mic mute                               Mute or unmute the microphone
     dnd [on|off|toggle]                    Do not disturb
     wallpaper <PATH> [--output <NAME>]     Set wallpaper globally or per output
     theme <dark|light|toggle>              Switch theme variant
@@ -457,6 +460,25 @@ fn parse_msg_args(tokens: &[String]) -> Result<MsgArgs, CliError> {
         "theme" => parse_theme_command(&rest[1..])?,
         "dnd" => parse_dnd_command(&rest[1..])?,
         "media" => parse_media_command(&rest[1..])?,
+        "volume" => IpcCommand::Volume {
+            action: parse_level_key("volume", &rest[1..])?,
+        },
+        "brightness" => match parse_level_key("brightness", &rest[1..])? {
+            LevelKey::Mute => {
+                return Err(CliError::InvalidValue {
+                    flag: "brightness".to_owned(),
+                    value: "mute".to_owned(),
+                });
+            }
+            action => IpcCommand::Brightness { action },
+        },
+        "mic" => match rest.get(1).map(String::as_str) {
+            Some("mute") => {
+                ensure_no_extra(&rest[2..])?;
+                IpcCommand::MicMute
+            }
+            _ => return Err(CliError::MissingValue("mic mute".to_owned())),
+        },
         other => return Err(CliError::UnknownArgument(other.to_owned())),
     };
 
@@ -485,6 +507,28 @@ fn parse_bar_command(tokens: &[String]) -> Result<IpcCommand, CliError> {
         }
     };
     Ok(IpcCommand::Bar { action })
+}
+
+/// `volume|brightness <up|down|mute|0..100>`.
+fn parse_level_key(name: &str, tokens: &[String]) -> Result<LevelKey, CliError> {
+    let word = tokens
+        .first()
+        .ok_or_else(|| CliError::MissingValue(format!("{name} <up|down|0..100>")))?;
+    ensure_no_extra(&tokens[1..])?;
+    match word.as_str() {
+        "up" => Ok(LevelKey::Up),
+        "down" => Ok(LevelKey::Down),
+        "mute" => Ok(LevelKey::Mute),
+        other => other
+            .parse()
+            .ok()
+            .filter(|value| *value <= 100)
+            .map(|value| LevelKey::Set { value })
+            .ok_or_else(|| CliError::InvalidValue {
+                flag: name.to_owned(),
+                value: other.to_owned(),
+            }),
+    }
 }
 
 /// `media <play-pause|next|previous>`.

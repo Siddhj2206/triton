@@ -4,17 +4,30 @@ use std::time::Instant;
 
 use triton_design::color::Variant;
 use triton_engine::AppCommand;
-use triton_services::MediaAction;
+use triton_services::{Command, MediaAction};
 
 use super::{SurfaceId, TritonShell};
 use crate::ipc::{
-    BarCommand, DndCommand, IpcCommand, IpcResponse, MediaKey, OsdCommand, PanelCommand,
+    BarCommand, DndCommand, IpcCommand, IpcResponse, LevelKey, MediaKey, OsdCommand, PanelCommand,
     ThemeCommand,
 };
+use crate::osd::OsdPayload;
 use crate::panel::PanelKind;
 use crate::state::{BarMode, ShellEvent, variant_as_str};
 
 type Reply = (IpcResponse, Vec<AppCommand<SurfaceId>>);
+
+/// What one press of a volume or brightness key changes, in percent.
+const KEY_STEP: u8 = 5;
+
+fn stepped(level: u8, key: LevelKey) -> u8 {
+    match key {
+        LevelKey::Up => level.saturating_add(KEY_STEP).min(100),
+        LevelKey::Down => level.saturating_sub(KEY_STEP),
+        LevelKey::Set { value } => value.min(100),
+        LevelKey::Mute => level,
+    }
+}
 
 impl TritonShell {
     pub(super) fn handle_ipc_command(&mut self, command: IpcCommand, now: Instant) -> Reply {
@@ -33,6 +46,9 @@ impl TritonShell {
             IpcCommand::Theme { action } => self.ipc_theme(action, now),
             IpcCommand::Dnd { action } => self.ipc_dnd(action, now),
             IpcCommand::Media { action } => self.ipc_media(action, now),
+            IpcCommand::Volume { action } => self.ipc_volume(action, now),
+            IpcCommand::Brightness { action } => self.ipc_brightness(action, now),
+            IpcCommand::MicMute => self.ipc_mic_mute(now),
             IpcCommand::Panel {
                 panel,
                 action,
@@ -117,6 +133,64 @@ impl TritonShell {
             Some(cmds) => (IpcResponse::ok("sent to the player"), cmds),
             None => (IpcResponse::error("no media player"), Vec::new()),
         }
+    }
+
+    fn ipc_volume(&mut self, key: LevelKey, now: Instant) -> Reply {
+        let audio = &self.state.system.audio;
+        if !audio.available {
+            return (IpcResponse::error("no audio service"), Vec::new());
+        }
+        let (level, muted) = (audio.volume, audio.muted);
+        let (level, muted) = match key {
+            LevelKey::Mute => (level, !muted),
+            // Turning it up is asking to hear it.
+            LevelKey::Up => (stepped(level, key), false),
+            _ => (stepped(level, key), muted),
+        };
+        let mut cmds = Vec::new();
+        if muted != self.state.system.audio.muted {
+            cmds.extend(self.send(Command::SetMuted(muted), now));
+        }
+        if level != self.state.system.audio.volume {
+            cmds.extend(self.send(Command::SetVolume(level), now));
+        }
+        // Shown even when nothing changed, at either end of the range.
+        let osd = OsdPayload::Volume {
+            level: f32::from(level) / 100.0,
+            muted,
+        };
+        cmds.extend(self.show_osd(osd, None, now));
+        let word = if muted { ", muted" } else { "" };
+        (IpcResponse::ok(format!("volume {level}%{word}")), cmds)
+    }
+
+    fn ipc_brightness(&mut self, key: LevelKey, now: Instant) -> Reply {
+        let Some(level) = self.state.system.brightness else {
+            return (IpcResponse::error("no backlight"), Vec::new());
+        };
+        // A key never turns the screen off altogether.
+        let next = stepped(level, key).max(1);
+        let mut cmds = Vec::new();
+        if next != level {
+            cmds.extend(self.send(Command::SetBrightness(next), now));
+        }
+        let osd = OsdPayload::Brightness {
+            level: f32::from(next) / 100.0,
+        };
+        cmds.extend(self.show_osd(osd, None, now));
+        (IpcResponse::ok(format!("brightness {next}%")), cmds)
+    }
+
+    fn ipc_mic_mute(&mut self, now: Instant) -> Reply {
+        let audio = &self.state.system.audio;
+        if !audio.available {
+            return (IpcResponse::error("no audio service"), Vec::new());
+        }
+        let muted = !audio.mic_muted;
+        let mut cmds = self.send(Command::SetMicMuted(muted), now);
+        cmds.extend(self.show_osd(OsdPayload::Mic { muted }, None, now));
+        let word = if muted { "muted" } else { "live" };
+        (IpcResponse::ok(format!("microphone {word}")), cmds)
     }
 
     fn ipc_dnd(&mut self, action: DndCommand, now: Instant) -> Reply {
