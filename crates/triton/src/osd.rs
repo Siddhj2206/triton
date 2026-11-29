@@ -20,9 +20,9 @@ use triton_design::motion::Spring;
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{
-    DropShadow, Edges, Element, FontSpec, NodeKey, Rgba, SubtreeTransform, SurfaceAnchor,
-    SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec, Theme, ViewContext, box_, col, icon,
-    row, text,
+    DropShadow, Edges, Element, FontSpec, ImageId, ImageStyle, NodeKey, Rgba, SubtreeTransform,
+    SurfaceAnchor, SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec, Theme, ViewContext,
+    box_, col, icon, image, row, text,
 };
 use triton_kit::{
     Button, ButtonSize, ButtonTone, Progress, button, panel, shadow_gutter, wavy_progress,
@@ -82,6 +82,12 @@ pub enum OsdPayload {
         /// Time to empty, when the battery says.
         #[serde(default)]
         minutes: Option<u32>,
+    },
+    /// What a media key left playing.
+    Track {
+        title: String,
+        artist: String,
+        playing: bool,
     },
 }
 
@@ -201,6 +207,7 @@ pub fn view(
     theme: &Theme,
     reduce_motion: bool,
     saver: bool,
+    art: Option<ImageId>,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
     let Content {
@@ -209,7 +216,7 @@ pub fn view(
         start,
         end,
         interactive,
-    } = payload_content(&state.payload, theme, saver, ctx);
+    } = payload_content(&state.payload, theme, saver, art, ctx);
     // One pill: it reshapes in place when the payload changes.
     let width = ctx.anim.spring_px(
         NodeKey::named("osd-width"),
@@ -547,6 +554,7 @@ fn payload_content(
     payload: &OsdPayload,
     theme: &Theme,
     saver: bool,
+    art: Option<ImageId>,
     ctx: &mut ViewContext<'_>,
 ) -> Content {
     match payload {
@@ -578,6 +586,52 @@ fn payload_content(
         OsdPayload::LowBattery { percent, minutes } => {
             battery_content(*percent, *minutes, saver, theme, ctx)
         }
+        OsdPayload::Track {
+            title,
+            artist,
+            playing,
+        } => track_content(title, artist, *playing, art, theme, ctx),
+    }
+}
+
+/// The cover, what it is, and whether it is playing.
+fn track_content(
+    title: &str,
+    artist: &str,
+    playing: bool,
+    art: Option<ImageId>,
+    theme: &Theme,
+    ctx: &mut ViewContext<'_>,
+) -> Content {
+    let size = metric::osd::DISC;
+    let cover = match art {
+        Some(id) => image(id, ImageStyle::default())
+            .size(size, size)
+            .flex_shrink(0.0)
+            .wave(),
+        None => disc(Icon::MusicNote, Disc::Off, theme),
+    };
+    let artist = (!artist.is_empty()).then(|| artist.to_owned());
+    let (body, width) = lines(title.to_owned(), TypeStyle::LABEL_L, artist, theme, ctx);
+    let glyph = if playing {
+        Icon::PlayArrow
+    } else {
+        Icon::Pause
+    };
+    let body = row()
+        .gap(metric::osd::GAP)
+        .items_center()
+        .child(body)
+        .child(icon(
+            glyph,
+            IconStyle::Filled,
+            SIZE.icon_m,
+            Rgba::from_color(theme.scheme.on_surface),
+        ));
+    Content {
+        // The glyph has air inside its box, which makes up the difference.
+        end: metric::osd::GAP,
+        ..beside(cover, body, width + metric::osd::GAP + SIZE.icon_m)
     }
 }
 

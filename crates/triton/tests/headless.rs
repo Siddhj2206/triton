@@ -50,6 +50,7 @@ fn parses_headless_dev_flags() {
                 SurfaceRole::Panel(PanelKind::PowerMenu),
                 SurfaceRole::Toasts,
                 SurfaceRole::Panel(PanelKind::Notifications),
+                SurfaceRole::Panel(PanelKind::Media),
             ],
             variants: vec![Variant::Dark, Variant::Light],
             bar_mode: Some(BarMode::Pinned),

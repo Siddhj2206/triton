@@ -6,6 +6,7 @@
 //! motion and lifetime live here.
 
 pub mod launcher;
+pub mod media;
 pub mod notifications;
 pub mod power;
 pub mod quick_settings;
@@ -37,14 +38,18 @@ pub enum PanelKind {
     Launcher,
     PowerMenu,
     Notifications,
+    /// The media player popover.
+    #[serde(rename = "player")]
+    Media,
 }
 
 impl PanelKind {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::QuickSettings,
         Self::Launcher,
         Self::PowerMenu,
         Self::Notifications,
+        Self::Media,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -53,6 +58,7 @@ impl PanelKind {
             Self::Launcher => "launcher",
             Self::PowerMenu => "power-menu",
             Self::Notifications => "notifications",
+            Self::Media => "player",
         }
     }
 
@@ -62,13 +68,14 @@ impl PanelKind {
             Self::Launcher => "triton-launcher",
             Self::PowerMenu => "triton-power-menu",
             Self::Notifications => "triton-notifications",
+            Self::Media => "triton-player",
         }
     }
 
     /// What the panel's card is made of, for the compositor's layer rules.
     pub const fn material(self) -> Material {
         match self {
-            Self::QuickSettings | Self::Notifications => Material::Glass,
+            Self::QuickSettings | Self::Notifications | Self::Media => Material::Glass,
             Self::Launcher => Material::Thick,
             // Full screen: no corners or shadow; it asks for its own blur.
             Self::PowerMenu => Material::Solid,
@@ -88,6 +95,7 @@ pub enum PanelView {
     Launcher(launcher::State),
     PowerMenu(power::State),
     Notifications(notifications::State),
+    Media,
 }
 
 /// The open (or leaving) panel and the output it is bound to.
@@ -128,6 +136,7 @@ impl PanelView {
             PanelKind::Launcher => Self::Launcher(launcher::State::default()),
             PanelKind::PowerMenu => Self::PowerMenu(power::State::default()),
             PanelKind::Notifications => Self::Notifications(notifications::State::default()),
+            PanelKind::Media => Self::Media,
         }
     }
 }
@@ -152,6 +161,7 @@ impl Panel {
             PanelView::Launcher(_) => PanelKind::Launcher,
             PanelView::PowerMenu(_) => PanelKind::PowerMenu,
             PanelView::Notifications(_) => PanelKind::Notifications,
+            PanelView::Media => PanelKind::Media,
         }
     }
 
@@ -166,7 +176,7 @@ impl Panel {
             // Brightness has no change signal, so re-read it when it matters.
             PanelView::QuickSettings(_) => vec![Effect::Service(Command::Refresh)],
             PanelView::Launcher(_) => vec![Effect::Focus(launcher::search_key())],
-            PanelView::PowerMenu(_) | PanelView::Notifications(_) => Vec::new(),
+            PanelView::PowerMenu(_) | PanelView::Notifications(_) | PanelView::Media => Vec::new(),
         }
     }
 
@@ -174,7 +184,7 @@ impl Panel {
     pub(crate) fn on_close(&mut self) -> Vec<Effect> {
         match &mut self.view {
             PanelView::QuickSettings(view) => view.leave(),
-            PanelView::Launcher(_) | PanelView::Notifications(_) => Vec::new(),
+            PanelView::Launcher(_) | PanelView::Notifications(_) | PanelView::Media => Vec::new(),
             PanelView::PowerMenu(view) => view.stop(),
         }
     }
@@ -208,6 +218,8 @@ pub(crate) fn surface_spec(panel: &Panel) -> SurfaceSpec {
 pub(crate) enum Placement {
     /// Hanging under the right bar island.
     TopRight,
+    /// Hanging under the middle of the bar.
+    TopCenter,
     /// A modal centred across, this fraction of the output down.
     Upper(f32),
     /// The whole output, dimmed.
@@ -236,6 +248,7 @@ pub(crate) fn view(
         PanelView::Launcher(view) => launcher::card(view, state, ctx),
         PanelView::PowerMenu(view) => power::card(view, state, ctx),
         PanelView::Notifications(view) => notifications::card(view, state, ctx),
+        PanelView::Media => media::card(state, ctx),
     };
     frame(panel, card, state, ctx)
 }
@@ -284,6 +297,10 @@ fn frame(
             0.0,
             0.0,
         )),
+        Placement::TopCenter => {
+            root.items_center()
+                .p(Edges::new(metric::popover::TOP, 0.0, 0.0, 0.0))
+        }
         Placement::Upper(fraction) => {
             let down = (ctx.logical_size.1 as f32 * fraction).round();
             root.items_center().p(Edges::new(down, 0.0, 0.0, 0.0))

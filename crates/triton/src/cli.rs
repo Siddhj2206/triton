@@ -6,7 +6,9 @@ use thiserror::Error;
 use triton_design::color::Variant;
 
 use crate::headless::HeadlessArgs;
-use crate::ipc::{BarCommand, DndCommand, IpcCommand, OsdCommand, PanelCommand, ThemeCommand};
+use crate::ipc::{
+    BarCommand, DndCommand, IpcCommand, MediaKey, OsdCommand, PanelCommand, ThemeCommand,
+};
 use crate::osd::OsdPayload;
 use crate::panel::PanelKind;
 use crate::state::{BackendMode, BarMode, SurfaceRole};
@@ -31,10 +33,10 @@ HEADLESS FLAGS (offscreen dev loop; always the fake backend, no Wayland):
     --snap <PATH>         Write offscreen EGL PNG snapshot(s) to a file or directory
     --tree <PATH>         Write semantic tree JSON to a file, directory, or `-` for stdout
     --script <PATH>       Replay a timestamped input-event script (JSON `events` array)
-    --surface <ROLE>      bar | osd | toasts | quick-settings | launcher | power-menu | notifications | wallpaper | all (repeatable; default: bar)
+    --surface <ROLE>      bar | osd | toasts | quick-settings | launcher | power-menu | notifications | player | wallpaper | all (repeatable; default: bar)
     --variant <V>         dark | light | both (default: dark)
     --mode <MODE>         autohide | pinned | hidden (Bar mode during the run)
-    --osd <KIND>          volume | brightness | mic | layout | workspace | battery
+    --osd <KIND>          volume | brightness | mic | layout | workspace | battery | track
     --reveal              Simulate a hover on the Autohide reveal edge (shows islands)
     --scale <N>           Logical to physical scale (default: 1.75)
     --size <WxH>          Canvas for Stretch surfaces (default: 1920x1080)
@@ -56,6 +58,8 @@ MSG SUBCOMMANDS:
     launcher [show|hide|toggle] [--output <NAME>]
     power-menu [show|hide|toggle] [--output <NAME>]
     notifications [show|hide|toggle] [--output <NAME>]
+    player [show|hide|toggle] [--output <NAME>]
+    media <play-pause|next|previous>       Media keys; the OSD says what plays
     dnd [on|off|toggle]                    Do not disturb
     wallpaper <PATH> [--output <NAME>]     Set wallpaper globally or per output
     theme <dark|light|toggle>              Switch theme variant
@@ -305,6 +309,7 @@ fn parse_surface_flag(raw: &str) -> Result<Vec<SurfaceRole>, CliError> {
             SurfaceRole::Panel(PanelKind::PowerMenu),
             SurfaceRole::Toasts,
             SurfaceRole::Panel(PanelKind::Notifications),
+            SurfaceRole::Panel(PanelKind::Media),
         ]),
         "bar" => Ok(vec![SurfaceRole::Bar]),
         "osd" => Ok(vec![SurfaceRole::Osd]),
@@ -365,6 +370,11 @@ fn parse_osd_flag(raw: &str) -> Result<OsdPayload, CliError> {
         "battery" => Ok(OsdPayload::LowBattery {
             percent: 14,
             minutes: Some(40),
+        }),
+        "track" => Ok(OsdPayload::Track {
+            title: "Triton Rising".to_owned(),
+            artist: "The Moons".to_owned(),
+            playing: true,
         }),
         other => Err(CliError::InvalidValue {
             flag: "--osd".to_owned(),
@@ -441,6 +451,7 @@ fn parse_msg_args(tokens: &[String]) -> Result<MsgArgs, CliError> {
         "wallpaper" => parse_wallpaper_command(&rest[1..])?,
         "theme" => parse_theme_command(&rest[1..])?,
         "dnd" => parse_dnd_command(&rest[1..])?,
+        "media" => parse_media_command(&rest[1..])?,
         other => return Err(CliError::UnknownArgument(other.to_owned())),
     };
 
@@ -469,6 +480,28 @@ fn parse_bar_command(tokens: &[String]) -> Result<IpcCommand, CliError> {
         }
     };
     Ok(IpcCommand::Bar { action })
+}
+
+/// `media <play-pause|next|previous>`.
+fn parse_media_command(tokens: &[String]) -> Result<IpcCommand, CliError> {
+    let action = match tokens.first().map(String::as_str) {
+        Some("play-pause") => MediaKey::PlayPause,
+        Some("next") => MediaKey::Next,
+        Some("previous") => MediaKey::Previous,
+        Some(other) => {
+            return Err(CliError::InvalidValue {
+                flag: "media".to_owned(),
+                value: other.to_owned(),
+            });
+        }
+        None => {
+            return Err(CliError::MissingValue(
+                "media <play-pause|next|previous>".to_owned(),
+            ));
+        }
+    };
+    ensure_no_extra(&tokens[1..])?;
+    Ok(IpcCommand::Media { action })
 }
 
 /// `dnd [on|off|toggle]`; bare means toggle.

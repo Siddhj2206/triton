@@ -23,7 +23,7 @@ use triton_services::{Command, LinkState, MediaAction, MediaPlayer, Secret, Syst
 
 use super::{Card, Effect, Placement};
 use crate::keys::KeyPress;
-use crate::pictures::PictureKey;
+use crate::media;
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
 
@@ -82,7 +82,8 @@ pub enum QsMessage {
     ToggleDevice(String),
     SelectOutput(String),
     SelectInput(String),
-    Media(MediaAction),
+    /// For the player the row shows.
+    Media(String, MediaAction),
 }
 
 /// Focus and hit-test key of the Wi-Fi password field.
@@ -153,12 +154,7 @@ impl State {
             QsMessage::ToggleDevice(id) => Self::toggle_device(id, system),
             QsMessage::SelectOutput(id) => vec![service(Command::SetOutput(id))],
             QsMessage::SelectInput(id) => vec![service(Command::SetInput(id))],
-            QsMessage::Media(action) => system
-                .media
-                .as_ref()
-                .map(|player| service(Command::Media(player.id.clone(), action)))
-                .into_iter()
-                .collect(),
+            QsMessage::Media(player, action) => vec![service(Command::Media(player, action))],
         }
     }
 
@@ -278,12 +274,6 @@ impl State {
     }
 }
 
-/// The pictures the panel wants decoded.
-pub(crate) fn pictures(system: &SystemState) -> Option<PictureKey> {
-    let art = system.media.as_ref()?.art_path.as_ref()?;
-    Some(PictureKey::File(art.into()))
-}
-
 pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Card {
     let body = match view.page {
         Page::Main => main_page(state, ctx),
@@ -348,7 +338,7 @@ fn main_page(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMess
     if system.brightness.is_some() || system.audio.available {
         page = page.child(sliders);
     }
-    if let Some(player) = &system.media {
+    if let Some(player) = state.media.current(&system.media) {
         page = page.child(media_row(player, state, ctx));
     }
     page
@@ -580,10 +570,7 @@ fn media_row(
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
     let theme = &state.theme;
-    let art = player
-        .art_path
-        .as_ref()
-        .and_then(|path| state.pictures.get(&PictureKey::File(path.into())));
+    let art = media::art_key(player).and_then(|key| state.pictures.get(&key));
     let cover = match art {
         Some(id) => image(id, ImageStyle::default())
             .size(m::ART, m::ART)
@@ -635,7 +622,10 @@ fn media_row(
                 tone,
                 size: ButtonSize::S,
                 disabled: !enabled,
-                on_click: Some(Box::new(message(QsMessage::Media(action)))),
+                on_click: Some(Box::new(message(QsMessage::Media(
+                    player.id.clone(),
+                    action,
+                )))),
             },
         )
     };

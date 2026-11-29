@@ -257,7 +257,7 @@ fn controls_without_hardware_are_not_shown() {
     rig.update(Update::Audio(system.audio));
     rig.update(Update::Brightness(None));
     rig.update(Update::NightLight(None));
-    rig.update(Update::Media(None));
+    rig.update(Update::Media(Vec::new()));
     rig.render();
     for key in [
         "qs-bluetooth",
@@ -275,7 +275,7 @@ fn controls_without_hardware_are_not_shown() {
 #[test]
 fn media_controls_drive_the_player() {
     let mut rig = Rig::open();
-    let player = fake::state().media.expect("fake player");
+    let player = fake::state().media.remove(0);
     rig.tap("qs-media-play");
     assert!(
         rig.sent()

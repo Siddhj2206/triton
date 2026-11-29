@@ -96,6 +96,16 @@ pub enum PanelCommand {
     Toggle,
 }
 
+/// `triton msg media`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[non_exhaustive]
+pub enum MediaKey {
+    PlayPause,
+    Next,
+    Previous,
+}
+
 /// `triton msg dnd`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -128,6 +138,10 @@ pub enum IpcCommand {
     },
     Dnd {
         action: DndCommand,
+    },
+    /// A media key.
+    Media {
+        action: MediaKey,
     },
     Panel {
         panel: PanelKind,

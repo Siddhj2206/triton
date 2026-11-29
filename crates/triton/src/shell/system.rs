@@ -16,10 +16,11 @@ use triton_services::{
 
 use super::events::redraw;
 use super::{SurfaceId, TritonShell};
+use crate::media;
 use crate::niri_ipc::NiriAction;
 use crate::notifications::card;
 use crate::osd::OsdPayload;
-use crate::panel::{PanelKind, PanelView, quick_settings};
+use crate::panel::{PanelKind, PanelView};
 use crate::pictures::{self, PictureKey};
 use crate::state::{BackendMode, ShellEvent};
 
@@ -150,6 +151,11 @@ impl TritonShell {
         if !changed {
             return Vec::new();
         }
+        let mut cmds = if before.media == self.state.system.media {
+            Vec::new()
+        } else {
+            self.players_changed(now)
+        };
         if let Some(panel) = &mut self.state.panel
             && let PanelView::QuickSettings(view) = &mut panel.view
         {
@@ -164,7 +170,7 @@ impl TritonShell {
             .as_ref()
             .is_some_and(|p| p.is_open() && p.kind() == PanelKind::QuickSettings);
         let news = announcement(&before, &self.state.system).filter(|_| !watching);
-        let mut cmds = news.map_or_else(Vec::new, |p| self.announce(p, now));
+        cmds.extend(news.map_or_else(Vec::new, |p| self.announce(p, now)));
         cmds.extend(self.watch_battery(now));
         cmds.extend(redraw());
         cmds
@@ -238,10 +244,22 @@ impl TritonShell {
 
     /// Pictures some surface wants right now.
     fn wanted_pictures(&self) -> HashSet<PictureKey> {
-        let mut wanted: HashSet<_> = quick_settings::pictures(&self.state.system)
-            .into_iter()
-            .collect();
+        let mut wanted = HashSet::new();
         let real = self.state.backend == BackendMode::RealServices;
+        let popover = self
+            .state
+            .panel
+            .as_ref()
+            .is_some_and(|p| p.kind() == PanelKind::Media);
+        let players = &self.state.system.media;
+        let current = self.state.media.current(players);
+        let listed_players = if popover { players.as_slice() } else { &[] };
+        wanted.extend(
+            current
+                .into_iter()
+                .chain(listed_players)
+                .filter_map(media::art_key),
+        );
         let listed = self
             .state
             .panel

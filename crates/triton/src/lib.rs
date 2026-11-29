@@ -15,6 +15,7 @@ mod fuzzy;
 mod history;
 mod ipc;
 mod keys;
+mod media;
 mod niri_ipc;
 mod notifications;
 mod osd;
@@ -35,10 +36,11 @@ pub mod theme_pipeline;
 pub use cli::{CliCommand, CliError, DaemonArgs, MsgArgs, parse_args};
 pub use headless::HeadlessArgs;
 pub use ipc::{
-    BarCommand, DndCommand, IpcCommand, IpcResponse, IpcServer, OsdCommand, PanelCommand,
+    BarCommand, DndCommand, IpcCommand, IpcResponse, IpcServer, MediaKey, OsdCommand, PanelCommand,
     ThemeCommand, resolve_socket_path, send_command,
 };
 pub use keys::KeyPress;
+pub use media::{Media, MediaMsg, PAUSE_FADE};
 pub use niri_ipc::{NiriAction, NiriIpc, NiriIpcError};
 pub use notifications::card::NotifyMsg;
 pub use notifications::{Inbox, TOAST_TIMEOUT, VISIBLE_TOASTS};

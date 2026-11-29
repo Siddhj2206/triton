@@ -119,7 +119,11 @@ fn domain(command: &Command) -> Domain {
         | Command::SetInput(_) => Domain::Audio,
         Command::SetPowerProfile(_) => Domain::Power,
         Command::SetBrightness(_) | Command::Session(_) | Command::Refresh => Domain::Session,
-        Command::Media(..) | Command::SeekMedia(..) => Domain::Media,
+        Command::Media(..)
+        | Command::SeekMedia(..)
+        | Command::SetShuffle(..)
+        | Command::SetRepeat(..)
+        | Command::SetMediaVolume(..) => Domain::Media,
         Command::SetNightLight(_) => Domain::NightLight,
         Command::CloseNotification(..)
         | Command::InvokeAction(..)

@@ -27,7 +27,7 @@ pub mod xdg;
 pub use model::{
     AccessPoint, Audio, AudioDevice, Battery, Bluetooth, BluetoothDevice, CloseReason, Command,
     DeviceKind, LinkState, MediaAction, MediaPlayer, Network, Notification, NotificationImage,
-    NotificationTimeout, Power, PowerProfile, Secret, SessionAction, SessionCaps, SystemState,
-    Update, Urgency,
+    NotificationTimeout, Power, PowerProfile, Repeat, Secret, SessionAction, SessionCaps,
+    SystemState, Update, Urgency,
 };
 pub use runtime::{Config, Event, ServiceHandle, spawn};

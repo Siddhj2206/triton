@@ -101,8 +101,14 @@ impl TritonShell {
         if kind == PanelKind::Notifications {
             cmds.extend(self.center_opened(now));
         }
+        if kind == PanelKind::Media {
+            cmds.extend(self.popover_opened());
+        }
         // The bar only needs to stay up for what hangs from it.
-        let hangs = matches!(kind, PanelKind::QuickSettings | PanelKind::Notifications);
+        let hangs = matches!(
+            kind,
+            PanelKind::QuickSettings | PanelKind::Notifications | PanelKind::Media
+        );
         cmds.extend(self.hold_bar(hangs, now));
         if kind == PanelKind::Launcher {
             // Pick up what was installed since the last scan.

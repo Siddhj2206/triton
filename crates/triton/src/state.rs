@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use triton_design::color::{Scheme, Variant};
@@ -12,6 +13,7 @@ use triton_services::apps::{self, App};
 
 use crate::history::LaunchHistory;
 use crate::ipc::{IpcCommand, IpcResponse, PanelCommand};
+use crate::media::Media;
 use crate::notifications::Inbox;
 use crate::osd::{OsdPayload, OsdState};
 use crate::panel::{Panel, PanelKind};
@@ -207,6 +209,7 @@ pub struct ShellState {
     /// The one open (or leaving) panel.
     pub panel: Option<Panel>,
     pub inbox: Inbox,
+    pub media: Media,
     pub pictures: Pictures,
     pub wallpaper: WallpaperState,
     pub theme: Theme,
@@ -233,6 +236,7 @@ impl ShellState {
             osd: None,
             panel: None,
             inbox: Inbox::default(),
+            media: Media::default(),
             pictures: Pictures::default(),
             wallpaper: WallpaperState::default(),
             theme: Theme::dark(),
@@ -288,6 +292,12 @@ impl ShellState {
             system: triton_services::fake::state(),
             ..Self::empty(BackendMode::Fake)
         }
+        .with_media_synced()
+    }
+
+    fn with_media_synced(mut self) -> Self {
+        self.media.sync(&self.system.media, Instant::now());
+        self
     }
 
     /// Live-services initial state: everything is empty until Wayland, niri and

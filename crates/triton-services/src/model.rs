@@ -222,6 +222,10 @@ pub struct Power {
     pub active_profile: Option<PowerProfile>,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "mirrors the MPRIS properties"
+)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MediaPlayer {
     /// Opaque identifier passed back in commands.
@@ -229,13 +233,30 @@ pub struct MediaPlayer {
     pub app: String,
     pub title: String,
     pub artist: String,
+    pub album: String,
     /// Local path of the cover art, if the player published one.
     pub art_path: Option<String>,
     pub playing: bool,
     pub can_previous: bool,
     pub can_next: bool,
+    pub can_seek: bool,
     pub position_us: u64,
     pub length_us: u64,
+    /// `None` when the player has no such mode.
+    pub shuffle: Option<bool>,
+    pub repeat: Option<Repeat>,
+    /// The player's own volume in percent.
+    pub volume: Option<u8>,
+}
+
+/// What happens at the end of a track.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Repeat {
+    #[default]
+    Off,
+    /// The whole list again.
+    All,
+    One,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -343,7 +364,8 @@ pub struct SystemState {
     pub power: Power,
     /// Backlight level in percent; `None` without a controllable backlight.
     pub brightness: Option<u8>,
-    pub media: Option<MediaPlayer>,
+    /// Every player with something to show, in a stable order.
+    pub media: Vec<MediaPlayer>,
     pub session: SessionCaps,
     /// `None` when the compositor offers no gamma control.
     pub night_light: Option<bool>,
@@ -358,7 +380,7 @@ pub enum Update {
     Audio(Audio),
     Power(Power),
     Brightness(Option<u8>),
-    Media(Option<MediaPlayer>),
+    Media(Vec<MediaPlayer>),
     Session(SessionCaps),
     NightLight(Option<bool>),
 }
@@ -409,6 +431,7 @@ impl Command {
                 | (Self::SetMicVolume(_), Self::SetMicVolume(_))
                 | (Self::SetBrightness(_), Self::SetBrightness(_))
                 | (Self::SeekMedia(..), Self::SeekMedia(..))
+                | (Self::SetMediaVolume(..), Self::SetMediaVolume(..))
         )
     }
 }
@@ -444,6 +467,9 @@ pub enum Command {
     Media(String, MediaAction),
     /// Jump to a position in microseconds.
     SeekMedia(String, u64),
+    SetShuffle(String, bool),
+    SetRepeat(String, Repeat),
+    SetMediaVolume(String, u8),
     Session(SessionAction),
     /// Tell the sender its notification is gone.
     CloseNotification(u32, CloseReason),

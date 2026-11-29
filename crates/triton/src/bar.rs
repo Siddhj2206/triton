@@ -33,6 +33,7 @@ use triton_kit::{
 };
 use triton_services::apps;
 
+use crate::media;
 use crate::pictures::PictureKey;
 use crate::shell::{ShellMessage, SurfaceId};
 use crate::state::{
@@ -482,7 +483,10 @@ impl BarController {
             | TimerTag::WallpaperSettle
             | TimerTag::PanelReap
             | TimerTag::PowerCountdown
-            | TimerTag::Toasts => None,
+            | TimerTag::Toasts
+            | TimerTag::MediaFade
+            | TimerTag::MediaTick
+            | TimerTag::MediaAnnounce => None,
         }
     }
 
@@ -576,6 +580,16 @@ impl BarController {
             ))
             .justify_center()
             .child(content)
+            .child_opt(state.media.on_bar(&state.system.media).map(|player| {
+                row()
+                    .absolute()
+                    .inset_xy(0.0, 0.0)
+                    .w_full()
+                    .h(SIZE.bar_height)
+                    .items_center()
+                    .justify_center()
+                    .child(media::pill(output_name, player, state, ctx))
+            }))
     }
 
     fn view_autohide(
@@ -643,6 +657,26 @@ impl BarController {
                 .child(right_island);
 
             root = root.child(islands_row);
+            if let Some(player) = state.media.on_bar(&state.system.media) {
+                let centre = shadow_gutter(
+                    island(theme)
+                        .id(NodeKey::named(&format!("bar-island-centre-{output_name}")))
+                        .child(media::pill(output_name, player, state, ctx)),
+                );
+                root = root.child(
+                    row()
+                        .absolute()
+                        .inset_xy(0.0, BAR_TOP_OFFSET - gutter.top)
+                        .w_full()
+                        .justify_center()
+                        .child(centre)
+                        .transform(SubtreeTransform {
+                            translate_y,
+                            opacity,
+                            ..SubtreeTransform::IDENTITY
+                        }),
+                );
+            }
         }
 
         root

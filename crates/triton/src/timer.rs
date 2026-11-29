@@ -25,6 +25,12 @@ pub enum TimerTag {
     PowerCountdown,
     /// A toast is due to leave, or has left.
     Toasts,
+    /// A player has been paused long enough to leave the bar.
+    MediaFade,
+    /// Move the popover's clock.
+    MediaTick,
+    /// Say what a media key did.
+    MediaAnnounce,
     /// Autohide Bar hover-reveal timer for `output`.
     BarReveal(OutputKey),
     /// Autohide Bar pointer-leave hide timer for `output`.
@@ -42,6 +48,9 @@ impl TimerTag {
             Self::PanelReap => 5,
             Self::PowerCountdown => 6,
             Self::Toasts => 7,
+            Self::MediaFade => 8,
+            Self::MediaTick => 9,
+            Self::MediaAnnounce => 10,
             Self::BarReveal(output) => BAR_OUTPUT_BASE + output.0 * 2,
             Self::BarHide(output) => BAR_OUTPUT_BASE + output.0 * 2 + 1,
         }
@@ -57,6 +66,9 @@ impl TimerTag {
             5 => Some(Self::PanelReap),
             6 => Some(Self::PowerCountdown),
             7 => Some(Self::Toasts),
+            8 => Some(Self::MediaFade),
+            9 => Some(Self::MediaTick),
+            10 => Some(Self::MediaAnnounce),
             t if t >= BAR_OUTPUT_BASE => {
                 let offset = t - BAR_OUTPUT_BASE;
                 let key = OutputKey(offset / 2);

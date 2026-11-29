@@ -4,10 +4,12 @@ use std::time::Instant;
 
 use triton_design::color::Variant;
 use triton_engine::AppCommand;
+use triton_services::MediaAction;
 
 use super::{SurfaceId, TritonShell};
 use crate::ipc::{
-    BarCommand, DndCommand, IpcCommand, IpcResponse, OsdCommand, PanelCommand, ThemeCommand,
+    BarCommand, DndCommand, IpcCommand, IpcResponse, MediaKey, OsdCommand, PanelCommand,
+    ThemeCommand,
 };
 use crate::panel::PanelKind;
 use crate::state::{BarMode, ShellEvent, variant_as_str};
@@ -30,6 +32,7 @@ impl TritonShell {
             }
             IpcCommand::Theme { action } => self.ipc_theme(action, now),
             IpcCommand::Dnd { action } => self.ipc_dnd(action, now),
+            IpcCommand::Media { action } => self.ipc_media(action, now),
             IpcCommand::Panel {
                 panel,
                 action,
@@ -102,6 +105,18 @@ impl TritonShell {
             IpcResponse::ok(format!("theme set to {}", variant_as_str(variant))),
             cmds,
         )
+    }
+
+    fn ipc_media(&mut self, key: MediaKey, now: Instant) -> Reply {
+        let action = match key {
+            MediaKey::PlayPause => MediaAction::PlayPause,
+            MediaKey::Next => MediaAction::Next,
+            MediaKey::Previous => MediaAction::Previous,
+        };
+        match self.media_key(action, now) {
+            Some(cmds) => (IpcResponse::ok("sent to the player"), cmds),
+            None => (IpcResponse::error("no media player"), Vec::new()),
+        }
     }
 
     fn ipc_dnd(&mut self, action: DndCommand, now: Instant) -> Reply {

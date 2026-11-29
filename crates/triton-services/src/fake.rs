@@ -6,7 +6,7 @@
 use crate::model::{
     AccessPoint, Audio, AudioDevice, Battery, Bluetooth, BluetoothDevice, Command, DeviceKind,
     LinkState, MediaAction, MediaPlayer, Network, Notification, NotificationTimeout, Power,
-    PowerProfile, SessionCaps, SystemState, Update, Urgency,
+    PowerProfile, Repeat, SessionCaps, SystemState, Update, Urgency,
 };
 
 /// The password the fake secure networks accept.
@@ -81,7 +81,7 @@ pub fn state() -> SystemState {
         audio: initial_audio(),
         power: initial_power(),
         brightness: Some(70),
-        media: Some(initial_player()),
+        media: initial_players(),
         session: SessionCaps {
             lock: true,
             suspend: true,
@@ -172,19 +172,39 @@ fn initial_power() -> Power {
     }
 }
 
-fn initial_player() -> MediaPlayer {
-    MediaPlayer {
+fn initial_players() -> Vec<MediaPlayer> {
+    let playing = MediaPlayer {
         id: "fake.player".to_owned(),
         app: "Amberol".to_owned(),
         title: "Triton Rising".to_owned(),
         artist: "The Moons".to_owned(),
+        album: "Retrograde".to_owned(),
         art_path: None,
         playing: true,
         can_previous: true,
         can_next: true,
+        can_seek: true,
         position_us: 72_000_000,
         length_us: 214_000_000,
-    }
+        shuffle: Some(false),
+        repeat: Some(Repeat::Off),
+        volume: Some(80),
+    };
+    let paused = MediaPlayer {
+        id: "fake.browser".to_owned(),
+        app: "Firefox".to_owned(),
+        title: "Weightless".to_owned(),
+        artist: "Marconi Union".to_owned(),
+        album: String::new(),
+        playing: false,
+        shuffle: None,
+        repeat: None,
+        volume: None,
+        position_us: 30_000_000,
+        length_us: 480_000_000,
+        ..playing.clone()
+    };
+    vec![playing, paused]
 }
 
 /// The updates a real backend would report after `command`.
@@ -213,8 +233,23 @@ pub fn apply(current: &SystemState, command: &Command) -> Vec<Update> {
         Command::SetNightLight(on) => next.night_light = next.night_light.map(|_| *on),
         Command::Media(id, action) => media(&mut next.media, id, *action),
         Command::SeekMedia(id, position) => {
-            if let Some(player) = next.media.as_mut().filter(|p| p.id == *id) {
+            if let Some(player) = player(&mut next.media, id) {
                 player.position_us = (*position).min(player.length_us);
+            }
+        }
+        Command::SetShuffle(id, on) => {
+            if let Some(player) = player(&mut next.media, id) {
+                player.shuffle = Some(*on);
+            }
+        }
+        Command::SetRepeat(id, repeat) => {
+            if let Some(player) = player(&mut next.media, id) {
+                player.repeat = Some(*repeat);
+            }
+        }
+        Command::SetMediaVolume(id, volume) => {
+            if let Some(player) = player(&mut next.media, id) {
+                player.volume = Some((*volume).min(100));
             }
         }
         // The fake session never locks or powers off the machine.
@@ -357,8 +392,12 @@ fn audio(audio: &mut Audio, command: &Command) {
     }
 }
 
-fn media(media: &mut Option<MediaPlayer>, id: &str, action: MediaAction) {
-    let Some(player) = media.as_mut().filter(|p| p.id == id) else {
+fn player<'a>(players: &'a mut [MediaPlayer], id: &str) -> Option<&'a mut MediaPlayer> {
+    players.iter_mut().find(|p| p.id == id)
+}
+
+fn media(players: &mut [MediaPlayer], id: &str, action: MediaAction) {
+    let Some(player) = player(players, id) else {
         return;
     };
     match action {

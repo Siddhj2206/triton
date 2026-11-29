@@ -38,6 +38,12 @@ Gaps in `triton-engine` found while building the shell. Add an entry when shell 
 - **Why:** the fallback walks handlers from the top of the paint order, so an idle text field inside a panel swallows the panel's own arrow keys.
 - **Meanwhile:** a reply field only gets its `on_key` while it is focused.
 
+## Know when an element is hovered from `update`
+
+- **Need:** an element-level enter and leave message, or at least the hovered key.
+- **Why:** hover is only visible in `view` (`is_hovered_within`) and as whole-surface enter and leave. The media pill's widening works from `view`; holding one toast, rather than the whole stack, would need the message.
+- **Meanwhile:** toasts pause together while the pointer is anywhere on their surface.
+
 ## Set the clipboard
 
 - **Need:** an `AppCommand` that offers text (and later images) as the Wayland selection.

@@ -1,7 +1,7 @@
 //! MPRIS players on the session bus.
 
 use std::collections::HashMap;
-use zbus::{OwnedObjectPath, OwnedVariant};
+use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 
 use futures_util::StreamExt;
 use tokio::sync::mpsc;
@@ -9,7 +9,7 @@ use tracing::{debug, warn};
 use zbus::{Connection, MatchRule, MessageStream, message};
 
 use crate::dbus::{self, Props};
-use crate::model::{Command, MediaAction, MediaPlayer, Update};
+use crate::model::{Command, MediaAction, MediaPlayer, Repeat, Update};
 use crate::runtime::Sink;
 
 const PREFIX: &str = "org.mpris.MediaPlayer2.";
@@ -63,17 +63,32 @@ fn player(id: &str, identity: Option<String>, props: &Props) -> MediaPlayer {
         app: identity.unwrap_or_else(|| short.to_owned()),
         title: dbus::string(&metadata, "xesam:title").unwrap_or_default(),
         artist: artists(&metadata),
+        album: dbus::string(&metadata, "xesam:album").unwrap_or_default(),
         art_path: dbus::string(&metadata, "mpris:artUrl").and_then(|url| art_path(&url)),
         playing: dbus::string(props, "PlaybackStatus").as_deref() == Some("Playing"),
         can_previous: dbus::boolean(props, "CanGoPrevious"),
         can_next: dbus::boolean(props, "CanGoNext"),
+        can_seek: dbus::boolean(props, "CanSeek"),
         position_us: dbus::int64(props, "Position")
             .and_then(|p| u64::try_from(p).ok())
             .unwrap_or(0),
         length_us: dbus::int64(&metadata, "mpris:length")
             .and_then(|p| u64::try_from(p).ok())
             .unwrap_or(0),
+        shuffle: props
+            .get("Shuffle")
+            .and_then(|v| v.downcast_ref::<bool>().ok()),
+        repeat: dbus::string(props, "LoopStatus").map(|status| match status.as_str() {
+            "Track" => Repeat::One,
+            "Playlist" => Repeat::All,
+            _ => Repeat::Off,
+        }),
+        volume: dbus::double(props, "Volume").map(percent),
     }
+}
+
+fn percent(volume: f64) -> u8 {
+    (volume.clamp(0.0, 1.0) * 100.0).round() as u8
 }
 
 async fn read(conn: &Connection, name: &str) -> Option<MediaPlayer> {
@@ -89,25 +104,14 @@ async fn read(conn: &Connection, name: &str) -> Option<MediaPlayer> {
     Some(player(name, identity, &props))
 }
 
-/// The playing player, else the one last chosen, else any.
-async fn choose(
-    conn: &Connection,
-    names: &[String],
-    previous: Option<&str>,
-) -> Option<MediaPlayer> {
+async fn read_all(conn: &Connection, names: &[String]) -> Vec<MediaPlayer> {
     let mut players = Vec::new();
     for name in names {
         if let Some(player) = read(conn, name).await {
             players.push(player);
         }
     }
-    let index = players
-        .iter()
-        .position(|p| p.playing && Some(p.id.as_str()) == previous)
-        .or_else(|| players.iter().position(|p| p.playing))
-        .or_else(|| players.iter().position(|p| Some(p.id.as_str()) == previous))
-        .unwrap_or(0);
-    (index < players.len()).then(|| players.swap_remove(index))
+    players
 }
 
 async fn player_names(conn: &Connection) -> Vec<String> {
@@ -164,6 +168,31 @@ async fn run_action(conn: &Connection, id: &str, action: MediaAction) -> zbus::R
         .map(drop)
 }
 
+async fn set(conn: &Connection, id: &str, property: &str, value: Variant<'_>) -> zbus::Result<()> {
+    dbus::set_property(conn, id, PATH, PLAYER, property, value).await
+}
+
+async fn run_command(conn: &Connection, command: Command) -> zbus::Result<()> {
+    match command {
+        Command::Media(id, action) => run_action(conn, &id, action).await,
+        Command::SeekMedia(id, position) => seek(conn, &id, position).await,
+        Command::SetShuffle(id, on) => set(conn, &id, "Shuffle", Variant::from(on)).await,
+        Command::SetRepeat(id, repeat) => {
+            let status = match repeat {
+                Repeat::Off => "None",
+                Repeat::All => "Playlist",
+                Repeat::One => "Track",
+            };
+            set(conn, &id, "LoopStatus", Variant::from(status)).await
+        }
+        Command::SetMediaVolume(id, volume) => {
+            let level = f64::from(volume.min(100)) / 100.0;
+            set(conn, &id, "Volume", Variant::from(level)).await
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Seek to an absolute position of the current track.
 pub(crate) async fn seek(conn: &Connection, id: &str, position_us: u64) -> zbus::Result<()> {
     let props = dbus::get_all(conn, id, PATH, PLAYER).await?;
@@ -195,10 +224,10 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
             return;
         }
     };
-    let mut state: Option<MediaPlayer> = None;
+    let mut state: Vec<MediaPlayer> = Vec::new();
     loop {
         let names = player_names(&conn).await;
-        let next = choose(&conn, &names, state.as_ref().map(|p| p.id.as_str())).await;
+        let next = read_all(&conn, &names).await;
         if next != state {
             state = next;
             sink.update(Update::Media(state.clone()));
@@ -210,13 +239,10 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
                 }
             }
             command = commands.recv() => {
-                let result = match command {
-                    None => return,
-                    Some(Command::Media(id, action)) => run_action(&conn, &id, action).await,
-                    Some(Command::SeekMedia(id, position)) => seek(&conn, &id, position).await,
-                    Some(_) => Ok(()),
+                let Some(command) = command else {
+                    return;
                 };
-                if let Err(err) = result {
+                if let Err(err) = run_command(&conn, command).await {
                     debug!(%err, "media command failed");
                 }
             }

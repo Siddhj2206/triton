@@ -358,7 +358,12 @@ pub fn icon_button<M: 'static>(
     let toggled_r = (d * 0.3).round();
     let radius = (d * 0.5) + (toggled_r - d * 0.5) * morph;
     let smoothing = CORNER_SMOOTHING * morph;
-    let glyph_style = if spec.toggled {
+    // Outlined transport glyphs read as hollow boxes, so those are solid.
+    let transport = matches!(
+        spec.icon,
+        Icon::Pause | Icon::PlayArrow | Icon::SkipNext | Icon::SkipPrevious
+    );
+    let glyph_style = if spec.toggled || transport || spec.tone == ButtonTone::Filled {
         IconStyle::Filled
     } else {
         IconStyle::Outlined

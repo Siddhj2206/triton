@@ -113,8 +113,8 @@ fn a_player_appears_is_controlled_and_leaves() {
     let player = runtime
         .block_on(fake(&bus.address, log.clone()))
         .expect("fake player");
-    seen.until("the player", |s| s.media.is_some());
-    let media = seen.state.media.clone().unwrap();
+    seen.until("the player", |s| !s.media.is_empty());
+    let media = seen.state.media[0].clone();
     assert_eq!(media.app, "Fake Player");
     assert_eq!(
         (media.title.as_str(), media.artist.as_str()),
@@ -125,7 +125,7 @@ fn a_player_appears_is_controlled_and_leaves() {
     assert_eq!(media.length_us, 200_000_000);
 
     services.send(Command::Media(media.id.clone(), MediaAction::PlayPause));
-    seen.until("paused", |s| s.media.as_ref().is_some_and(|m| !m.playing));
+    seen.until("paused", |s| s.media.first().is_some_and(|m| !m.playing));
 
     services.send(Command::SeekMedia(media.id, 42_000_000));
     eventually("seek", || {
@@ -136,7 +136,7 @@ fn a_player_appears_is_controlled_and_leaves() {
     });
 
     drop(player);
-    seen.until("the player to leave", |s| s.media.is_none());
+    seen.until("the player to leave", |s| s.media.is_empty());
 }
 
 /// A `pactl` that serves fixtures, records writes and streams `events`.

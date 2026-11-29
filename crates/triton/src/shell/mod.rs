@@ -7,6 +7,7 @@
 
 mod events;
 mod ipc;
+mod media;
 mod notifications;
 mod panels;
 mod system;
@@ -23,6 +24,7 @@ use triton_services::{Command, PowerProfile, ServiceHandle};
 
 use crate::bar::{BarClock, BarController};
 use crate::history::LaunchHistory;
+use crate::media::MediaMsg;
 use crate::niri_ipc::{NiriAction, NiriActionSender};
 use crate::notifications::card::NotifyMsg;
 use crate::notifications::toasts;
@@ -75,6 +77,8 @@ pub enum ShellMessage {
     Power(PowerMsg),
     /// Something done to a notification.
     Notify(NotifyMsg),
+    /// Something done to a media player.
+    Media(MediaMsg),
 }
 
 /// Main Triton desktop shell application implementing [`ShellApp`].
@@ -101,6 +105,8 @@ pub struct TritonShell {
     battery_warned: Option<u8>,
     /// Where the toast stack is, while there is one.
     toasts_output: Option<String>,
+    /// The paused player's fade timer is running.
+    fade_armed: bool,
     /// External desktop theme sync target (GTK3/4 `gtk.css`, `colors.kdl`,
     /// `gsettings`). Only honored when `state.backend == BackendMode::RealServices`.
     theme_sync: Option<ThemeSyncConfig>,
@@ -127,6 +133,7 @@ impl TritonShell {
             keyboard_layout: None,
             battery_warned: None,
             toasts_output: None,
+            fade_armed: false,
             theme_sync: None,
         };
         let initial_outputs = shell.state.outputs.clone();
@@ -188,6 +195,9 @@ impl TritonShell {
         self.simulated_services = true;
         self.services = None;
         self.state.system = triton_services::fake::state();
+        self.state
+            .media
+            .sync(&self.state.system.media, Instant::now());
     }
 
     /// Remember launch counts in `path`, so frequent apps rank first.
@@ -365,7 +375,20 @@ impl ShellApp for TritonShell {
                         .power
                         .profiles
                         .contains(&PowerProfile::PowerSaver);
-                    osd::view(osd, &self.state.theme, self.state.reduce_motion, saver, ctx)
+                    let art = self
+                        .state
+                        .media
+                        .current(&self.state.system.media)
+                        .and_then(crate::media::art_key)
+                        .and_then(|key| self.state.pictures.get(&key));
+                    osd::view(
+                        osd,
+                        &self.state.theme,
+                        self.state.reduce_motion,
+                        saver,
+                        art,
+                        ctx,
+                    )
                 }
                 None => box_(),
             },
@@ -411,6 +434,7 @@ impl ShellApp for TritonShell {
                 self.toggle_panel(PanelKind::Launcher, output, now)
             }
             ShellMessage::Notify(msg) => self.update_notifications(msg, now),
+            ShellMessage::Media(msg) => self.update_media(Some(id), msg, now),
             ShellMessage::NotificationBellClicked => {
                 let output = self.output_name(id.output).map(str::to_owned);
                 self.toggle_panel(PanelKind::Notifications, output, now)
@@ -490,6 +514,9 @@ impl ShellApp for TritonShell {
             TimerTag::PanelReap => self.reap_panel(now),
             TimerTag::PowerCountdown => self.power_elapsed(now),
             TimerTag::Toasts => self.toasts_elapsed(now),
+            TimerTag::MediaFade => self.media_faded(),
+            TimerTag::MediaTick => self.media_ticked(),
+            TimerTag::MediaAnnounce => self.announce_track(now),
             TimerTag::OsdHide => self.hide_osd(now),
             TimerTag::OsdReap => self.reap_osd(now),
             TimerTag::BarClock | TimerTag::BarReveal(_) | TimerTag::BarHide(_) => {

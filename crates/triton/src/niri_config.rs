@@ -288,6 +288,21 @@ const BINDS: &[Bind] = &[
         action: Action::Spawn(&["triton", "msg", "notifications", "toggle"]),
     },
     Bind {
+        key: "XF86AudioPlay",
+        overlay_title: None,
+        action: Action::Spawn(&["triton", "msg", "media", "play-pause"]),
+    },
+    Bind {
+        key: "XF86AudioNext",
+        overlay_title: None,
+        action: Action::Spawn(&["triton", "msg", "media", "next"]),
+    },
+    Bind {
+        key: "XF86AudioPrev",
+        overlay_title: None,
+        action: Action::Spawn(&["triton", "msg", "media", "previous"]),
+    },
+    Bind {
         key: "Super+B",
         overlay_title: Some("Triton: Toggle Bar"),
         action: Action::Spawn(&["triton", "msg", "bar", "toggle"]),

@@ -129,6 +129,7 @@ rectangle
 redo
 remove
 repeat
+repeat_one
 restart_alt
 rocket_launch
 schedule

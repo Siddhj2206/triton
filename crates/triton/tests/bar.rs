@@ -83,9 +83,10 @@ fn autohide_enforces_reveal_fullscreen_and_hide_delays_with_2px_edge() {
     session.render_surface(&mut shell, bar_id, bar_spec.sizing);
     assert_eq!(
         session.frame().blur_rects.len(),
-        2,
-        "revealed autohide bar must mount exactly two floating Glass islands"
+        3,
+        "a playing player adds the centre island to the other two"
     );
+    assert!(session.hit_rect("bar-island-centre-eDP-1").is_some());
     assert!(session.hit_rect("bar-island-left-eDP-1").is_some());
     assert!(session.hit_rect("bar-island-right-eDP-1").is_some());
     assert!(session.hit_rect("bar-island-center-eDP-1").is_none());
