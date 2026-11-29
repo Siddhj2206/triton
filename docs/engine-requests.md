@@ -67,3 +67,9 @@ Gaps in `triton-engine` found while building the shell. Add an entry when shell 
 - **Need:** `scroll_x`, with scroll-into-view.
 - **Why:** shelves such as the wallpaper picker's.
 - **Meanwhile:** the shelf shows as many as fit and moves by whole items to keep the selection near the middle; the pointer wheel does nothing.
+
+## Hover over one element
+
+- **Need:** a message when the pointer enters or leaves an element (`on_hover`), or at least pointer motion in `ShellApp`.
+- **Why:** the workspace preview popover opens by hovering a pill in the bar, and the bar only hears the pointer enter or leave the whole surface.
+- **Meanwhile:** no preview popover; clicking a pill focuses the workspace.
