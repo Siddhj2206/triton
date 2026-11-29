@@ -66,6 +66,18 @@ struct Recorder {
     source: u32,
     #[serde(default)]
     corked: bool,
+    #[serde(default)]
+    properties: std::collections::BTreeMap<String, serde_json::Value>,
+}
+
+impl Recorder {
+    fn app(&self) -> String {
+        self.properties
+            .get("application.name")
+            .and_then(serde_json::Value::as_str)
+            .filter(|name| !name.is_empty())
+            .map_or_else(|| "Microphone".to_owned(), str::to_owned)
+    }
 }
 
 /// The raw replies of one read.
@@ -85,19 +97,20 @@ fn parse(listing: &Listing<'_>) -> Result<Audio, serde_json::Error> {
     let source = sources
         .iter()
         .find(|d| d.name == listing.default_source && !d.is_monitor());
-    let mic_in_use = recorders.iter().any(|r| {
+    let recording = recorders.iter().find(|r| {
         !r.corked
             && sources
                 .iter()
                 .any(|s| s.index == r.source && !s.is_monitor())
     });
+    let mic_app = recording.map(Recorder::app);
     Ok(Audio {
         available: !sinks.is_empty(),
         volume: sink.map_or(0, Device::percent),
         muted: sink.is_some_and(|d| d.mute),
         mic_volume: source.map_or(0, Device::percent),
         mic_muted: source.is_some_and(|d| d.mute),
-        mic_in_use,
+        mic_app,
         outputs: sinks
             .iter()
             .map(|d| d.summary(listing.default_sink))
@@ -303,15 +316,20 @@ mod tests {
         assert_eq!(audio.inputs.len(), 1);
         assert_eq!(audio.outputs[1].label, "headset", "falls back to the name");
         assert!(audio.outputs[0].is_default);
-        assert!(!audio.mic_in_use);
+        assert_eq!(audio.mic_app, None);
     }
 
     #[test]
     fn only_live_recording_from_a_real_source_counts() {
-        let in_use = |json| parse(&listing(json)).expect("parse").mic_in_use;
-        assert!(in_use(r#"[{"source":61,"corked":false}]"#));
-        assert!(!in_use(r#"[{"source":61,"corked":true}]"#));
-        assert!(!in_use(r#"[{"source":60,"corked":false}]"#), "monitor");
+        let app = |json| parse(&listing(json)).expect("parse").mic_app;
+        let named = r#"[{"source":61,"corked":false,"properties":{"application.name":"Meet"}}]"#;
+        assert_eq!(app(named).as_deref(), Some("Meet"));
+        assert_eq!(
+            app(r#"[{"source":61,"corked":false}]"#).as_deref(),
+            Some("Microphone")
+        );
+        assert_eq!(app(r#"[{"source":61,"corked":true}]"#), None);
+        assert_eq!(app(r#"[{"source":60,"corked":false}]"#), None, "monitor");
     }
 
     #[test]

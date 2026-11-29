@@ -11,7 +11,7 @@ use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric;
 use triton_design::motion::Spring;
-use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE};
+use triton_design::shape::{CORNER_SMOOTHING, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::anim::Animator;
 use triton_engine::image::{ImageId, ImageStyle};
@@ -28,10 +28,9 @@ const PILL_FG_SALT: u64 = 0x7773_5f66_675f_0002; // "ws_fg"
 const STAT_BG_SALT: u64 = 0x7374_6174_5f62_6700; // "stat_bg"
 const STAT_FG_SALT: u64 = 0x7374_6174_5f66_6700; // "stat_fg"
 
-/// `.ws` workspace pill: an idle dot that spring-morphs into a wider active
-/// pill — width, corner radius (h/2 → squircle), and smoothing ride
-/// one `SPATIAL_FAST` morph channel keyed by `key` inside `anim`, while the
-/// `veil`/`on_surface_variant` → `primary`/`on_primary` color swap runs on
+/// `.ws` workspace pill: a bare number that stretches into a filled pill when
+/// active. The width rides a `SPATIAL_FAST` channel keyed by `key` inside
+/// `anim`, while the transparent → `primary` color swap runs on
 /// non-overshooting `EFFECTS_FAST` channels (spatial springs may overshoot;
 /// colors must not).
 ///
@@ -59,26 +58,35 @@ pub fn pill<M: 'static>(
         )
     } else {
         (
-            theme.veil(),
+            // A bare number: transparent, in the hue it hovers towards.
+            Rgba::from_color(theme.scheme.on_surface_variant).with_alpha(0.0),
             Rgba::from_color(theme.scheme.on_surface_variant),
         )
     };
     let bg = anim.color(NodeKey(key.0 ^ PILL_BG_SALT), bg_t, Spring::EFFECTS_FAST);
     let fg = anim.color(NodeKey(key.0 ^ PILL_FG_SALT), fg_t, Spring::EFFECTS_FAST);
-    let radius = h * 0.5 - (h * 0.5 - RADII.xs) * m;
 
     box_()
         .id(key)
         .size(w, h)
         .items_center()
         .justify_center()
-        .rounded(radius)
-        .smoothing(CORNER_SMOOTHING * m)
+        .rounded(h * 0.5)
+        .smoothing(0.0)
         .bg(bg)
-        .hover_bg(bg.over(fg, STATE_LAYER.hover))
-        .press_bg(bg.over(fg, STATE_LAYER.press))
+        .hover_bg(layered(bg, fg, STATE_LAYER.hover))
+        .press_bg(layered(bg, fg, STATE_LAYER.press))
         .on_click(on_click)
         .child(text(label, TypeStyle::WORKSPACE, fg))
+}
+
+/// A state layer over `bg`, which may be see-through.
+fn layered(bg: Rgba, ink: Rgba, opacity: f32) -> Rgba {
+    if bg.a < opacity {
+        ink.with_alpha(opacity)
+    } else {
+        bg.over(ink, opacity)
+    }
 }
 
 // ── Status pill ──────────────────────────────────────────────────────────────

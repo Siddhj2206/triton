@@ -450,7 +450,7 @@ fn clock_status_pill_and_notification_bell_align_to_minutes_and_update_live() {
     assert!(tree.contains("14:32"), "expected clock 14:32 in tree_json");
     assert!(!shell.is_animating(bar_id, session.now()));
 
-    assert!(tree.contains("72%"), "expected the volume level");
+    assert!(!tree.contains("72%"), "the pill shows no volume number");
     assert!(session.hit_rect("bar-bell-eDP-1").is_some());
     assert!(session.hit_rect("bar-status-eDP-1").is_some());
 
@@ -485,7 +485,6 @@ fn clock_status_pill_and_notification_bell_align_to_minutes_and_update_live() {
     let _ = session.drain_events(&mut shell, &rx, TritonShell::handle_event);
     session.render_surface(&mut shell, bar_id, bar_spec.sizing);
     let updated = session.tree_json();
-    assert!(updated.contains("50%"), "expected the new volume level");
     assert!(updated.contains("10%"), "expected the new battery level");
 }
 

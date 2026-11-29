@@ -147,7 +147,8 @@ pub struct StatusSummary {
     pub volume: Option<(u8, bool)>,
     pub battery_percent: Option<u8>,
     pub charging: bool,
-    pub mic_in_use: bool,
+    /// The application using the microphone, and whether it is muted.
+    pub mic: Option<(String, bool)>,
     pub unread_notifications: u32,
     pub do_not_disturb: bool,
 }
@@ -318,7 +319,7 @@ impl ShellState {
             volume: audio.available.then_some((audio.volume, audio.muted)),
             battery_percent: battery.map(|b| b.percent),
             charging: battery.is_some_and(|b| b.charging),
-            mic_in_use: audio.mic_in_use,
+            mic: audio.mic_app.clone().map(|app| (app, audio.mic_muted)),
             unread_notifications: 0,
             do_not_disturb: false,
         }

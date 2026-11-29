@@ -160,8 +160,8 @@ pub struct Audio {
     pub muted: bool,
     pub mic_volume: u8,
     pub mic_muted: bool,
-    /// Some application is capturing audio.
-    pub mic_in_use: bool,
+    /// The first application capturing from a microphone, by name.
+    pub mic_app: Option<String>,
     pub outputs: Vec<AudioDevice>,
     pub inputs: Vec<AudioDevice>,
 }

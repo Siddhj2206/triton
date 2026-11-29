@@ -6,7 +6,7 @@
 use std::time::{Duration, Instant};
 
 use triton_design::metric;
-use triton_design::shape::{RADII, SIZE};
+use triton_design::shape::SIZE;
 use triton_engine::anim::Animator;
 use triton_engine::gpu::{
     DrawBatch, DrawList, IMAGE_CLIP_WAVE, KIND_CAPSULE, KIND_FILL, KIND_WAVE, QuadInstance,
@@ -99,7 +99,7 @@ fn pill_spring_morphs_to_active_and_dispatches_click() {
     let t0 = Instant::now();
 
     for scale in [1.0_f32, 1.75] {
-        // Idle pill: round, full-pill radius, veil fill, onv text.
+        // Idle pill: a bare number; its fill is see-through.
         anim.begin_frame(t0, false);
         let frame = paint(
             pill("ws", "1", false, &theme, &mut anim, || Msg::Select),
@@ -109,16 +109,10 @@ fn pill_spring_morphs_to_active_and_dispatches_click() {
             &mut text,
             &mut dl,
         );
-        let q = fill_quad(&dl);
-        assert!((q.dst[2] - WS * scale).abs() < EPS, "idle width {scale}x");
+        // Nothing is painted behind the number until hover.
         assert!(
-            (q.radii[0] - WS * 0.5 * scale).abs() < EPS,
-            "idle radius {scale}x"
-        );
-        assert!(
-            fill_is(&q, theme.veil().to_array()),
-            "idle veil fill: {:?}",
-            q.fill
+            quads(&dl).iter().all(|q| q.fill[3] < EPS),
+            "idle pill painted a fill {scale}x"
         );
 
         // Click dispatches the message.
@@ -188,15 +182,14 @@ fn pill_spring_morphs_to_active_and_dispatches_click() {
             "settled active width"
         );
         assert!(
-            (q.radii[0] - RADII.xs * scale).abs() < 0.5,
-            "settled squircle"
+            (q.radii[0] - WS * 0.5 * scale).abs() < 0.5,
+            "settled full pill"
         );
         assert!(
             fill_is(&q, Rgba::from_color(theme.scheme.primary).to_array()),
             "active primary fill: {:?}",
             q.fill
         );
-        assert!(q.misc[1] > 0.3, "settled smoothing > 0");
     }
 }
 

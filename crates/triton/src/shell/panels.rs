@@ -235,15 +235,14 @@ impl TritonShell {
     fn greeting(&self, now: Instant) -> Greeting {
         if self.state.backend != BackendMode::RealServices {
             let uptime = Duration::from_hours(3 * 24 + 4);
-            return Greeting::new(21, Some(uptime), "neptuno");
+            return Greeting::new(21, Some(uptime));
         }
-        // Two small reads of virtual files; nothing that can stall.
+        // A small read of a virtual file; nothing that can stall.
         let uptime = std::fs::read_to_string("/proc/uptime")
             .ok()
             .and_then(|text| text.split_whitespace().next()?.parse::<f64>().ok())
             .map(Duration::from_secs_f64);
-        let host = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
-        Greeting::new(self.bar.clock().local_hour(now), uptime, host.trim())
+        Greeting::new(self.bar.clock().local_hour(now), uptime)
     }
 
     pub(super) fn update_power(&mut self, msg: PowerMsg, now: Instant) -> Commands {

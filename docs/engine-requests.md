@@ -29,7 +29,7 @@ Gaps in `triton-engine` found while building the shell. Add an entry when shell 
 ## Scroll a node into view, and see scroll events
 
 - **Need:** an `AppCommand` (or element modifier) that scrolls a `scroll_y` container so a given child is visible, or a wheel event the app can handle.
-- **Why:** keyboard selection in the launcher, and later clipboard history and the switcher, moves past the visible rows. The engine owns the scroll offset, so the app cannot follow the selection.
+- **Why:** keyboard selection in the launcher, and later clipboard history and the switcher, moves past the visible rows. The engine owns the scroll offset, so the app cannot follow the selection. The bar also wants the wheel itself: over the workspaces to change workspace, over the status pill to step the volume.
 - **Meanwhile:** the launcher renders its own window of rows that follows the selection, which means the mouse wheel does not scroll it.
 
 ## Set the clipboard

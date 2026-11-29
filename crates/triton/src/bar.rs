@@ -562,7 +562,12 @@ impl BarController {
             .bg(Rgba::from_color(adaptive_fill))
             .w_full()
             .h(SIZE.bar_height)
-            .px(metric::bar::SIDE)
+            .p(Edges::new(
+                0.0,
+                metric::bar::DOCKED_END,
+                0.0,
+                metric::bar::DOCKED_START,
+            ))
             .justify_center()
             .child(content)
     }
@@ -652,6 +657,7 @@ impl BarController {
         row()
             .gap(metric::bar::GAP)
             .items_center()
+            .child_opt(view_mic_chip(output_name, &status, theme, ctx))
             .child(clock_el)
             .child(status_el)
             .child(bell_el)
@@ -702,8 +708,8 @@ fn view_left_cluster(
 
 /// The wave identity button. It emits [`ShellMessage::LauncherClicked`].
 fn view_launcher_button(output_name: &str, theme: &Theme) -> Element<ShellMessage> {
-    let bg = Rgba::from_color(theme.scheme.primary_container);
-    let fg = Rgba::from_color(theme.scheme.on_primary_container);
+    let bg = Rgba::from_color(theme.scheme.primary);
+    let fg = Rgba::from_color(theme.scheme.on_primary);
     box_()
         .id(NodeKey::named(&format!("bar-launcher-{output_name}")))
         .size(metric::bar::ITEM, metric::bar::ITEM)
@@ -747,10 +753,6 @@ fn view_workspaces(
         let mut el = pill(key, label, ws.is_active, theme, ctx.anim, move || {
             ShellMessage::FocusWorkspace(ws_id)
         });
-        let occupied = ws.active_window_id.is_some();
-        if !ws.is_active && !occupied && !ws.is_urgent {
-            el = el.opacity(1.0 - STATE_LAYER.disabled_content);
-        }
         if ws.is_urgent {
             el = badged(el, Badge::Dot(ring), theme);
         }
@@ -759,8 +761,6 @@ fn view_workspaces(
     ws_row
 }
 
-/// Divider, window glyph and title. The title fades out on the right, only
-/// when it does not fit.
 /// The window's application icon, or a generic one.
 fn window_icon(win: &crate::state::FocusedWindow, state: &ShellState) -> Element<ShellMessage> {
     let loaded = win
@@ -771,54 +771,81 @@ fn window_icon(win: &crate::state::FocusedWindow, state: &ShellState) -> Element
         .and_then(|name| state.pictures.get(&PictureKey::Icon(name)));
     match loaded {
         Some(id) => image(id, ImageStyle::default())
-            .size(SIZE.icon_s, SIZE.icon_s)
+            .size(SIZE.icon_m, SIZE.icon_m)
             .flex_shrink(0.0),
         None => icon(
             Icon::WebAsset,
-            IconStyle::Outlined,
-            SIZE.icon_s,
-            Rgba::from_color(state.theme.scheme.on_surface_variant),
+            IconStyle::Filled,
+            SIZE.icon_m,
+            Rgba::from_color(state.theme.scheme.primary),
         ),
     }
 }
 
+/// The application's name and, when it says more, the window's title.
+fn window_names(win: &crate::state::FocusedWindow, state: &ShellState) -> (String, String) {
+    let app = win.app_id.as_deref().map(|id| {
+        apps::find_by_app_id(&state.apps, id).map_or_else(|| id.to_owned(), |app| app.name.clone())
+    });
+    match app {
+        Some(app) if app.eq_ignore_ascii_case(&win.title) => (app, String::new()),
+        Some(app) => (app, win.title.clone()),
+        None => (win.title.clone(), String::new()),
+    }
+}
+
+/// Divider, app icon, app name and document. The document fades out on the
+/// right, only when it does not fit.
 fn view_focused_title(
     output_name: &str,
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
 ) -> Option<Element<ShellMessage>> {
     let win = focused_window_for_output(state, output_name)?;
-    if win.title.is_empty() {
+    let (name, document) = window_names(win, state);
+    if name.is_empty() {
         return None;
     }
     let theme = &state.theme;
-    let font = FontSpec::from(TypeStyle::LABEL_L);
-    let overflows =
-        ctx.text.measure_caret_x(&win.title, win.title.len(), &font) > metric::bar::TITLE_MAX;
-
-    let mut title = box_()
+    let mut title = row()
         .id(NodeKey::named(&format!("bar-title-{output_name}")))
-        .max_w(metric::bar::TITLE_MAX)
-        .clip()
+        .gap(metric::bar::TITLE_GAP)
+        .items_center()
+        .child(window_icon(win, state))
         .child(text(
-            win.title.clone(),
-            font,
+            name,
+            TypeStyle::LABEL_L,
             Rgba::from_color(theme.scheme.on_surface),
         ));
-    if overflows {
-        title = title.edge_fade(Edges::new(0.0, metric::bar::TITLE_FADE, 0.0, 0.0));
+    if !document.is_empty() {
+        let font = FontSpec::from(TypeStyle::BODY_S);
+        let overflows =
+            ctx.text.measure_caret_x(&document, document.len(), &font) > metric::bar::TITLE_MAX;
+        let mut body = box_().max_w(metric::bar::TITLE_MAX).clip().child(text(
+            document,
+            font,
+            Rgba::from_color(theme.scheme.on_surface_variant),
+        ));
+        if overflows {
+            body = body.edge_fade(Edges::new(0.0, metric::bar::TITLE_FADE, 0.0, 0.0));
+        }
+        title = title.child(body);
     }
 
     Some(
         row()
-            .gap(SPACE[1])
-            .px(SPACE[0])
+            .gap(metric::bar::TITLE_PAD)
+            .p(Edges::new(
+                0.0,
+                metric::bar::TITLE_PAD,
+                0.0,
+                metric::bar::TITLE_PAD,
+            ))
             .items_center()
             .child(
                 divider(Orientation::Vertical, DividerStyle::OnGlass, theme)
                     .h(metric::bar::DIVIDER),
             )
-            .child(window_icon(win, state))
             .child(title),
     )
 }
@@ -839,25 +866,33 @@ fn view_clock(
             TypeStyle::CLOCK,
             Rgba::from_color(theme.scheme.on_surface),
         ))
-        .child(text(
-            clock.format_date(now),
-            TypeStyle::BODY_S,
-            Rgba::from_color(theme.scheme.on_surface_variant),
-        ))
+        // Dropped so the two sizes share a baseline.
+        .child(
+            text(
+                clock.format_date(now),
+                TypeStyle::BODY_S,
+                Rgba::from_color(theme.scheme.on_surface_variant),
+            )
+            .m(Edges::new(metric::bar::DATE_DROP, 0.0, 0.0, 0.0)),
+        )
 }
 
+fn battery_low(status: &StatusSummary) -> bool {
+    !status.charging
+        && status
+            .battery_percent
+            .is_some_and(|pct| f32::from(pct) <= metric::bar::LOW_BATTERY)
+}
+
+/// Blue is fine, warm wants attention, red is urgent.
 fn pill_status_for(status: &StatusSummary) -> PillStatus {
-    if status
-        .battery_percent
-        .is_some_and(|pct| pct <= 15 && !status.charging)
-    {
-        return PillStatus::Urgent;
+    if battery_low(status) {
+        PillStatus::Urgent
+    } else if status.network == Some(NetworkGlyph::Offline) {
+        PillStatus::Attention
+    } else {
+        PillStatus::Primary
     }
-    let muted = status.volume.is_some_and(|(_, muted)| muted);
-    if status.network == Some(NetworkGlyph::Offline) || muted {
-        return PillStatus::Attention;
-    }
-    PillStatus::Primary
 }
 
 fn status_fg(status: PillStatus, theme: &Theme) -> Rgba {
@@ -880,35 +915,24 @@ fn volume_icon(percent: u8, muted: bool) -> Icon {
     }
 }
 
-fn battery_icon(percent: u8, charging: bool) -> Icon {
-    if charging {
-        return Icon::BatteryChargingFull;
-    }
-    match percent {
-        0..=15 => Icon::BatteryAlert,
-        16..=30 => Icon::Battery2Bar,
-        31..=50 => Icon::Battery3Bar,
-        51..=70 => Icon::Battery4Bar,
-        71..=85 => Icon::Battery5Bar,
-        86..=95 => Icon::Battery6Bar,
-        _ => Icon::BatteryFull,
-    }
+fn battery_icon(percent: u8) -> Icon {
+    const LEVELS: [Icon; 6] = [
+        Icon::Battery1Bar,
+        Icon::Battery2Bar,
+        Icon::Battery3Bar,
+        Icon::Battery4Bar,
+        Icon::Battery5Bar,
+        Icon::Battery6Bar,
+    ];
+    let sixths = (usize::from(percent.min(100)) * 6 + 50) / 100;
+    LEVELS[sixths.clamp(1, LEVELS.len()) - 1]
 }
 
-/// Only what the machine has: link, volume, battery and a live microphone.
-fn status_items(status: &StatusSummary, fg: Rgba) -> Vec<Element<ShellMessage>> {
+/// Only what the machine has: link, sound and battery.
+fn status_items(status: &StatusSummary, theme: &Theme) -> Vec<Element<ShellMessage>> {
+    let fg = status_fg(pill_status_for(status), theme);
     let glyph = |g| icon(g, IconStyle::Outlined, SIZE.icon_m, fg);
-    let level = |g, percent: u8| {
-        row()
-            .gap(SPACE[0])
-            .items_center()
-            .child(glyph(g))
-            .child(text(format!("{percent}%"), TypeStyle::LABEL_L, fg))
-    };
     let mut items = Vec::new();
-    if status.mic_in_use {
-        items.push(glyph(Icon::Mic));
-    }
     if let Some(network) = status.network {
         items.push(glyph(match network {
             NetworkGlyph::Wifi => Icon::Wifi,
@@ -917,10 +941,24 @@ fn status_items(status: &StatusSummary, fg: Rgba) -> Vec<Element<ShellMessage>> 
         }));
     }
     if let Some((percent, muted)) = status.volume {
-        items.push(level(volume_icon(percent, muted), percent));
+        items.push(glyph(volume_icon(percent, muted)));
     }
-    if let Some(pct) = status.battery_percent {
-        items.push(level(battery_icon(pct, status.charging), pct));
+    if let Some(percent) = status.battery_percent {
+        let battery = if status.charging {
+            let bolt = Rgba::from_color(theme.scheme.tertiary);
+            icon(Icon::Bolt, IconStyle::Filled, SIZE.icon_m, bolt)
+        } else if battery_low(status) {
+            glyph(Icon::BatteryAlert)
+        } else {
+            glyph(battery_icon(percent))
+        };
+        items.push(
+            row()
+                .gap(SPACE[0])
+                .items_center()
+                .child(battery)
+                .child(text(format!("{percent}%"), TypeStyle::LABEL_L, fg)),
+        );
     }
     // The pill is also the way into Quick Settings, so it never vanishes.
     if items.is_empty() {
@@ -935,17 +973,37 @@ fn view_status_pill(
     theme: &Theme,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
-    let tone = pill_status_for(status);
-    let items = status_items(status, status_fg(tone, theme));
-
     status_pill(
         NodeKey::named(&format!("bar-status-{output_name}")),
-        tone,
+        pill_status_for(status),
         theme,
         ctx.anim,
         Some(Box::new(|| ShellMessage::StatusPillClicked)),
-        items,
+        status_items(status, theme),
     )
+}
+
+/// Which application has the microphone open.
+fn view_mic_chip(
+    output_name: &str,
+    status: &StatusSummary,
+    theme: &Theme,
+    ctx: &mut ViewContext<'_>,
+) -> Option<Element<ShellMessage>> {
+    let (app, muted) = status.mic.as_ref()?;
+    let ink = status_fg(PillStatus::Attention, theme);
+    let glyph = if *muted { Icon::MicOff } else { Icon::Mic };
+    Some(status_pill(
+        NodeKey::named(&format!("bar-mic-{output_name}")),
+        PillStatus::Attention,
+        theme,
+        ctx.anim,
+        None,
+        [
+            icon(glyph, IconStyle::Filled, SIZE.icon_s, ink),
+            text(app.clone(), TypeStyle::LABEL_L, ink),
+        ],
+    ))
 }
 
 fn view_notification_bell(
@@ -954,26 +1012,32 @@ fn view_notification_bell(
     theme: &Theme,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
+    let quiet = status.do_not_disturb;
     let bell = icon_button(
         theme,
         ctx.interaction,
         ctx.anim,
         IconButton {
             key: NodeKey::named(&format!("bar-bell-{output_name}")),
-            icon: if status.do_not_disturb {
+            icon: if quiet {
                 Icon::NotificationsOff
             } else {
                 Icon::Notifications
             },
             toggled: false,
-            tone: ButtonTone::Veil,
+            tone: if quiet {
+                ButtonTone::Tonal
+            } else {
+                ButtonTone::Veil
+            },
             size: ButtonSize::S,
             disabled: false,
             on_click: Some(Box::new(|| ShellMessage::NotificationBellClicked)),
         },
     );
-    if status.unread_notifications > 0 {
-        badged(bell, Badge::Count(status.unread_notifications), theme)
+    if status.unread_notifications > 0 && !quiet {
+        let ring = theme.material_fill(Material::Glass);
+        badged(bell, Badge::Dot(ring), theme)
     } else {
         bell
     }

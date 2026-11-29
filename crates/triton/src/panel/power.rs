@@ -73,25 +73,18 @@ fn looks(action: SessionAction) -> Looks {
 pub struct Greeting {
     pub headline: String,
     pub uptime: String,
-    pub footer: String,
 }
 
 impl Greeting {
-    pub(crate) fn new(hour: u8, uptime: Option<Duration>, host: &str) -> Self {
+    pub(crate) fn new(hour: u8, uptime: Option<Duration>) -> Self {
         let headline = match hour {
             5..12 => "Good morning",
             12..18 => "Good afternoon",
             _ => "Good evening",
         };
-        let footer = if host.is_empty() || host == "triton" {
-            "triton".to_owned()
-        } else {
-            format!("{host} · triton")
-        };
         Self {
             headline: headline.to_owned(),
             uptime: uptime.map_or_else(String::new, uptime_label),
-            footer,
         }
     }
 }
@@ -235,26 +228,12 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         Some((action, since)) => countdown(action, since, &theme, ctx),
         None => menu(view, state.system.session, &theme, ctx),
     };
-    let footer = row()
-        .absolute()
-        .inset_xy(
-            0.0,
-            height as f32 - m::FOOTER - TypeStyle::BODY_S.line_height,
-        )
-        .w(width as f32)
-        .justify_center()
-        .child(text(
-            view.greeting.footer.clone(),
-            TypeStyle::BODY_S,
-            Rgba::from_color(theme.scheme.on_surface_variant),
-        ));
     let element = col()
         .id(NodeKey::named("power-menu"))
         .size(width as f32, height as f32)
         .items_center()
         .justify_center()
-        .child(body)
-        .child(footer);
+        .child(body);
     Card {
         element,
         placement: Placement::Fill,
@@ -390,7 +369,7 @@ mod tests {
 
     #[test]
     fn greetings_follow_the_clock_and_uptime_reads_naturally() {
-        let hour = |h| Greeting::new(h, None, "neptuno").headline;
+        let hour = |h| Greeting::new(h, None).headline;
         assert_eq!(hour(5), "Good morning");
         assert_eq!(hour(12), "Good afternoon");
         assert_eq!(hour(2), "Good evening");
@@ -398,6 +377,5 @@ mod tests {
         assert_eq!(up(61), "Up 1 minute");
         assert_eq!(up(2 * 3600), "Up 2 hours");
         assert_eq!(up(3 * 86400 + 3600), "Up 3 days, 1 hour");
-        assert_eq!(Greeting::new(9, None, "neptuno").footer, "neptuno · triton");
     }
 }
