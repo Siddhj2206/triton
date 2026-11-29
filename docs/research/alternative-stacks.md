@@ -1,5 +1,7 @@
 # Alternative UI/rendering stacks for Triton
 
+> **Historical (superseded by ADR-0008).** Written while Triton ran on iced + wgpu. The decision it informed is made: Triton uses its own `triton-engine` (SCTK + GLES3). Kept for background only; don't treat its recommendations as current.
+
 Survey of Rust UI stacks that could replace or underlie the current
 `iced 0.14 + iced_layershell 0.19.1 + wgpu 27` combination. Compiled from
 primary sources (repos, crates.io, docs.rs, upstream issues/PRs) in

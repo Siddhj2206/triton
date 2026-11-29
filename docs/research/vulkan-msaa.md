@@ -1,5 +1,7 @@
 # Vulkan MSAA appears to be a no-op (radv), while GL antialiases
 
+> **Historical (superseded by ADR-0008).** Concerns the retired iced/wgpu stack. The still-relevant finding (niri `geometry-corner-radius` + rule-side `blur` binarizes layer alpha) is captured in `docs/roadmap.md` §5 and `niri-layer-blur-alpha.md`.
+
 Status: **resolved**, November 2026 — the premise was wrong. The jagged edges
 were introduced by niri's `geometry-corner-radius` + `blur` layer-rule
 path, which binarizes a layer surface's interior alpha on *every* renderer

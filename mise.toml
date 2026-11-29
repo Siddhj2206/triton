@@ -41,8 +41,11 @@ description = "Format the workspace"
 run = "cargo fmt --all"
 
 [tasks.test]
-description = "Run tests"
-run = "cargo test --workspace"
+description = "Run all tests (same test steps as `check`, without fmt/clippy)"
+run = [
+  "cargo test --workspace --all-targets",
+  "cargo test --workspace --doc",
+]
 
 [tasks.showcase]
 description = "Run the triton-kit showcase example (needs a Wayland session)"
@@ -107,8 +110,7 @@ podman run --rm --security-opt label=disable -v "$PWD:/work" -w /work \
 
 # ── board rendering ─────────────────────────────────────────────────────────
 # dev/boards/: headless Chromium renders a design board (.dc.html) at 2x for
-# visual reference. The preview/child shells are gone with the iced crates —
-# a new isolated runner for triton-engine surfaces lands with the first panel.
+# visual reference. Live triton surfaces run in the isolated session (`mise run dev`).
 
 [tasks."boards:image"]
 description = "Build the board-render container (headless Chromium)"

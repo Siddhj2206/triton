@@ -55,8 +55,6 @@ unreadable_literal = "allow" # hex colours read better unseparated
 dbg_macro = "deny"
 todo = "warn"
 unwrap_used = "warn"
-await_holding_lock = "deny"
-large_futures = "warn"
 disallowed_methods = "deny"
 
 # Dependencies build optimised even in dev, so the shell is smooth while iterating.

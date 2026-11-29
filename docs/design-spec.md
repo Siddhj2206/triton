@@ -35,7 +35,7 @@ Controls sitting on Glass, Thick Glass, or a scrim use Veil fills (`#fff` at `0.
 
 ## Shape & Radii
 
-In-shell shapes use Figma-style corner smoothing (`0.6`). Floating panels and windows stay circular to match niri's window corners. The 9-lobe wave is for identity only (launcher button, avatars, album art, swatches, loading).
+In-shell shapes use Figma-style corner smoothing (`0.6`). Floating panels and windows stay circular to match niri's window corners. The 9-lobe wave *shape* (as a clip or fill outline) is for identity only: launcher button, avatars, album art, swatches, loading. This does not restrict sine-wave progress indicators (`wavy_progress`, `wavy_ring`) or other wave motifs.
 
 | Token | Logical px | Use |
 |---|---|---|
@@ -52,7 +52,11 @@ In-shell shapes use Figma-style corner smoothing (`0.6`). Floating panels and wi
 
 ## Motion & Springs
 
-Springs replace fixed durations. Spatial springs may overshoot slightly; effects springs are critically damped (`1.0`). Under `reduce_motion`, all springs swap to `120 ms` linear fades.
+Springs are the default for interactive state: anything the user drives or can interrupt (open/close, hover, press, drag, layout shifts). Spatial springs may overshoot slightly; effects springs are critically damped (`1.0`).
+
+Fixed-curve tweens (`Transition::tween` with an `Easing`), keyframes and looping clocks are fine for choreography and decoration: staggered entrances, draw-on rings, spinners, pulses. They are also fine wherever a design specifies an exact duration and curve.
+
+Under `reduce_motion`, every transition (spring or tween) becomes a `120 ms` fade, delays are dropped, looping motion stops and finite keyframes jump to their end. The engine's `Animator` does this automatically.
 
 | Token | Stiffness | Damping Ratio | Use |
 |---|---|---|---|
