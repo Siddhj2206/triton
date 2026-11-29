@@ -9,7 +9,7 @@ Terms from the design (Material 3 Futura) as they are used in code and docs.
   - **Glass**: translucent, blurs the windows below (`xray false`). For floating things: bar islands, menus, OSD, toasts.
   - **Thick** (Thick Glass): Glass at higher opacity. For big modal panels: launcher, switcher, clipboard.
 - **Veil**: the faint fill for a control sitting on Glass, Thick or a scrim, in place of a solid container.
-- **Island**: a 56 px pill of Glass in the bar. The bar is two islands (three while media plays).
+- **Island**: a 36 px pill of Glass in the bar. The bar is two islands (three while media plays).
 - **Wave**: the nine-lobed identity shape. As a clip or outline it is used only for identity (launcher button, avatars, album art, swatches, loading), never as the shape of ordinary controls. Wavy progress (below) is a separate thing and is allowed.
 - **Wavy progress**: a progress indicator whose played part is a sine wave, linear or circular.
 - **Spatial spring / effects spring**: motion for position, size and shape (may overshoot) versus color and opacity (never overshoots).

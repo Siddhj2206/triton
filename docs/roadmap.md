@@ -41,9 +41,9 @@ Binaries: triton, triton-lock, triton-greeter, triton-settings
 | `triton-design` | **Done** | Generated constants from `tokens.json`, `Color`, `Scheme`, `Material`, `Spring`, `Wave`, embedded fonts | Zero runtime dependencies |
 | `triton-engine` | **Done** (see `docs/engine-guide.md`) | SCTK 0.21 + calloop + dynamic EGL/GLES3 SDF renderer, Figma 256×256 corner LUT, 9-lobe wave SDF, analytic capsule/polyline SDF, Gaussian `erfc` shadows, textured image pass, `LayerCache` FBOs, `EGL_BUFFER_AGE_KHR` damage, single-commit vsync pacing, retained Taffy layout tree, generic `Animator` (springs, cubic-Bézier tweens, stagger, presence, keyframes, clocks), subtree rotation, linear/radial/conic gradients, Bézier `Path` + `path()` element (fill/stroke/dash/trim/morph/SVG data, cached coverage masks), `etagere` LRU glyph atlas, `TimerScheduler`, `StableExtent`, plus Rune-style headless dev loop (`NodeInfo`/`tree_json`, `HeadlessSession` + JSON `Script`, `Egl::headless` → offscreen PNG) | No styled (Material) components — those live in the kit; `unsafe` only for FFI in `platform/`, `gpu/` and `text/` uploads |
 | `triton-kit` | **Done** | Shared Material 3 Futura components (inventory: `crates/triton-kit/src/lib.rs`) + interactive 6-section `showcase` (`--snap`/`--tree` + `mise run dev`) | `#![forbid(unsafe_code)]`; zero D-Bus, tokio, or niri IPC; tested headlessly |
-| `triton` | **Phase 1B done; 1C next** | Main shell daemon (bar, panels, OSD, notifications, launcher, clipboard, wallpaper, power, capture, polkit, idle, night light, theming, `triton msg` CLI) | Builds surfaces from `triton-kit` + engine layout; design values come from tokens, never hard-coded (ADR-0006) |
-| `triton-lock` | **Phase 1D** | Separate `ext-session-lock-v1` + PAM binary (crash-isolated from shell) | Reuses `triton-kit` login components; no D-Bus bloat |
-| `triton-settings` | **Phase 3** | Floating `xdg-shell` settings app (1100×760, Mica sidebar + Solid pane) | Reuses `triton-kit` controls/lists |
+| `triton` | **Phase 1B done; compact redesign next** | Main shell daemon (bar, panels, OSD, notifications, launcher, clipboard, wallpaper, power, capture, polkit, idle, night light, theming, `triton msg` CLI) | Builds surfaces from `triton-kit` + engine layout; design values come from tokens, never hard-coded (ADR-0006) |
+| `triton-lock` | **Phase 1E** | Separate `ext-session-lock-v1` + PAM binary (crash-isolated from shell) | Reuses `triton-kit` login components; no D-Bus bloat |
+| `triton-settings` | **Phase 3** | Floating `xdg-shell` settings app (920×640, Mica sidebar + Solid pane) | Reuses `triton-kit` controls/lists |
 | `triton-greeter` | **Phase 4** | Separate `greetd` login greeter | Reuses `triton-kit` login components |
 
 *(Extract a shared `triton-config` crate only when a second consumer—e.g. `triton-settings`—actually needs it, per `docs/rust-conventions.md` §3.)*
@@ -97,14 +97,25 @@ Stood up `crates/triton` cleanly from scratch:
 - **Wallpaper & Color Pipeline:** per-output background surface with 200 ms crossfade, adaptive Mica luminance check, `material-colors` extraction → live shell theme + GTK3/4 CSS + `colors.kdl`.
 - **Systemd user unit** (`triton.service`) + `--real-services` vs fake dev backend flag.
 
-### Phase 1C — Interactive Panels & Services
-- **Services layer** (one `current_thread` tokio runtime, bounded channels, fake + real backends): NetworkManager, BlueZ, UPower, `power-profiles-daemon`, `systemd-logind`, audio (PipeWire/WirePlumber).
-- **Quick Settings:** 420 px r32 Glass panel (`Main` header), 2×2 toggle tiles, sliders, in-place Wi-Fi/Bluetooth/Sound sub-pages, empty/offline states.
-- **Notifications:** `org.freedesktop.Notifications` server, top-right toasts (max 4, 6 s hover-pause, "N more" pill), grouped Notification Center (440 px), DND, empty state.
-- **Launcher:** Thick Glass modal, fuzzy app/window/command (`>`) / math (`=`) search, scope chips, top-hit card, keycap footer, no-results state.
+### Phase 1R — Compact Redesign ⏳ In progress
+Two reasons: the engine gained a generic `Animator`, rotation, gradients, paths and a retained layout tree after the shell was written, and building the same design as a daily shell (callisto, a QML and Hyprland sibling) showed the boards' sizes are too large. Sizes and layouts: `docs/design-spec.md`.
+- ✅ Compact tokens; component sizes moved out of kit literals into `tokens.json`; kit deflated and checked in the showcase gallery.
+- ✅ Bar and OSD rebuilt compact: wave launcher button, divider and window glyph in the left island, OSD number. Their enter and exit animations stay app-owned until the engine gap in `docs/engine-requests.md` is closed.
+- Per-wallpaper legibility alpha replaces the Mica brightness threshold.
+
+### Phase 1C — Interactive Surfaces on fake data ⏳ Next
+Every surface is built against the fake backend first, so engine and kit gaps show up before any service work. Gaps found are logged in `docs/engine-requests.md`.
+- ✅ **Popover host:** full-output overlay, outside click and `Esc` dismiss, exclusive keyboard, enter and exit, bar held open. Still written for Quick Settings; generalise it with the second panel.
+- ⏳ **Quick Settings** (done: title, battery, tiles, sliders; next: drill pages, footer, media row, empty states): 340 px r24 Glass panel (title, battery, settings; footer with All settings and power), up to 2×2 toggle tiles, sliders, in-place Wi-Fi/Bluetooth/Sound sub-pages, empty/offline states.
+- **Launcher:** 720 px Thick Glass modal without scrim, fuzzy app/window/command (`>`) / math (`=`) search, scope chips, top-hit card, keycap footer, no-results state. Brings the desktop-entry lookup that also gives the bar real app icons.
+- **Notifications:** top-right toasts (max 4, 6 s hover-pause, "N more" pill), grouped Notification Center (380 px), DND, empty state.
 - **Power Menu:** connected button group (focused cell grows to labeled pill), keyboard nav (`←→`, `1–5`, `Enter`, `Esc`).
 
-### Phase 1D — Session Security (`triton-lock`, Polkit, Idle, Night Light)
+### Phase 1D — Real services
+- One `current_thread` tokio runtime, bounded channels, the fake and real backends behind one seam: NetworkManager, BlueZ, UPower, `power-profiles-daemon`, `systemd-logind`, audio (PipeWire/WirePlumber).
+- The `org.freedesktop.Notifications` server.
+
+### Phase 1E — Session Security (`triton-lock`, Polkit, Idle, Night Light)
 - **Engine extension:** add `ext-session-lock-v1` surface support to `triton-engine::platform`.
 - **`crates/triton-lock`:** separate lock binary using `triton-kit` auth components + PAM, blurred wallpaper, clock, sender-only notifications, wrong-password shake.
 - **Polkit agent** (`org.freedesktop.PolicyKit1.AuthenticationAgent`), **idle** (`ext-idle-notify-v1` dim → lock → suspend), **night light** (`wlr-gamma-control`).
@@ -112,14 +123,14 @@ Stood up `crates/triton` cleanly from scratch:
 **Phase 1 done when:** you can log into `niri-session` and daily-drive Triton end to end.
 
 ### Phase 2 — Complete Shell
-Media pill + popover (MPRIS), clipboard history (`Super+V`, sensitive masking + 30 s TTL), screenshot overlay (region/window/screen + post-capture preview card), wallpaper bottom-shelf picker + dynamic day/dusk/night sets, SNI tray popover, recording & mic-in-use bar chips, rich notifications (inline reply, progress, call), power countdown wavy ring + `org.gnome.SessionManager` unsaved-work interception, workspace preview popover.
+Media pill + popover (MPRIS), clipboard history (`Super+V`, sensitive masking + 30 s TTL), screenshot overlay (region/window/screen + post-capture preview card), wallpaper bottom-shelf picker + dynamic day/dusk/night sets, SNI tray popover, recording & mic-in-use bar chips, rich notifications (inline reply, progress, call), 5 s cancellable power countdown on a wavy ring + `org.gnome.SessionManager` unsaved-work interception (first verify how many apps register inhibitors; Wayland has no list of unsaved documents), workspace preview popover.
 
 ### Phase 3 — Settings (`triton-settings`)
 - **Engine extension:** add `xdg-shell` floating toplevel window support to `triton-engine::platform`.
-- **`crates/triton-settings`:** 1100×760 floating window, Mica sidebar + Solid pane, global search, live apply, all 1.0 pages (Appearance, Bar & Shell, Windows, Keyboard with conflict detection, Mouse & touchpad, Displays with drag-to-arrange, Notifications, Sound, Network, Bluetooth, Power, Apps, About).
+- **`crates/triton-settings`:** 920×640 floating window, Mica sidebar + Solid pane, global search, live apply, all 1.0 pages (Appearance, Bar & Shell, Windows, Keyboard with conflict detection, Mouse & touchpad, Displays with drag-to-arrange, Notifications, Sound, Network, Bluetooth, Power, Apps, About).
 
 ### Phase 4 — Login (`triton-greeter`)
-- **`crates/triton-greeter`** under `greetd`: user picker (150 px wave avatar), session & keyboard pickers, fingerprint, power controls, shared wallpaper/scheme.
+- **`crates/triton-greeter`** under `greetd`: user picker (112 px selected wave avatar), session & keyboard pickers, fingerprint, power controls, shared wallpaper/scheme.
 
 ### Phase 5 — Switcher, Overview & 1.0 Polish
 - **Window Switcher:** MRU across workspaces, tap-swap / 120 ms hold, same-app mode, compact tiles (9+), private-window blur, type-to-find (live previews once niri ships `ext-image-copy-capture` toplevel; icon-card fallback otherwise).
@@ -134,6 +145,6 @@ Screen recording pipeline, screenshot markup editor, Users page (AccountsService
 ## 5. Known Risks & Open Items
 
 - **Window live previews** depend on a niri release carrying `ext-image-copy-capture` toplevel (merged upstream post-26.04); icon-card fallback is designed in.
-- **Audio native deps:** prefer native `libpipewire` / `libpulse` via `nx` when starting Phase 1C. Shelling out to `wpctl`/`pactl` off the hot path (named thread, on user action or event) is an acceptable fallback.
+- **Audio native deps:** prefer native `libpipewire` / `libpulse` via `nx` when starting Phase 1D. Shelling out to `wpctl`/`pactl` off the hot path (named thread, on user action or event) is an acceptable fallback.
 - **Light-scheme hexes** in `tokens.json` are hand-picked; regenerate via `material-colors` in Phase 1B and verify contrast against the boards.
 - **Blur correctness:** never set rule-side `blur true` (or combine `geometry-corner-radius` with rule-side blur) on Triton `layer-rule` blocks — `blur true` forces niri to blur the entire rectangular layer surface including transparent shadow gutters, overriding `ext-background-effect-v1`. Use only `xray false` in niri `layer-rule` and let `triton-engine` submit shaped rounded blur regions via `ext-background-effect-v1` directly (see `dev/nested/niri.kdl` and `docs/research/niri-layer-blur-alpha.md`).

@@ -1,26 +1,56 @@
 # Material 3 Futura Design Spec
 
-Actionable summary of Triton's visual and interaction spec. Token values are generated from `crates/triton-design/tokens.json` (single source of truth, ADR-0006).
+Actionable summary of Triton's visual and interaction spec. Token values are generated from `crates/triton-design/tokens.json` (single source of truth, ADR-0006). The canvas boards show the look; where their sizes differ from this file, this file wins.
+
+## Density
+
+Triton is a desktop shell, not a touch one. The boards' sizes are too large in real use, so there is one compact scale and no touch minimum. All sizes are logical px.
+
+| What | Size |
+|---|---|
+| Bar (pinned strip and islands) | `36` high; items `28`; island padding `4`, gap `2`; `6` from the top, `8` from the sides |
+| Workspace pill | `24`, active `36` wide |
+| Controls | `28` chip, `32` control, `36` button, `44` password field |
+| Icons | `14` / `16` / `18` |
+| List row | min `48`, padding `12`, gap `10` |
+| Switch / slider | `40×22`; track `10`, handle `4×28` |
+| Panel radii | `20` / `24` / `28` |
+| OSD | `44` high, disc `30`, level `140` wide, `48` from the bottom |
+| Quick Settings | `340` wide, `r24`; tiles `52` high |
+| Notification Center / toast | `380` / `340` wide |
+| Launcher | `720` wide (`520` for math and commands), header `56`, body `360` |
+| Clipboard | `760×520` |
+| Power menu cell | `104`, focused `232` |
+| Settings window | `920×640`, minimum `560×440` |
+
+Type, as size/line: display `36/44`, headline `28/32` and `22/26`, title `15/20` and `14/20`, body `14/20`, `13/18` and `12/16`, label `13/18` and `12/16`. Jost numerals have their own roles: bar clock `16/20`, workspace `13/16`, OSD number `18/22`.
+
+## Surface Layouts
+
+- **Bar:** floating Glass islands. Left: wave launcher button, workspaces, divider, app icon and focused title (edge-faded, max `200`). Centre: media pill, only while a player exists. Right: clock and date, status pill, bell. Modes: autohide (default), pinned, hidden.
+- **OSD:** disc, wavy level, number. Text-only variants (mic off, layout) drop the level. Low battery carries a power-saver button.
+- **Quick Settings:** title, battery readout and settings button; 2-column grid of up to four tiles (Wi-Fi, Bluetooth, Sound, Night light); brightness and volume sliders; media row while playing; footer with "All settings" and power. Drill pages end in "All … settings". Height follows content. Hangs `8` below the bar and `8` from the side; the padding is measured to what is visible, so the title and the bottom row sit as far from their edge as from the side. Opened by the status pill or `Super+A`; closed by a click outside or `Esc`.
+- **Launcher:** no scrim. The top-hit card appears only once there is a query.
+- **Toasts:** never take the keyboard unless the toast has a reply field, and never steal typing.
+- **Controls that do nothing are not shown.** A tile or setting for absent hardware or an unimplemented feature is hidden.
+- **Light mode:** lock, greeter, power menu, overview chrome and screenshot overlay are always dark. Everything else follows the scheme.
 
 ## Resolved Board Conflicts
 
-1. **Shortcuts:** `Super+V` opens Clipboard history; `Super+Shift+V` toggles floating window.
+1. **Shortcuts:** `Super+V` opens Clipboard history; `Super+Shift+V` toggles floating window; `Super+A` toggles Quick Settings.
 2. **Bar autohide timing:** Reveal delay defaults to `120 ms` (configurable via slider); fullscreen reveal delay is `300 ms`; hide delay is `600 ms`.
-3. **Quick Settings panel:** `420 px` wide, `r32` corner radius, using the `Main` header (battery readout + settings, lock, and power icon buttons).
-4. **Pinned bar height:** `56 px` (not `32 px`).
-5. **Floating bar island offset:** `8 px` top offset everywhere.
-6. **Media popover:** Anchored below the media pill with a clean gap; never overlaps the bar pill.
+3. **Media popover:** Anchored below the media pill with a clean gap; never overlaps the bar pill.
 
 ## Materials
 
-Rules: no glass on glass; if text contrast drops below 4.5:1, fall back to Solid; Mica falls back to Solid on battery saver; Mica uses `xray: true` (samples wallpaper only). On bright wallpapers (mean relative luminance > 0.6), Mica adds `+0.08` alpha (dark) / `+0.06` alpha (light), recomputed on wallpaper change.
+Rules: no glass on glass; Mica falls back to Solid on battery saver; Mica uses `xray: true` (samples wallpaper only), Glass and Thick Glass blur the windows below. Translucent materials raise their alpha in `0.01` steps until text reaches 4.5:1 over the wallpaper, recomputed on wallpaper change; if no alpha does, they fall back to Solid.
 
 | Material | Base Fill | Dark (alpha / blur / sat / bright) | Light (alpha / blur / sat / bright) | `xray` | Highlight & Shadow | Use |
 |---|---|---|---|---|---|---|
 | **Solid** | `surface_container_low..highest` | `1.00` / `0` / — / — | `1.00` / `0` / — / — | — | None | Text, code, lists, media |
 | **Mica** | `surface_container_low` | `0.72` / `48` / `1.4` / `0.80` | `0.78` / `48` / `1.2` / `1.05` | `true` | None | Pinned bar, header bars, sidebars, terminal |
 | **Glass** | `surface_container_high` | `0.70` / `32` / `1.5` / `0.85` | `0.82` / `32` / `1.3` / `1.05` | `false` | `1 px` top inset (`#fff` 14%), `floating` | Bar islands, Quick Settings, menus, OSD, toasts |
-| **Thick Glass** | `surface_container_high` | `0.88` / `40` / `1.4` / `0.80` | `0.90` / `40` / `1.2` / `1.05` | `false` | `1 px` top inset (`#fff` 14%), `floating_large` | Launcher, switcher, clipboard, big modal panels |
+| **Thick Glass** | `surface_container_high` | `0.90` / `40` / `1.4` / `0.80` | `0.90` / `40` / `1.2` / `1.05` | `false` | `1 px` top inset (`#fff` 14%), `floating_large` | Launcher, switcher, clipboard, big modal panels |
 
 Controls sitting on Glass, Thick Glass, or a scrim use Veil fills (`#fff` at `0.10` / `0.16` dark; `#191C20` at `0.06` / `0.10` light) rather than solid containers.
 
@@ -45,10 +75,10 @@ In-shell shapes use Figma-style corner smoothing (`0.6`). Floating panels and wi
 | `md` | `16` | Default cards, toggled icon buttons |
 | `lg` | `20` | Medium containers |
 | `xl` / `floating_window` | `28` | Floating windows, large panels |
-| `r32` (Quick Settings) | `32` | Quick Settings panel container |
+| `panel` | `24` | Quick Settings, Notification Center |
 | `full` | `9999` | Pills, circles (clamped to half height) |
-| `list_outer` / `list_inner` | `24` / `6` | Grouped list outer ends vs. inner row joins |
-| `connected_end` / `connected_inner` | `22` / `8` | Connected button group outer ends vs. inner joins |
+| `list_outer` / `list_inner` | `16` / `4` | Grouped list outer ends vs. inner row joins |
+| `connected_end` / `connected_inner` | `16` / `4` | Connected button group outer ends vs. inner joins |
 
 ## Motion & Springs
 
@@ -66,6 +96,8 @@ Under `reduce_motion`, every transition (spring or tween) becomes a `120 ms` fad
 | `effects_fast` | `3800` | `1.0` | Quick opacity/color state layers (hover, press) |
 | `effects_default` | `1600` | `1.0` | Standard color and opacity transitions |
 | `effects_slow` | `800` | `1.0` | Scrims, crossfades |
+
+Popovers enter from `16 px` toward their anchor at scale `0.96`; the OSD rises `16 px` at the same scale. Exits only fade.
 
 ## Required Empty States Checklist
 

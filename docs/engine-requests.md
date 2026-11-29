@@ -1,0 +1,33 @@
+# Engine requests
+
+Gaps in `triton-engine` found while building the shell. Add an entry when shell or kit work needs something the engine lacks; remove it when the engine has it. Each entry says what is needed, why, and what the shell does meanwhile.
+
+## Observe an animation's state outside `view()`
+
+- **Need:** `ShellApp::surfaces()` and `on_timer` must be able to ask whether a surface's `Animator` presence has finished exiting.
+- **Why:** a layer surface has to stay mounted until its exit animation ends. The `Animator` is owned by the engine per surface and only reachable from `view()`.
+- **Meanwhile:** the OSD and panels share an app-owned `Presence` (`crates/triton/src/presence.rs`) and the bar keeps its own `Animated`. The shell implements `is_animating` by hand, forwards `reduce_motion`, and polls a reap timer per surface. Toasts and the launcher will do the same.
+
+## Pointer-transparent subtree
+
+- **Need:** an `Element` modifier that stops a subtree claiming pointer input.
+- **Why:** painted elements claim input by default, and the OSD must be click-through.
+- **Meanwhile:** `presence.rs` walks the finished tree and clears `captures_input` on every node, for the OSD and for panels on their way out.
+
+## Headless snapshot of several surfaces together
+
+- **Need:** composite several surfaces of one app into one PNG, placed by their anchors and margins on a virtual output.
+- **Why:** spacing between surfaces, such as a panel against the bar it hangs from, can only be judged in the nested session.
+- **Meanwhile:** `--snap` writes one PNG per surface, and cross-surface gaps are checked from `--tree` rects.
+
+## Single-line text truncation
+
+- **Need:** an ellipsis (or built-in fade) for a text leaf that is narrower than its content.
+- **Why:** SSIDs, device names, media titles, app names and notification summaries are arbitrary length. Today the shell has to measure with the `TextEngine` and add an edge fade itself, per call site.
+- **Meanwhile:** callers clip a fixed-width wrapper and, where it matters, measure and fade.
+
+## Scroll a node into view, and see scroll events
+
+- **Need:** an `AppCommand` (or element modifier) that scrolls a `scroll_y` container so a given child is visible, or a wheel event the app can handle.
+- **Why:** keyboard selection in the launcher, and later clipboard history and the switcher, moves past the visible rows. The engine owns the scroll offset, so the app cannot follow the selection.
+- **Meanwhile:** the launcher renders its own window of rows that follows the selection, which means the mouse wheel does not scroll it.
