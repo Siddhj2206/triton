@@ -23,6 +23,8 @@ USAGE:
     triton --tree <FILE.json|DIR|-> [HEADLESS FLAGS]
     triton --script <FILE.json> [--snap ...] [--tree ...]
     triton msg [--socket <PATH>] [--json] <SUBCOMMAND>
+    triton lock [--fake-auth]    Lock the session until the password is given
+                                 (--fake-auth: no PAM, the password is \"triton\")
 
 DAEMON FLAGS:
     --real-services       Enable live system integrations (default: safe fake dev backend)
@@ -33,7 +35,7 @@ HEADLESS FLAGS (offscreen dev loop; always the fake backend, no Wayland):
     --snap <PATH>         Write offscreen EGL PNG snapshot(s) to a file or directory
     --tree <PATH>         Write semantic tree JSON to a file, directory, or `-` for stdout
     --script <PATH>       Replay a timestamped input-event script (JSON `events` array)
-    --surface <ROLE>      bar | osd | toasts | quick-settings | launcher | power-menu | notifications | player | clipboard | tray | wallpapers | preview | wallpaper | all (repeatable; default: bar)
+    --surface <ROLE>      bar | osd | toasts | quick-settings | launcher | power-menu | notifications | player | clipboard | tray | wallpapers | preview | lock | wallpaper | all (repeatable; default: bar)
     --variant <V>         dark | light | both (default: dark)
     --mode <MODE>         autohide | pinned | hidden (Bar mode during the run)
     --osd <KIND>          volume | brightness | mic | layout | workspace | battery | track
@@ -111,6 +113,10 @@ pub enum CliCommand {
     Msg(MsgArgs),
     /// Offscreen dev loop (`--snap`/`--tree`/`--script`) — no daemon, no Wayland.
     Headless(HeadlessArgs),
+    /// `triton lock`.
+    Lock {
+        fake_auth: bool,
+    },
     Help,
 }
 
@@ -134,6 +140,14 @@ where
 
     if first == "msg" {
         return parse_msg_args(&tokens[1..]).map(CliCommand::Msg);
+    }
+
+    if first == "lock" {
+        return match &tokens[1..] {
+            [] => Ok(CliCommand::Lock { fake_auth: false }),
+            [flag] if flag == "--fake-auth" => Ok(CliCommand::Lock { fake_auth: true }),
+            [other, ..] => Err(CliError::UnknownArgument(other.clone())),
+        };
     }
 
     parse_daemon_args(&tokens)
@@ -324,12 +338,14 @@ fn parse_surface_flag(raw: &str) -> Result<Vec<SurfaceRole>, CliError> {
             SurfaceRole::Panel(PanelKind::Wallpapers),
             SurfaceRole::Panel(PanelKind::Auth),
             SurfaceRole::Preview,
+            SurfaceRole::Lock,
         ]),
         "bar" => Ok(vec![SurfaceRole::Bar]),
         "osd" => Ok(vec![SurfaceRole::Osd]),
         "toasts" => Ok(vec![SurfaceRole::Toasts]),
         "screenshot" => Ok(vec![SurfaceRole::Screenshot]),
         "preview" => Ok(vec![SurfaceRole::Preview]),
+        "lock" => Ok(vec![SurfaceRole::Lock]),
         "wallpaper" | "background" => Ok(vec![SurfaceRole::Background]),
         other => PanelKind::from_name(other)
             .map(|kind| vec![SurfaceRole::Panel(kind)])

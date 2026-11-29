@@ -74,6 +74,9 @@ pub enum SurfaceRole {
     Screenshot,
     /// The windows of a workspace, under its number in the Bar.
     Preview,
+    /// The lock screen. The shell never mounts it: `triton lock` is its own
+    /// process, and the role is how headless snapshots ask for it.
+    Lock,
     /// A popover or modal panel (`Layer::Overlay`).
     Panel(PanelKind),
 }
@@ -88,6 +91,7 @@ impl SurfaceRole {
             Self::Toasts => "triton-toasts",
             Self::Screenshot => "triton-screenshot",
             Self::Preview => "triton-preview",
+            Self::Lock => "triton-lock",
             Self::Panel(kind) => kind.namespace(),
         }
     }
@@ -101,6 +105,7 @@ impl SurfaceRole {
             Self::Toasts => "toasts",
             Self::Screenshot => "screenshot",
             Self::Preview => "preview",
+            Self::Lock => "lock",
             Self::Panel(kind) => kind.as_str(),
         }
     }

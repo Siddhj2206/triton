@@ -10,8 +10,10 @@ rust = { version = "1.100.0", components = "rustfmt,clippy", mr_boxington = true
 # ~/.nix-profile/lib, and link-only pkg-config entries live in dev/pkgconfig.
 # triton-engine dlopens libwayland-client/libEGL at runtime, so only
 # libxkbcommon needs a real library here — no -devel packages anywhere.
+# The lock screen links PAM: dev/lib holds link-only names for the system's own
+# libpam, so what runs is always the host's PAM with its /etc/pam.d.
 PKG_CONFIG_PATH = "{{config_root}}/dev/pkgconfig:{{env.PKG_CONFIG_PATH | default(value='')}}"
-LIBRARY_PATH = "{{env.HOME}}/.nix-profile/lib"
+LIBRARY_PATH = "{{config_root}}/dev/lib:{{env.HOME}}/.nix-profile/lib"
 RUST_LOG = "{{env.RUST_LOG | default(value='triton_engine=debug,info')}}"
 
 # ── setup ────────────────────────────────────────────────────────────────────

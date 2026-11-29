@@ -207,7 +207,7 @@ fn render_svg(path: &Path, side: u32) -> Option<ImageData> {
 }
 
 /// A two-tone gradient, a different pair for each sample.
-fn sample(index: usize) -> Option<ImageData> {
+pub(crate) fn sample(index: usize) -> Option<ImageData> {
     const PAIRS: [([u8; 3], [u8; 3]); 7] = [
         ([4, 8, 18], [90, 104, 130]),
         ([20, 14, 52], [64, 70, 190]),

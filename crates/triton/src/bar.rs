@@ -202,6 +202,39 @@ impl BarClock {
         let month_name = MONTHS[(month.saturating_sub(1) as usize).min(11)];
         format!("{weekday} {day:02} {month_name}")
     }
+
+    /// The date spelled out (e.g. `"Thursday, 1 January"`) at `now`.
+    pub fn format_long_date(&self, now: Instant) -> String {
+        const WEEKDAYS: [&str; 7] = [
+            "Thursday",
+            "Friday",
+            "Saturday",
+            "Sunday",
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+        ];
+        const MONTHS: [&str; 12] = [
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
+        ];
+
+        let days = self.wall_parts(now).0.div_euclid(86_400);
+        let weekday = WEEKDAYS[days.rem_euclid(7) as usize];
+        let (_year, month, day) = civil_from_days(days);
+        let month_name = MONTHS[(month.saturating_sub(1) as usize).min(11)];
+        format!("{weekday}, {day} {month_name}")
+    }
 }
 
 /// Howard Hinnant's civil-from-days algorithm (UTC epoch `1970-01-01` = day 0).

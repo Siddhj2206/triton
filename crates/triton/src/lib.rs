@@ -15,6 +15,7 @@ mod fuzzy;
 mod history;
 mod ipc;
 mod keys;
+pub mod lock;
 mod media;
 mod niri_ipc;
 mod notifications;

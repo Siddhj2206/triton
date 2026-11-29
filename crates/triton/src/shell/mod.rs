@@ -389,7 +389,10 @@ impl TritonShell {
                     .preview
                     .take_if(|p| !p.open && p.output == output);
             }
-            SurfaceRole::Background | SurfaceRole::Bar | SurfaceRole::Toasts => {}
+            SurfaceRole::Background
+            | SurfaceRole::Bar
+            | SurfaceRole::Toasts
+            | SurfaceRole::Lock => {}
         }
         Vec::new()
     }
@@ -498,6 +501,7 @@ impl ShellApp for TritonShell {
             },
             SurfaceRole::Toasts => toasts::view(&self.state, self.toast_top(id), ctx),
             SurfaceRole::Screenshot => shot::view(&self.state, ctx),
+            SurfaceRole::Lock => box_(),
             SurfaceRole::Preview => match &self.state.preview {
                 Some(open) if here(&open.output) => peek::view(open, &self.state, ctx),
                 _ => box_(),
@@ -583,7 +587,9 @@ impl ShellApp for TritonShell {
             SurfaceRole::Background => self.wallpapers.is_animating(id.output, now),
             SurfaceRole::Bar => self.bar.is_animating(id.output, now),
             // Enter and exit run on the engine's animator.
-            SurfaceRole::Osd | SurfaceRole::Preview | SurfaceRole::Panel(_) => false,
+            SurfaceRole::Osd | SurfaceRole::Preview | SurfaceRole::Lock | SurfaceRole::Panel(_) => {
+                false
+            }
             SurfaceRole::Toasts => self.state.inbox.is_animating(now),
             SurfaceRole::Screenshot => self
                 .state
