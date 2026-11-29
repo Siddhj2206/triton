@@ -803,6 +803,7 @@ fn scroll_frame(
                 gap: 0.0,
                 padding: Edges::ZERO,
                 edge_fade: Some(Edges::xy(0.0, 12.0)),
+                ..ScrollAreaOptions::default()
             },
             theme,
             interaction,

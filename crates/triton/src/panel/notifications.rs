@@ -158,7 +158,10 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         scroll_area(
             NodeKey::named("notes-scroll"),
             list_height,
-            ScrollAreaOptions::default(),
+            ScrollAreaOptions {
+                bleed: m::PAD,
+                ..ScrollAreaOptions::default()
+            },
             theme,
             ctx.interaction,
             ctx.anim,

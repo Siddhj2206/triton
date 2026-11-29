@@ -272,7 +272,10 @@ fn list(
     scroll_area(
         NodeKey::named(key),
         m::LIST_MAX,
-        ScrollAreaOptions::default(),
+        ScrollAreaOptions {
+            bleed: m::PAD,
+            ..ScrollAreaOptions::default()
+        },
         theme,
         ctx.interaction,
         ctx.anim,

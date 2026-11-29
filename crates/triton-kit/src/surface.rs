@@ -418,6 +418,13 @@ pub struct ScrollAreaOptions {
     pub padding: Edges,
     /// Edge-fade widths at list ends (`Edges::xy(0.0, v)` fades top & bottom).
     pub edge_fade: Option<Edges>,
+    /// The scrollbar's gutter: reach this far into the parent's right padding
+    /// and keep the content out of it, so the thumb never lies over a row and
+    /// the content stays as wide as its neighbours. The parent must be a column
+    /// at least this padded.
+    pub bleed: f32,
+    /// Take `height` as the most, for a list that may be shorter.
+    pub shrink: bool,
 }
 
 /// Scrollbar animation keys derived from the scroll key (XOR is a bijection, so
@@ -462,11 +469,22 @@ pub fn scroll_area<M>(
         Spring::EFFECTS,
     );
 
-    let mut el = col()
-        .id(key)
-        .w_full()
-        .h(height)
-        .p(options.padding)
+    let mut padding = options.padding;
+    padding.right += options.bleed;
+    let el = col().id(key);
+    // Stretched by the parent when it bleeds, which a set width would stop.
+    let el = if options.bleed > 0.0 {
+        el.m(Edges::new(0.0, -options.bleed, 0.0, 0.0))
+    } else {
+        el.w_full()
+    };
+    let el = if options.shrink {
+        el.max_h(height)
+    } else {
+        el.h(height)
+    };
+    let mut el = el
+        .p(padding)
         .gap(options.gap)
         .scroll_y()
         .scrollbar_style(ScrollbarStyle {

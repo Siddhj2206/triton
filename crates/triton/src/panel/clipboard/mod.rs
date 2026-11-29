@@ -225,6 +225,11 @@ impl State {
         Vec::new()
     }
 
+    /// What to scroll to after the keyboard has moved.
+    pub(crate) fn reveal(&self, state: &ShellState) -> NodeKey {
+        view::item_key(selection(self, &matches(self, state)))
+    }
+
     /// The selected entry's image, for the preview.
     pub(crate) fn pictures(&self, state: &ShellState) -> Option<PictureKey> {
         let found = matches(self, state);

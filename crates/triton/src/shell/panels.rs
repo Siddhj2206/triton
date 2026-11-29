@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use triton_design::color::Variant;
-use triton_engine::AppCommand;
+use triton_engine::{AppCommand, NodeKey};
 use triton_services::{Command, SessionAction};
 
 use super::{SurfaceId, TritonShell};
@@ -181,6 +181,12 @@ impl TritonShell {
         }
     }
 
+    /// Scroll `panel`'s list to `key`, wherever the keyboard has taken it.
+    fn reveal(&self, panel: &Panel, key: Option<NodeKey>) -> Option<AppCommand<SurfaceId>> {
+        let id = self.surface_id(SurfaceRole::Panel(panel.kind()), &panel.output)?;
+        Some(AppCommand::ScrollIntoView(id, key?))
+    }
+
     pub(super) fn run_effects(&mut self, effects: Vec<Effect>, now: Instant) -> Commands {
         let mut cmds = Vec::new();
         for effect in effects {
@@ -341,12 +347,19 @@ impl TritonShell {
             return Vec::new();
         };
         // A leaving launcher takes no more input.
+        let mut reveal = None;
         let effects = match &mut panel.view {
-            PanelView::Launcher(view) if panel.open => view.update(msg, &self.state),
+            PanelView::Launcher(view) if panel.open => {
+                let effects = view.update(msg, &self.state);
+                reveal = Some(view.reveal(&self.state));
+                effects
+            }
             _ => Vec::new(),
         };
+        let reveal = self.reveal(&panel, reveal);
         self.state.panel = Some(panel);
         let mut cmds = self.run_effects(effects, now);
+        cmds.extend(reveal);
         self.refresh_pictures();
         cmds.push(AppCommand::RedrawAll);
         cmds
@@ -356,12 +369,19 @@ impl TritonShell {
         let Some(mut panel) = self.state.panel.take() else {
             return Vec::new();
         };
+        let mut reveal = None;
         let effects = match &mut panel.view {
-            PanelView::Clipboard(view) if panel.open => view.update(msg, &self.state),
+            PanelView::Clipboard(view) if panel.open => {
+                let effects = view.update(msg, &self.state);
+                reveal = Some(view.reveal(&self.state));
+                effects
+            }
             _ => Vec::new(),
         };
+        let reveal = self.reveal(&panel, reveal);
         self.state.panel = Some(panel);
         let mut cmds = self.run_effects(effects, now);
+        cmds.extend(reveal);
         self.refresh_pictures();
         cmds.push(AppCommand::RedrawAll);
         cmds

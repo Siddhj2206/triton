@@ -14,8 +14,8 @@ use triton_engine::{
 };
 use triton_kit::{
     Button, ButtonSize, ButtonTone, Chip, ChipKind, DividerStyle, IconButton, Orientation,
-    PickerRow, SearchField, SearchMode, button, chip, disc, divider, icon_button, key_hint, panel,
-    picker_inks, picker_row, search_field, wavy_ring,
+    PickerRow, ScrollAreaOptions, SearchField, SearchMode, button, chip, disc, divider,
+    icon_button, key_hint, panel, picker_inks, picker_row, scroll_area, search_field, wavy_ring,
 };
 use triton_services::{ClipContent, ClipEntry, SECRET_TTL};
 
@@ -43,32 +43,10 @@ fn section(entry: &ClipEntry) -> &'static str {
     if entry.pinned { "PINNED" } else { "RECENT" }
 }
 
-fn item_height(found: &[&ClipEntry], at: usize, first: usize) -> f32 {
-    let opens = at == first || section(found[at - 1]) != section(found[at]);
-    picker::ROW + if opens { m::SECTION } else { 0.0 }
-}
-
-/// The part of the list that holds the selection whole.
-fn visible(found: &[&ClipEntry], selected: usize) -> std::ops::Range<usize> {
-    let mut first = 0;
-    while first < selected
-        && (first..=selected)
-            .map(|at| item_height(found, at, first))
-            .sum::<f32>()
-            > LIST
-    {
-        first += 1;
-    }
-    let mut used = 0.0;
-    let count = (first..found.len())
-        // A row cut off by the edge shows there is more.
-        .take_while(|&at| {
-            let fits = used < LIST;
-            used += item_height(found, at, first);
-            fits
-        })
-        .count();
-    first..first + count
+/// A list item, with the section header it opens: what the keyboard brings
+/// into view.
+pub(super) fn item_key(at: usize) -> NodeKey {
+    NodeKey::named(&format!("clipboard-item-{at}"))
 }
 
 pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Card {
@@ -186,27 +164,38 @@ fn list(
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
     let theme = &state.theme;
-    let shown = visible(found, selected);
-    let first = shown.start;
     let mut items: Vec<Element<ShellMessage>> = Vec::new();
-    for at in shown {
-        if at == first || section(found[at - 1]) != section(found[at]) {
-            items.push(
-                row()
-                    .h(m::SECTION)
-                    .flex_shrink(0.0)
-                    .px(picker::PAD)
-                    .items_center()
-                    .child(text(
-                        section(found[at]),
-                        TypeStyle::LABEL_S,
-                        Rgba::from_color(theme.scheme.on_surface_variant),
-                    )),
-            );
-        }
-        items.push(entry_row(found[at], at, at == selected, state, ctx));
+    for at in 0..found.len() {
+        let opens = at == 0 || section(found[at - 1]) != section(found[at]);
+        let header = opens.then(|| {
+            row()
+                .h(m::SECTION)
+                .flex_shrink(0.0)
+                .px(picker::PAD)
+                .items_center()
+                .child(text(
+                    section(found[at]),
+                    TypeStyle::LABEL_S,
+                    Rgba::from_color(theme.scheme.on_surface_variant),
+                ))
+        });
+        let line = entry_row(found[at], at, at == selected, state, ctx);
+        let item = col().id(item_key(at)).w_full().flex_shrink(0.0);
+        items.push(item.child_opt(header).child(line));
     }
-    col().h(LIST).w_full().clip().children(items)
+    scroll_area(
+        NodeKey::named("clipboard-list"),
+        LIST,
+        // The thumb sits in the gap before the preview.
+        ScrollAreaOptions {
+            bleed: m::PAD,
+            ..ScrollAreaOptions::default()
+        },
+        theme,
+        ctx.interaction,
+        ctx.anim,
+        items,
+    )
 }
 
 fn entry_row(

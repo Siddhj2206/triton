@@ -9,7 +9,8 @@ use triton::{
 };
 use triton_design::color::Variant;
 use triton_engine::{
-    HeadlessSession, InputEvent, Key, ShellApp, SurfaceKeyboard, SurfaceSize, SurfaceSpec,
+    AppCommand, HeadlessSession, InputEvent, Key, ShellApp, SurfaceKeyboard, SurfaceSize,
+    SurfaceSpec,
 };
 use triton_services::{Command, Secret};
 
@@ -65,7 +66,11 @@ impl Rig {
             return;
         };
         for message in messages {
-            let _ = self.shell.update(id, message, self.session.now());
+            for command in self.shell.update(id, message, self.session.now()) {
+                if let AppCommand::ScrollIntoView(_, key) = command {
+                    self.session.scroll_into_view(key);
+                }
+            }
         }
     }
 
@@ -341,4 +346,30 @@ fn clicking_a_result_activates_it() {
     rig.type_text("text editor");
     rig.tap("launcher-result-0");
     assert_eq!(rig.shell.sent_actions(), [spawned(&["gnome-text-editor"])]);
+}
+
+#[test]
+fn the_list_follows_the_keyboard_and_takes_the_wheel() {
+    let mut rig = Rig::open();
+    // `hit_rect` is what is visible of the row, so a whole row is a tall one.
+    let inside = |rig: &Rig, at: usize| {
+        rig.session
+            .hit_rect(&format!("launcher-result-{at}"))
+            .is_some_and(|row| row.h > 47.5)
+    };
+    assert!(!inside(&rig, 6), "the seventh result starts below the fold");
+    for _ in 0..6 {
+        rig.press(Key::Down, None);
+    }
+    assert!(inside(&rig, 6));
+
+    let _ = rig
+        .session
+        .scroll_key("launcher-list", -1000.0)
+        .expect("scrolls");
+    rig.render();
+    assert!(
+        !inside(&rig, 6),
+        "the wheel scrolls without moving the mark"
+    );
 }

@@ -795,6 +795,7 @@ impl ShowcaseApp {
                 gap: 12.0,
                 padding: Edges::new(6.0, 12.0, 6.0, 6.0),
                 edge_fade: Some(Edges::xy(0.0, 24.0)),
+                ..ScrollAreaOptions::default()
             },
             t,
             ctx.interaction,
@@ -935,6 +936,7 @@ impl ShowcaseApp {
                     gap: 4.0,
                     padding: Edges::new(0.0, 10.0, 0.0, 0.0),
                     edge_fade: Some(Edges::xy(0.0, 28.0)),
+                    ..ScrollAreaOptions::default()
                 },
                 t,
                 ctx.interaction,

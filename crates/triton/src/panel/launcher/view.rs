@@ -12,8 +12,8 @@ use triton_engine::{
 };
 use triton_kit::{
     Button, ButtonSize, ButtonTone, Chip, ChipKind, DividerStyle, KeycapStyle, Orientation,
-    PickerRow, SearchHeader, button, chip, disc, divider, key_hint, keycap, panel, picker_inks,
-    picker_row, search_header,
+    PickerRow, ScrollAreaOptions, SearchHeader, button, chip, disc, divider, key_hint, keycap,
+    panel, picker_inks, picker_row, scroll_area, search_header,
 };
 
 use super::results::{self, Mode, Row, RowIcon};
@@ -38,48 +38,17 @@ fn has_top_hit(view: &State, rows: &[Row]) -> bool {
         && !rows.is_empty()
 }
 
-/// Whether list item `at` opens a section.
-fn opens_section(rows: &[Row], at: usize, first: usize) -> bool {
-    at == first || rows[at - 1].section != rows[at].section
+/// A list item, with the section header it opens: what the keyboard brings
+/// into view.
+fn item_key(at: usize) -> NodeKey {
+    NodeKey::named(&format!("launcher-item-{at}"))
 }
 
-fn item_height(rows: &[Row], at: usize, first: usize) -> f32 {
-    let header = if opens_section(rows, at, first) {
-        m::SECTION
-    } else {
-        0.0
-    };
-    header + picker::ROW
-}
-
-/// The results on screen, with their index: the top hit, then the part of the
-/// list that holds the selection.
-pub(super) fn visible<'a>(view: &State, rows: &'a [Row]) -> impl Iterator<Item = (usize, &'a Row)> {
+/// The item to keep on screen: the selection, or the head of the list while the
+/// top hit has it.
+pub(super) fn reveal(view: &State, rows: &[Row]) -> NodeKey {
     let head = usize::from(has_top_hit(view, rows));
-    let selected = view.selected.min(rows.len().saturating_sub(1));
-    // Scroll just far enough for the selection to fit whole.
-    let mut first = head;
-    while first < selected
-        && (first..=selected)
-            .map(|at| item_height(rows, at, head))
-            .sum::<f32>()
-            > LIST
-    {
-        first += 1;
-    }
-    let mut used = 0.0;
-    let count = (first..rows.len())
-        // A row cut off by the edge shows there is more.
-        .take_while(|&at| {
-            let fits = used < LIST;
-            used += item_height(rows, at, head);
-            fits
-        })
-        .count();
-    rows.iter()
-        .enumerate()
-        .take(head)
-        .chain(rows.iter().enumerate().skip(first).take(count))
+    item_key(view.selected.max(head))
 }
 
 pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Card {
@@ -234,9 +203,8 @@ fn list_body(
     }
     let selected = view.selected.min(rows.len() - 1);
     let choosing = |at| view.action.filter(|_| at == selected);
-    let top = has_top_hit(view, rows);
-    let mut shown = visible(view, rows);
-    let hit = if top { shown.next() } else { None };
+    let head = usize::from(has_top_hit(view, rows));
+    let hit = rows.iter().enumerate().take(head).next();
     let hit = hit.map(|(at, result)| {
         col()
             .p(Edges::new(m::PAD, 0.0, m::PAD, m::PAD))
@@ -251,26 +219,32 @@ fn list_body(
     });
     let mut list: Vec<Element<ShellMessage>> = Vec::new();
     let mut section = None;
-    for (at, result) in shown {
-        if section.replace(result.section) != Some(result.section) {
-            list.push(section_title(result.section.title(), theme));
-        }
-        list.push(result_row(
-            result,
-            at,
-            at == selected,
-            choosing(at),
-            state,
-            ctx,
-        ));
+    for (at, result) in rows.iter().enumerate().skip(head) {
+        let opens = section.replace(result.section) != Some(result.section);
+        let header = opens.then(|| section_title(result.section.title(), theme));
+        let line = result_row(result, at, at == selected, choosing(at), state, ctx);
+        let item = col().id(item_key(at)).w_full().flex_shrink(0.0);
+        list.push(item.child_opt(header).child(line));
     }
+    let results = scroll_area(
+        NodeKey::named("launcher-list"),
+        LIST,
+        ScrollAreaOptions {
+            bleed: m::PAD,
+            ..ScrollAreaOptions::default()
+        },
+        theme,
+        ctx.interaction,
+        ctx.anim,
+        list,
+    );
     body.child_opt(hit).child(
         col()
             .flex_1()
             .min_w(0.0)
             .h(m::BODY)
             .p(Edges::new(m::ACTIONS_GAP, m::PAD, m::ACTIONS_GAP, m::PAD))
-            .child(col().h(LIST).w_full().clip().children(list)),
+            .child(results),
     )
 }
 

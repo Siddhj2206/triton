@@ -12,7 +12,9 @@ use triton_design::typography::TypeStyle;
 use triton_engine::{
     Edges, Element, ImageStyle, Key, NodeKey, Rgba, ViewContext, box_, col, icon, image, row, text,
 };
-use triton_kit::{ButtonSize, ButtonTone, IconButton, icon_button, panel};
+use triton_kit::{
+    ButtonSize, ButtonTone, IconButton, ScrollAreaOptions, icon_button, panel, scroll_area,
+};
 use triton_services::{Command, TrayEntry, TrayItem};
 
 use super::{Card, Effect, Placement};
@@ -444,14 +446,20 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         .p(Edges::all(m::PAD))
         .gap(m::GAP)
         .child(head)
-        .child(
-            col()
-                .id(NodeKey::named("tray-body"))
-                .w_full()
-                .max_h(m::LIST_MAX)
-                .scroll_y()
-                .child(body),
-        );
+        .child(scroll_area(
+            NodeKey::named("tray-body"),
+            m::LIST_MAX,
+            ScrollAreaOptions {
+                bleed: m::PAD,
+                shrink: true,
+                ..ScrollAreaOptions::default()
+            },
+            &state.theme,
+            ctx.interaction,
+            ctx.anim,
+            // A scrolled child keeps its height.
+            [body.flex_shrink(0.0)],
+        ));
     Card {
         element,
         placement: Placement::TopRight,

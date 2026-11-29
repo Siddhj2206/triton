@@ -208,12 +208,17 @@ impl State {
         Vec::new()
     }
 
-    /// Icons of the results that can be on screen.
+    /// What to scroll to after the keyboard has moved.
+    pub(crate) fn reveal(&self, state: &ShellState) -> NodeKey {
+        view::reveal(self, &self.rows(state))
+    }
+
+    /// Icons of the results.
     pub(crate) fn pictures(&self, state: &ShellState) -> Vec<PictureKey> {
-        let rows = self.rows(state);
-        view::visible(self, &rows)
-            .filter_map(|(_, row)| match &row.icon {
-                results::RowIcon::App(Some(name)) => Some(PictureKey::Icon(name.clone())),
+        self.rows(state)
+            .into_iter()
+            .filter_map(|row| match row.icon {
+                results::RowIcon::App(Some(name)) => Some(PictureKey::Icon(name)),
                 _ => None,
             })
             .collect()
