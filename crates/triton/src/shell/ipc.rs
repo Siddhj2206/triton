@@ -135,7 +135,7 @@ impl TritonShell {
         }
     }
 
-    fn ipc_volume(&mut self, key: LevelKey, now: Instant) -> Reply {
+    pub(super) fn ipc_volume(&mut self, key: LevelKey, now: Instant) -> Reply {
         let audio = &self.state.system.audio;
         if !audio.available {
             return (IpcResponse::error("no audio service"), Vec::new());

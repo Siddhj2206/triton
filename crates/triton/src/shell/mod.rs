@@ -13,6 +13,7 @@ mod panels;
 mod screenshot;
 mod system;
 mod wallpaper;
+mod wheel;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -57,13 +58,17 @@ pub struct SurfaceId {
 }
 
 /// UI interaction messages emitted by `triton-kit` widgets inside `TritonShell`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum ShellMessage {
     /// No-op placeholder message.
     None,
     /// User clicked a workspace pill in the Bar.
     FocusWorkspace(u64),
+    /// The wheel over the Bar's workspaces, down being positive.
+    ScrollWorkspaces(f32),
+    /// The wheel over the Bar status pill, down being positive.
+    ScrollVolume(f32),
     /// User clicked the Bar status pill.
     StatusPillClicked,
     /// User clicked the Bar notification bell.
@@ -119,6 +124,9 @@ pub struct TritonShell {
     sent_commands: Vec<Command>,
     sent_actions: Vec<NiriAction>,
     keyboard_layout: Option<String>,
+    /// Scroll left over from the Bar's wheel targets.
+    workspace_wheel: wheel::Wheel,
+    volume_wheel: wheel::Wheel,
     /// The brightness to go back to after idle dimming.
     dimmed_from: Option<u8>,
     /// The lowest battery level warned about this discharge.
@@ -157,6 +165,8 @@ impl TritonShell {
             sent_commands: Vec::new(),
             sent_actions: Vec::new(),
             keyboard_layout: None,
+            workspace_wheel: wheel::Wheel::default(),
+            volume_wheel: wheel::Wheel::default(),
             dimmed_from: None,
             battery_warned: None,
             toasts_output: None,
@@ -480,13 +490,14 @@ impl ShellApp for TritonShell {
         now: Instant,
     ) -> Vec<AppCommand<Self::SurfaceId>> {
         match msg {
-            ShellMessage::FocusWorkspace(ws_id) => {
-                self.niri_action(NiriAction::FocusWorkspace(ws_id));
-                for ws in &mut self.state.workspaces {
-                    ws.is_active = ws.id == ws_id;
-                    ws.is_focused = ws.id == ws_id;
-                }
-                vec![AppCommand::RedrawAll]
+            ShellMessage::FocusWorkspace(ws_id) => self.focus_workspace(ws_id),
+            ShellMessage::ScrollWorkspaces(dy) => {
+                let steps = self.workspace_wheel.notches(dy);
+                self.walk_workspaces(id, steps)
+            }
+            ShellMessage::ScrollVolume(dy) => {
+                let steps = self.volume_wheel.notches(dy);
+                self.wheel_volume(steps, now)
             }
             ShellMessage::StatusPillClicked => {
                 let output = self.output_name(id.output).map(str::to_owned);

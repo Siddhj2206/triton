@@ -635,3 +635,38 @@ fn the_sharing_chip_stops_each_pipewire_session_once() {
     let _ = shell.update(bar, ShellMessage::StopSharing, session.now());
     assert_eq!(shell.sent_actions(), [NiriAction::StopCast(7)]);
 }
+
+#[test]
+fn the_wheel_walks_workspaces_and_steps_the_volume() {
+    let mut shell = TritonShell::new(BackendMode::Fake);
+    let mut session = HeadlessSession::<ShellMessage>::new((1920.0, 1080.0), 1.0);
+    let _ = shell.handle_event(ShellEvent::SetBarMode(BarMode::Pinned), session.now());
+    let (bar, spec) = shell
+        .surfaces()
+        .into_iter()
+        .find(|(id, _)| id.role == SurfaceRole::Bar)
+        .expect("pinned bar mounted");
+    session.render_surface(&mut shell, bar, spec.sizing);
+    let active = |shell: &TritonShell| {
+        let mut all = shell.state().workspaces.iter();
+        all.find(|w| w.output == "eDP-1" && w.is_active)
+            .map(|w| w.idx)
+    };
+
+    let scroll = |shell: &mut TritonShell, session: &mut HeadlessSession<_>, key, by| {
+        for message in session.scroll_key(key, by).expect("scrolls") {
+            let _ = shell.update(bar, message, session.now());
+        }
+    };
+    // Half a notch does nothing; the other half moves one down.
+    scroll(&mut shell, &mut session, "bar-workspaces-eDP-1", 18.0);
+    assert_eq!(active(&shell), Some(1));
+    scroll(&mut shell, &mut session, "bar-workspaces-eDP-1", 18.0);
+    assert_eq!(active(&shell), Some(2));
+    scroll(&mut shell, &mut session, "bar-workspaces-eDP-1", -144.0);
+    assert_eq!(active(&shell), Some(1), "stops at the first");
+
+    let before = shell.state().system.audio.volume;
+    scroll(&mut shell, &mut session, "bar-status-eDP-1", -36.0);
+    assert_eq!(shell.state().system.audio.volume, before + 5);
+}

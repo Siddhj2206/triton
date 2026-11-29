@@ -790,7 +790,12 @@ fn view_workspaces(
         BarMode::Autohide | BarMode::Hidden => theme.material_fill(Material::Glass),
     };
 
-    let mut ws_row = row().gap(metric::bar::GAP).items_center();
+    // The wheel over the strip walks the workspaces.
+    let mut ws_row = row()
+        .id(NodeKey::named(&format!("bar-workspaces-{output_name}")))
+        .gap(metric::bar::GAP)
+        .items_center()
+        .on_scroll(|delta| Some(ShellMessage::ScrollWorkspaces(delta.dy)));
     for ws in workspaces {
         let label = ws.name.clone().unwrap_or_else(|| ws.idx.to_string());
         let ws_id = ws.id;
@@ -1017,6 +1022,7 @@ fn view_status_pill(
         Some(Box::new(|| ShellMessage::StatusPillClicked)),
         status_items(status, theme),
     )
+    .on_scroll(|delta| Some(ShellMessage::ScrollVolume(delta.dy)))
 }
 
 /// Which application has the microphone open.
