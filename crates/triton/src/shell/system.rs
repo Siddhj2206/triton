@@ -326,6 +326,11 @@ impl TritonShell {
                     .filter(|k| real || matches!(k, PictureKey::TrayPixels(..))),
             );
         }
+        if let Some(panel) = &self.state.panel
+            && let PanelView::Wallpapers(view) = &panel.view
+        {
+            wanted.extend(view.pictures(&self.state));
+        }
         // The fake backend never reads the host's icon theme.
         if !real {
             return wanted;

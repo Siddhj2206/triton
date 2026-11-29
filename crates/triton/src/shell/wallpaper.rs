@@ -2,16 +2,21 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::thread;
 use std::time::Instant;
 
 use tracing::warn;
 use triton_engine::AppCommand;
+use triton_services::xdg;
 
 use super::{SurfaceId, TIMER_WALLPAPER_SETTLE, TritonShell};
 use crate::niri_config;
-use crate::state::{BackendMode, OutputKey};
+use crate::niri_ipc::NiriAction;
+use crate::panel::PanelView;
+use crate::state::{BackendMode, OutputKey, ShellEvent};
 use crate::theme_pipeline;
 use crate::wallpaper::{WallpaperImage, crossfade_duration};
+use crate::wallpaper_library::{self, Choice, Wallpaper};
 
 type Commands = Vec<AppCommand<SurfaceId>>;
 
@@ -37,6 +42,126 @@ impl TritonShell {
             cmds.push(self.settle_timer());
         }
         cmds
+    }
+
+    fn choice(&self) -> Choice {
+        Choice {
+            per_output: self.state.wallpaper.per_output.clone(),
+            default_path: self.state.wallpaper.default_path.clone(),
+        }
+    }
+
+    /// The picker opened: remember what to go back to and read the folders.
+    pub(super) fn picker_opened(&mut self) {
+        let before = self.choice();
+        let scheme = self.state.theme.scheme;
+        self.before_preview = Some(scheme);
+        let Some(mut panel) = self.state.panel.take() else {
+            return;
+        };
+        if let PanelView::Wallpapers(view) = &mut panel.view {
+            view.before = before;
+            view.reveal(&self.state);
+        }
+        self.state.panel = Some(panel);
+        self.scan_wallpapers();
+    }
+
+    /// Off the UI thread: a large picture folder takes a while to list.
+    fn scan_wallpapers(&self) {
+        if self.state.backend != BackendMode::RealServices {
+            return;
+        }
+        let Some(sender) = self.event_sender.clone() else {
+            return;
+        };
+        let spawned = thread::Builder::new()
+            .name("triton-wallpapers".to_owned())
+            .spawn(move || {
+                let pictures = xdg::home()
+                    .zip(xdg::config_home())
+                    .map(|(home, config)| wallpaper_library::pictures_dir(&home, &config));
+                let found = wallpaper_library::scan(&xdg::data_dirs(), pictures.as_deref());
+                let _ = sender.send(ShellEvent::WallpapersScanned(found));
+            });
+        if let Err(err) = spawned {
+            warn!(%err, "failed to spawn the wallpaper scan");
+        }
+    }
+
+    pub(super) fn wallpapers_scanned(&mut self, found: Vec<Wallpaper>) -> Commands {
+        self.state.wallpapers = found;
+        if let Some(mut panel) = self.state.panel.take() {
+            if let PanelView::Wallpapers(view) = &mut panel.view
+                && !view.previewing
+            {
+                view.reveal(&self.state);
+            }
+            self.state.panel = Some(panel);
+        }
+        self.refresh_pictures();
+        vec![AppCommand::RedrawAll]
+    }
+
+    /// Show `path` everywhere, without telling the rest of the desktop.
+    pub(super) fn preview_wallpaper(&mut self, path: PathBuf, now: Instant) -> Commands {
+        self.state.wallpaper.per_output.clear();
+        self.set_wallpaper(path, None, now)
+    }
+
+    pub(super) fn commit_wallpaper(&mut self, path: PathBuf, now: Instant) -> Commands {
+        self.before_preview = None;
+        if let Some(file) = self.wallpaper_file.clone() {
+            let path = path.clone();
+            // `fsync` can stall; never on the UI thread.
+            let spawned = thread::Builder::new()
+                .name("triton-wallpaper-choice".to_owned())
+                .spawn(move || wallpaper_library::save_choice(&file, &path));
+            if let Err(err) = spawned {
+                warn!(%err, "cannot remember the wallpaper");
+            }
+        }
+        self.state.wallpaper.per_output.clear();
+        let cmds = self.set_wallpaper(path, None, now);
+        self.sync_external_theme();
+        cmds
+    }
+
+    pub(super) fn restore_wallpaper(&mut self, choice: Choice, now: Instant) -> Commands {
+        // With nothing set before, there is no image to take colours from.
+        if let Some(scheme) = self.before_preview.take() {
+            self.state.theme.scheme = scheme;
+        }
+        self.state.wallpaper.per_output = choice.per_output;
+        self.state.wallpaper.default_path = choice.default_path;
+        // An output with nothing to go back to lets go of the previewed one.
+        let unset: Vec<OutputKey> = self
+            .state
+            .outputs
+            .iter()
+            .filter(|o| self.state.wallpaper.path_for(&o.name).is_none())
+            .filter_map(|o| self.name_to_key.get(&o.name).copied())
+            .collect();
+        self.wallpapers.retain_outputs(|key| !unset.contains(key));
+        self.refresh_wallpaper_targets(now);
+        self.refresh_active_wallpaper();
+        vec![AppCommand::RedrawAll]
+    }
+
+    pub(super) fn open_wallpaper_folder(&mut self) {
+        // The folder may not exist yet; the shell inside makes it.
+        const OPEN: &str = r#"d="$(xdg-user-dir PICTURES 2>/dev/null)"; [ -n "$d" ] && [ "$d" != "$HOME" ] || d="$HOME/Pictures"; mkdir -p "$d/Wallpapers" && exec xdg-open "$d/Wallpapers""#;
+        self.niri_action(NiriAction::Spawn(
+            ["sh", "-c", OPEN].map(str::to_owned).to_vec(),
+        ));
+    }
+
+    /// Keep the chosen wallpaper in `file`, and start with what it holds.
+    pub fn set_wallpaper_file(&mut self, file: PathBuf) {
+        if let Some(path) = wallpaper_library::load_choice(&file) {
+            self.state.wallpaper.default_path = Some(path);
+        }
+        self.wallpaper_file = Some(file);
     }
 
     /// A decoded wallpaper landed from the worker thread: queue its GPU upload
@@ -150,7 +275,11 @@ impl TritonShell {
     /// Write GTK3/4 `gtk.css`, `triton/colors.kdl`, and (if enabled) invoke
     /// `gsettings`. Strictly gated behind [`BackendMode::RealServices`].
     pub(super) fn sync_external_theme(&self) {
-        if self.state.backend != BackendMode::RealServices {
+        // A wallpaper only being tried on does not reach other programs.
+        let previewing = self.state.panel.as_ref().is_some_and(|p| {
+            p.is_open() && matches!(&p.view, PanelView::Wallpapers(v) if v.previewing)
+        });
+        if self.state.backend != BackendMode::RealServices || previewing {
             return;
         }
         let Some(cfg) = &self.theme_sync else {

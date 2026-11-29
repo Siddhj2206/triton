@@ -61,3 +61,9 @@ Gaps in `triton-engine` found while building the shell. Add an entry when shell 
 - **Need:** handlers that see the button (`on_secondary_click`, or the code passed to `on_click`). Today every button fires `on_click`.
 - **Why:** tray icons show their menu on right click and have a second action on middle click; a right click anywhere currently does the primary action.
 - **Meanwhile:** tray menus open from a button on the tile's corner or `Shift+Enter`, and `SecondaryActivate` is not reachable.
+
+## Horizontal scrolling
+
+- **Need:** `scroll_x`, with scroll-into-view.
+- **Why:** shelves such as the wallpaper picker's.
+- **Meanwhile:** the shelf shows as many as fit and moves by whole items to keep the selection near the middle; the pointer wheel does nothing.

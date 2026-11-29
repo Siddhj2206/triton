@@ -33,7 +33,7 @@ HEADLESS FLAGS (offscreen dev loop; always the fake backend, no Wayland):
     --snap <PATH>         Write offscreen EGL PNG snapshot(s) to a file or directory
     --tree <PATH>         Write semantic tree JSON to a file, directory, or `-` for stdout
     --script <PATH>       Replay a timestamped input-event script (JSON `events` array)
-    --surface <ROLE>      bar | osd | toasts | quick-settings | launcher | power-menu | notifications | player | clipboard | tray | wallpaper | all (repeatable; default: bar)
+    --surface <ROLE>      bar | osd | toasts | quick-settings | launcher | power-menu | notifications | player | clipboard | tray | wallpapers | wallpaper | all (repeatable; default: bar)
     --variant <V>         dark | light | both (default: dark)
     --mode <MODE>         autohide | pinned | hidden (Bar mode during the run)
     --osd <KIND>          volume | brightness | mic | layout | workspace | battery | track
@@ -312,6 +312,7 @@ fn parse_surface_flag(raw: &str) -> Result<Vec<SurfaceRole>, CliError> {
             SurfaceRole::Panel(PanelKind::Media),
             SurfaceRole::Panel(PanelKind::Clipboard),
             SurfaceRole::Panel(PanelKind::Tray),
+            SurfaceRole::Panel(PanelKind::Wallpapers),
         ]),
         "bar" => Ok(vec![SurfaceRole::Bar]),
         "osd" => Ok(vec![SurfaceRole::Osd]),

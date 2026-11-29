@@ -80,6 +80,7 @@ impl TritonShell {
                 redraw()
             }
             ShellEvent::KeyboardLayout(name) => self.keyboard_layout_changed(name, now),
+            ShellEvent::WallpapersScanned(wallpapers) => self.wallpapers_scanned(wallpapers),
             ShellEvent::CastsChanged(casts) => {
                 self.state.casts = casts;
                 redraw()

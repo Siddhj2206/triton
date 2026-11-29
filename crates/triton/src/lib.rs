@@ -32,6 +32,7 @@ pub mod niri_config;
 pub mod panel;
 pub mod state;
 pub mod theme_pipeline;
+mod wallpaper_library;
 
 pub use cli::{CliCommand, CliError, DaemonArgs, MsgArgs, parse_args};
 pub use headless::HeadlessArgs;
@@ -50,6 +51,7 @@ pub use panel::launcher::{LauncherMsg, Scope};
 pub use panel::power::{COUNTDOWN as POWER_COUNTDOWN, Greeting, PowerMsg};
 pub use panel::quick_settings::{Page, QsMessage};
 pub use panel::tray::TrayMsg;
+pub use panel::wallpapers::WallpaperMsg;
 pub use panel::{Panel, PanelKind, PanelView};
 pub use pictures::{Decoded, PictureKey};
 pub use shell::{ShellMessage, SurfaceId, TIMER_WALLPAPER_SETTLE, TritonShell};
@@ -64,3 +66,4 @@ pub use theme_pipeline::{
 };
 pub use timer::TimerTag;
 pub use wallpaper::{BRIGHT_BACKDROP_THRESHOLD, WallpaperImage, mean_relative_luminance};
+pub use wallpaper_library::{Choice as WallpaperChoice, Source as WallpaperSource, Wallpaper};

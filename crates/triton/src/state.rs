@@ -20,6 +20,7 @@ use crate::osd::{OsdPayload, OsdState};
 use crate::panel::{Panel, PanelKind};
 use crate::pictures::Pictures;
 use crate::wallpaper::{BRIGHT_BACKDROP_THRESHOLD, WallpaperImage};
+use crate::wallpaper_library::{self, Wallpaper};
 
 /// Selects whether the daemon runs against the safe fake dev backend or live
 /// system integrations.
@@ -208,6 +209,8 @@ pub struct ShellState {
     pub overview_open: bool,
     /// Screen captures in progress, as niri reports them.
     pub casts: Vec<ScreenCast>,
+    /// What the wallpaper picker offers.
+    pub wallpapers: Vec<Wallpaper>,
     /// Installed applications, sorted by name.
     pub apps: Arc<Vec<App>>,
     /// Command prefix that runs a program in a terminal.
@@ -241,6 +244,10 @@ impl ShellState {
             focused_window: None,
             overview_open: false,
             casts: Vec::new(),
+            wallpapers: match backend {
+                BackendMode::Fake => wallpaper_library::samples(),
+                BackendMode::RealServices => Vec::new(),
+            },
             apps: Arc::new(Vec::new()),
             terminal: None,
             clip_sources: HashMap::new(),
@@ -465,6 +472,8 @@ pub enum ShellEvent {
     KeyboardLayout(String),
     /// niri's overview opened or closed.
     OverviewChanged(bool),
+    /// The installed wallpapers and the user's pictures were listed.
+    WallpapersScanned(Vec<Wallpaper>),
     /// The screen captures in progress changed.
     CastsChanged(Vec<ScreenCast>),
     /// A system service reported something.

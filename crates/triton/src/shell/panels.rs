@@ -14,6 +14,7 @@ use crate::panel::launcher::LauncherMsg;
 use crate::panel::power::{Greeting, PowerMsg};
 use crate::panel::quick_settings::QsMessage;
 use crate::panel::tray::TrayMsg;
+use crate::panel::wallpapers::WallpaperMsg;
 use crate::panel::{Effect, Panel, PanelKind, PanelView, tray};
 use crate::presence::REAP_INTERVAL;
 use crate::state::{BackendMode, BarMode, ShellEvent, ShellState, SurfaceRole};
@@ -128,6 +129,9 @@ impl TritonShell {
                 | PanelKind::Tray
         );
         cmds.extend(self.hold_bar(hangs, now));
+        if kind == PanelKind::Wallpapers {
+            self.picker_opened();
+        }
         if kind == PanelKind::Launcher {
             // Pick up what was installed since the last scan.
             self.scan_apps();
@@ -215,6 +219,14 @@ impl TritonShell {
                     };
                     cmds.extend(self.handle_event(event, now));
                 }
+                Effect::PreviewWallpaper(path) => {
+                    cmds.extend(self.preview_wallpaper(path, now));
+                }
+                Effect::CommitWallpaper(path) => cmds.extend(self.commit_wallpaper(path, now)),
+                Effect::RestoreWallpaper(choice) => {
+                    cmds.extend(self.restore_wallpaper(choice, now));
+                }
+                Effect::OpenWallpaperFolder => self.open_wallpaper_folder(),
                 Effect::Paste => cmds.push(AppCommand::ScheduleTimer {
                     tag: TimerTag::Paste.to_u32(),
                     delay: PASTE_AFTER,
@@ -354,6 +366,23 @@ impl TritonShell {
         };
         let effects = match &mut panel.view {
             PanelView::Tray(view) if !panel.presence.is_exiting() => act(view, &self.state),
+            _ => Vec::new(),
+        };
+        self.state.panel = Some(panel);
+        let mut cmds = self.run_effects(effects, now);
+        self.refresh_pictures();
+        cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+
+    pub(super) fn update_wallpapers(&mut self, msg: WallpaperMsg, now: Instant) -> Commands {
+        let Some(mut panel) = self.state.panel.take() else {
+            return Vec::new();
+        };
+        let effects = match &mut panel.view {
+            PanelView::Wallpapers(view) if !panel.presence.is_exiting() => {
+                view.update(msg, &self.state)
+            }
             _ => Vec::new(),
         };
         self.state.panel = Some(panel);

@@ -14,8 +14,10 @@ mod system;
 mod wallpaper;
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use triton_design::color::Scheme;
 use triton_engine::{
     AppCommand, Element, EventSender, ImageStore, OutputInfo, ShellApp, SurfaceAnchor,
     SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, box_,
@@ -31,7 +33,7 @@ use crate::notifications::toasts;
 use crate::osd;
 use crate::panel::{
     self, PanelKind, clipboard::ClipMsg, launcher::LauncherMsg, power::PowerMsg,
-    quick_settings::QsMessage, tray::TrayMsg,
+    quick_settings::QsMessage, tray::TrayMsg, wallpapers::WallpaperMsg,
 };
 use crate::state::{
     BackendMode, OutputKey, ShellEvent, ShellState, ShellStatusSnapshot, SurfaceRole,
@@ -79,6 +81,8 @@ pub enum ShellMessage {
     Clipboard(ClipMsg),
     /// Interaction inside the background apps popover.
     Tray(TrayMsg),
+    /// Interaction inside the wallpaper picker.
+    Wallpapers(WallpaperMsg),
     /// The battery warning's button.
     PowerSaver,
     /// Interaction inside the power menu.
@@ -113,6 +117,10 @@ pub struct TritonShell {
     battery_warned: Option<u8>,
     /// Where the toast stack is, while there is one.
     toasts_output: Option<String>,
+    /// Where the chosen wallpaper is remembered.
+    wallpaper_file: Option<PathBuf>,
+    /// The colours to return to if a wallpaper preview is abandoned.
+    before_preview: Option<Scheme>,
     /// The paused player's fade timer is running.
     fade_armed: bool,
     /// External desktop theme sync target (GTK3/4 `gtk.css`, `colors.kdl`,
@@ -141,6 +149,8 @@ impl TritonShell {
             keyboard_layout: None,
             battery_warned: None,
             toasts_output: None,
+            wallpaper_file: None,
+            before_preview: None,
             fade_armed: false,
             theme_sync: None,
         };
@@ -432,6 +442,7 @@ impl ShellApp for TritonShell {
             ShellMessage::Launcher(msg) => self.update_launcher(msg, now),
             ShellMessage::Clipboard(msg) => self.update_clipboard(msg, now),
             ShellMessage::Tray(msg) => self.update_tray(msg, now),
+            ShellMessage::Wallpapers(msg) => self.update_wallpapers(msg, now),
             ShellMessage::StopSharing => {
                 let mut sessions: Vec<u64> = self
                     .state

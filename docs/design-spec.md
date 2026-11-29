@@ -20,6 +20,7 @@ Triton is a desktop shell, not a touch one. The boards' sizes are too large in r
 | Notification Center / toast | `380` / `340` wide |
 | Launcher | `720` wide (`520` for math and commands), header `56`, body `360` |
 | Clipboard | `760×520` |
+| Wallpaper picker | full width less `14` each side; thumbnails `160×96`; colours card `300` |
 | Background apps | `264` wide, tiles `44`, three across |
 | Power menu cell | `104`, focused `232` |
 | Settings window | `920×640`, minimum `560×440` |
@@ -39,13 +40,14 @@ Type, as size/line: display `36/44`, headline `28/32` and `22/26`, title `15/20`
 - **Clipboard history:** search and All/Text/Images/Links/Pinned on the left, the selection in full on the right. Pinned entries sit first; the newest unpinned one starts selected. `Enter` pastes (the picker closes, then `Ctrl+V`, with Shift for terminals), `Shift+Enter` only copies, `Ctrl+P` pins, `Delete` removes, `Ctrl+Shift+Delete` clears after asking. Entries marked as passwords are masked, drain a ring for 30 s, paste once and cannot be pinned. History lives in memory only, so it ends with the session. Not built from the board: a Code filter, "Copy as file", reveal, retention settings.
 - **Background apps:** a `⋯` button beside the clock, only while an app is in the tray. Its popover is a grid of icons; clicking one activates it (or opens its menu, if that is all it has). A menu takes the grid's place, with submenus stepped into; `Esc` steps back, then closes. Menus open from the button on a tile's corner or `Shift+Enter`, not by right click (see the engine requests). An app asking for attention gets a filled tile.
 - **Privacy chips:** left of the clock, hidden with the bar. The microphone chip names the app recording. "Screen shared" shows while niri has a screencast, with a stop button for the ones niri can end (`PipeWire`, not wlr-screencopy). Not built: a camera chip and the recording chip.
+- **Wallpaper picker:** a shelf along the bottom over the undimmed desktop, which is the preview, with the colours it gives top right. Sources: `triton/wallpapers` in the data directories, and Pictures. `←→` or a click tries one on, `Enter` or a second click keeps it, `R` random, `1`/`2` source, `Esc` or a click on the desktop puts the old one back. Other programs only get the colours once it is kept. The choice survives restarts. Opened by `Super+Shift+W`. Not built: dynamic day/dusk/night sets, per-display and lock screen wallpapers.
 - **Notification Center:** everything not yet dealt with, newest group first, up to three cards a group until asked for more; folded groups peek the next card. Opening it takes the toasts down and marks all as seen. `↑↓` select, `Enter` open, `Delete` dismiss, `←→` fold, `c` clear the group. Opened by the bell, the count pill or `Super+N`.
 - **Controls that do nothing are not shown.** A tile or setting for absent hardware or an unimplemented feature is hidden.
 - **Light mode:** lock, greeter, power menu, overview chrome and screenshot overlay are always dark. Everything else follows the scheme.
 
 ## Resolved Board Conflicts
 
-1. **Shortcuts:** `Super+V` opens Clipboard history; `Super+Shift+V` toggles floating window; `Super+A` toggles Quick Settings.
+1. **Shortcuts:** `Super+V` opens Clipboard history; `Super+Shift+V` toggles floating window; `Super+A` toggles Quick Settings; `Super+Shift+W` opens the wallpaper picker.
 2. **Bar autohide timing:** Reveal delay defaults to `120 ms` (configurable via slider); fullscreen reveal delay is `300 ms`; hide delay is `600 ms`.
 3. **Media popover:** Anchored below the media pill with a clean gap; never overlaps the bar pill.
 

@@ -14,6 +14,8 @@ const MAX_SIDE: u32 = 128;
 const ICON_SIDE: u32 = 80;
 /// Longest side kept for a clipboard preview.
 const PREVIEW_SIDE: u32 = 768;
+/// Longest side of a wallpaper thumbnail: its width at twice the scale.
+const THUMB_SIDE: u32 = 320;
 /// Refuse to decode absurd inputs.
 const MAX_SOURCE_SIDE: u32 = 8192;
 const MAX_SVG_BYTES: u64 = 2 * 1024 * 1024;
@@ -36,6 +38,10 @@ pub enum PictureKey {
     },
     /// The pixels a background app sent: its id and what they hash to.
     TrayPixels(String, u64),
+    /// A wallpaper on the picker's shelf.
+    Thumbnail(PathBuf),
+    /// A stand-in wallpaper of the fake backend, drawn rather than read.
+    Sample(usize),
 }
 
 /// The picture of a background app's icon, if it has one.
@@ -196,6 +202,36 @@ fn render_svg(path: &Path, side: u32) -> Option<ImageData> {
     ImageData::from_rgba(width, height, rgba)
 }
 
+/// A two-tone gradient, a different pair for each sample.
+fn sample(index: usize) -> Option<ImageData> {
+    const PAIRS: [([u8; 3], [u8; 3]); 7] = [
+        ([4, 8, 18], [90, 104, 130]),
+        ([20, 14, 52], [64, 70, 190]),
+        ([232, 138, 74], [120, 48, 22]),
+        ([160, 224, 222], [20, 74, 100]),
+        ([16, 22, 60], [192, 84, 52]),
+        ([10, 20, 48], [36, 88, 200]),
+        ([240, 242, 250], [204, 212, 230]),
+    ];
+    let (top, bottom) = PAIRS[index % PAIRS.len()];
+    let (width, height) = (160u32, 96u32);
+    let rgba = (0..height)
+        .flat_map(|y| {
+            let t = f32::from(y as u16) / f32::from(height as u16 - 1);
+            let mix = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * t) as u8;
+            let pixel = [
+                mix(top[0], bottom[0]),
+                mix(top[1], bottom[1]),
+                mix(top[2], bottom[2]),
+                255,
+            ];
+            std::iter::repeat_n(pixel, width as usize)
+        })
+        .flatten()
+        .collect();
+    ImageData::from_rgba(width, height, rgba)
+}
+
 /// Decode `key`. Blocking: run it off the UI thread.
 pub(crate) fn decode(key: PictureKey) -> Decoded {
     let data = match &key {
@@ -203,6 +239,8 @@ pub(crate) fn decode(key: PictureKey) -> Decoded {
         PictureKey::Icon(name) => icons::Theme::current()
             .lookup(name, ICON_SIDE)
             .and_then(|path| load(&path, ICON_SIDE)),
+        PictureKey::Thumbnail(path) => load(path, THUMB_SIDE),
+        PictureKey::Sample(index) => sample(*index),
         // The app's own directory first: flat, then laid out as a theme.
         PictureKey::AppIcon { name, theme_path } => {
             let mut theme = icons::Theme::current();

@@ -12,7 +12,9 @@ pub mod notifications;
 pub mod power;
 pub mod quick_settings;
 pub mod tray;
+pub mod wallpapers;
 
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -30,6 +32,7 @@ use crate::notifications::card::NotifyMsg;
 use crate::presence::{Presence, input_transparent};
 use crate::shell::ShellMessage;
 use crate::state::{BarMode, ShellState};
+use crate::wallpaper_library::Choice;
 
 /// Which panel; also names its layer surface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -47,10 +50,12 @@ pub enum PanelKind {
     Clipboard,
     /// Background apps and their menus.
     Tray,
+    /// The wallpaper picker.
+    Wallpapers,
 }
 
 impl PanelKind {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::QuickSettings,
         Self::Launcher,
         Self::PowerMenu,
@@ -58,6 +63,7 @@ impl PanelKind {
         Self::Media,
         Self::Clipboard,
         Self::Tray,
+        Self::Wallpapers,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -69,6 +75,7 @@ impl PanelKind {
             Self::Media => "player",
             Self::Clipboard => "clipboard",
             Self::Tray => "tray",
+            Self::Wallpapers => "wallpapers",
         }
     }
 
@@ -81,6 +88,7 @@ impl PanelKind {
             Self::Media => "triton-player",
             Self::Clipboard => "triton-clipboard",
             Self::Tray => "triton-tray",
+            Self::Wallpapers => "triton-wallpapers",
         }
     }
 
@@ -89,8 +97,8 @@ impl PanelKind {
         match self {
             Self::QuickSettings | Self::Notifications | Self::Media | Self::Tray => Material::Glass,
             Self::Launcher | Self::Clipboard => Material::Thick,
-            // Full screen: no corners or shadow; it asks for its own blur.
-            Self::PowerMenu => Material::Solid,
+            // Full screen: no corners or shadow; they ask for their own blur.
+            Self::PowerMenu | Self::Wallpapers => Material::Solid,
         }
     }
 
@@ -110,6 +118,7 @@ pub enum PanelView {
     Media,
     Clipboard(clipboard::State),
     Tray(tray::State),
+    Wallpapers(wallpapers::State),
 }
 
 /// The open (or leaving) panel and the output it is bound to.
@@ -132,6 +141,13 @@ pub(crate) enum Effect {
     Launched(String),
     ToggleTheme,
     SetBarMode(BarMode),
+    /// Try a wallpaper on the desktop without keeping it.
+    PreviewWallpaper(PathBuf),
+    /// Set a wallpaper and remember it.
+    CommitWallpaper(PathBuf),
+    /// Put back what was set before a preview.
+    RestoreWallpaper(Choice),
+    OpenWallpaperFolder,
     /// Type the paste keys once the focus is back where it was.
     Paste,
     /// Open the power menu on this action.
@@ -153,6 +169,7 @@ impl PanelView {
             PanelKind::Media => Self::Media,
             PanelKind::Clipboard => Self::Clipboard(clipboard::State::default()),
             PanelKind::Tray => Self::Tray(tray::State::default()),
+            PanelKind::Wallpapers => Self::Wallpapers(wallpapers::State::default()),
         }
     }
 }
@@ -180,6 +197,7 @@ impl Panel {
             PanelView::Media => PanelKind::Media,
             PanelView::Clipboard(_) => PanelKind::Clipboard,
             PanelView::Tray(_) => PanelKind::Tray,
+            PanelView::Wallpapers(_) => PanelKind::Wallpapers,
         }
     }
 
@@ -198,7 +216,8 @@ impl Panel {
             PanelView::PowerMenu(_)
             | PanelView::Notifications(_)
             | PanelView::Media
-            | PanelView::Tray(_) => Vec::new(),
+            | PanelView::Tray(_)
+            | PanelView::Wallpapers(_) => Vec::new(),
         }
     }
 
@@ -212,6 +231,7 @@ impl Panel {
             | PanelView::Clipboard(_) => Vec::new(),
             PanelView::PowerMenu(view) => view.stop(),
             PanelView::Tray(view) => view.leave(),
+            PanelView::Wallpapers(view) => view.leave(),
         }
     }
 }
@@ -252,6 +272,8 @@ pub(crate) enum Placement {
     Center,
     /// The whole output, dimmed.
     Fill,
+    /// The whole output, left as it is; the card places its own parts.
+    Screen,
 }
 
 pub(crate) type CardKeys = Box<dyn Fn(&KeyPress) -> Option<ShellMessage>>;
@@ -279,6 +301,7 @@ pub(crate) fn view(
         PanelView::Media => media::card(state, ctx),
         PanelView::Clipboard(view) => clipboard::card(view, state, ctx),
         PanelView::Tray(view) => tray::card(view, state, ctx),
+        PanelView::Wallpapers(view) => wallpapers::card(view, state, ctx),
     };
     frame(panel, card, state, ctx)
 }
@@ -306,7 +329,7 @@ fn frame(
         }
     } else {
         let scale = metric::popover::ENTER_SCALE;
-        let rise = if placement == Placement::Fill {
+        let rise = if matches!(placement, Placement::Fill | Placement::Screen) {
             0.0
         } else {
             metric::popover::RISE
@@ -336,6 +359,7 @@ fn frame(
             root.items_center().p(Edges::new(down, 0.0, 0.0, 0.0))
         }
         Placement::Center => root.items_center().justify_center(),
+        Placement::Screen => root,
         // `material` asks for blur behind the whole output.
         Placement::Fill => root
             .material(Material::Thick, &state.theme)
@@ -352,7 +376,8 @@ fn frame(
             })
         })
         .child(match placement {
-            Placement::Fill => element.transform(transform),
+            // Clicks between the parts of these reach the backdrop.
+            Placement::Fill | Placement::Screen => element.transform(transform),
             _ => element.input_opaque().transform(transform),
         });
 

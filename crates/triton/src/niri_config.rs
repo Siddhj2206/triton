@@ -309,6 +309,11 @@ const BINDS: &[Bind] = &[
         action: Action::Spawn(&["triton", "msg", "clipboard"]),
     },
     Bind {
+        key: "Super+Shift+W",
+        overlay_title: Some("Triton: Wallpapers"),
+        action: Action::Spawn(&["triton", "msg", "wallpapers"]),
+    },
+    Bind {
         key: "Super+Shift+V",
         overlay_title: None,
         action: Action::Niri("toggle-window-floating"),
