@@ -72,6 +72,7 @@ impl TritonShell {
             ShellEvent::WindowsUpdated(windows) => {
                 self.state.windows = windows;
                 let mut cmds = self.prune_preview(now);
+                cmds.extend(self.prune_switcher(now));
                 self.refresh_pictures();
                 cmds.extend(redraw());
                 cmds

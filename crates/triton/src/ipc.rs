@@ -9,6 +9,7 @@ use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+use crate::switcher::SwitcherStep;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tracing::{debug, warn};
@@ -169,6 +170,10 @@ pub enum IpcCommand {
     MicMute,
     /// Lock the session.
     Lock,
+    /// An Alt+Tab.
+    Switcher {
+        step: SwitcherStep,
+    },
     Panel {
         panel: PanelKind,
         action: PanelCommand,

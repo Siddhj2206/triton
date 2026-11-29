@@ -553,6 +553,9 @@ fn setup_events(
     if surfaces.contains(&SurfaceRole::Preview) {
         cmds.extend(app.sample_preview(now));
     }
+    if surfaces.contains(&SurfaceRole::Switcher) {
+        cmds.extend(app.sample_switcher(now));
+    }
     if surfaces.contains(&SurfaceRole::Screenshot) {
         let path = std::path::PathBuf::from("/sample/Screenshot.png");
         cmds.extend(app.handle_event(ShellEvent::ScreenshotTaken(Some(path)), now));

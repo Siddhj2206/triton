@@ -92,6 +92,8 @@ pub enum NiriAction {
     FocusWindow(u64),
     /// Close a window by its niri window id.
     CloseWindow(u64),
+    /// Float a tiled window, or tile a floating one.
+    ToggleWindowFloating(u64),
     /// Start a program as a child of the compositor, not of the shell.
     Spawn(Vec<String>),
     /// End the session without niri's own confirmation (triton asked already).
@@ -115,6 +117,7 @@ impl NiriAction {
             Self::FocusWorkspacePrevious => wire::Action::FocusWorkspacePrevious {},
             Self::FocusWindow(id) => wire::Action::FocusWindow { id: *id },
             Self::CloseWindow(id) => wire::Action::CloseWindow { id: Some(*id) },
+            Self::ToggleWindowFloating(id) => wire::Action::ToggleWindowFloating { id: Some(*id) },
             Self::Spawn(command) => wire::Action::Spawn {
                 command: command.clone(),
             },
@@ -712,6 +715,7 @@ impl StreamState {
                 workspace_id: w.workspace_id,
                 is_focused: w.is_focused,
                 is_urgent: w.is_urgent,
+                is_floating: w.is_floating,
                 focused_at: w.focus_timestamp.map_or(0, |t| {
                     u128::from(t.secs) * 1_000_000_000 + u128::from(t.nanos)
                 }),
@@ -771,6 +775,7 @@ mod wire {
         FocusWorkspace { reference: WorkspaceRef },
         FocusWorkspacePrevious {},
         FocusWindow { id: u64 },
+        ToggleWindowFloating { id: Option<u64> },
         CloseWindow { id: Option<u64> },
         Spawn { command: Vec<String> },
         Quit { skip_confirmation: bool },
@@ -846,6 +851,8 @@ mod wire {
         pub is_focused: bool,
         #[serde(default)]
         pub is_urgent: bool,
+        #[serde(default)]
+        pub is_floating: bool,
         #[serde(default)]
         pub focus_timestamp: Option<Timestamp>,
         pub layout: WindowLayout,

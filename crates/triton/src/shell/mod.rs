@@ -13,6 +13,7 @@ mod notifications;
 mod panels;
 mod preview;
 mod screenshot;
+mod switcher;
 mod system;
 mod wallpaper;
 mod wheel;
@@ -23,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use triton_design::color::Scheme;
 use triton_engine::{
-    AppCommand, Element, EventSender, ImageStore, OutputInfo, ShellApp, SurfaceAnchor,
+    AppCommand, Element, EventSender, ImageStore, Modifiers, OutputInfo, ShellApp, SurfaceAnchor,
     SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, box_,
 };
 use triton_services::{Command, PowerProfile, ServiceHandle};
@@ -46,6 +47,7 @@ use crate::state::{
     BackendMode, OutputKey, ShellEvent, ShellState, ShellStatusSnapshot, SurfaceRole,
     SurfaceSummary, variant_as_str,
 };
+use crate::switcher::{self as switch, SwitcherMsg};
 use crate::theme_pipeline::ThemeSyncConfig;
 use crate::timer::TimerTag;
 use crate::wallpaper::{WallpaperSet, view_background};
@@ -108,6 +110,8 @@ pub enum ShellMessage {
     Media(MediaMsg),
     /// The pointer over the workspace numbers or their preview.
     Preview(PreviewMsg),
+    /// Something done in the window switcher.
+    Switcher(SwitcherMsg),
 }
 
 /// Main Triton desktop shell application implementing [`ShellApp`].
@@ -400,6 +404,11 @@ impl TritonShell {
                     .preview
                     .take_if(|p| !p.open && p.output == output);
             }
+            SurfaceRole::Switcher => {
+                self.state
+                    .switcher
+                    .take_if(|s| !s.open && s.output == output);
+            }
             SurfaceRole::Background
             | SurfaceRole::Bar
             | SurfaceRole::Toasts
@@ -465,6 +474,12 @@ impl ShellApp for TritonShell {
             specs.push((id, panel::surface_spec(open)));
         }
 
+        if let Some(open) = self.state.switcher.as_ref().filter(|s| s.open)
+            && let Some(id) = self.surface_id(SurfaceRole::Switcher, &open.output)
+        {
+            specs.push((id, switch::surface_spec(&open.output)));
+        }
+
         specs
     }
 
@@ -513,6 +528,10 @@ impl ShellApp for TritonShell {
             SurfaceRole::Toasts => toasts::view(&self.state, self.toast_top(id), ctx),
             SurfaceRole::Screenshot => shot::view(&self.state, ctx),
             SurfaceRole::Lock => box_(),
+            SurfaceRole::Switcher => match &self.state.switcher {
+                Some(open) if here(&open.output) => switch::view(open, &self.state, ctx),
+                _ => box_(),
+            },
             SurfaceRole::Preview => match &self.state.preview {
                 Some(open) if here(&open.output) => peek::view(open, &self.state, ctx),
                 _ => box_(),
@@ -533,6 +552,7 @@ impl ShellApp for TritonShell {
                 cmds
             }
             ShellMessage::Preview(msg) => self.update_preview(id, msg, now),
+            ShellMessage::Switcher(msg) => self.update_switcher(msg, now),
             ShellMessage::ScrollWorkspaces(dy) => {
                 let steps = self.workspace_wheel.notches(dy);
                 self.walk_workspaces(id, steps)
@@ -598,9 +618,11 @@ impl ShellApp for TritonShell {
             SurfaceRole::Background => self.wallpapers.is_animating(id.output, now),
             SurfaceRole::Bar => self.bar.is_animating(id.output, now),
             // Enter and exit run on the engine's animator.
-            SurfaceRole::Osd | SurfaceRole::Preview | SurfaceRole::Lock | SurfaceRole::Panel(_) => {
-                false
-            }
+            SurfaceRole::Osd
+            | SurfaceRole::Preview
+            | SurfaceRole::Switcher
+            | SurfaceRole::Lock
+            | SurfaceRole::Panel(_) => false,
             SurfaceRole::Toasts => self.state.inbox.is_animating(now),
             SurfaceRole::Screenshot => self
                 .state
@@ -638,6 +660,18 @@ impl ShellApp for TritonShell {
         };
         self.bar
             .on_pointer_enter(id, &self.state, &output_name, now)
+    }
+
+    fn on_modifiers(
+        &mut self,
+        id: Self::SurfaceId,
+        modifiers: Modifiers,
+        now: Instant,
+    ) -> Vec<AppCommand<Self::SurfaceId>> {
+        if id.role == SurfaceRole::Switcher {
+            return self.switcher_modifiers(modifiers.alt, now);
+        }
+        Vec::new()
     }
 
     fn on_pointer_leave(
@@ -680,6 +714,8 @@ impl ShellApp for TritonShell {
             TimerTag::OsdHide => self.hide_osd(),
             TimerTag::PreviewShow => self.open_preview(now),
             TimerTag::PreviewHide => self.close_preview(now),
+            TimerTag::SwitcherShow => self.show_switcher(),
+            TimerTag::SwitcherSettle => self.commit_switcher(now),
             TimerTag::BarClock | TimerTag::BarReveal(_) | TimerTag::BarHide(_) => {
                 self.bar.on_timer(tag, &self.state, now).unwrap_or_default()
             }

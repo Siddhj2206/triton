@@ -134,7 +134,7 @@ Every surface is built against the fake backend first, so engine and kit gaps sh
 - **`crates/triton-greeter`** under `greetd`: user picker (112 px selected wave avatar), session & keyboard pickers, fingerprint, power controls, shared wallpaper/scheme.
 
 ### Phase 5 — Switcher, Overview & 1.0 Polish
-- **Window Switcher:** MRU across workspaces, tap-swap / 120 ms hold, same-app mode, compact tiles (9+), private-window blur, type-to-find (live previews once niri ships `ext-image-copy-capture` toplevel; icon-card fallback otherwise).
+- **Window Switcher:** ✅ MRU across workspaces, tap-swap / 120 ms hold, same-app mode, icon cards. Still to do: compact tiles (9+), private-window blur, type-to-find, live previews once niri ships toplevel capture (niri's own switcher, now off, has them).
 - **Overview chrome:** workspace labels, window pills, type-to-launch bar over niri's overview.
 - **1.0 gate:** accessibility pass (AT announcements for OSD/toasts, `reduce_motion` sweep), memory & idle-CPU soak.
 

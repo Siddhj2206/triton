@@ -52,6 +52,8 @@ impl TritonShell {
         match event {
             LockerEvent::Locked => {
                 self.lock.locked();
+                // Nothing to switch to behind a lock.
+                self.close_switcher(now);
                 self.tell(Command::Locked(true));
             }
             LockerEvent::Exited(code) => match self.lock.exited(code, now) {

@@ -12,6 +12,7 @@ use crate::ipc::{
 use crate::osd::OsdPayload;
 use crate::panel::PanelKind;
 use crate::state::{BackendMode, BarMode, SurfaceRole};
+use crate::switcher::SwitcherStep;
 
 /// Usage text printed for `triton --help`.
 pub const USAGE: &str = "\
@@ -71,6 +72,7 @@ MSG SUBCOMMANDS:
     theme <dark|light|toggle>              Switch theme variant
     theme reduce-motion <on|off>           Toggle reduced motion
     lock                                   Lock the session
+    switcher <next|previous|same-app>      Alt+Tab through the windows
     quit                                   Shut down the running daemon
 ";
 
@@ -339,6 +341,7 @@ fn parse_surface_flag(raw: &str) -> Result<Vec<SurfaceRole>, CliError> {
             SurfaceRole::Panel(PanelKind::Wallpapers),
             SurfaceRole::Panel(PanelKind::Auth),
             SurfaceRole::Preview,
+            SurfaceRole::Switcher,
             SurfaceRole::Lock,
         ]),
         "bar" => Ok(vec![SurfaceRole::Bar]),
@@ -346,6 +349,7 @@ fn parse_surface_flag(raw: &str) -> Result<Vec<SurfaceRole>, CliError> {
         "toasts" => Ok(vec![SurfaceRole::Toasts]),
         "screenshot" => Ok(vec![SurfaceRole::Screenshot]),
         "preview" => Ok(vec![SurfaceRole::Preview]),
+        "switcher" => Ok(vec![SurfaceRole::Switcher]),
         "lock" => Ok(vec![SurfaceRole::Lock]),
         "wallpaper" | "background" => Ok(vec![SurfaceRole::Background]),
         other => PanelKind::from_name(other)
@@ -479,6 +483,7 @@ fn parse_msg_args(tokens: &[String]) -> Result<MsgArgs, CliError> {
             ensure_no_extra(&rest[1..])?;
             IpcCommand::Quit
         }
+        "switcher" => parse_switcher_command(&rest[1..])?,
         "bar" => parse_bar_command(&rest[1..])?,
         "osd" => parse_osd_command(&rest[1..])?,
         name if PanelKind::from_name(name).is_some() => {
@@ -516,6 +521,20 @@ fn parse_msg_args(tokens: &[String]) -> Result<MsgArgs, CliError> {
         command,
         json,
     })
+}
+
+fn parse_switcher_command(tokens: &[String]) -> Result<IpcCommand, CliError> {
+    let Some(word) = tokens.first() else {
+        return Err(CliError::MissingMsgSubcommand);
+    };
+    ensure_no_extra(&tokens[1..])?;
+    let step = match word.as_str() {
+        "next" => SwitcherStep::Next,
+        "previous" => SwitcherStep::Previous,
+        "same-app" => SwitcherStep::SameApp,
+        _ => return Err(CliError::UnknownArgument(word.clone())),
+    };
+    Ok(IpcCommand::Switcher { step })
 }
 
 fn parse_bar_command(tokens: &[String]) -> Result<IpcCommand, CliError> {

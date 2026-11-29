@@ -27,3 +27,15 @@ The shell has moved to everything from the 2026-11-29 engine pass that it has a 
 - **Need:** requests already made to reach the compositor before the loop ends (a flush, better a roundtrip, after `event_loop.run`).
 - **Why:** `Quit` stops the loop mid-dispatch. A locker that unlocks and quits at once can lose `unlock_and_destroy`, and the session stays locked with nothing to unlock it.
 - **Meanwhile:** `triton lock` waits `200 ms` after `Unlocked` before quitting, so the loop goes round once and flushes.
+
+## Glyphs under a scale transform are misplaced (bug)
+
+- **Need:** text and icons placed by the transformed origin alone. `paint_node` passes `TextEngine::layout_glyphs` an origin that has already been through the transform (`placed.x`, `placed.y`) with `eff_scale`, and `layout_glyphs` multiplies the origin by that scale again. It should multiply the origin by the display scale and only the glyph offsets by `tf.scale`.
+- **Why:** under `SubtreeTransform::scaling(s)` every glyph lands `(s - 1) × its position on the surface` away from its box. It shows in every scale-in entrance, and ruled out lifting the switcher's selected card by 4%.
+- **Meanwhile:** the switcher marks its selection with fill and ring only.
+
+## `on_modifiers` on keyboard enter reports stale modifiers
+
+- **Need:** the call on keyboard enter made with the modifiers held now. `wl_keyboard.modifiers` follows `enter`, so at that point the engine still has whatever it last saw, and if nothing differs no second call follows.
+- **Why:** the window switcher has to know whether Alt is still down when it takes the keyboard.
+- **Meanwhile:** an Alt-up report is trusted only after 30 ms without an Alt-down one.

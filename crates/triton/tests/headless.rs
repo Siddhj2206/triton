@@ -57,6 +57,7 @@ fn parses_headless_dev_flags() {
                 SurfaceRole::Panel(PanelKind::Wallpapers),
                 SurfaceRole::Panel(PanelKind::Auth),
                 SurfaceRole::Preview,
+                SurfaceRole::Switcher,
                 SurfaceRole::Lock,
             ],
             variants: vec![Variant::Dark, Variant::Light],

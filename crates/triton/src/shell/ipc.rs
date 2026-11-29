@@ -49,6 +49,10 @@ impl TritonShell {
             IpcCommand::Volume { action } => self.ipc_volume(action, now),
             IpcCommand::Brightness { action } => self.ipc_brightness(action, now),
             IpcCommand::MicMute => self.ipc_mic_mute(now),
+            IpcCommand::Switcher { step } => {
+                let cmds = self.switcher_step(step, now);
+                (IpcResponse::ok("switching"), cmds)
+            }
             IpcCommand::Lock => {
                 let cmds = self.send(Command::Session(SessionAction::Lock), now);
                 (IpcResponse::ok("locking"), cmds)

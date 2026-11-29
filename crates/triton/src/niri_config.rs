@@ -117,6 +117,8 @@ pub fn render_binds() -> String {
         }
     }
     out.push_str("}\n");
+    // Alt+Tab is Triton's switcher, not niri's.
+    out.push_str("recent-windows {\n    off\n}\n");
     out
 }
 
@@ -135,7 +137,6 @@ pub fn render_colors(scheme: &Scheme) -> String {
         .shadow()
         .map_or_else(|| hex8(Color::BLACK), |token| hex8(token.color));
     let backdrop = hex8(scheme.surface);
-    let highlight = hex8(scheme.primary_container);
 
     format!(
         "{GENERATED_HEADER}\
@@ -165,12 +166,6 @@ layout {{
 overview {{
     backdrop-color \"{backdrop}\"
 }}
-recent-windows {{
-    highlight {{
-        active-color \"{highlight}\"
-        urgent-color \"{urgent}\"
-    }}
-}}
 "
     )
 }
@@ -197,6 +192,7 @@ pub fn render_layer_rules(variant: Variant, bar_mode: BarMode) -> String {
         (SurfaceRole::Bar.namespace(), bar_material),
         (SurfaceRole::Osd.namespace(), Material::Glass),
         (SurfaceRole::Preview.namespace(), Material::Glass),
+        (SurfaceRole::Switcher.namespace(), Material::Thick),
     ]
     .into_iter()
     .chain(panels);
@@ -287,6 +283,21 @@ const BINDS: &[Bind] = &[
         key: "Super+N",
         overlay_title: Some("Triton: Notifications"),
         action: Action::Spawn(&["triton", "msg", "notifications", "toggle"]),
+    },
+    Bind {
+        key: "Alt+Tab",
+        overlay_title: Some("Triton: Switch Window"),
+        action: Action::Spawn(&["triton", "msg", "switcher", "next"]),
+    },
+    Bind {
+        key: "Alt+Shift+Tab",
+        overlay_title: None,
+        action: Action::Spawn(&["triton", "msg", "switcher", "previous"]),
+    },
+    Bind {
+        key: "Alt+Grave",
+        overlay_title: None,
+        action: Action::Spawn(&["triton", "msg", "switcher", "same-app"]),
     },
     Bind {
         key: "Super+Alt+L",

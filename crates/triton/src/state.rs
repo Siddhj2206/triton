@@ -75,6 +75,8 @@ pub enum SurfaceRole {
     Screenshot,
     /// The windows of a workspace, under its number in the Bar.
     Preview,
+    /// Alt+Tab.
+    Switcher,
     /// The lock screen. The shell never mounts it: `triton lock` is its own
     /// process, and the role is how headless snapshots ask for it.
     Lock,
@@ -92,6 +94,7 @@ impl SurfaceRole {
             Self::Toasts => "triton-toasts",
             Self::Screenshot => "triton-screenshot",
             Self::Preview => "triton-preview",
+            Self::Switcher => "triton-switcher",
             Self::Lock => "triton-lock",
             Self::Panel(kind) => kind.namespace(),
         }
@@ -106,6 +109,7 @@ impl SurfaceRole {
             Self::Toasts => "toasts",
             Self::Screenshot => "screenshot",
             Self::Preview => "preview",
+            Self::Switcher => "switcher",
             Self::Lock => "lock",
             Self::Panel(kind) => kind.as_str(),
         }
@@ -148,6 +152,7 @@ pub struct WindowInfo {
     pub workspace_id: Option<u64>,
     pub is_focused: bool,
     pub is_urgent: bool,
+    pub is_floating: bool,
     /// Monotonic focus time for most-recently-used order; opaque otherwise.
     pub focused_at: u128,
 }
@@ -229,6 +234,8 @@ pub struct ShellState {
     /// The card for the screenshot just taken.
     /// The workspace preview, while it shows or leaves.
     pub preview: Option<crate::preview::Preview>,
+    /// The window switcher, while it is up or leaving.
+    pub switcher: Option<crate::switcher::Switcher>,
     pub screenshot: Option<crate::screenshot::Shot>,
     /// What the wallpaper picker offers.
     pub wallpapers: Vec<Wallpaper>,
@@ -266,6 +273,7 @@ impl ShellState {
             overview_open: false,
             casts: Vec::new(),
             preview: None,
+            switcher: None,
             screenshot: None,
             wallpapers: match backend {
                 BackendMode::Fake => wallpaper_library::samples(),
@@ -318,6 +326,7 @@ impl ShellState {
             workspace_id: Some(workspace),
             is_focused: id == 10,
             is_urgent: false,
+            is_floating: false,
             focused_at: u128::from(100 - id),
         };
         Self {
