@@ -11,7 +11,8 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
 use cosmic_text::{
-    Attrs, Buffer, CacheKey, Family, FontSystem, Metrics, Shaping, SwashCache, SwashContent, Weight,
+    Attrs, Buffer, CacheKey, Family, FontSystem, Metrics, PhysicalGlyph, Shaping, SwashCache,
+    SwashContent, Weight,
 };
 use etagere::{AllocId, AtlasAllocator, size2};
 use glow::HasContext;
@@ -337,6 +338,8 @@ pub struct TextEngine {
     mask: GlyphAtlas,
     bitmap: GlyphAtlas,
     frame_gen: u64,
+    /// Reused per-run glyph staging buffer (avoids a per-text allocation).
+    physical_scratch: Vec<(PhysicalGlyph, f32, Option<cosmic_text::Color>)>,
 }
 
 impl Default for TextEngine {
@@ -360,6 +363,7 @@ impl TextEngine {
             mask: GlyphAtlas::new(MASK_ATLAS_SIZE, 1),
             bitmap: GlyphAtlas::new(BITMAP_ATLAS_SIZE, 4),
             frame_gen: 1,
+            physical_scratch: Vec::new(),
         }
     }
 
@@ -467,7 +471,8 @@ impl TextEngine {
         let raster_scale = ((scale * 8.0).round() / 8.0).max(0.5);
         let pos_ratio = scale / raster_scale;
 
-        let mut physical = Vec::new();
+        let mut physical = std::mem::take(&mut self.physical_scratch);
+        physical.clear();
         for layout_run in run.buffer.layout_runs() {
             for g in layout_run.glyphs {
                 let p = g.physical((0.0, 0.0), raster_scale);
@@ -476,7 +481,7 @@ impl TextEngine {
         }
 
         let color_arr = color.to_array();
-        for (p, line_y, color_opt) in physical {
+        for &(ref p, line_y, color_opt) in &physical {
             let Some(slot) = self.acquire_slot(p.cache_key) else {
                 continue;
             };
@@ -508,6 +513,7 @@ impl TextEngine {
                 misc: [f32::from(u8::from(slot.is_color)), opacity, 0.0, 0.0],
             });
         }
+        self.physical_scratch = physical;
         metrics
     }
 

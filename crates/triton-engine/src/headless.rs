@@ -18,9 +18,7 @@ use crate::platform::egl::Egl;
 use crate::platform::{AppCommand, EventReceiver, OutputInfo, ShellApp, SurfaceSize, ViewContext};
 use crate::style::{Rect, Rgba};
 use crate::text::TextEngine;
-use crate::ui::{
-    BuiltFrame, Element, InputEvent, InteractionState, Key, NodeKey, layout_and_paint,
-};
+use crate::ui::{BuiltFrame, Element, InputEvent, InteractionState, Key, LayoutTree, NodeKey};
 
 /// Default left mouse button code (Linux `BTN_LEFT`).
 const BTN_LEFT: u32 = 272;
@@ -33,6 +31,7 @@ pub struct HeadlessSession<M> {
     now: Instant,
     reduce_motion: bool,
     interaction: InteractionState,
+    layout: LayoutTree,
     anim: Animator,
     text: TextEngine,
     images: ImageStore,
@@ -61,6 +60,7 @@ impl<M> HeadlessSession<M> {
             now: Instant::now(),
             reduce_motion: false,
             interaction: InteractionState::default(),
+            layout: LayoutTree::new(),
             anim: Animator::new(),
             text: TextEngine::new(),
             images: ImageStore::new(),
@@ -283,7 +283,7 @@ impl<M> HeadlessSession<M> {
         };
         self.anim.end_frame();
 
-        self.frame = layout_and_paint(
+        self.frame = self.layout.layout_and_paint(
             elem,
             avail,
             self.scale,
