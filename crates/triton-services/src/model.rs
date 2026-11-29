@@ -6,6 +6,8 @@
 use std::fmt;
 use std::sync::Arc;
 
+use crate::history::ClipEntry;
+
 /// A string that must never reach a log (Wi-Fi keys, passwords).
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct Secret(String);
@@ -369,6 +371,9 @@ pub struct SystemState {
     pub session: SessionCaps,
     /// `None` when the compositor offers no gamma control.
     pub night_light: Option<bool>,
+    /// What has been copied, newest first. `None` when the compositor does
+    /// not let the clipboard be watched.
+    pub clipboard: Option<Vec<ClipEntry>>,
 }
 
 /// A change reported by a service.
@@ -383,6 +388,7 @@ pub enum Update {
     Media(Vec<MediaPlayer>),
     Session(SessionCaps),
     NightLight(Option<bool>),
+    Clipboard(Option<Vec<ClipEntry>>),
 }
 
 impl SystemState {
@@ -402,6 +408,7 @@ impl SystemState {
             Update::Media(v) => set(&mut self.media, v),
             Update::Session(v) => set(&mut self.session, v),
             Update::NightLight(v) => set(&mut self.night_light, v),
+            Update::Clipboard(v) => set(&mut self.clipboard, v),
         }
     }
 }
@@ -464,6 +471,13 @@ pub enum Command {
     SetBrightness(u8),
     SetPowerProfile(PowerProfile),
     SetNightLight(bool),
+    /// Put a history entry back on the clipboard.
+    CopyClip(u64),
+    CopyText(Secret),
+    PinClip(u64, bool),
+    DeleteClip(u64),
+    /// Forget everything not pinned.
+    ClearClipboard,
     Media(String, MediaAction),
     /// Jump to a position in microseconds.
     SeekMedia(String, u64),

@@ -11,7 +11,9 @@ use zbus::Connection;
 use zbus::connection::Builder;
 
 use crate::model::{Command, Notification, SessionAction, Update};
-use crate::{audio, bluetooth, media, network, night_light, notifications, power, session};
+use crate::{
+    audio, bluetooth, clipboard, media, network, night_light, notifications, power, session,
+};
 
 /// Commands queued per domain before new ones are dropped.
 const QUEUE: usize = 64;
@@ -57,7 +59,8 @@ pub struct Config {
     pub has_locker: bool,
     /// Claim `org.freedesktop.Notifications`.
     pub serve_notifications: bool,
-    /// The compositor's socket, for night light. `None` leaves it alone.
+    /// The compositor's socket, for night light and the clipboard. `None`
+    /// leaves it alone.
     pub wayland_socket: Option<PathBuf>,
 }
 
@@ -100,6 +103,7 @@ enum Domain {
     Session,
     Media,
     NightLight,
+    Clipboard,
     Notifications,
 }
 
@@ -128,6 +132,11 @@ fn domain(command: &Command) -> Domain {
         | Command::SetRepeat(..)
         | Command::SetMediaVolume(..) => Domain::Media,
         Command::SetNightLight(_) => Domain::NightLight,
+        Command::CopyClip(_)
+        | Command::CopyText(_)
+        | Command::PinClip(..)
+        | Command::DeleteClip(_)
+        | Command::ClearClipboard => Domain::Clipboard,
         Command::CloseNotification(..)
         | Command::InvokeAction(..)
         | Command::ReplyToNotification(..) => Domain::Notifications,
@@ -173,6 +182,11 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
 
     tokio::spawn(audio::run(config.pactl, route(Domain::Audio), sink.clone()));
     if let Some(socket) = config.wayland_socket {
+        tokio::spawn(clipboard::run(
+            socket.clone(),
+            route(Domain::Clipboard),
+            sink.clone(),
+        ));
         tokio::spawn(night_light::run(
             socket,
             route(Domain::NightLight),

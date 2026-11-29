@@ -5,18 +5,13 @@
 //! dying) puts the screen back.
 
 use std::io::{self, Seek, SeekFrom, Write};
-use std::os::fd::{AsFd, BorrowedFd};
-use std::os::unix::net::UnixStream;
+use std::os::fd::AsFd;
 use std::path::{Path, PathBuf};
 
-use rustix::event::{PollFd, PollFlags, Timespec, poll};
-use tokio::io::Interest;
-use tokio::io::unix::AsyncFd;
 use tokio::sync::mpsc;
 use tracing::{debug, warn};
-use wayland_client::backend::WaylandError;
 use wayland_client::protocol::{wl_output, wl_registry};
-use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle};
+use wayland_client::{Connection, Dispatch, Proxy, QueueHandle};
 use wayland_protocols_wlr::gamma_control::v1::client::{
     zwlr_gamma_control_manager_v1::ZwlrGammaControlManagerV1,
     zwlr_gamma_control_v1::{self, ZwlrGammaControlV1},
@@ -24,6 +19,7 @@ use wayland_protocols_wlr::gamma_control::v1::client::{
 
 use crate::model::{Command, Update};
 use crate::runtime::Sink;
+use crate::wire::{Failure, Wire};
 
 /// Red, green and blue of a 4000 K white against daylight.
 const WARM: [f64; 3] = [1.0, 0.807, 0.651];
@@ -177,12 +173,6 @@ impl Dispatch<ZwlrGammaControlV1, u32> for State {
 wayland_client::delegate_noop!(State: ignore wl_output::WlOutput);
 wayland_client::delegate_noop!(State: ZwlrGammaControlManagerV1);
 
-/// Whether the socket still holds something to read.
-fn waiting(fd: BorrowedFd<'_>) -> io::Result<bool> {
-    let mut fds = [PollFd::new(&fd, PollFlags::IN)];
-    Ok(poll(&mut fds, Some(&Timespec::default()))? > 0)
-}
-
 pub(crate) async fn run(socket: PathBuf, commands: mpsc::Receiver<Command>, sink: Sink) {
     if let Err(err) = serve(&socket, commands, &sink).await {
         debug!(%err, "night light unavailable");
@@ -194,49 +184,24 @@ async fn serve(
     socket: &Path,
     mut commands: mpsc::Receiver<Command>,
     sink: &Sink,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let connection = Connection::from_socket(UnixStream::connect(socket)?)?;
-    let mut queue: EventQueue<State> = connection.new_event_queue();
-    let handle = queue.handle();
-    let _registry = connection.display().get_registry(&handle, ());
-    let fd = connection.backend().poll_fd().try_clone_to_owned()?;
-    // The replacement is `unsafe`. The concern behind the deprecation is an
-    // inner value that swaps its descriptor, which an `OwnedFd` cannot.
-    #[expect(deprecated)]
-    let fd = AsyncFd::with_interest(fd, Interest::READABLE)?;
+) -> Result<(), Failure> {
+    let mut wire: Wire<State> = Wire::connect(socket)?;
+    let handle = wire.handle();
     let mut state = State::default();
     let mut told = None;
     loop {
-        queue.dispatch_pending(&mut state)?;
-        connection.flush()?;
+        wire.settle(&mut state)?;
         if state.report() != told {
             told = state.report();
             sink.update(Update::NightLight(told));
         }
-        let Some(guard) = queue.prepare_read() else {
-            continue;
-        };
         tokio::select! {
-            ready = fd.readable() => {
-                let mut ready = ready?;
-                match guard.read() {
-                    Ok(_) => {}
-                    Err(WaylandError::Io(err)) if err.kind() == io::ErrorKind::WouldBlock => {}
-                    Err(err) => return Err(err.into()),
-                }
-                // `libwayland` does not say when it found nothing, so ask.
-                if !waiting(ready.get_inner().as_fd())? {
-                    ready.clear_ready();
-                }
-            }
-            command = commands.recv() => {
-                drop(guard);
-                match command {
-                    Some(Command::SetNightLight(on)) => state.set(on, &handle),
-                    Some(_) => {}
-                    None => return Ok(()),
-                }
-            }
+            read = wire.read() => read?,
+            command = commands.recv() => match command {
+                Some(Command::SetNightLight(on)) => state.set(on, &handle),
+                Some(_) => {}
+                None => return Ok(()),
+            },
         }
     }
 }

@@ -5,20 +5,17 @@ mod common;
 use std::fs::File;
 use std::io::Read;
 use std::os::unix::net::UnixListener;
-use std::sync::Arc;
 use std::sync::mpsc;
-use std::thread;
 
+use common::compositor::{self, global};
 use common::{Bus, WAIT, start};
-use tokio::io::unix::AsyncFd;
 use triton_services::{Command, Config};
 use wayland_protocols_wlr::gamma_control::v1::server::{
     zwlr_gamma_control_manager_v1::{self, ZwlrGammaControlManagerV1},
     zwlr_gamma_control_v1::{self, ZwlrGammaControlV1},
 };
-use wayland_server::backend::ClientData;
 use wayland_server::protocol::wl_output::WlOutput;
-use wayland_server::{Client, DataInit, Dispatch, Display, DisplayHandle, GlobalDispatch, New};
+use wayland_server::{Client, DataInit, Dispatch, DisplayHandle};
 
 const SIZE: u32 = 8;
 
@@ -31,27 +28,8 @@ enum Seen {
 
 struct Compositor(mpsc::Sender<Seen>);
 
-struct Nobody;
-impl ClientData for Nobody {}
-
-macro_rules! global {
-    ($interface:ty) => {
-        impl GlobalDispatch<$interface, ()> for Compositor {
-            fn bind(
-                _: &mut Self,
-                _: &DisplayHandle,
-                _: &Client,
-                resource: New<$interface>,
-                (): &(),
-                init: &mut DataInit<'_, Self>,
-            ) {
-                init.init(resource, ());
-            }
-        }
-    };
-}
-global!(WlOutput);
-global!(ZwlrGammaControlManagerV1);
+global!(Compositor, WlOutput);
+global!(Compositor, ZwlrGammaControlManagerV1);
 
 impl Dispatch<WlOutput, ()> for Compositor {
     fn request(
@@ -105,45 +83,17 @@ impl Dispatch<ZwlrGammaControlV1, ()> for Compositor {
     }
 }
 
-/// Serve one client on `listener` until it leaves.
-fn serve(listener: UnixListener, seen: mpsc::Sender<Seen>) {
-    thread::spawn(move || {
-        let mut display: Display<Compositor> = Display::new().expect("display");
-        let mut handle = display.handle();
-        handle.create_global::<Compositor, WlOutput, ()>(1, ());
-        handle.create_global::<Compositor, ZwlrGammaControlManagerV1, ()>(1, ());
-        let (stream, _) = listener.accept().expect("accept");
-        handle
-            .insert_client(stream, Arc::new(Nobody))
-            .expect("client");
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("runtime");
-        runtime.block_on(async {
-            let fd = display.backend().poll_fd().try_clone_to_owned();
-            // An `OwnedFd` cannot swap its descriptor, so this is sound.
-            #[expect(deprecated)]
-            let fd = AsyncFd::new(fd.expect("poll fd")).expect("watch");
-            let mut state = Compositor(seen);
-            while let Ok(mut ready) = fd.readable().await {
-                let served = display.dispatch_clients(&mut state);
-                if served.is_err() || display.flush_clients().is_err() {
-                    break;
-                }
-                ready.clear_ready();
-            }
-        });
-    });
-}
-
 #[test]
 fn switching_on_warms_the_output_and_off_releases_it() {
     let Some(bus) = Bus::start() else { return };
     let dir = tempfile::tempdir().expect("tempdir");
     let socket = dir.path().join("wayland-test");
     let (tx, seen) = mpsc::channel();
-    serve(UnixListener::bind(&socket).expect("bind"), tx);
+    let listener = UnixListener::bind(&socket).expect("bind");
+    compositor::serve(listener, Compositor(tx), |display| {
+        display.create_global::<Compositor, WlOutput, ()>(1, ());
+        display.create_global::<Compositor, ZwlrGammaControlManagerV1, ()>(1, ());
+    });
 
     let (handle, mut events) = start(Config {
         wayland_socket: Some(socket),

@@ -3,6 +3,9 @@
 //! It is the default for development and for every headless test, so each
 //! command has the same visible effect a real service would report.
 
+use std::time::{Duration, SystemTime};
+
+use crate::history::{ClipContent, ClipEntry, History};
 use crate::model::{
     AccessPoint, Audio, AudioDevice, Battery, Bluetooth, BluetoothDevice, Command, DeviceKind,
     LinkState, MediaAction, MediaPlayer, Network, Notification, NotificationTimeout, Power,
@@ -90,7 +93,74 @@ pub fn state() -> SystemState {
             power_off: true,
         },
         night_light: Some(false),
+        clipboard: Some(initial_clipboard()),
     }
+}
+
+/// One of each kind, newest first, with a pin and a secret.
+fn initial_clipboard() -> Vec<ClipEntry> {
+    let now = SystemTime::now();
+    let entry = |id, content, pinned, sensitive, seconds| ClipEntry {
+        id,
+        content,
+        pinned,
+        sensitive,
+        copied_at: now - Duration::from_secs(seconds),
+    };
+    let text = |value: &str| ClipContent::Text(value.into());
+    let picture = include_bytes!("../assets/sample.png").to_vec();
+    let picture = ClipContent::from_bytes("image/png", picture).unwrap_or_else(|| text("Picture"));
+    let files = ["notes.md", "budget.ods", "poster.pdf"]
+        .map(|name| format!("file:///home/triton/Documents/{name}"));
+    vec![
+        entry(7, picture, false, false, 120),
+        entry(6, text("#2458C8"), false, false, 300),
+        entry(
+            5,
+            text("Meeting notes: the bar reveals in 150 ms and never covers a fullscreen window."),
+            false,
+            false,
+            840,
+        ),
+        entry(4, text("https://m3.material.io/blog"), false, false, 1320),
+        entry(
+            3,
+            ClipContent::Files(files.to_vec().into()),
+            false,
+            false,
+            3600,
+        ),
+        entry(2, text("correct horse"), false, true, 6),
+        entry(
+            1,
+            text("ssh triton@neptune.local -p 2222"),
+            true,
+            false,
+            86_400,
+        ),
+    ]
+}
+
+/// What the clipboard commands do to a fake history.
+fn clipboard(entries: &mut Option<Vec<ClipEntry>>, command: &Command) {
+    let Some(kept) = entries else {
+        return;
+    };
+    let now = SystemTime::now();
+    let mut history = History::resume(std::mem::take(kept));
+    match command {
+        Command::CopyClip(id) => {
+            history.take_for_paste(*id, now);
+        }
+        Command::CopyText(text) => {
+            history.push(ClipContent::Text(text.expose().into()), false, now);
+        }
+        Command::PinClip(id, pinned) => history.pin(*id, *pinned),
+        Command::DeleteClip(id) => history.delete(*id),
+        Command::ClearClipboard => history.clear(),
+        _ => {}
+    }
+    *kept = history.into_entries();
 }
 
 fn initial_network() -> Network {
@@ -231,6 +301,11 @@ pub fn apply(current: &SystemState, command: &Command) -> Vec<Update> {
         }
         Command::SetPowerProfile(profile) => next.power.active_profile = Some(*profile),
         Command::SetNightLight(on) => next.night_light = next.night_light.map(|_| *on),
+        Command::CopyClip(_)
+        | Command::CopyText(_)
+        | Command::PinClip(..)
+        | Command::DeleteClip(_)
+        | Command::ClearClipboard => clipboard(&mut next.clipboard, command),
         Command::Media(id, action) => media(&mut next.media, id, *action),
         Command::SeekMedia(id, position) => {
             if let Some(player) = player(&mut next.media, id) {
@@ -284,6 +359,9 @@ fn diff(old: &SystemState, new: SystemState) -> Vec<Update> {
     }
     if old.night_light != new.night_light {
         updates.push(Update::NightLight(new.night_light));
+    }
+    if old.clipboard != new.clipboard {
+        updates.push(Update::Clipboard(new.clipboard));
     }
     updates
 }

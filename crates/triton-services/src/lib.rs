@@ -12,8 +12,10 @@
 pub mod apps;
 mod audio;
 mod bluetooth;
+mod clipboard;
 mod dbus;
 pub mod fake;
+mod history;
 pub mod icons;
 mod media;
 mod model;
@@ -23,8 +25,10 @@ mod notifications;
 mod power;
 mod runtime;
 mod session;
+mod wire;
 pub mod xdg;
 
+pub use history::{ClipContent, ClipEntry, History, SECRET_TTL};
 pub use model::{
     AccessPoint, Audio, AudioDevice, Battery, Bluetooth, BluetoothDevice, CloseReason, Command,
     DeviceKind, LinkState, MediaAction, MediaPlayer, Network, Notification, NotificationImage,

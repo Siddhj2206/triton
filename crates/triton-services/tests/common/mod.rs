@@ -4,6 +4,8 @@
 // Each test binary uses a different part of this.
 #![allow(dead_code)]
 
+pub mod compositor;
+
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
