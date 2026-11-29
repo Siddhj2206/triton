@@ -13,9 +13,12 @@ use crate::tokens;
 /// Lobes on the wave outline.
 pub const LOBES: u32 = tokens::WAVE_LOBES;
 
-/// Wavy linear progress: amplitude and wavelength in logical px.
+/// Wavy linear progress after Material 3: amplitude and the two wavelengths in
+/// logical px, and the clear space between the wave and the track.
 pub const LINEAR_AMPLITUDE: f32 = 3.0;
-pub const LINEAR_WAVELENGTH: f32 = 24.0;
+pub const LINEAR_WAVELENGTH: f32 = 40.0;
+pub const INDETERMINATE_WAVELENGTH: f32 = 20.0;
+pub const TRACK_GAP: f32 = 4.0;
 /// Wavy circular progress: amplitude at a 34 px diameter. Scales with the diameter.
 pub const CIRCULAR_AMPLITUDE_AT_34: f32 = 1.1;
 
@@ -44,17 +47,23 @@ pub fn outline(origin: Point, size: f32) -> Vec<Point> {
         .collect()
 }
 
-/// Wavy linear progress from `start`, `width` long, centered on `start.y`. The
-/// played part (`0.0..=progress` of the width) is wavy; callers draw the rest as a
-/// flat track. `phase` (radians) animates the wave while working.
-pub fn wavy_line(start: Point, width: f32, progress: f32, phase: f32) -> Vec<Point> {
-    let end = width * progress.clamp(0.0, 1.0);
+/// A sine stroke from `start` running `length` px to the right, centred on
+/// `start.y`. `phase` (radians) is the angle at `start`; moving it animates the
+/// wave. A zero `amplitude` gives a straight line.
+pub fn wavy_line(
+    start: Point,
+    length: f32,
+    amplitude: f32,
+    wavelength: f32,
+    phase: f32,
+) -> Vec<Point> {
+    let length = length.max(0.0);
     // Two samples per px is smooth at any scale the shell uses.
-    let steps = (end * 2.0).ceil().max(1.0) as usize;
+    let steps = (length * 2.0).ceil().max(1.0) as usize;
     (0..=steps)
         .map(|i| {
-            let x = end * i as f32 / steps as f32;
-            let y = LINEAR_AMPLITUDE * (TAU * x / LINEAR_WAVELENGTH + phase).sin();
+            let x = length * i as f32 / steps as f32;
+            let y = amplitude * (TAU * x / wavelength + phase).sin();
             Point::new(start.x + x, start.y + y)
         })
         .collect()

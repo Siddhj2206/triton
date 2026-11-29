@@ -10,8 +10,8 @@ use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{Edges, Element, Key, NodeKey, Rgba, ViewContext, box_, col, icon, row, text};
 use triton_kit::{
-    ButtonSize, ButtonTone, IconButton, ListFill, Progress, SliderOptions, SliderSurface,
-    icon_button, list_group, list_row, list_row_text, panel, slider, wavy_progress,
+    ButtonSize, ButtonTone, IconButton, ListFill, SliderOptions, SliderSurface, icon_button,
+    list_group, list_row, list_row_text, panel, slider, wavy_slider,
 };
 use triton_services::{MediaAction, MediaPlayer, Repeat};
 
@@ -119,16 +119,20 @@ fn progress(
     let quiet = Rgba::from_color(theme.scheme.on_surface_variant);
     let position = state.media.position_us(player, ctx.now);
     let fraction = (position as f64 / player.length_us.max(1) as f64) as f32;
-    let wave = wavy_progress(
+    let seek = NodeKey::named("media-seek");
+    // Still while paused, and while the handle is held.
+    let waving = player.playing && !ctx.interaction.is_pressed(seek);
+    let wave = wavy_slider(
         NodeKey::named("media-wave"),
         width,
         metric::toast::PROGRESS_STROKE,
-        Progress::Determinate(fraction),
+        fraction,
+        waving,
         theme,
         ctx.anim,
     );
     let mut bar = box_()
-        .id(NodeKey::named("media-seek"))
+        .id(seek)
         .w(width)
         .h(SIZE.icon_m)
         .justify_center()

@@ -12,7 +12,7 @@
 //!   toggle, submit disc, Caps Lock chip, [`trigger_password_shake`]).
 //! - [`chrome`]: [`pill`], [`status_pill`], [`overflow_pill`], [`icon_disc`],
 //!   [`wave_avatar`], [`badge`], [`keycap`], [`hint_bar`].
-//! - [`progress`]: [`wavy_progress`], [`wavy_ring`], [`level_meter`].
+//! - [`progress`]: [`wavy_progress`], [`wavy_slider`], [`wavy_ring`], [`level_meter`].
 //! - [`overlay`]: [`menu`], [`tooltip`], [`toast_card`], [`toast_is_hovered`].
 //!
 //! Depends only on `triton-design` and `triton-engine`: no D-Bus, tokio, or IPC.
@@ -50,7 +50,7 @@ pub use overlay::{
     ToastVariant, menu, toast_card, toast_is_hovered, tooltip,
 };
 pub use picker::{PickerRow, disc, picker_inks, picker_row};
-pub use progress::{MeterMode, Progress, level_meter, wavy_progress, wavy_ring};
+pub use progress::{MeterMode, Progress, level_meter, wavy_progress, wavy_ring, wavy_slider};
 pub use surface::{
     Dialog, DividerStyle, ListFill, Orientation, ScrollAreaOptions, card, concentric_inner, dialog,
     divider, empty_state, island, list_group, list_row, list_row_text, panel, scrim, scroll_area,

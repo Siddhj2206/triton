@@ -71,6 +71,8 @@ Controls sitting on Glass, Thick Glass, or a scrim use Veil fills (`#fff` at `0.
 
 In-shell shapes use Figma-style corner smoothing (`0.6`). Floating panels and windows stay circular to match niri's window corners. The 9-lobe wave *shape* (as a clip or fill outline) is for identity only: launcher button, avatars, album art, swatches, loading. This does not restrict sine-wave progress indicators (`wavy_progress`, `wavy_ring`) or other wave motifs.
 
+**Wavy progress** follows Material 3. The done part is the wave (`3` amplitude, `40` wavelength, `20` while indeterminate, one wavelength a second), then a `4` gap, then the flat `secondary_container` track with a stop dot at its end. The track is never drawn under the wave. A linear indicator's wave lies flat up to 10% and from 95%. A position that can be dragged (`wavy_slider`) adds an upright handle with a gap either side, and lies flat while paused or held. The ring leaves the gap at both ends of its arc.
+
 | Token | Logical px | Use |
 |---|---|---|
 | `tiled` | `0` | Tiled windows (no gaps, square corners) |

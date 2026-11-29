@@ -736,12 +736,12 @@ fn capsules(dl: &DrawList) -> Vec<QuadInstance> {
 }
 
 #[test]
-fn wavy_progress_paints_flat_track_and_wavy_played() {
+fn wavy_progress_keeps_the_track_clear_of_the_wave() {
     let mut text = TextEngine::new();
     let mut anim = Animator::new();
     let theme = Theme::dark();
     let t0 = Instant::now();
-    let highest = Rgba::from_color(theme.scheme.surface_container_highest).to_array();
+    let rail = Rgba::from_color(theme.scheme.secondary_container).to_array();
     let primary = Rgba::from_color(theme.scheme.primary).to_array();
 
     for scale in [1.0_f32, 1.75] {
@@ -763,22 +763,23 @@ fn wavy_progress_paints_flat_track_and_wavy_played() {
             &mut dl,
         );
         let caps = capsules(&dl);
-        let track: Vec<_> = caps.iter().filter(|q| fill_is(q, highest)).collect();
-        let played: Vec<_> = caps.iter().filter(|q| fill_is(q, primary)).collect();
-        assert_eq!(track.len(), 1, "flat track is a single capsule");
-        assert!(track[0].dst[2] >= 200.0 * scale, "track spans full width");
-        assert!(
-            played.len() > 20,
-            "wavy played part tessellates: {}",
-            played.len()
-        );
-        // Played part covers ~half the width.
-        let max_x = played
+        let track: Vec<_> = caps.iter().filter(|q| fill_is(q, rail)).collect();
+        // The wave, and the stop dot at the far end of the track.
+        let (stop, played): (Vec<&QuadInstance>, Vec<&QuadInstance>) = caps
+            .iter()
+            .filter(|q| fill_is(q, primary))
+            .partition(|q| q.dst[0] > 150.0 * scale);
+        assert_eq!((track.len(), stop.len()), (1, 1));
+        assert!(played.len() > 20, "wave tessellates: {}", played.len());
+        let played_end = played
             .iter()
             .map(|q| q.dst[0] + q.dst[2])
             .fold(0f32, f32::max);
-        assert!(max_x < 160.0 * scale, "played ends near half: {max_x}");
-        assert!(max_x > 80.0 * scale);
+        assert!(
+            track[0].dst[0] >= played_end,
+            "no overlap: {played_end} then {}",
+            track[0].dst[0]
+        );
     }
 }
 
@@ -907,9 +908,10 @@ fn wavy_ring_drains_clockwise_from_top() {
                 &mut dl,
             );
             let caps = capsules(&dl);
-            assert!(
+            assert_eq!(
                 caps.iter().any(|q| !fill_is(q, primary)),
-                "subtle track ring painted"
+                *progress < 1.0,
+                "the track covers only what has drained"
             );
             counts.push(caps.iter().filter(|q| fill_is(q, primary)).count());
         }
