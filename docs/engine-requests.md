@@ -43,3 +43,15 @@ Gaps in `triton-engine` found while building the shell. Add an entry when shell 
 - **Need:** an element-level enter and leave message, or at least the hovered key.
 - **Why:** hover is only visible in `view` (`is_hovered_within`) and as whole-surface enter and leave. The media pill's widening works from `view`; holding one toast, rather than the whole stack, would need the message.
 - **Meanwhile:** toasts pause together while the pointer is anywhere on their surface.
+
+## Key releases and modifier state
+
+- **Need:** an `InputEvent::KeyUp`, and the modifiers held when a surface takes the keyboard.
+- **Why:** a window switcher commits when `Alt` is let go, and clipboard history would reveal a hidden entry while `Alt` is held.
+- **Meanwhile:** triton ships no switcher of its own. niri's `recent-windows` does `Alt+Tab`, themed by `triton/colors.kdl`. Revisit with live previews.
+
+## Lock, greeter and settings surfaces
+
+- **Need:** `ext-session-lock-v1` surfaces, and plain `xdg_toplevel` windows, beside layer surfaces.
+- **Why:** the lock screen must be a session lock (a layer surface that looks like one is not safe), and the Settings app is an ordinary window.
+- **Meanwhile:** neither is built. The shell asks logind to lock and relies on whatever locker is installed.
