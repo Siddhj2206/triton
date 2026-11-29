@@ -19,16 +19,17 @@ Two spikes compared alternatives (`t3/spike-custom-sdf-engine` vs `t3/spike-gpui
   - Flexbox/grid layout via Taffy.
   - Text shaping and rasterization via `cosmic-text` and `swash`.
   - Design tokens from `triton-design` (ADR-0006 still stands).
-- **`unsafe` is strictly quarantined.** All `unsafe` code is confined to `platform/egl.rs`, `platform/wl_egl.rs`, `gpu/`, and texture upload in `text/`. `ui/` and `anim/` (and `crates/triton-kit`) are 100% safe Rust.
+- **`unsafe` is quarantined to FFI.** It lives only in the engine's `platform/` (EGL, `wl_egl`), `gpu/` and GL texture uploads in `text/`. Each such module carries a scoped `#![allow(unsafe_code)]` with `// SAFETY:` comments. Everything else is safe Rust, and `triton-kit` and `triton` are `#![forbid(unsafe_code)]`.
 - **First-class animation:**
   - An `Animator` registry keyed by `NodeKey` tracks animated values across frames.
   - `Presence` handles enter and exit transitions without dropping unmounting subtrees prematurely.
-  - `animate_layout` interpolates layout changes cleanly.
+  - `layout_rect` interpolates layout changes cleanly.
   - Time is passed deterministically via `ctx.now`.
   - Frame pacing binds automatically to `wl_surface.frame` callbacks while animations are active and drops to 0% idle CPU once settled.
-  - Global `reduce_motion` swaps springs for 120 ms fades.
+  - Springs, eased tweens, staggered delays, keyframes and clocks share one generic `Animator` API.
+  - Global `reduce_motion` turns every transition into a 120 ms fade and stops loops.
 - **Vector graphics without a second renderer:** Bézier paths rasterize on the CPU (`zeno`, already a `swash` dependency) into the shared R8 coverage atlas and are colored on the GPU, cached by geometry, scale and subpixel phase. Rotation is a GPU-side property of every instance rather than a general affine matrix, so SDF shapes, glyphs, masks and images keep analytic anti-aliasing at any angle. Gradients sample a small premultiplied ramp texture. This keeps "Quickshell-plus" visuals (draw-on rings, morphing icons, conic gauges, tilted cards) at one quad per primitive, with no tessellator and no MSAA.
-- **Headless testing:** `DrawList` snapshot tests replace `iced_test`, verifying engine layout, animation state, and widgets without a Wayland display or GPU.
+- **Headless testing:** `HeadlessSession` (layout, paint, animation and input on a virtual clock) and `HeadlessRenderer` (real shaders to pixels/PNG on displayless EGL) verify engine behavior and widgets without a Wayland session.
 
 ## Consequences
 

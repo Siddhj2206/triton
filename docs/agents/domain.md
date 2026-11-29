@@ -12,31 +12,7 @@ If any of these files don't exist, **proceed silently**. Don't flag their absenc
 
 ## File structure
 
-Single-context repo (most repos):
-
-```
-/
-├── GLOSSARY.md
-├── docs/adr/
-│   ├── 0001-event-sourced-orders.md
-│   └── 0002-postgres-for-write-model.md
-└── src/
-```
-
-Multi-context repo (presence of `GLOSSARY-MAP.md` at the root):
-
-```
-/
-├── GLOSSARY-MAP.md
-├── docs/adr/                          ← system-wide decisions
-└── src/
-    ├── ordering/
-    │   ├── GLOSSARY.md
-    │   └── docs/adr/                  ← context-specific decisions
-    └── billing/
-        ├── GLOSSARY.md
-        └── docs/adr/
-```
+Triton is a single-context repo: one `GLOSSARY.md` at the root and system-wide ADRs in `docs/adr/`. The current ADRs are 0004 (niri config via owned include files), 0006 (one design source) and 0008 (owned engine). The numbering gaps are ADRs for the retired iced stack, which were deleted. `docs/research/` is background, and files marked historical there are not current guidance.
 
 ## Use the glossary's vocabulary
 
@@ -48,4 +24,4 @@ If the concept you need isn't in the glossary yet, that's a signal: either you'r
 
 If your output contradicts an existing ADR, surface it explicitly rather than silently overriding:
 
-> _Contradicts ADR-0007 (event-sourced orders), but worth reopening because…_
+> _Contradicts ADR-0006 (one design source), but worth reopening because…_

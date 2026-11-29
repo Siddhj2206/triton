@@ -1,5 +1,7 @@
 # niri `geometry-corner-radius` + `blur` destroys interior alpha on layer surfaces
 
+> **Partly historical.** The niri finding and fix below are current (never use rule-side `blur true` on Triton layers; see `docs/roadmap.md` §5). References to wgpu, MSAA and ADR-0005/0007 describe the retired iced stack; Triton now renders with `triton-engine` (ADR-0008).
+
 Status: fixed, November 2026. This resolves the "MSAA has no
 effect on Vulkan" open item in ADR-0007: the jagged paths were never a
 renderer, wgpu, MSAA or driver problem. The shipped fix is in

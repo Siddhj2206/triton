@@ -4,7 +4,8 @@
 //! `(SurfaceRole, OutputName)` surface reconciliation, typed `ShellEvent`s,
 //! `triton msg` Unix-socket IPC, and CLI parsing.
 //!
-//! Composes `triton-kit` components exclusively (ADR-0006, ADR-0008).
+//! Builds surfaces from `triton-kit` components and engine layout, with design values from
+//! `triton-design` (ADR-0006, ADR-0008).
 
 #![forbid(unsafe_code)]
 

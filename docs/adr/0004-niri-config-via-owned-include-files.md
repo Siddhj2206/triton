@@ -1,6 +1,6 @@
 # 0004. niri is configured through generated include files that triton owns
 
-Status: proposed, November 2026.
+Status: accepted, November 2026 (implemented in `crates/triton/src/niri_config.rs`).
 
 ## Context
 

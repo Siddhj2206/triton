@@ -1,5 +1,7 @@
 # Software rendering on iced 0.14 — can a patched tiny-skia hold 90 Hz?
 
+> **Historical (superseded by ADR-0008).** Research for the retired iced renderer decision (ADR-0005/0007, both removed). Triton now renders with `triton-engine` on GLES3; nothing here is current guidance.
+
 Research for the renderer decision in ADR-0005/ADR-0007. Versions under test:
 iced_tiny_skia 0.14.1, iced_graphics 0.14.0, tiny-skia 0.11.4, softbuffer 0.4.8
 (patched), iced_layershell 0.19.1.
