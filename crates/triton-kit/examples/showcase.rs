@@ -2085,6 +2085,7 @@ impl ShowcaseApp {
                         ],
                         on_dismiss: Some(Box::new(|| Msg::DismissToast(0))),
                         on_activate: Some(Box::new(|| Msg::ActivateToast(0))),
+                        ..ToastCard::default()
                     },
                 ))
                 .child(text(
@@ -2125,6 +2126,7 @@ impl ShowcaseApp {
                     }],
                     on_dismiss: Some(Box::new(|| Msg::DismissToast(1))),
                     on_activate: Some(Box::new(|| Msg::ActivateToast(1))),
+                    ..ToastCard::default()
                 },
             ));
         }
@@ -2164,6 +2166,7 @@ impl ShowcaseApp {
                     ],
                     on_dismiss: Some(Box::new(|| Msg::DismissToast(2))),
                     on_activate: Some(Box::new(|| Msg::ActivateToast(2))),
+                    ..ToastCard::default()
                 },
             ));
         }

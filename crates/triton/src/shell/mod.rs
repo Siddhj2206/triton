@@ -7,6 +7,7 @@
 
 mod events;
 mod ipc;
+mod notifications;
 mod panels;
 mod system;
 mod wallpaper;
@@ -23,6 +24,8 @@ use triton_services::{Command, PowerProfile, ServiceHandle};
 use crate::bar::{BarClock, BarController};
 use crate::history::LaunchHistory;
 use crate::niri_ipc::{NiriAction, NiriActionSender};
+use crate::notifications::card::NotifyMsg;
+use crate::notifications::toasts;
 use crate::osd;
 use crate::panel::{
     self, PanelKind, launcher::LauncherMsg, power::PowerMsg, quick_settings::QsMessage,
@@ -70,6 +73,8 @@ pub enum ShellMessage {
     PowerSaver,
     /// Interaction inside the power menu.
     Power(PowerMsg),
+    /// Something done to a notification.
+    Notify(NotifyMsg),
 }
 
 /// Main Triton desktop shell application implementing [`ShellApp`].
@@ -94,6 +99,8 @@ pub struct TritonShell {
     keyboard_layout: Option<String>,
     /// The lowest battery level warned about this discharge.
     battery_warned: Option<u8>,
+    /// Where the toast stack is, while there is one.
+    toasts_output: Option<String>,
     /// External desktop theme sync target (GTK3/4 `gtk.css`, `colors.kdl`,
     /// `gsettings`). Only honored when `state.backend == BackendMode::RealServices`.
     theme_sync: Option<ThemeSyncConfig>,
@@ -119,6 +126,7 @@ impl TritonShell {
             sent_actions: Vec::new(),
             keyboard_layout: None,
             battery_warned: None,
+            toasts_output: None,
             theme_sync: None,
         };
         let initial_outputs = shell.state.outputs.clone();
@@ -329,6 +337,8 @@ impl ShellApp for TritonShell {
             specs.push((id, osd::surface_spec(&osd.output)));
         }
 
+        specs.extend(self.toast_surface());
+
         if let Some(open) = &self.state.panel
             && let Some(id) = self.surface_id(SurfaceRole::Panel(open.kind()), &open.output)
         {
@@ -363,7 +373,7 @@ impl ShellApp for TritonShell {
                 Some(open) if open.kind() == kind => panel::view(open, &self.state, ctx),
                 _ => box_(),
             },
-            SurfaceRole::Toasts => box_(),
+            SurfaceRole::Toasts => toasts::view(&self.state, self.toast_top(id), ctx),
         }
     }
 
@@ -400,7 +410,12 @@ impl ShellApp for TritonShell {
                 let output = self.output_name(id.output).map(str::to_owned);
                 self.toggle_panel(PanelKind::Launcher, output, now)
             }
-            ShellMessage::None | ShellMessage::NotificationBellClicked => Vec::new(),
+            ShellMessage::Notify(msg) => self.update_notifications(msg, now),
+            ShellMessage::NotificationBellClicked => {
+                let output = self.output_name(id.output).map(str::to_owned);
+                self.toggle_panel(PanelKind::Notifications, output, now)
+            }
+            ShellMessage::None => Vec::new(),
         }
     }
 
@@ -416,7 +431,7 @@ impl ShellApp for TritonShell {
                 .panel
                 .as_ref()
                 .is_some_and(|p| !p.presence.is_settled(now)),
-            SurfaceRole::Toasts => false,
+            SurfaceRole::Toasts => self.state.inbox.is_animating(now),
         }
     }
 
@@ -440,6 +455,9 @@ impl ShellApp for TritonShell {
         _pos: (f32, f32),
         now: Instant,
     ) -> Vec<AppCommand<Self::SurfaceId>> {
+        if id.role == SurfaceRole::Toasts {
+            return self.hold_toasts(true, now);
+        }
         let Some(output_name) = self.output_name(id.output).map(str::to_owned) else {
             return Vec::new();
         };
@@ -452,6 +470,9 @@ impl ShellApp for TritonShell {
         id: Self::SurfaceId,
         now: Instant,
     ) -> Vec<AppCommand<Self::SurfaceId>> {
+        if id.role == SurfaceRole::Toasts {
+            return self.hold_toasts(false, now);
+        }
         self.bar.on_pointer_leave(id, &self.state, now)
     }
 
@@ -468,6 +489,7 @@ impl ShellApp for TritonShell {
             TimerTag::WallpaperSettle => self.settle_wallpapers(now),
             TimerTag::PanelReap => self.reap_panel(now),
             TimerTag::PowerCountdown => self.power_elapsed(now),
+            TimerTag::Toasts => self.toasts_elapsed(now),
             TimerTag::OsdHide => self.hide_osd(now),
             TimerTag::OsdReap => self.reap_osd(now),
             TimerTag::BarClock | TimerTag::BarReveal(_) | TimerTag::BarHide(_) => {

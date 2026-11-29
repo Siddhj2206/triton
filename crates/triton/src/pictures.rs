@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use triton_engine::{ImageData, ImageId, ImageStore};
-use triton_services::icons;
+use triton_services::{NotificationImage, icons};
 
 /// Longest side kept after decoding; enough for any in-panel use at 2×.
 const MAX_SIDE: u32 = 128;
@@ -21,6 +21,9 @@ pub enum PictureKey {
     File(PathBuf),
     /// A themed application icon name, or an absolute path.
     Icon(String),
+    /// The image sent inside a notification: its id and arrival, so an update
+    /// is a new picture.
+    Pixels(u32, u64),
 }
 
 /// The result of one decode; `data` is `None` when the file could not be read.
@@ -168,6 +171,30 @@ pub(crate) fn decode(key: PictureKey) -> Decoded {
         PictureKey::Icon(name) => icons::Theme::current()
             .lookup(name, ICON_SIDE)
             .and_then(|path| load(&path, ICON_SIDE)),
+        // Handed over by `from_pixels`; there is no file to read.
+        PictureKey::Pixels(..) => None,
+    };
+    Decoded { key, data }
+}
+
+/// Pixels already in memory, downscaled like any other picture.
+pub(crate) fn from_pixels(key: PictureKey, image: &NotificationImage) -> Decoded {
+    let data = match image {
+        NotificationImage::Pixels {
+            width,
+            height,
+            rgba,
+        } => image::RgbaImage::from_raw(*width, *height, rgba.to_vec()).and_then(|full| {
+            let full = image::DynamicImage::ImageRgba8(full);
+            let small = if full.width() > MAX_SIDE || full.height() > MAX_SIDE {
+                full.thumbnail(MAX_SIDE, MAX_SIDE)
+            } else {
+                full
+            }
+            .into_rgba8();
+            ImageData::from_rgba(small.width(), small.height(), small.into_raw())
+        }),
+        NotificationImage::Named(_) => None,
     };
     Decoded { key, data }
 }

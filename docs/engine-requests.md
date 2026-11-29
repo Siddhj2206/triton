@@ -32,6 +32,12 @@ Gaps in `triton-engine` found while building the shell. Add an entry when shell 
 - **Why:** keyboard selection in the launcher, and later clipboard history and the switcher, moves past the visible rows. The engine owns the scroll offset, so the app cannot follow the selection. The bar also wants the wheel itself: over the workspaces to change workspace, over the status pill to step the volume.
 - **Meanwhile:** the launcher renders its own window of rows that follows the selection, which means the mouse wheel does not scroll it.
 
+## Keys with nothing focused
+
+- **Need:** unfocused keys should go to a handler the surface names (or its root), not to whichever `on_key` was painted last.
+- **Why:** the fallback walks handlers from the top of the paint order, so an idle text field inside a panel swallows the panel's own arrow keys.
+- **Meanwhile:** a reply field only gets its `on_key` while it is focused.
+
 ## Set the clipboard
 
 - **Need:** an `AppCommand` that offers text (and later images) as the Wayland selection.

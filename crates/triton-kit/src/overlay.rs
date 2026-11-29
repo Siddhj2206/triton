@@ -16,7 +16,7 @@ use triton_design::typography::TypeStyle;
 use triton_engine::anim::Animator;
 use triton_engine::style::{Corners, DropShadow, Edges, FontSpec, Rgba, Theme};
 use triton_engine::ui::{
-    ClickHandler, Element, InteractionState, NodeKey, box_, col, icon, row, text,
+    ClickHandler, Element, InteractionState, NodeKey, box_, col, icon, image, row, text,
 };
 
 use crate::chrome::{icon_disc_styled, wave_avatar, wave_avatar_image};
@@ -314,6 +314,11 @@ pub enum ToastIdentity {
     /// App glyph on a `secondary_container` disc (app/file icons are circles,
     /// never Waves).
     AppIcon(Icon),
+    /// The application's own icon, inside a veil disc.
+    AppImage(
+        triton_engine::image::ImageId,
+        triton_engine::image::ImageStyle,
+    ),
     /// Contact photo / album art clipped to the Wave.
     Image(
         triton_engine::image::ImageId,
@@ -397,6 +402,15 @@ pub struct ToastCard<M> {
     /// dismiss or action buttons — dispatch routes the click to the deepest
     /// hit target only.
     pub on_activate: Option<ClickHandler<M>>,
+    /// A row in a list rather than a floating toast: veil fill, tighter
+    /// corners, no shadow and no identity.
+    pub row: bool,
+    /// Ring the card as the keyboard's selection.
+    pub selected: bool,
+    /// Lines of body before it is cut off.
+    pub body_lines: u8,
+    /// Anything under the body, such as a reply field.
+    pub extra: Option<Element<M>>,
 }
 
 impl<M> Default for ToastCard<M> {
@@ -412,6 +426,10 @@ impl<M> Default for ToastCard<M> {
             actions: Vec::new(),
             on_dismiss: None,
             on_activate: None,
+            row: false,
+            selected: false,
+            body_lines: 2,
+            extra: None,
         }
     }
 }
@@ -429,8 +447,49 @@ impl<M> std::fmt::Debug for ToastCard<M> {
             .field("actions", &self.actions.len())
             .field("on_dismiss", &self.on_dismiss.is_some())
             .field("on_activate", &self.on_activate.is_some())
+            .field("row", &self.row)
+            .field("selected", &self.selected)
+            .field("body_lines", &self.body_lines)
+            .field("extra", &self.extra.is_some())
             .finish()
     }
+}
+
+/// Title, time and the close button, as tall as the button so nothing moves
+/// when it appears. The title gives way to the other two.
+fn toast_header<M: 'static>(
+    key: NodeKey,
+    title: Option<String>,
+    timestamp: Option<String>,
+    on_dismiss: Option<ClickHandler<M>>,
+    (content, muted): (Rgba, Rgba),
+) -> Element<M> {
+    let title = title.map(|title| text(title, TypeStyle::LABEL_L, content));
+    let mut header = row()
+        .w_full()
+        .h(metric::toast::DISMISS)
+        .gap(8.0)
+        .items_center()
+        .child(row().flex_1().min_w(0.0).clip().child_opt(title));
+    if let Some(time) = timestamp {
+        header = header.child(text(time, TypeStyle::BODY_S, muted));
+    }
+    if let Some(dismiss) = on_dismiss {
+        header = header.child(
+            box_()
+                .id(NodeKey(key.0 ^ TOAST_DISMISS_SALT))
+                .size(metric::toast::DISMISS, metric::toast::DISMISS)
+                .items_center()
+                .justify_center()
+                .rounded(metric::toast::DISMISS * 0.5)
+                .smoothing(0.0)
+                .hover_bg(Rgba::TRANSPARENT.over(content, STATE_LAYER.hover))
+                .press_bg(Rgba::TRANSPARENT.over(content, STATE_LAYER.press))
+                .on_click(dismiss)
+                .child(icon(Icon::Close, IconStyle::Outlined, SIZE.icon_s, muted)),
+        );
+    }
+    header
 }
 
 /// Material 3 Futura notification card (`.nc`): a Glass floating surface with
@@ -460,31 +519,40 @@ pub fn toast_card<M: 'static>(
             Rgba::from_color(s.on_surface_variant),
         )
     };
-    let identity_w = if spec.identity.is_some() {
+    let identity_w = if spec.identity.is_some() && !spec.row {
         metric::toast::IDENTITY + metric::toast::GAP
     } else {
         0.0
     };
 
-    let mut card = row()
-        .id(spec.key)
-        .hoverable()
-        .input_opaque()
-        .w(spec.width)
-        .material(Material::Glass, theme)
-        .shadow(ShadowToken::FLOATING)
-        .rounded(Corners::each(
-            metric::toast::RADIUS,
-            metric::toast::RADIUS,
-            metric::toast::TAIL,
-            metric::toast::RADIUS,
-        ))
+    let (radius, tail) = if spec.row {
+        (metric::toast::ROW_RADIUS, metric::toast::ROW_TAIL)
+    } else {
+        (metric::toast::RADIUS, metric::toast::TAIL)
+    };
+    let mut card = row().id(spec.key).hoverable().input_opaque().w(spec.width);
+    card = if spec.row {
+        card.bg(theme.veil())
+    } else {
+        card.material(Material::Glass, theme)
+            .shadow(ShadowToken::FLOATING)
+    };
+    card = card
+        // The tight corner is bottom-left.
+        .rounded(Corners::each(radius, radius, radius, tail))
         .smoothing(CORNER_SMOOTHING)
         .p(Edges::all(metric::toast::PAD))
         .gap(metric::toast::GAP);
     if critical {
         // Keep Glass's blur + highlight + hairline, swap the tint.
-        card = card.bg(Rgba::from_color(s.error_container).with_alpha(CRITICAL_FILL_ALPHA));
+        let alpha = if spec.row { 1.0 } else { CRITICAL_FILL_ALPHA };
+        card = card.bg(Rgba::from_color(s.error_container).with_alpha(alpha));
+    }
+    if spec.selected {
+        card = card.border(
+            metric::notification_center::RING,
+            Rgba::from_color(s.primary),
+        );
     }
     if let Some(activate) = spec.on_activate {
         card = card.on_click(activate);
@@ -492,44 +560,33 @@ pub fn toast_card<M: 'static>(
 
     card = card.child_opt(
         spec.identity
-            .map(|identity| toast_identity(identity, theme)),
+            .filter(|_| !spec.row)
+            .map(|identity| toast_identity(identity, critical, theme)),
     );
 
-    // ── text column: header (title + timestamp + dismiss), body, extras ──
-    let mut hd = row().w_full().gap(8.0).items_center();
-    if let Some(title) = spec.title {
-        hd = hd.child(text(title, TypeStyle::LABEL_L, content));
-    }
-    hd = hd.child(box_().flex_1());
-    if let Some(time) = spec.timestamp {
-        hd = hd.child(text(time, TypeStyle::BODY_S, muted));
-    }
-    if let Some(dismiss) = spec.on_dismiss {
-        hd = hd.child(
+    let hd = toast_header(
+        spec.key,
+        spec.title,
+        spec.timestamp,
+        spec.on_dismiss,
+        (content, muted),
+    );
+
+    let mut tx = col().flex_1().min_w(0.0).gap(2.0).child(hd);
+    if let Some(body) = spec.body {
+        let height = f32::from(spec.body_lines) * metric::toast::LINE;
+        tx = tx.child(
             box_()
-                .id(NodeKey(spec.key.0 ^ TOAST_DISMISS_SALT))
-                .size(metric::toast::DISMISS, metric::toast::DISMISS)
-                .items_center()
-                .justify_center()
-                .rounded(metric::toast::DISMISS * 0.5)
-                .smoothing(0.0)
-                .hover_bg(Rgba::TRANSPARENT.over(content, STATE_LAYER.hover))
-                .press_bg(Rgba::TRANSPARENT.over(content, STATE_LAYER.press))
-                .on_click(dismiss)
-                .child(icon(Icon::Close, IconStyle::Outlined, SIZE.icon_s, muted)),
+                .max_h(height)
+                .clip()
+                .child(text(body, TypeStyle::BODY_S, muted).text_wrap()),
         );
     }
 
-    let mut tx = col().flex_1().gap(2.0).child(hd);
-    if let Some(body) = spec.body {
-        tx = tx.child(text(body, TypeStyle::BODY_S, muted).text_wrap());
-    }
-
     if let ToastVariant::Progress { value, label } = spec.variant {
-        let p = value.clamp(0.0, 1.0);
-        let status = label.unwrap_or_else(|| format!("{:.0}%", p * 100.0));
         // Bar spans the text column minus the readout and its gap.
         let bar_w = (spec.width - 2.0 * metric::toast::PAD - identity_w - 44.0).max(24.0);
+        let status = label.unwrap_or_else(|| format!("{:.0}%", value.clamp(0.0, 1.0) * 100.0));
         tx = tx.child(
             row()
                 .gap(10.0)
@@ -547,28 +604,45 @@ pub fn toast_card<M: 'static>(
         );
     }
 
+    tx = tx.child_opt(spec.extra);
     if !spec.actions.is_empty() {
-        tx = tx.child(toast_actions(spec.actions, content, theme));
+        tx = tx.child(toast_actions(spec.actions, content, critical, theme));
     }
 
     card.child(tx)
 }
 
-fn toast_identity<M>(identity: ToastIdentity, theme: &Theme) -> Element<M> {
+fn toast_identity<M>(identity: ToastIdentity, critical: bool, theme: &Theme) -> Element<M> {
     let s = &theme.scheme;
     let size = metric::toast::IDENTITY;
     match identity {
         ToastIdentity::Initials(initials) => wave_avatar(initials, size, theme),
         ToastIdentity::AppIcon(glyph) => {
-            icon_disc_styled(glyph, size, s.secondary_container, s.on_secondary_container)
+            // Inverted on the error container, where a neutral disc is lost.
+            let (disc, ink) = if critical {
+                (s.on_error_container, s.error_container)
+            } else {
+                (s.secondary_container, s.on_secondary_container)
+            };
+            icon_disc_styled(glyph, size, disc, ink)
         }
         ToastIdentity::Image(id, style) => wave_avatar_image(id, style, size),
+        ToastIdentity::AppImage(id, style) => box_()
+            .size(size, size)
+            .flex_shrink(0.0)
+            .items_center()
+            .justify_center()
+            .rounded(size * 0.5)
+            .smoothing(0.0)
+            .bg(theme.veil())
+            .child(image(id, style).size(SIZE.icon_l, SIZE.icon_l)),
     }
 }
 
 fn toast_actions<M: 'static>(
     actions: Vec<ToastAction<M>>,
     content: Rgba,
+    critical: bool,
     theme: &Theme,
 ) -> Element<M> {
     row()
@@ -576,14 +650,27 @@ fn toast_actions<M: 'static>(
         .gap(8.0)
         .items_center()
         .m(Edges::new(8.0, 0.0, 0.0, 0.0))
-        .children(actions.into_iter().map(|a| toast_action(a, content, theme)))
+        .children(
+            actions
+                .into_iter()
+                .map(|a| toast_action(a, content, critical, theme)),
+        )
 }
 
 /// `.b` toast action pill. `Tonal` paints the
 /// card's own content color so it reads on Glass and `error_container` alike.
-fn toast_action<M: 'static>(action: ToastAction<M>, content: Rgba, theme: &Theme) -> Element<M> {
+fn toast_action<M: 'static>(
+    action: ToastAction<M>,
+    content: Rgba,
+    critical: bool,
+    theme: &Theme,
+) -> Element<M> {
     let s = &theme.scheme;
     let (bg, fg) = match action.tone {
+        ToastActionTone::Primary if critical => (
+            Rgba::from_color(s.on_error_container),
+            Rgba::from_color(s.error_container),
+        ),
         ToastActionTone::Primary => (Rgba::from_color(s.primary), Rgba::from_color(s.on_primary)),
         ToastActionTone::Tonal => (theme.veil_hi(), content),
         ToastActionTone::Destructive => (

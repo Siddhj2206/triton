@@ -5,12 +5,73 @@
 
 use crate::model::{
     AccessPoint, Audio, AudioDevice, Battery, Bluetooth, BluetoothDevice, Command, DeviceKind,
-    LinkState, MediaAction, MediaPlayer, Network, Power, PowerProfile, SessionCaps, SystemState,
-    Update,
+    LinkState, MediaAction, MediaPlayer, Network, Notification, NotificationTimeout, Power,
+    PowerProfile, SessionCaps, SystemState, Update, Urgency,
 };
 
 /// The password the fake secure networks accept.
 pub const FAKE_PASSWORD: &str = "password123";
+
+/// Notifications from a few applications, oldest first, for the development
+/// backend to deliver.
+pub fn notifications() -> Vec<Notification> {
+    let note = |id, app: &str, summary: &str, body: &str| Notification {
+        id,
+        app_name: app.to_owned(),
+        app_icon: None,
+        desktop_entry: None,
+        summary: summary.to_owned(),
+        body: body.to_owned(),
+        actions: Vec::new(),
+        default_action: true,
+        reply_placeholder: None,
+        urgency: Urgency::Normal,
+        timeout: NotificationTimeout::Default,
+        image: None,
+        progress: None,
+        transient: false,
+        resident: false,
+        category: None,
+    };
+    let action = |key: &str, label: &str| (key.to_owned(), label.to_owned());
+    vec![
+        note(
+            1,
+            "Geary",
+            "Build passed",
+            "triton: all checks green on master.",
+        ),
+        note(
+            2,
+            "Geary",
+            "Weekly digest",
+            "Eleven updates across three projects.",
+        ),
+        Notification {
+            progress: Some(64),
+            ..note(3, "Files", "Copying photos", "128 of 200 items")
+        },
+        Notification {
+            actions: vec![action("open", "Open"), action("later", "Later")],
+            reply_placeholder: Some("Reply".to_owned()),
+            ..note(
+                4,
+                "Fractal",
+                "Maya",
+                "Are we still on for tonight? I can book the table for eight.",
+            )
+        },
+        Notification {
+            urgency: Urgency::Critical,
+            ..note(
+                5,
+                "System",
+                "Disk almost full",
+                "Less than 2 GB left on the root volume.",
+            )
+        },
+    ]
+}
 
 /// A populated laptop: Wi-Fi, Bluetooth, audio, battery, backlight, a player.
 pub fn state() -> SystemState {

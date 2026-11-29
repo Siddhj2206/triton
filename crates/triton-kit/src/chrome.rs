@@ -183,7 +183,7 @@ pub fn overflow_pill<M: 'static>(
         .hover_bg(bg.over(fg, STATE_LAYER.hover))
         .press_bg(bg.over(fg, STATE_LAYER.press))
         .on_click(on_click)
-        .child(icon(Icon::MoreHoriz, IconStyle::Outlined, SIZE.icon_s, fg))
+        .child(icon(Icon::Stacks, IconStyle::Outlined, SIZE.icon_s, fg))
         .child(text(format!("{hidden} more"), TypeStyle::LABEL_L, fg))
 }
 

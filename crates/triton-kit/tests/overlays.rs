@@ -565,7 +565,7 @@ fn toast_standard_paints_asymmetric_glass_card_with_wave_identity() {
             .find(|q| q.misc[0] == KIND_TOP_HIGHLIGHT)
             .expect("glass card quad");
         let r = metric::toast::RADIUS;
-        let expected = [r, r, metric::toast::TAIL, r].map(|r| r * scale);
+        let expected = [r, r, r, metric::toast::TAIL].map(|r| r * scale);
         for (got, want) in card.radii.iter().zip(expected.iter()) {
             assert!(
                 (got - want).abs() < EPS,

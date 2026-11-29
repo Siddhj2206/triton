@@ -23,6 +23,8 @@ pub enum TimerTag {
     PanelReap,
     /// The power menu's countdown ran out.
     PowerCountdown,
+    /// A toast is due to leave, or has left.
+    Toasts,
     /// Autohide Bar hover-reveal timer for `output`.
     BarReveal(OutputKey),
     /// Autohide Bar pointer-leave hide timer for `output`.
@@ -39,6 +41,7 @@ impl TimerTag {
             Self::WallpaperSettle => 4,
             Self::PanelReap => 5,
             Self::PowerCountdown => 6,
+            Self::Toasts => 7,
             Self::BarReveal(output) => BAR_OUTPUT_BASE + output.0 * 2,
             Self::BarHide(output) => BAR_OUTPUT_BASE + output.0 * 2 + 1,
         }
@@ -53,6 +56,7 @@ impl TimerTag {
             4 => Some(Self::WallpaperSettle),
             5 => Some(Self::PanelReap),
             6 => Some(Self::PowerCountdown),
+            7 => Some(Self::Toasts),
             t if t >= BAR_OUTPUT_BASE => {
                 let offset = t - BAR_OUTPUT_BASE;
                 let key = OutputKey(offset / 2);

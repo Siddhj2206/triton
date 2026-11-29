@@ -32,7 +32,8 @@ Type, as size/line: display `36/44`, headline `28/32` and `22/26`, title `15/20`
 - **Quick Settings:** title with the power button; 2-column grid of up to four tiles (Wi-Fi, Bluetooth, Sound, Night light); brightness and volume sliders; media row while playing. The settings entries wait for the Settings app. Drill pages end in "All … settings". Height follows content. Hangs `8` below the bar and `8` from the side; the padding is measured to what is visible, so the title and the bottom row sit as far from their edge as from the side. Opened by the status pill or `Super+A`; closed by a click outside or `Esc`.
 - **Power menu:** full screen over a dimmed, blurred desktop: greeting and uptime, one connected group of actions, key hints. No footer line (the board's machine name is left out on purpose).
 - **Launcher:** no scrim. The top-hit card appears only once there is a query.
-- **Toasts:** never take the keyboard unless the toast has a reply field, and never steal typing.
+- **Toasts:** top right, the newest four with a count under them; `6 s` each, held while the pointer is over them or a reply is half typed; critical ones and those asking to stay never time out. They never take the keyboard unless one has a reply field, and never steal typing. Do Not Disturb lets only critical ones through.
+- **Notification Center:** everything not yet dealt with, newest group first, up to three cards a group until asked for more; folded groups peek the next card. Opening it takes the toasts down and marks all as seen. `↑↓` select, `Enter` open, `Delete` dismiss, `←→` fold, `c` clear the group. Opened by the bell, the count pill or `Super+N`.
 - **Controls that do nothing are not shown.** A tile or setting for absent hardware or an unimplemented feature is hidden.
 - **Light mode:** lock, greeter, power menu, overview chrome and screenshot overlay are always dark. Everything else follows the scheme.
 

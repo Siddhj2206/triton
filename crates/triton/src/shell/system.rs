@@ -10,11 +10,14 @@ use std::time::Instant;
 
 use tracing::warn;
 use triton_engine::AppCommand;
-use triton_services::{Battery, Command, Event, SystemState, Update, apps, fake, xdg};
+use triton_services::{
+    Battery, Command, Event, NotificationImage, SystemState, Update, apps, fake, xdg,
+};
 
 use super::events::redraw;
 use super::{SurfaceId, TritonShell};
 use crate::niri_ipc::NiriAction;
+use crate::notifications::card;
 use crate::osd::OsdPayload;
 use crate::panel::{PanelKind, PanelView, quick_settings};
 use crate::pictures::{self, PictureKey};
@@ -125,6 +128,8 @@ impl TritonShell {
                 self.niri_action(NiriAction::Quit);
                 Vec::new()
             }
+            Event::Notified(note) => self.notified(*note, now),
+            Event::NotificationWithdrawn(id) => self.withdrawn(id, now),
             Event::SessionActionFailed(action) => {
                 warn!(?action, "session action failed");
                 Vec::new()
@@ -236,8 +241,19 @@ impl TritonShell {
         let mut wanted: HashSet<_> = quick_settings::pictures(&self.state.system)
             .into_iter()
             .collect();
+        let real = self.state.backend == BackendMode::RealServices;
+        let listed = self
+            .state
+            .panel
+            .as_ref()
+            .is_some_and(|p| p.kind() == PanelKind::Notifications);
+        for entry in self.state.inbox.entries() {
+            if listed || entry.on_screen(Instant::now()).is_some() {
+                wanted.extend(card::pictures(entry, &self.state, real));
+            }
+        }
         // The fake backend never reads the host's icon theme.
-        if self.state.backend != BackendMode::RealServices {
+        if !real {
             return wanted;
         }
         if let Some(app_id) = self
@@ -258,19 +274,32 @@ impl TritonShell {
         wanted
     }
 
+    fn sent_pixels(&self, key: &PictureKey) -> Option<NotificationImage> {
+        let &PictureKey::Pixels(id, _) = key else {
+            return None;
+        };
+        self.state.inbox.get(id)?.note.image.clone()
+    }
+
     /// Decode any picture newly needed: on a worker when there is an event
     /// loop to report to, inline for headless runs.
     pub(super) fn refresh_pictures(&mut self) {
         let wanted = self.wanted_pictures();
         for key in self.state.pictures.retain(wanted) {
+            // Pixels a notification carried need no file, only copying.
+            let pixels = self.sent_pixels(&key);
+            let load = move || match pixels {
+                Some(image) => pictures::from_pixels(key, &image),
+                None => pictures::decode(key),
+            };
             let Some(sender) = self.event_sender.clone() else {
-                self.state.pictures.finish(pictures::decode(key));
+                self.state.pictures.finish(load());
                 continue;
             };
             let spawned = thread::Builder::new()
                 .name("triton-picture".to_owned())
                 .spawn(move || {
-                    let _ = sender.send(ShellEvent::PictureReady(pictures::decode(key)));
+                    let _ = sender.send(ShellEvent::PictureReady(load()));
                 });
             if let Err(err) = spawned {
                 warn!(%err, "failed to spawn picture decode");

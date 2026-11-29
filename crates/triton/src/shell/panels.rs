@@ -98,8 +98,12 @@ impl TritonShell {
             .as_ref()
             .map_or_else(Vec::new, |p| p.on_open(&self.state));
         cmds.extend(self.run_effects(effects, now));
+        if kind == PanelKind::Notifications {
+            cmds.extend(self.center_opened(now));
+        }
         // The bar only needs to stay up for what hangs from it.
-        cmds.extend(self.hold_bar(kind == PanelKind::QuickSettings, now));
+        let hangs = matches!(kind, PanelKind::QuickSettings | PanelKind::Notifications);
+        cmds.extend(self.hold_bar(hangs, now));
         if kind == PanelKind::Launcher {
             // Pick up what was installed since the last scan.
             self.scan_apps();
@@ -203,6 +207,7 @@ impl TritonShell {
                         None => AppCommand::CancelTimer(tag),
                     });
                 }
+                Effect::Notify(msg) => cmds.extend(self.update_notifications(msg, now)),
                 Effect::SetBarMode(mode) => {
                     cmds.extend(self.handle_event(ShellEvent::SetBarMode(mode), now));
                 }

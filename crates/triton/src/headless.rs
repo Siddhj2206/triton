@@ -23,6 +23,7 @@ use triton_engine::{
 use crate::bar::BarClock;
 use crate::ipc::PanelCommand;
 use crate::osd::OsdPayload;
+use crate::panel::PanelKind;
 use crate::shell::{SurfaceId, TritonShell};
 use crate::state::{BackendMode, BarMode, ShellEvent, SurfaceRole, variant_as_str};
 
@@ -348,6 +349,18 @@ fn setup_events(
     ));
     if let Some(mode) = args.bar_mode {
         cmds.extend(app.handle_event(ShellEvent::SetBarMode(mode), now));
+    }
+    let notified = surfaces.iter().any(|role| {
+        matches!(
+            role,
+            SurfaceRole::Toasts | SurfaceRole::Panel(PanelKind::Notifications)
+        )
+    });
+    if notified {
+        for note in triton_services::fake::notifications() {
+            let event = triton_services::Event::Notified(Box::new(note));
+            cmds.extend(app.handle_event(ShellEvent::Service(event), now));
+        }
     }
     if surfaces.contains(&SurfaceRole::Osd) {
         let payload = args.osd.clone().unwrap_or(OsdPayload::Volume {

@@ -339,6 +339,11 @@ impl BarController {
         }
     }
 
+    /// Whether the Autohide bar on `output` is showing.
+    pub fn is_revealed(&self, output: OutputKey) -> bool {
+        self.outputs.get(&output).is_some_and(|out| out.revealed)
+    }
+
     /// Keep the Autohide bar on `output` revealed while a panel hangs from it,
     /// then hide it as usual once released.
     pub fn set_held(
@@ -476,7 +481,8 @@ impl BarController {
             | TimerTag::OsdReap
             | TimerTag::WallpaperSettle
             | TimerTag::PanelReap
-            | TimerTag::PowerCountdown => None,
+            | TimerTag::PowerCountdown
+            | TimerTag::Toasts => None,
         }
     }
 

@@ -283,6 +283,11 @@ const BINDS: &[Bind] = &[
         action: Action::Spawn(&["triton", "msg", "quick-settings", "toggle"]),
     },
     Bind {
+        key: "Super+N",
+        overlay_title: Some("Triton: Notifications"),
+        action: Action::Spawn(&["triton", "msg", "notifications", "toggle"]),
+    },
+    Bind {
         key: "Super+B",
         overlay_title: Some("Triton: Toggle Bar"),
         action: Action::Spawn(&["triton", "msg", "bar", "toggle"]),

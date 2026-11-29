@@ -128,6 +128,7 @@ impl TritonShell {
         if let Some(panel) = &mut self.state.panel {
             panel.presence.set_reduce_motion(enabled, now);
         }
+        self.state.inbox.set_reduce_motion(enabled, now);
         vec![AppCommand::SetReduceMotion(enabled), AppCommand::RedrawAll]
     }
 

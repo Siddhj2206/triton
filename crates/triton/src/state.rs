@@ -12,6 +12,7 @@ use triton_services::apps::{self, App};
 
 use crate::history::LaunchHistory;
 use crate::ipc::{IpcCommand, IpcResponse, PanelCommand};
+use crate::notifications::Inbox;
 use crate::osd::{OsdPayload, OsdState};
 use crate::panel::{Panel, PanelKind};
 use crate::pictures::Pictures;
@@ -205,6 +206,7 @@ pub struct ShellState {
     pub osd: Option<OsdState>,
     /// The one open (or leaving) panel.
     pub panel: Option<Panel>,
+    pub inbox: Inbox,
     pub pictures: Pictures,
     pub wallpaper: WallpaperState,
     pub theme: Theme,
@@ -230,6 +232,7 @@ impl ShellState {
             system: SystemState::default(),
             osd: None,
             panel: None,
+            inbox: Inbox::default(),
             pictures: Pictures::default(),
             wallpaper: WallpaperState::default(),
             theme: Theme::dark(),
@@ -320,8 +323,8 @@ impl ShellState {
             battery_percent: battery.map(|b| b.percent),
             charging: battery.is_some_and(|b| b.charging),
             mic: audio.mic_app.clone().map(|app| (app, audio.mic_muted)),
-            unread_notifications: 0,
-            do_not_disturb: false,
+            unread_notifications: self.inbox.unread(),
+            do_not_disturb: self.inbox.dnd,
         }
     }
 

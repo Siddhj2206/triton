@@ -6,7 +6,7 @@ use thiserror::Error;
 use triton_design::color::Variant;
 
 use crate::headless::HeadlessArgs;
-use crate::ipc::{BarCommand, IpcCommand, OsdCommand, PanelCommand, ThemeCommand};
+use crate::ipc::{BarCommand, DndCommand, IpcCommand, OsdCommand, PanelCommand, ThemeCommand};
 use crate::osd::OsdPayload;
 use crate::panel::PanelKind;
 use crate::state::{BackendMode, BarMode, SurfaceRole};
@@ -31,7 +31,7 @@ HEADLESS FLAGS (offscreen dev loop; always the fake backend, no Wayland):
     --snap <PATH>         Write offscreen EGL PNG snapshot(s) to a file or directory
     --tree <PATH>         Write semantic tree JSON to a file, directory, or `-` for stdout
     --script <PATH>       Replay a timestamped input-event script (JSON `events` array)
-    --surface <ROLE>      bar | osd | quick-settings | launcher | power-menu | wallpaper | all (repeatable; default: bar)
+    --surface <ROLE>      bar | osd | toasts | quick-settings | launcher | power-menu | notifications | wallpaper | all (repeatable; default: bar)
     --variant <V>         dark | light | both (default: dark)
     --mode <MODE>         autohide | pinned | hidden (Bar mode during the run)
     --osd <KIND>          volume | brightness | mic | layout | workspace | battery
@@ -55,6 +55,8 @@ MSG SUBCOMMANDS:
     quick-settings [show|hide|toggle] [--output <NAME>]
     launcher [show|hide|toggle] [--output <NAME>]
     power-menu [show|hide|toggle] [--output <NAME>]
+    notifications [show|hide|toggle] [--output <NAME>]
+    dnd [on|off|toggle]                    Do not disturb
     wallpaper <PATH> [--output <NAME>]     Set wallpaper globally or per output
     theme <dark|light|toggle>              Switch theme variant
     theme reduce-motion <on|off>           Toggle reduced motion
@@ -301,9 +303,12 @@ fn parse_surface_flag(raw: &str) -> Result<Vec<SurfaceRole>, CliError> {
             SurfaceRole::Panel(PanelKind::QuickSettings),
             SurfaceRole::Panel(PanelKind::Launcher),
             SurfaceRole::Panel(PanelKind::PowerMenu),
+            SurfaceRole::Toasts,
+            SurfaceRole::Panel(PanelKind::Notifications),
         ]),
         "bar" => Ok(vec![SurfaceRole::Bar]),
         "osd" => Ok(vec![SurfaceRole::Osd]),
+        "toasts" => Ok(vec![SurfaceRole::Toasts]),
         "wallpaper" | "background" => Ok(vec![SurfaceRole::Background]),
         other => PanelKind::from_name(other)
             .map(|kind| vec![SurfaceRole::Panel(kind)])
@@ -435,6 +440,7 @@ fn parse_msg_args(tokens: &[String]) -> Result<MsgArgs, CliError> {
         }
         "wallpaper" => parse_wallpaper_command(&rest[1..])?,
         "theme" => parse_theme_command(&rest[1..])?,
+        "dnd" => parse_dnd_command(&rest[1..])?,
         other => return Err(CliError::UnknownArgument(other.to_owned())),
     };
 
@@ -463,6 +469,23 @@ fn parse_bar_command(tokens: &[String]) -> Result<IpcCommand, CliError> {
         }
     };
     Ok(IpcCommand::Bar { action })
+}
+
+/// `dnd [on|off|toggle]`; bare means toggle.
+fn parse_dnd_command(tokens: &[String]) -> Result<IpcCommand, CliError> {
+    let action = match tokens.first().map(String::as_str) {
+        Some("on") => DndCommand::On,
+        Some("off") => DndCommand::Off,
+        Some("toggle") | None => DndCommand::Toggle,
+        Some(other) => {
+            return Err(CliError::InvalidValue {
+                flag: "dnd".to_owned(),
+                value: other.to_owned(),
+            });
+        }
+    };
+    ensure_no_extra(tokens.get(1..).unwrap_or_default())?;
+    Ok(IpcCommand::Dnd { action })
 }
 
 /// `<panel> [show|hide|toggle] [--output <NAME>]`; bare means toggle.

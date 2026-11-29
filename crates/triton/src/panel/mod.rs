@@ -6,6 +6,7 @@
 //! motion and lifetime live here.
 
 pub mod launcher;
+pub mod notifications;
 pub mod power;
 pub mod quick_settings;
 
@@ -22,6 +23,7 @@ use triton_services::{Command, SessionAction};
 
 use crate::keys::KeyPress;
 use crate::niri_ipc::NiriAction;
+use crate::notifications::card::NotifyMsg;
 use crate::presence::{Presence, input_transparent};
 use crate::shell::ShellMessage;
 use crate::state::{BarMode, ShellState};
@@ -34,16 +36,23 @@ pub enum PanelKind {
     QuickSettings,
     Launcher,
     PowerMenu,
+    Notifications,
 }
 
 impl PanelKind {
-    pub const ALL: [Self; 3] = [Self::QuickSettings, Self::Launcher, Self::PowerMenu];
+    pub const ALL: [Self; 4] = [
+        Self::QuickSettings,
+        Self::Launcher,
+        Self::PowerMenu,
+        Self::Notifications,
+    ];
 
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::QuickSettings => "quick-settings",
             Self::Launcher => "launcher",
             Self::PowerMenu => "power-menu",
+            Self::Notifications => "notifications",
         }
     }
 
@@ -52,13 +61,14 @@ impl PanelKind {
             Self::QuickSettings => "triton-quick-settings",
             Self::Launcher => "triton-launcher",
             Self::PowerMenu => "triton-power-menu",
+            Self::Notifications => "triton-notifications",
         }
     }
 
     /// What the panel's card is made of, for the compositor's layer rules.
     pub const fn material(self) -> Material {
         match self {
-            Self::QuickSettings => Material::Glass,
+            Self::QuickSettings | Self::Notifications => Material::Glass,
             Self::Launcher => Material::Thick,
             // Full screen: no corners or shadow; it asks for its own blur.
             Self::PowerMenu => Material::Solid,
@@ -77,6 +87,7 @@ pub enum PanelView {
     QuickSettings(quick_settings::State),
     Launcher(launcher::State),
     PowerMenu(power::State),
+    Notifications(notifications::State),
 }
 
 /// The open (or leaving) panel and the output it is bound to.
@@ -105,6 +116,8 @@ pub(crate) enum Effect {
     OpenPower(SessionAction),
     /// Start or stop the power menu's countdown.
     Countdown(Option<Duration>),
+    /// Something done to a notification.
+    Notify(NotifyMsg),
 }
 
 impl PanelView {
@@ -114,6 +127,7 @@ impl PanelView {
             PanelKind::QuickSettings => Self::QuickSettings(quick_settings::State::default()),
             PanelKind::Launcher => Self::Launcher(launcher::State::default()),
             PanelKind::PowerMenu => Self::PowerMenu(power::State::default()),
+            PanelKind::Notifications => Self::Notifications(notifications::State::default()),
         }
     }
 }
@@ -137,6 +151,7 @@ impl Panel {
             PanelView::QuickSettings(_) => PanelKind::QuickSettings,
             PanelView::Launcher(_) => PanelKind::Launcher,
             PanelView::PowerMenu(_) => PanelKind::PowerMenu,
+            PanelView::Notifications(_) => PanelKind::Notifications,
         }
     }
 
@@ -151,7 +166,7 @@ impl Panel {
             // Brightness has no change signal, so re-read it when it matters.
             PanelView::QuickSettings(_) => vec![Effect::Service(Command::Refresh)],
             PanelView::Launcher(_) => vec![Effect::Focus(launcher::search_key())],
-            PanelView::PowerMenu(_) => Vec::new(),
+            PanelView::PowerMenu(_) | PanelView::Notifications(_) => Vec::new(),
         }
     }
 
@@ -159,7 +174,7 @@ impl Panel {
     pub(crate) fn on_close(&mut self) -> Vec<Effect> {
         match &mut self.view {
             PanelView::QuickSettings(view) => view.leave(),
-            PanelView::Launcher(_) => Vec::new(),
+            PanelView::Launcher(_) | PanelView::Notifications(_) => Vec::new(),
             PanelView::PowerMenu(view) => view.stop(),
         }
     }
@@ -220,6 +235,7 @@ pub(crate) fn view(
         PanelView::QuickSettings(view) => quick_settings::card(view, state, ctx),
         PanelView::Launcher(view) => launcher::card(view, state, ctx),
         PanelView::PowerMenu(view) => power::card(view, state, ctx),
+        PanelView::Notifications(view) => notifications::card(view, state, ctx),
     };
     frame(panel, card, state, ctx)
 }

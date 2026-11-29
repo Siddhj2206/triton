@@ -16,6 +16,7 @@ mod history;
 mod ipc;
 mod keys;
 mod niri_ipc;
+mod notifications;
 mod osd;
 mod pictures;
 mod presence;
@@ -34,11 +35,13 @@ pub mod theme_pipeline;
 pub use cli::{CliCommand, CliError, DaemonArgs, MsgArgs, parse_args};
 pub use headless::HeadlessArgs;
 pub use ipc::{
-    BarCommand, IpcCommand, IpcResponse, IpcServer, OsdCommand, PanelCommand, ThemeCommand,
-    resolve_socket_path, send_command,
+    BarCommand, DndCommand, IpcCommand, IpcResponse, IpcServer, OsdCommand, PanelCommand,
+    ThemeCommand, resolve_socket_path, send_command,
 };
 pub use keys::KeyPress;
 pub use niri_ipc::{NiriAction, NiriIpc, NiriIpcError};
+pub use notifications::card::NotifyMsg;
+pub use notifications::{Inbox, TOAST_TIMEOUT, VISIBLE_TOASTS};
 pub use osd::{OsdPayload, TIMER_OSD_HIDE, TIMER_OSD_REAP};
 pub use panel::launcher::{LauncherMsg, Scope};
 pub use panel::power::{COUNTDOWN as POWER_COUNTDOWN, Greeting, PowerMsg};

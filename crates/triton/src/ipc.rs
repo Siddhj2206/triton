@@ -96,6 +96,16 @@ pub enum PanelCommand {
     Toggle,
 }
 
+/// `triton msg dnd`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[non_exhaustive]
+pub enum DndCommand {
+    On,
+    Off,
+    Toggle,
+}
+
 /// Structured command sent from `triton msg` to the running daemon.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "kebab-case")]
@@ -115,6 +125,9 @@ pub enum IpcCommand {
     },
     Theme {
         action: ThemeCommand,
+    },
+    Dnd {
+        action: DndCommand,
     },
     Panel {
         panel: PanelKind,

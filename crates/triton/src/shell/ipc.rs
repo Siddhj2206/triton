@@ -6,7 +6,9 @@ use triton_design::color::Variant;
 use triton_engine::AppCommand;
 
 use super::{SurfaceId, TritonShell};
-use crate::ipc::{BarCommand, IpcCommand, IpcResponse, OsdCommand, PanelCommand, ThemeCommand};
+use crate::ipc::{
+    BarCommand, DndCommand, IpcCommand, IpcResponse, OsdCommand, PanelCommand, ThemeCommand,
+};
 use crate::panel::PanelKind;
 use crate::state::{BarMode, ShellEvent, variant_as_str};
 
@@ -27,6 +29,7 @@ impl TritonShell {
                 )
             }
             IpcCommand::Theme { action } => self.ipc_theme(action, now),
+            IpcCommand::Dnd { action } => self.ipc_dnd(action, now),
             IpcCommand::Panel {
                 panel,
                 action,
@@ -99,6 +102,17 @@ impl TritonShell {
             IpcResponse::ok(format!("theme set to {}", variant_as_str(variant))),
             cmds,
         )
+    }
+
+    fn ipc_dnd(&mut self, action: DndCommand, now: Instant) -> Reply {
+        let dnd = match action {
+            DndCommand::On => true,
+            DndCommand::Off => false,
+            DndCommand::Toggle => !self.state.inbox.dnd,
+        };
+        let cmds = self.set_dnd(dnd, now);
+        let word = if dnd { "on" } else { "off" };
+        (IpcResponse::ok(format!("do not disturb {word}")), cmds)
     }
 
     fn ipc_panel(
