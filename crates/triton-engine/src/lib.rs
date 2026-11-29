@@ -9,20 +9,33 @@
 //!   `EGL_BUFFER_AGE_KHR` partial damage (`unsafe` quarantined in `gpu/mod.rs`).
 //! - [`text`]: `cosmic-text` + `swash` shaping and resettable/LRU shelf glyph atlas
 //!   (`unsafe` quarantined in `text/mod.rs` for texture upload).
-//! - [`ui`]: 100% safe declarative element builder API (`col`, `row`, `box_`, `text`, `icon`, `image`)
-//!   backed by Taffy flexbox layout, automatic hit-testing, hover/press/drag/focus/scroll,
-//!   blur-region reporting, and subtree transform stack.
+//! - [`ui`]: 100% safe declarative element builder API (`col`, `row`, `box_`, `text`, `icon`,
+//!   `image`, `path`) backed by a retained Taffy layout tree, automatic (rotation-aware)
+//!   hit-testing, hover/press/drag/focus/scroll, blur-region reporting, and a subtree transform
+//!   stack (translate, scale, rotate, opacity).
+//! - [`anim`]: springs, cubic-Bézier tweens, delays/stagger, presence, keyframes, clocks and
+//!   shakes over any [`Animatable`] value.
+//! - [`vector`]: Bézier [`Path`]s (SVG data, trim, morph, motion along a path) and
+//!   linear / radial / conic [`Gradient`]s, rasterized into cached coverage masks.
+//!
+//! **Start with `docs/engine-guide.md`** (compiled as doctests) for usage.
 //!
 //! Styled Material 3 Futura components live in `triton-kit`, keeping `triton-engine`
 //! strictly shell-agnostic.
 //!
 //! ## Subtree transform design
-//! Animated panels apply a hierarchical [`style::SubtreeTransform`] (translate + scale + opacity)
+//! Animated panels apply a hierarchical [`style::SubtreeTransform`] (translate + scale + rotate + opacity)
 //! directly during quad/glyph emission, with glyph rasterization scale quantized to `0.125` steps
 //! and positions computed at true floating-point scale. This keeps SDF corners, borders, and text
 //! razor-sharp at arbitrary fractional display scales (e.g. 1.75×) without allocating per-panel
 //! offscreen FBOs or thrashing the glyph atlas, while the resettable shelf atlas guarantees bounded
 //! VRAM across long-running sessions.
+
+// Compile and run every example in the engine guide as a doctest so the
+// guide can never drift from the API.
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/engine-guide.md")]
+pub struct EngineGuide;
 
 pub mod anim;
 pub mod damage;
