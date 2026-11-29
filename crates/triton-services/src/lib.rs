@@ -17,6 +17,7 @@ mod dbus;
 pub mod fake;
 mod history;
 pub mod icons;
+mod keys;
 mod media;
 mod model;
 mod network;

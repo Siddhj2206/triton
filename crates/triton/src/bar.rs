@@ -486,7 +486,8 @@ impl BarController {
             | TimerTag::Toasts
             | TimerTag::MediaFade
             | TimerTag::MediaTick
-            | TimerTag::MediaAnnounce => None,
+            | TimerTag::MediaAnnounce
+            | TimerTag::Paste => None,
         }
     }
 

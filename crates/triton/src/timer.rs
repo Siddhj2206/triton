@@ -31,6 +31,8 @@ pub enum TimerTag {
     MediaTick,
     /// Say what a media key did.
     MediaAnnounce,
+    /// Paste from clipboard history.
+    Paste,
     /// Autohide Bar hover-reveal timer for `output`.
     BarReveal(OutputKey),
     /// Autohide Bar pointer-leave hide timer for `output`.
@@ -51,6 +53,7 @@ impl TimerTag {
             Self::MediaFade => 8,
             Self::MediaTick => 9,
             Self::MediaAnnounce => 10,
+            Self::Paste => 11,
             Self::BarReveal(output) => BAR_OUTPUT_BASE + output.0 * 2,
             Self::BarHide(output) => BAR_OUTPUT_BASE + output.0 * 2 + 1,
         }
@@ -69,6 +72,7 @@ impl TimerTag {
             8 => Some(Self::MediaFade),
             9 => Some(Self::MediaTick),
             10 => Some(Self::MediaAnnounce),
+            11 => Some(Self::Paste),
             t if t >= BAR_OUTPUT_BASE => {
                 let offset = t - BAR_OUTPUT_BASE;
                 let key = OutputKey(offset / 2);

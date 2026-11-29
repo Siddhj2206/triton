@@ -11,6 +11,8 @@ use triton_services::{NotificationImage, icons};
 const MAX_SIDE: u32 = 128;
 /// Icons are only ever drawn small.
 const ICON_SIDE: u32 = 80;
+/// Longest side kept for a clipboard preview.
+const PREVIEW_SIDE: u32 = 768;
 /// Refuse to decode absurd inputs.
 const MAX_SOURCE_SIDE: u32 = 8192;
 const MAX_SVG_BYTES: u64 = 2 * 1024 * 1024;
@@ -24,6 +26,8 @@ pub enum PictureKey {
     /// The image sent inside a notification: its id and arrival, so an update
     /// is a new picture.
     Pixels(u32, u64),
+    /// The image of a clipboard entry.
+    Clip(u64),
 }
 
 /// The result of one decode; `data` is `None` when the file could not be read.
@@ -172,8 +176,30 @@ pub(crate) fn decode(key: PictureKey) -> Decoded {
             .lookup(name, ICON_SIDE)
             .and_then(|path| load(&path, ICON_SIDE)),
         // Handed over by `from_pixels`; there is no file to read.
-        PictureKey::Pixels(..) => None,
+        PictureKey::Pixels(..) | PictureKey::Clip(_) => None,
     };
+    Decoded { key, data }
+}
+
+/// A PNG held in memory. Blocking: run it off the UI thread.
+pub(crate) fn from_png(key: PictureKey, png: &[u8]) -> Decoded {
+    let reader =
+        || image::ImageReader::with_format(std::io::Cursor::new(png), image::ImageFormat::Png);
+    let sane = reader()
+        .into_dimensions()
+        .is_ok_and(|(w, h)| w <= MAX_SOURCE_SIDE && h <= MAX_SOURCE_SIDE);
+    let data = sane
+        .then(|| reader().decode().ok())
+        .flatten()
+        .and_then(|full| {
+            let small = if full.width() > PREVIEW_SIDE || full.height() > PREVIEW_SIDE {
+                full.thumbnail(PREVIEW_SIDE, PREVIEW_SIDE)
+            } else {
+                full
+            }
+            .into_rgba8();
+            ImageData::from_rgba(small.width(), small.height(), small.into_raw())
+        });
     Decoded { key, data }
 }
 

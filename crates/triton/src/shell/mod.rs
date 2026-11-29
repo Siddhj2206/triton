@@ -30,7 +30,8 @@ use crate::notifications::card::NotifyMsg;
 use crate::notifications::toasts;
 use crate::osd;
 use crate::panel::{
-    self, PanelKind, launcher::LauncherMsg, power::PowerMsg, quick_settings::QsMessage,
+    self, PanelKind, clipboard::ClipMsg, launcher::LauncherMsg, power::PowerMsg,
+    quick_settings::QsMessage,
 };
 use crate::state::{
     BackendMode, OutputKey, ShellEvent, ShellState, ShellStatusSnapshot, SurfaceRole,
@@ -71,6 +72,7 @@ pub enum ShellMessage {
     QuickSettings(QsMessage),
     /// Interaction inside the launcher.
     Launcher(LauncherMsg),
+    Clipboard(ClipMsg),
     /// The battery warning's button.
     PowerSaver,
     /// Interaction inside the power menu.
@@ -422,6 +424,7 @@ impl ShellApp for TritonShell {
             ShellMessage::DismissPanel => self.close_panel(now),
             ShellMessage::QuickSettings(msg) => self.update_quick_settings(msg, now),
             ShellMessage::Launcher(msg) => self.update_launcher(msg, now),
+            ShellMessage::Clipboard(msg) => self.update_clipboard(msg, now),
             ShellMessage::Power(msg) => self.update_power(msg, now),
             ShellMessage::PowerSaver => {
                 let mut cmds = self.hide_osd(now);
@@ -517,6 +520,7 @@ impl ShellApp for TritonShell {
             TimerTag::MediaFade => self.media_faded(),
             TimerTag::MediaTick => self.media_ticked(),
             TimerTag::MediaAnnounce => self.announce_track(now),
+            TimerTag::Paste => self.paste_keys(now),
             TimerTag::OsdHide => self.hide_osd(now),
             TimerTag::OsdReap => self.reap_osd(now),
             TimerTag::BarClock | TimerTag::BarReveal(_) | TimerTag::BarHide(_) => {

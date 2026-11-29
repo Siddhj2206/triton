@@ -327,8 +327,9 @@ pub fn apply(current: &SystemState, command: &Command) -> Vec<Update> {
                 player.volume = Some((*volume).min(100));
             }
         }
-        // The fake session never locks or powers off the machine.
-        Command::Session(_)
+        // The fake session never types, locks or powers off the machine.
+        Command::PasteKeys { .. }
+        | Command::Session(_)
         | Command::Refresh
         | Command::CloseNotification(..)
         | Command::InvokeAction(..)

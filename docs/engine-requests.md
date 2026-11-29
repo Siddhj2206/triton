@@ -43,9 +43,3 @@ Gaps in `triton-engine` found while building the shell. Add an entry when shell 
 - **Need:** an element-level enter and leave message, or at least the hovered key.
 - **Why:** hover is only visible in `view` (`is_hovered_within`) and as whole-surface enter and leave. The media pill's widening works from `view`; holding one toast, rather than the whole stack, would need the message.
 - **Meanwhile:** toasts pause together while the pointer is anywhere on their surface.
-
-## Set the clipboard
-
-- **Need:** an `AppCommand` that offers text (and later images) as the Wayland selection.
-- **Why:** the launcher's calculator copies its result, and clipboard history has to put entries back.
-- **Meanwhile:** the launcher spawns `wl-copy` through niri and hides Copy where it is not installed.

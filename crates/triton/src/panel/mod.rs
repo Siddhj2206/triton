@@ -5,6 +5,7 @@
 //! panel provides its card, its key handling and its messages; placement,
 //! motion and lifetime live here.
 
+pub mod clipboard;
 pub mod launcher;
 pub mod media;
 pub mod notifications;
@@ -41,15 +42,18 @@ pub enum PanelKind {
     /// The media player popover.
     #[serde(rename = "player")]
     Media,
+    /// Clipboard history.
+    Clipboard,
 }
 
 impl PanelKind {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::QuickSettings,
         Self::Launcher,
         Self::PowerMenu,
         Self::Notifications,
         Self::Media,
+        Self::Clipboard,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -59,6 +63,7 @@ impl PanelKind {
             Self::PowerMenu => "power-menu",
             Self::Notifications => "notifications",
             Self::Media => "player",
+            Self::Clipboard => "clipboard",
         }
     }
 
@@ -69,6 +74,7 @@ impl PanelKind {
             Self::PowerMenu => "triton-power-menu",
             Self::Notifications => "triton-notifications",
             Self::Media => "triton-player",
+            Self::Clipboard => "triton-clipboard",
         }
     }
 
@@ -76,7 +82,7 @@ impl PanelKind {
     pub const fn material(self) -> Material {
         match self {
             Self::QuickSettings | Self::Notifications | Self::Media => Material::Glass,
-            Self::Launcher => Material::Thick,
+            Self::Launcher | Self::Clipboard => Material::Thick,
             // Full screen: no corners or shadow; it asks for its own blur.
             Self::PowerMenu => Material::Solid,
         }
@@ -96,6 +102,7 @@ pub enum PanelView {
     PowerMenu(power::State),
     Notifications(notifications::State),
     Media,
+    Clipboard(clipboard::State),
 }
 
 /// The open (or leaving) panel and the output it is bound to.
@@ -118,8 +125,8 @@ pub(crate) enum Effect {
     Launched(String),
     ToggleTheme,
     SetBarMode(BarMode),
-    /// Put text on the clipboard.
-    Copy(String),
+    /// Type the paste keys once the focus is back where it was.
+    Paste,
     /// Open the power menu on this action.
     OpenPower(SessionAction),
     /// Start or stop the power menu's countdown.
@@ -137,6 +144,7 @@ impl PanelView {
             PanelKind::PowerMenu => Self::PowerMenu(power::State::default()),
             PanelKind::Notifications => Self::Notifications(notifications::State::default()),
             PanelKind::Media => Self::Media,
+            PanelKind::Clipboard => Self::Clipboard(clipboard::State::default()),
         }
     }
 }
@@ -162,6 +170,7 @@ impl Panel {
             PanelView::PowerMenu(_) => PanelKind::PowerMenu,
             PanelView::Notifications(_) => PanelKind::Notifications,
             PanelView::Media => PanelKind::Media,
+            PanelView::Clipboard(_) => PanelKind::Clipboard,
         }
     }
 
@@ -176,6 +185,7 @@ impl Panel {
             // Brightness has no change signal, so re-read it when it matters.
             PanelView::QuickSettings(_) => vec![Effect::Service(Command::Refresh)],
             PanelView::Launcher(_) => vec![Effect::Focus(launcher::search_key())],
+            PanelView::Clipboard(_) => vec![Effect::Focus(clipboard::search_key())],
             PanelView::PowerMenu(_) | PanelView::Notifications(_) | PanelView::Media => Vec::new(),
         }
     }
@@ -184,7 +194,10 @@ impl Panel {
     pub(crate) fn on_close(&mut self) -> Vec<Effect> {
         match &mut self.view {
             PanelView::QuickSettings(view) => view.leave(),
-            PanelView::Launcher(_) | PanelView::Notifications(_) | PanelView::Media => Vec::new(),
+            PanelView::Launcher(_)
+            | PanelView::Notifications(_)
+            | PanelView::Media
+            | PanelView::Clipboard(_) => Vec::new(),
             PanelView::PowerMenu(view) => view.stop(),
         }
     }
@@ -222,6 +235,8 @@ pub(crate) enum Placement {
     TopCenter,
     /// A modal centred across, this fraction of the output down.
     Upper(f32),
+    /// A modal in the middle of the output.
+    Center,
     /// The whole output, dimmed.
     Fill,
 }
@@ -249,6 +264,7 @@ pub(crate) fn view(
         PanelView::PowerMenu(view) => power::card(view, state, ctx),
         PanelView::Notifications(view) => notifications::card(view, state, ctx),
         PanelView::Media => media::card(state, ctx),
+        PanelView::Clipboard(view) => clipboard::card(view, state, ctx),
     };
     frame(panel, card, state, ctx)
 }
@@ -305,6 +321,7 @@ fn frame(
             let down = (ctx.logical_size.1 as f32 * fraction).round();
             root.items_center().p(Edges::new(down, 0.0, 0.0, 0.0))
         }
+        Placement::Center => root.items_center().justify_center(),
         // `material` asks for blur behind the whole output.
         Placement::Fill => root
             .material(Material::Thick, &state.theme)

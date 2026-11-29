@@ -474,6 +474,10 @@ pub enum Command {
     /// Put a history entry back on the clipboard.
     CopyClip(u64),
     CopyText(Secret),
+    /// Press the paste keys in the focused window, with Shift for terminals.
+    PasteKeys {
+        terminal: bool,
+    },
     PinClip(u64, bool),
     DeleteClip(u64),
     /// Forget everything not pinned.

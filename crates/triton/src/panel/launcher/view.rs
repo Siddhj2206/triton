@@ -186,7 +186,7 @@ fn calc(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<
             TypeStyle::DISPLAY,
             Rgba::from_color(theme.scheme.on_surface),
         ));
-    let copy = state.clipboard.then(|| {
+    let copy = state.system.clipboard.is_some().then(|| {
         button(
             theme,
             ctx.interaction,

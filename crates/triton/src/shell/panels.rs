@@ -4,12 +4,12 @@ use std::time::{Duration, Instant};
 
 use triton_design::color::Variant;
 use triton_engine::AppCommand;
-use triton_services::SessionAction;
+use triton_services::{Command, SessionAction};
 
 use super::events::redraw;
 use super::{SurfaceId, TritonShell};
 use crate::ipc::PanelCommand;
-use crate::niri_ipc::NiriAction;
+use crate::panel::clipboard::ClipMsg;
 use crate::panel::launcher::LauncherMsg;
 use crate::panel::power::{Greeting, PowerMsg};
 use crate::panel::quick_settings::QsMessage;
@@ -17,6 +17,20 @@ use crate::panel::{Effect, Panel, PanelKind, PanelView};
 use crate::presence::REAP_INTERVAL;
 use crate::state::{BackendMode, BarMode, ShellEvent, SurfaceRole};
 use crate::timer::TimerTag;
+
+/// Time for the compositor to hand the keyboard back before pasting.
+const PASTE_AFTER: Duration = Duration::from_millis(150);
+/// These keep Ctrl+V for themselves.
+const TERMINALS: [&str; 8] = [
+    "foot",
+    "footclient",
+    "alacritty",
+    "kitty",
+    "org.wezfurlong.wezterm",
+    "org.gnome.console",
+    "org.gnome.ptyxis",
+    "com.mitchellh.ghostty",
+];
 
 type Commands = Vec<AppCommand<SurfaceId>>;
 
@@ -197,12 +211,10 @@ impl TritonShell {
                     };
                     cmds.extend(self.handle_event(event, now));
                 }
-                // No clipboard in the engine yet (see docs/engine-requests.md).
-                Effect::Copy(text) => self.niri_action(NiriAction::Spawn(vec![
-                    "wl-copy".to_owned(),
-                    "--".to_owned(),
-                    text,
-                ])),
+                Effect::Paste => cmds.push(AppCommand::ScheduleTimer {
+                    tag: TimerTag::Paste.to_u32(),
+                    delay: PASTE_AFTER,
+                }),
                 Effect::OpenPower(action) => {
                     cmds.extend(self.open_power(action, now));
                 }
@@ -300,6 +312,37 @@ impl TritonShell {
         self.refresh_pictures();
         cmds.push(AppCommand::RedrawAll);
         cmds
+    }
+
+    pub(super) fn update_clipboard(&mut self, msg: ClipMsg, now: Instant) -> Commands {
+        let Some(mut panel) = self.state.panel.take() else {
+            return Vec::new();
+        };
+        let effects = match &mut panel.view {
+            PanelView::Clipboard(view) if !panel.presence.is_exiting() => {
+                view.update(msg, &self.state)
+            }
+            _ => Vec::new(),
+        };
+        self.state.panel = Some(panel);
+        let mut cmds = self.run_effects(effects, now);
+        self.refresh_pictures();
+        cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+
+    /// The picker has let go of the keyboard: paste into what has it now.
+    pub(super) fn paste_keys(&mut self, now: Instant) -> Commands {
+        let app = self
+            .state
+            .focused_window
+            .as_ref()
+            .and_then(|w| w.app_id.as_deref());
+        let Some(app) = app else {
+            return Vec::new();
+        };
+        let terminal = TERMINALS.contains(&app.to_lowercase().as_str());
+        self.send(Command::PasteKeys { terminal }, now)
     }
 
     pub(super) fn update_quick_settings(&mut self, msg: QsMessage, now: Instant) -> Commands {

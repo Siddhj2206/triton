@@ -136,7 +136,8 @@ fn domain(command: &Command) -> Domain {
         | Command::CopyText(_)
         | Command::PinClip(..)
         | Command::DeleteClip(_)
-        | Command::ClearClipboard => Domain::Clipboard,
+        | Command::ClearClipboard
+        | Command::PasteKeys { .. } => Domain::Clipboard,
         Command::CloseNotification(..)
         | Command::InvokeAction(..)
         | Command::ReplyToNotification(..) => Domain::Notifications,

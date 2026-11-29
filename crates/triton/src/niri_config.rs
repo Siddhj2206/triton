@@ -262,10 +262,6 @@ pub fn install(
 }
 
 /// Resolved board shortcuts rendered into `triton/binds.kdl`.
-///
-/// `Super+V` targets the Phase 2 clipboard history; the bind ships now so the
-/// muscle memory is stable — `triton msg clipboard` resolves once that command
-/// lands and fails harmlessly until then.
 const BINDS: &[Bind] = &[
     Bind {
         key: "Super+X",

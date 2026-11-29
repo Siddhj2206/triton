@@ -12,6 +12,10 @@ use std::thread;
 use common::compositor::{self, global};
 use common::{Bus, WAIT, start};
 use triton_services::{ClipContent, Command, Config, Secret, SystemState};
+use wayland_protocols_misc::zwp_virtual_keyboard_v1::server::{
+    zwp_virtual_keyboard_manager_v1::{self, ZwpVirtualKeyboardManagerV1},
+    zwp_virtual_keyboard_v1::{self, ZwpVirtualKeyboardV1},
+};
 use wayland_protocols_wlr::data_control::v1::server::{
     zwlr_data_control_device_v1::{self, ZwlrDataControlDeviceV1},
     zwlr_data_control_manager_v1::{self, ZwlrDataControlManagerV1},
@@ -21,8 +25,46 @@ use wayland_protocols_wlr::data_control::v1::server::{
 use wayland_server::protocol::wl_seat::WlSeat;
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource};
 
-/// What a client of ours pasted back to us.
-struct Compositor(mpsc::Sender<String>);
+/// What a client of ours pasted back to us, and what it typed.
+struct Compositor(mpsc::Sender<String>, mpsc::Sender<(u32, u32)>);
+
+global!(Compositor, ZwpVirtualKeyboardManagerV1);
+
+impl Dispatch<ZwpVirtualKeyboardManagerV1, ()> for Compositor {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &ZwpVirtualKeyboardManagerV1,
+        request: zwp_virtual_keyboard_manager_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        init: &mut DataInit<'_, Self>,
+    ) {
+        if let zwp_virtual_keyboard_manager_v1::Request::CreateVirtualKeyboard { id, .. } = request
+        {
+            init.init(id, ());
+        }
+    }
+}
+
+impl Dispatch<ZwpVirtualKeyboardV1, ()> for Compositor {
+    fn request(
+        state: &mut Self,
+        _: &Client,
+        _: &ZwpVirtualKeyboardV1,
+        request: zwp_virtual_keyboard_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        if let zwp_virtual_keyboard_v1::Request::Key {
+            key, state: down, ..
+        } = request
+        {
+            let _ = state.1.send((key, down));
+        }
+    }
+}
 
 global!(Compositor, WlSeat);
 global!(Compositor, ZwlrDataControlManagerV1);
@@ -148,10 +190,12 @@ fn copies_are_kept_offered_again_and_forgotten() {
     let dir = tempfile::tempdir().expect("tempdir");
     let socket = dir.path().join("wayland-test");
     let (tx, pasted) = mpsc::channel();
+    let (keys, typed) = mpsc::channel();
     let listener = UnixListener::bind(&socket).expect("bind");
-    compositor::serve(listener, Compositor(tx), |display| {
+    compositor::serve(listener, Compositor(tx, keys), |display| {
         display.create_global::<Compositor, WlSeat, ()>(1, ());
         display.create_global::<Compositor, ZwlrDataControlManagerV1, ()>(1, ());
+        display.create_global::<Compositor, ZwpVirtualKeyboardManagerV1, ()>(1, ());
     });
     let (handle, mut events) = start(Config {
         wayland_socket: Some(socket),
@@ -171,6 +215,12 @@ fn copies_are_kept_offered_again_and_forgotten() {
         texts(s) == ["from outside", "from the shell"]
     });
     assert_eq!(pasted.recv_timeout(WAIT).as_deref(), Ok("from outside"));
+
+    handle.send(Command::PasteKeys { terminal: false });
+    let strokes: Vec<(u32, u32)> = (0..4)
+        .filter_map(|_| typed.recv_timeout(WAIT).ok())
+        .collect();
+    assert_eq!(strokes, [(29, 1), (47, 1), (47, 0), (29, 0)], "Ctrl+V");
 
     handle.send(Command::PinClip(entries[1].id, true));
     handle.send(Command::ClearClipboard);

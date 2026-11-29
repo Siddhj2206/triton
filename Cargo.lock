@@ -1412,6 +1412,7 @@ dependencies = [
  "tokio",
  "tracing",
  "wayland-client",
+ "wayland-protocols-misc",
  "wayland-protocols-wlr",
  "wayland-server",
  "zbus",
@@ -1650,6 +1651,7 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "wayland-scanner",
+ "wayland-server",
 ]
 
 [[package]]

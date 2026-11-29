@@ -11,6 +11,7 @@ use triton_design::color::Variant;
 use triton_engine::{
     HeadlessSession, InputEvent, Key, ShellApp, SurfaceKeyboard, SurfaceSize, SurfaceSpec,
 };
+use triton_services::{Command, Secret};
 
 type Session = HeadlessSession<ShellMessage>;
 
@@ -272,8 +273,8 @@ fn sums_answer_and_enter_copies() {
     assert!(tree.contains("= 42") && !tree.contains("Windows"));
     rig.press(Key::Enter, None);
     assert_eq!(
-        rig.shell.sent_actions(),
-        [spawned(&["wl-copy", "--", "42"])]
+        rig.shell.sent_commands(),
+        [Command::CopyText(Secret::new("42"))]
     );
     assert!(!rig.is_open());
 }

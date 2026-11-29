@@ -1,6 +1,6 @@
 //! One notification as a card, floating as a toast or as a row of the center.
 
-use std::time::Instant;
+use std::time::Duration;
 
 use triton_design::icon::Icon;
 use triton_design::metric;
@@ -56,8 +56,8 @@ pub fn reply_key(id: u32) -> NodeKey {
 }
 
 /// `now`, `4 min`, `2 h`, `3 d`.
-fn age(arrived: Instant, now: Instant) -> String {
-    let minutes = now.saturating_duration_since(arrived).as_secs() / 60;
+pub(crate) fn age(elapsed: Duration) -> String {
+    let minutes = elapsed.as_secs() / 60;
     match minutes {
         0 => "now".to_owned(),
         1..60 => format!("{minutes} min"),
@@ -247,7 +247,7 @@ pub(crate) fn card(
             variant,
             identity: (!place.row).then(|| identity(entry, state)),
             title: Some(title),
-            timestamp: (!hovered).then(|| age(entry.arrived, ctx.now)),
+            timestamp: (!hovered).then(|| age(ctx.now.saturating_duration_since(entry.arrived))),
             body: (!note.body.is_empty()).then(|| note.body.clone()),
             actions: actions(note),
             on_dismiss: hovered.then(|| send(NotifyMsg::Dismiss(note.id))),
@@ -268,8 +268,7 @@ mod tests {
 
     #[test]
     fn ages_read_short() {
-        let then = Instant::now();
-        let after = |secs| age(then, then + Duration::from_secs(secs));
+        let after = |secs| age(Duration::from_secs(secs));
         assert_eq!(after(59), "now");
         assert_eq!(after(4 * 60), "4 min");
         assert_eq!(after(3 * 3600), "3 h");

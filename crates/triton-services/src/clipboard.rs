@@ -15,6 +15,10 @@ use tracing::{debug, warn};
 use wayland_client::backend::ObjectId;
 use wayland_client::protocol::{wl_registry, wl_seat};
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, event_created_child};
+use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::{
+    zwp_virtual_keyboard_manager_v1::ZwpVirtualKeyboardManagerV1,
+    zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1,
+};
 use wayland_protocols_wlr::data_control::v1::client::{
     zwlr_data_control_device_v1::{self, ZwlrDataControlDeviceV1},
     zwlr_data_control_manager_v1::ZwlrDataControlManagerV1,
@@ -23,6 +27,7 @@ use wayland_protocols_wlr::data_control::v1::client::{
 };
 
 use crate::history::{ClipContent, History};
+use crate::keys::Keys;
 use crate::model::{Command, Update};
 use crate::runtime::Sink;
 use crate::wire::{Failure, Wire};
@@ -72,6 +77,8 @@ struct State {
     offers: HashMap<ObjectId, Vec<String>>,
     selected: Option<ZwlrDataControlOfferV1>,
     incoming: Option<Incoming>,
+    keyboards: Option<ZwpVirtualKeyboardManagerV1>,
+    keys: Option<Keys>,
 }
 
 impl State {
@@ -138,6 +145,8 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
             state.seat = Some(registry.bind(name, 1, queue, ()));
         } else if interface == ZwlrDataControlManagerV1::interface().name {
             state.manager = Some(registry.bind(name, 1, queue, ()));
+        } else if interface == ZwpVirtualKeyboardManagerV1::interface().name {
+            state.keyboards = Some(registry.bind(name, 1, queue, ()));
         }
         state.bind_device(queue);
     }
@@ -207,6 +216,8 @@ impl Dispatch<ZwlrDataControlSourceV1, ClipContent> for State {
 
 wayland_client::delegate_noop!(State: ignore wl_seat::WlSeat);
 wayland_client::delegate_noop!(State: ZwlrDataControlManagerV1);
+wayland_client::delegate_noop!(State: ZwpVirtualKeyboardManagerV1);
+wayland_client::delegate_noop!(State: ZwpVirtualKeyboardV1);
 
 /// Write `content` to whoever is pasting, off the services thread: they set
 /// the pace.
@@ -298,6 +309,10 @@ async fn serve(
                 true
             }
             command = commands.recv() => match command {
+                Some(Command::PasteKeys { terminal }) => {
+                    state.paste_keys(terminal, &handle);
+                    false
+                }
                 Some(command) => apply(&command, &mut history, &state, &handle),
                 None => return Ok(()),
             },
@@ -333,4 +348,23 @@ fn apply(
         _ => return false,
     }
     true
+}
+
+impl State {
+    /// Type Ctrl+V, or Ctrl+Shift+V, into whatever has the keyboard.
+    fn paste_keys(&mut self, terminal: bool, queue: &QueueHandle<Self>) {
+        if self.keys.is_none() {
+            let (Some(manager), Some(seat)) = (&self.keyboards, &self.seat) else {
+                debug!("no virtual keyboard to paste with");
+                return;
+            };
+            match Keys::new(manager.create_virtual_keyboard(seat, queue, ())) {
+                Ok(keys) => self.keys = Some(keys),
+                Err(err) => warn!(%err, "no room for a keymap"),
+            }
+        }
+        if let Some(keys) = &mut self.keys {
+            keys.paste(terminal);
+        }
+    }
 }

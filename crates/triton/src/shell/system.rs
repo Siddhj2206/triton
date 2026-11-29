@@ -5,13 +5,15 @@
 //! machine behind it.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 use std::thread;
 use std::time::Instant;
 
 use tracing::warn;
 use triton_engine::AppCommand;
 use triton_services::{
-    Battery, Command, Event, NotificationImage, SystemState, Update, apps, fake, xdg,
+    Battery, ClipContent, ClipEntry, Command, Event, NotificationImage, SystemState, Update, apps,
+    fake, xdg,
 };
 
 use super::events::redraw;
@@ -122,6 +124,34 @@ impl TritonShell {
         }
     }
 
+    /// Remember which application new clipboard entries came from. What was
+    /// already there when the shell started has none.
+    fn note_sources(&mut self, before: &[ClipEntry]) {
+        let state = &mut self.state;
+        let kept = state.system.clipboard.as_deref().unwrap_or_default();
+        state
+            .clip_sources
+            .retain(|id, _| kept.iter().any(|e| e.id == *id));
+        // Nothing is copied from another window while the picker is up.
+        let picking = state
+            .panel
+            .as_ref()
+            .is_some_and(|p| p.is_open() && p.kind() == PanelKind::Clipboard);
+        let app = state
+            .focused_window
+            .as_ref()
+            .and_then(|w| w.app_id.as_deref());
+        let (false, false, Some(app)) = (picking, before.is_empty(), app) else {
+            return;
+        };
+        let name = apps::find_by_app_id(&state.apps, app).map_or(app, |a| a.name.as_str());
+        for entry in kept {
+            if !before.iter().any(|old| old.id == entry.id) {
+                state.clip_sources.insert(entry.id, name.to_owned());
+            }
+        }
+    }
+
     pub(super) fn service_event(&mut self, event: Event, now: Instant) -> Commands {
         match event {
             Event::Update(update) => self.apply_updates(vec![update], now),
@@ -150,6 +180,9 @@ impl TritonShell {
         }
         if !changed {
             return Vec::new();
+        }
+        if before.clipboard != self.state.system.clipboard {
+            self.note_sources(before.clipboard.as_deref().unwrap_or_default());
         }
         let mut cmds = if before.media == self.state.system.media {
             Vec::new()
@@ -234,7 +267,6 @@ impl TritonShell {
                 let _ = sender.send(ShellEvent::AppsScanned {
                     apps: apps::scan_in(&xdg::data_dirs(), &env),
                     terminal: env.terminal(),
-                    clipboard: env.has_program("wl-copy"),
                 });
             });
         if let Err(err) = spawned {
@@ -270,6 +302,11 @@ impl TritonShell {
                 wanted.extend(card::pictures(entry, &self.state, real));
             }
         }
+        if let Some(panel) = &self.state.panel
+            && let PanelView::Clipboard(view) = &panel.view
+        {
+            wanted.extend(view.pictures(&self.state));
+        }
         // The fake backend never reads the host's icon theme.
         if !real {
             return wanted;
@@ -299,6 +336,18 @@ impl TritonShell {
         self.state.inbox.get(id)?.note.image.clone()
     }
 
+    /// The PNG behind a clipboard picture.
+    fn clip_png(&self, key: &PictureKey) -> Option<Arc<[u8]>> {
+        let &PictureKey::Clip(id) = key else {
+            return None;
+        };
+        let entries = self.state.system.clipboard.as_deref()?;
+        match &entries.iter().find(|e| e.id == id)?.content {
+            ClipContent::Image { png, .. } => Some(Arc::clone(png)),
+            _ => None,
+        }
+    }
+
     /// Decode any picture newly needed: on a worker when there is an event
     /// loop to report to, inline for headless runs.
     pub(super) fn refresh_pictures(&mut self) {
@@ -306,9 +355,11 @@ impl TritonShell {
         for key in self.state.pictures.retain(wanted) {
             // Pixels a notification carried need no file, only copying.
             let pixels = self.sent_pixels(&key);
-            let load = move || match pixels {
-                Some(image) => pictures::from_pixels(key, &image),
-                None => pictures::decode(key),
+            let png = self.clip_png(&key);
+            let load = move || match (pixels, png) {
+                (Some(image), _) => pictures::from_pixels(key, &image),
+                (None, Some(png)) => pictures::from_png(key, &png),
+                (None, None) => pictures::decode(key),
             };
             let Some(sender) = self.event_sender.clone() else {
                 self.state.pictures.finish(load());

@@ -6,7 +6,7 @@ mod view;
 
 use triton_engine::{Key, NodeKey};
 use triton_kit::{TextInputAction, TextInputState};
-use triton_services::{Command, SessionAction};
+use triton_services::{Command, Secret, SessionAction};
 
 use self::results::{Mode, Row, Run, ShellCommand};
 use super::Effect;
@@ -137,7 +137,10 @@ impl State {
 
     fn copy(&self, state: &ShellState) -> Vec<Effect> {
         match results::calc_result(&self.query.value) {
-            Some(result) if state.clipboard => vec![Effect::Copy(result), Effect::Close],
+            Some(result) if state.system.clipboard.is_some() => vec![
+                Effect::Service(Command::CopyText(Secret::new(result))),
+                Effect::Close,
+            ],
             _ => Vec::new(),
         }
     }
