@@ -2,11 +2,19 @@
 
 Gaps in `triton-engine` found while building the shell. Add an entry when shell or kit work needs something the engine lacks; remove it when the engine has it. Each entry says what is needed, why, and what the shell does meanwhile.
 
+## Where to start
+
+Shell work paused here. By what each unblocks:
+
+1. **Surfaces that cannot be built at all:** session lock and `xdg_toplevel` windows (lock screen, greeter, Settings, and with a locker, auto-lock and suspend on idle).
+2. **Features left out:** element hover (workspace preview), key releases (own window switcher), pointer button (tray right and middle click), drag release (swipe to dismiss).
+3. **Workarounds the shell carries in many places:** animation state outside `view()`, text truncation, scroll into view and horizontal scrolling, keys with nothing focused.
+
 ## Observe an animation's state outside `view()`
 
 - **Need:** `ShellApp::surfaces()` and `on_timer` must be able to ask whether a surface's `Animator` presence has finished exiting.
 - **Why:** a layer surface has to stay mounted until its exit animation ends. The `Animator` is owned by the engine per surface and only reachable from `view()`.
-- **Meanwhile:** the OSD and panels share an app-owned `Presence` (`crates/triton/src/presence.rs`) and the bar keeps its own `Animated`. The shell implements `is_animating` by hand, forwards `reduce_motion`, and polls a reap timer per surface. Toasts and the launcher will do the same.
+- **Meanwhile:** the OSD and panels share an app-owned `Presence` (`crates/triton/src/presence.rs`) and the bar keeps its own `Animated`. The shell implements `is_animating` by hand, forwards `reduce_motion`, and polls a reap timer per surface. Toasts and the screenshot card keep their own timers and presence the same way.
 
 ## Pointer-transparent subtree
 
@@ -40,9 +48,9 @@ Gaps in `triton-engine` found while building the shell. Add an entry when shell 
 
 ## Know when an element is hovered from `update`
 
-- **Need:** an element-level enter and leave message, or at least the hovered key.
-- **Why:** hover is only visible in `view` (`is_hovered_within`) and as whole-surface enter and leave. The media pill's widening works from `view`; holding one toast, rather than the whole stack, would need the message.
-- **Meanwhile:** toasts pause together while the pointer is anywhere on their surface.
+- **Need:** a message when the pointer enters or leaves an element (`on_hover`), or at least pointer motion in `ShellApp`.
+- **Why:** hover is only visible in `view` (`is_hovered_within`) and as whole-surface enter and leave. The workspace preview popover opens by hovering one pill in the bar, and holding one toast, rather than the whole stack, needs the same.
+- **Meanwhile:** there is no preview popover, and toasts pause together while the pointer is anywhere on their surface.
 
 ## Key releases and modifier state
 
@@ -68,8 +76,8 @@ Gaps in `triton-engine` found while building the shell. Add an entry when shell 
 - **Why:** shelves such as the wallpaper picker's.
 - **Meanwhile:** the shelf shows as many as fit and moves by whole items to keep the selection near the middle; the pointer wheel does nothing.
 
-## Hover over one element
+## Drag start and release
 
-- **Need:** a message when the pointer enters or leaves an element (`on_hover`), or at least pointer motion in `ShellApp`.
-- **Why:** the workspace preview popover opens by hovering a pill in the bar, and the bar only hears the pointer enter or leave the whole surface.
-- **Meanwhile:** no preview popover; clicking a pill focuses the workspace.
+- **Need:** `on_drag` told where the press began and when it ends.
+- **Why:** swiping a toast or the screenshot card away follows the pointer, then either leaves or springs back.
+- **Meanwhile:** no swipe; cards leave by their close button or timer.
