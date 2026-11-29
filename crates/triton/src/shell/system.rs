@@ -248,22 +248,22 @@ impl TritonShell {
             .as_ref()
             .is_some_and(|p| p.is_open() && p.kind() == PanelKind::QuickSettings);
         let news = announcement(&before, &self.state.system).filter(|_| !watching);
-        cmds.extend(news.map_or_else(Vec::new, |p| self.announce(p, now)));
-        cmds.extend(self.watch_battery(now));
+        cmds.extend(news.map_or_else(Vec::new, |p| self.announce(p)));
+        cmds.extend(self.watch_battery());
         cmds.extend(redraw());
         cmds
     }
 
     /// Unmuting the microphone only takes its warning down.
-    fn announce(&mut self, payload: OsdPayload, now: Instant) -> Commands {
+    fn announce(&mut self, payload: OsdPayload) -> Commands {
         if payload == (OsdPayload::Mic { muted: false }) {
             return if self.osd_shows(|p| matches!(p, OsdPayload::Mic { muted: true })) {
-                self.hide_osd(now)
+                self.hide_osd()
             } else {
                 Vec::new()
             };
         }
-        self.show_osd(payload, None, now)
+        self.show_osd(payload, None)
     }
 
     fn osd_shows(&self, kind: impl Fn(&OsdPayload) -> bool) -> bool {
@@ -271,26 +271,26 @@ impl TritonShell {
     }
 
     /// The first reading counts: logging in on an empty battery should say so.
-    fn watch_battery(&mut self, now: Instant) -> Commands {
+    fn watch_battery(&mut self) -> Commands {
         let battery = self.state.system.power.battery;
         if let Some(warning) = battery_warning(&mut self.battery_warned, battery) {
-            return self.show_osd(warning, None, now);
+            return self.show_osd(warning, None);
         }
         let plugged = battery.is_none_or(|b| b.charging);
         if plugged && self.osd_shows(|p| matches!(p, OsdPayload::LowBattery { .. })) {
-            return self.hide_osd(now);
+            return self.hide_osd();
         }
         Vec::new()
     }
 
-    pub(super) fn keyboard_layout_changed(&mut self, name: String, now: Instant) -> Commands {
+    pub(super) fn keyboard_layout_changed(&mut self, name: String) -> Commands {
         let switched = self
             .keyboard_layout
             .as_ref()
             .is_some_and(|old| *old != name);
         self.keyboard_layout = Some(name.clone());
         if switched {
-            self.show_osd(OsdPayload::KeyboardLayout { name }, None, now)
+            self.show_osd(OsdPayload::KeyboardLayout { name }, None)
         } else {
             Vec::new()
         }

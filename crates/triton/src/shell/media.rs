@@ -162,7 +162,7 @@ impl TritonShell {
         Some(cmds)
     }
 
-    pub(super) fn announce_track(&mut self, now: Instant) -> Commands {
+    pub(super) fn announce_track(&mut self) -> Commands {
         let Some(player) = self.current_player() else {
             return Vec::new();
         };
@@ -171,6 +171,6 @@ impl TritonShell {
             artist: player.artist.clone(),
             playing: player.playing,
         };
-        self.show_osd(payload, None, now)
+        self.show_osd(payload, None)
     }
 }

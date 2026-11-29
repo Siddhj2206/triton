@@ -1,13 +1,13 @@
-//! App-owned enter/exit presence for surfaces that outlive their dismissal.
+//! Enter and exit motion.
 //!
-//! Owned here (not on the frame [`triton_engine::Animator`]) so `is_animating`
-//! can keep frames flowing and `surfaces()` can keep a surface listed until
-//! its exit settles. See `docs/engine-requests.md`.
+//! A surface that comes and goes is [`triton_engine::SurfaceSpec::lingering`]
+//! and takes its progress from [`surface`]. A toast leaves a surface that
+//! stays, so the inbox has to know when it has gone: it owns a [`Presence`].
 
 use std::time::{Duration, Instant};
 
 use triton_design::motion::{Animated, Motion, Spring};
-use triton_engine::Element;
+use triton_engine::ViewContext;
 
 /// Re-check cadence while an exit morph is in flight.
 pub(crate) const REAP_INTERVAL: Duration = Duration::from_millis(100);
@@ -37,10 +37,6 @@ impl Presence {
         self.0.set_target(0.0, now);
     }
 
-    pub(crate) fn is_exiting(&self) -> bool {
-        self.0.target() < 0.5
-    }
-
     pub(crate) fn is_settled(&self, now: Instant) -> bool {
         self.0.is_settled(now)
     }
@@ -59,10 +55,13 @@ fn motion(reduce_motion: bool) -> Motion {
     Motion::pick(Spring::SPATIAL, reduce_motion)
 }
 
-/// Clear `captures_input` across the whole subtree, so a shaped-input surface
-/// reports no input region and clicks pass through to the windows below.
-pub(crate) fn input_transparent<M>(mut el: Element<M>) -> Element<M> {
-    el.captures_input = false;
-    el.children = el.children.into_iter().map(input_transparent).collect();
-    el
+/// How far in a surface is: `0.0` (gone) to `1.0` (shown), over by a little as
+/// the spring lands. A lingering surface stays until this has left.
+pub(crate) fn surface(ctx: &mut ViewContext<'_>, key: &'static str, shown: bool) -> f32 {
+    // Presence keeps the surface; it clamps, so the motion has its own track.
+    let _ = ctx
+        .anim
+        .presence(key, shown, Spring::SPATIAL, Spring::SPATIAL);
+    let target = if shown { 1.0 } else { 0.0 };
+    ctx.anim.animate_from(key, 0.0_f32, target, Spring::SPATIAL)
 }

@@ -9,7 +9,7 @@
 //! The pill holds no interactive elements, so `BuiltFrame::input_rects` stays
 //! empty and every click and drag passes through to windows underneath.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use triton_design::color::Color;
@@ -28,7 +28,7 @@ use triton_kit::{
     Button, ButtonSize, ButtonTone, Progress, button, panel, shadow_gutter, wavy_progress,
 };
 
-use crate::presence::{Presence, REAP_INTERVAL, input_transparent};
+use crate::presence;
 use crate::shell::ShellMessage;
 use crate::state::SurfaceRole;
 use crate::timer::TimerTag;
@@ -36,20 +36,11 @@ use crate::timer::TimerTag;
 /// Timer tag for the 1.2 s hold deadline (re-armed on every OSD event).
 pub const TIMER_OSD_HIDE: u32 = TimerTag::OsdHide.to_u32();
 
-/// Timer tag polled while the exit morph settles before unmounting.
-///
-/// Springs have no fixed duration, so `on_timer` re-arms this tag until
-/// [`OsdState::is_settled`] reports the exit morph is done.
-pub const TIMER_OSD_REAP: u32 = TimerTag::OsdReap.to_u32();
-
 /// OSD hold duration after the latest event (`docs/design-spec.md`: 1.2 s).
 pub const OSD_HOLD_DURATION: Duration = Duration::from_millis(1200);
 
 /// Hold for the one OSD with a button.
 pub const OSD_ACTION_HOLD: Duration = Duration::from_secs(6);
-
-/// Re-check cadence while the exit morph is in flight.
-pub const OSD_REAP_INTERVAL: Duration = REAP_INTERVAL;
 
 /// Stable max extent for the pill: the layer surface and EGL buffer are
 /// allocated once so every payload switch and level change morphs in place.
@@ -113,67 +104,24 @@ pub struct OsdState {
     pub payload: OsdPayload,
     /// Compositor output name the pill is bound to.
     pub output: String,
-    /// Logical visibility: `true` while shown, `false` while the exit morph is
-    /// in flight. The surface stays mounted until reaped.
+    /// `false` once dismissed: the surface lingers while the pill leaves.
     pub visible: bool,
-    presence: Presence,
 }
 
 impl OsdState {
-    /// Begin a fresh OSD: mounts at presence 0 and morphs in toward 1.
-    pub fn entering(
-        payload: OsdPayload,
-        output: String,
-        reduce_motion: bool,
-        now: Instant,
-    ) -> Self {
+    pub fn new(payload: OsdPayload, output: String) -> Self {
         Self {
             payload,
             output,
             visible: true,
-            presence: Presence::entering(reduce_motion, now),
         }
     }
 
-    /// Update the payload in place and morph back to fully shown — used for
-    /// repeat events and mid-exit revivals without surface teardown. The
-    /// spring keeps its velocity, so interrupted exits never jump.
-    pub fn show(&mut self, payload: OsdPayload, output: String, now: Instant) {
+    /// Change the pill in place, for repeat events and for one on its way out.
+    pub fn show(&mut self, payload: OsdPayload, output: String) {
         self.payload = payload;
         self.output = output;
         self.visible = true;
-        self.presence.show(now);
-    }
-
-    /// Begin the exit morph; the surface stays mounted until
-    /// [`Self::is_settled`], then is unmounted by the reap timer.
-    pub fn dismiss(&mut self, now: Instant) {
-        self.visible = false;
-        self.presence.dismiss(now);
-    }
-
-    /// `true` once the exit morph was requested.
-    pub fn is_exiting(&self) -> bool {
-        self.presence.is_exiting()
-    }
-
-    /// `true` when the presence channel reached its target — safe to unmount
-    /// when exiting, done animating when entering.
-    pub fn is_settled(&self, now: Instant) -> bool {
-        self.presence.is_settled(now)
-    }
-
-    /// Swap the morph motion when the global `reduce_motion` flag flips,
-    /// without jumping the in-flight value.
-    pub fn set_reduce_motion(&mut self, reduce_motion: bool, now: Instant) {
-        self.presence.set_reduce_motion(reduce_motion, now);
-    }
-
-    /// Current morph progress. The spatial spring may overshoot `1.0`
-    /// slightly; callers clamp for opacity and let the overshoot read as the
-    /// spring's settle.
-    pub fn progress(&self, now: Instant) -> f32 {
-        self.presence.progress(now)
     }
 }
 
@@ -197,7 +145,7 @@ pub fn surface_spec(output_name: &str) -> SurfaceSpec {
         },
         shaped_input: true,
         output: Some(output_name.to_owned()),
-        ..SurfaceSpec::default()
+        ..SurfaceSpec::default().lingering()
     }
 }
 
@@ -225,7 +173,7 @@ pub fn view(
         Spring::SPATIAL_FAST,
     );
 
-    let progress = state.progress(ctx.now).clamp(0.0, 1.0);
+    let progress = presence::surface(ctx, "osd", state.visible).clamp(0.0, 1.0);
     // reduce_motion: 120 ms opacity fade only. Otherwise a spring morph —
     // scale up and rise while fading in (the progress spring overshoots a
     // touch, which reads as the settle).
@@ -274,7 +222,7 @@ pub fn view(
     if interactive {
         root
     } else {
-        input_transparent(root)
+        root.input_transparent()
     }
 }
 

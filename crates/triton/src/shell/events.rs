@@ -9,7 +9,7 @@ use triton_design::color::{Scheme, Variant};
 use triton_engine::{AppCommand, OutputInfo, Theme};
 
 use super::{SurfaceId, TritonShell};
-use crate::osd::{self, OsdPayload, OsdState};
+use crate::osd::{OsdPayload, OsdState};
 use crate::state::{BarMode, OutputKey, ShellEvent};
 use crate::theme_pipeline;
 use crate::timer::TimerTag;
@@ -31,12 +31,11 @@ impl TritonShell {
                 let mode = self.state.toggle_bar_hidden();
                 self.bar_mode_changed(previous != mode, now)
             }
-            ShellEvent::ShowOsd { payload, output } => self.show_osd(payload, output, now),
+            ShellEvent::ShowOsd { payload, output } => self.show_osd(payload, output),
             ShellEvent::HideOsd => {
                 self.state.osd = None;
                 vec![
                     AppCommand::CancelTimer(TimerTag::OsdHide.to_u32()),
-                    AppCommand::CancelTimer(TimerTag::OsdReap.to_u32()),
                     AppCommand::RedrawAll,
                 ]
             }
@@ -79,7 +78,7 @@ impl TritonShell {
                 self.refresh_pictures();
                 redraw()
             }
-            ShellEvent::KeyboardLayout(name) => self.keyboard_layout_changed(name, now),
+            ShellEvent::KeyboardLayout(name) => self.keyboard_layout_changed(name),
             ShellEvent::WallpapersScanned(wallpapers) => self.wallpapers_scanned(wallpapers),
             ShellEvent::CastsChanged(casts) => {
                 self.state.casts = casts;
@@ -124,15 +123,6 @@ impl TritonShell {
         self.state.reduce_motion = enabled;
         self.wallpapers.set_reduce_motion(enabled);
         self.bar.set_reduce_motion(enabled, now);
-        if let Some(osd) = &mut self.state.osd {
-            osd.set_reduce_motion(enabled, now);
-        }
-        if let Some(panel) = &mut self.state.panel {
-            panel.presence.set_reduce_motion(enabled, now);
-        }
-        if let Some(shot) = &mut self.state.screenshot {
-            shot.presence.set_reduce_motion(enabled, now);
-        }
         self.state.inbox.set_reduce_motion(enabled, now);
         vec![AppCommand::SetReduceMotion(enabled), AppCommand::RedrawAll]
     }
@@ -179,12 +169,7 @@ impl TritonShell {
             .or_else(|| self.state.target_output_name().map(str::to_owned))
     }
 
-    pub(super) fn show_osd(
-        &mut self,
-        payload: OsdPayload,
-        output: Option<String>,
-        now: Instant,
-    ) -> Commands {
+    pub(super) fn show_osd(&mut self, payload: OsdPayload, output: Option<String>) -> Commands {
         let Some(target) = self.resolve_output(output) else {
             return Vec::new();
         };
@@ -193,15 +178,8 @@ impl TritonShell {
         // Payload switches and mid-exit revivals morph in place: the surface id
         // never changes, so the compositor keeps the same layer surface.
         match self.state.osd.as_mut() {
-            Some(osd) => osd.show(payload, target, now),
-            None => {
-                self.state.osd = Some(OsdState::entering(
-                    payload,
-                    target,
-                    self.state.reduce_motion,
-                    now,
-                ));
-            }
+            Some(osd) => osd.show(payload, target),
+            None => self.state.osd = Some(OsdState::new(payload, target)),
         }
 
         // Re-arming the same tag refreshes the hold deadline on every event.
@@ -214,34 +192,12 @@ impl TritonShell {
         ]
     }
 
-    pub(super) fn hide_osd(&mut self, now: Instant) -> Commands {
-        let Some(osd) = self.state.osd.as_mut().filter(|o| !o.is_exiting()) else {
+    pub(super) fn hide_osd(&mut self) -> Commands {
+        let Some(osd) = self.state.osd.as_mut().filter(|o| o.visible) else {
             return Vec::new();
         };
-        osd.dismiss(now);
-        vec![
-            AppCommand::ScheduleTimer {
-                tag: TimerTag::OsdReap.to_u32(),
-                delay: osd::OSD_REAP_INTERVAL,
-            },
-            AppCommand::RedrawAll,
-        ]
-    }
-
-    pub(super) fn reap_osd(&mut self, now: Instant) -> Commands {
-        // Revived mid-exit: a stale reap is a no-op.
-        let Some(osd) = self.state.osd.as_ref().filter(|o| o.is_exiting()) else {
-            return Vec::new();
-        };
-        if osd.is_settled(now) {
-            self.state.osd = None;
-            redraw()
-        } else {
-            vec![AppCommand::ScheduleTimer {
-                tag: TimerTag::OsdReap.to_u32(),
-                delay: osd::OSD_REAP_INTERVAL,
-            }]
-        }
+        osd.visible = false;
+        redraw()
     }
 
     pub(super) fn reconcile_outputs(&mut self, outputs: &[OutputInfo], now: Instant) -> Commands {

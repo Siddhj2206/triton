@@ -65,13 +65,19 @@ impl Rig {
         // Twice: the first frame starts the entrance animations.
         for _ in 0..2 {
             self.session.advance(Duration::from_secs(1));
-            let (id, spec) = self.panel().expect("panel mounted");
+            // A dismissed panel has no frame left to look at.
+            let Some((id, spec)) = self.panel() else {
+                return;
+            };
             self.session
                 .render_surface(&mut self.shell, id, spec.sizing);
         }
     }
 
     fn deliver(&mut self, messages: Vec<ShellMessage>) {
+        if messages.is_empty() {
+            return;
+        }
         let (id, _) = self.panel().expect("panel mounted");
         for message in messages {
             let _ = self.shell.update(id, message, self.session.now());
@@ -430,21 +436,22 @@ fn outside_changes_raise_the_osd_only_while_the_panel_is_closed() {
 }
 
 #[test]
-fn dismissed_panel_lets_input_through_then_unmounts() {
+fn dismissed_panel_lingers_while_it_leaves() {
     let mut rig = Rig::open();
+    let (id, spec) = rig.panel().expect("panel mounted");
+    assert!(spec.linger, "the engine keeps it for the exit");
     rig.command(PanelCommand::Hide);
-    let (id, spec) = rig.panel().expect("still mounted while leaving");
-    assert_eq!(spec.keyboard, SurfaceKeyboard::None);
-    assert!(spec.shaped_input);
-    rig.session.render_surface(&mut rig.shell, id, spec.sizing);
-    assert_eq!(rig.session.frame().input_rects, []);
+    assert!(rig.panel().is_none(), "dropped from the list at once");
 
+    rig.session.render_surface(&mut rig.shell, id, spec.sizing);
+    assert!(rig.session.has_mounted_presence());
     for _ in 0..20 {
         rig.session.advance(Duration::from_millis(100));
-        // Whatever tag the shell armed, firing it again is harmless.
-        let _ = rig.shell.on_timer(5, rig.session.now());
+        rig.session.render_surface(&mut rig.shell, id, spec.sizing);
     }
-    assert!(rig.panel().is_none(), "unmounted once the exit settles");
+    assert!(!rig.session.has_mounted_presence(), "the exit settles");
+    let _ = rig.shell.on_surface_removed(id, rig.session.now());
+    assert!(rig.shell.state().panel.is_none());
 }
 
 #[test]

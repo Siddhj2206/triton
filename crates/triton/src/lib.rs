@@ -46,7 +46,7 @@ pub use media::{Media, MediaMsg, PAUSE_FADE};
 pub use niri_ipc::{NiriAction, NiriIpc, NiriIpcError};
 pub use notifications::card::NotifyMsg;
 pub use notifications::{Inbox, TOAST_TIMEOUT, VISIBLE_TOASTS};
-pub use osd::{OsdPayload, TIMER_OSD_HIDE, TIMER_OSD_REAP};
+pub use osd::{OsdPayload, TIMER_OSD_HIDE};
 pub use panel::auth::AuthMsg;
 pub use panel::clipboard::{ClipFilter, ClipMsg};
 pub use panel::launcher::{LauncherMsg, Scope};

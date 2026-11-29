@@ -480,16 +480,13 @@ impl BarController {
                 Some(Vec::new())
             }
             TimerTag::OsdHide
-            | TimerTag::OsdReap
             | TimerTag::WallpaperSettle
-            | TimerTag::PanelReap
             | TimerTag::PowerCountdown
             | TimerTag::Toasts
             | TimerTag::MediaFade
             | TimerTag::MediaTick
             | TimerTag::MediaAnnounce
             | TimerTag::ScreenshotHide
-            | TimerTag::ScreenshotReap
             | TimerTag::Paste => None,
         }
     }

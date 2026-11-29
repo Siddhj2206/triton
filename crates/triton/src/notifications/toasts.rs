@@ -9,7 +9,6 @@ use triton_engine::{
 use triton_kit::overflow_pill;
 
 use super::card::{self, NotifyMsg, Place};
-use crate::presence::input_transparent;
 use crate::shell::ShellMessage;
 use crate::state::{ShellState, SurfaceRole};
 
@@ -72,7 +71,7 @@ pub fn view(state: &ShellState, top: f32, ctx: &mut ViewContext<'_>) -> Element<
             ..SubtreeTransform::IDENTITY
         });
         stack = stack.child(if leaving {
-            input_transparent(card)
+            card.input_transparent()
         } else {
             card
         });

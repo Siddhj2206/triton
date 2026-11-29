@@ -19,7 +19,7 @@ use triton_kit::{
 };
 
 use crate::pictures::PictureKey;
-use crate::presence::{Presence, input_transparent};
+use crate::presence;
 use crate::shell::ShellMessage;
 use crate::state::{BackendMode, ShellState, SurfaceRole};
 
@@ -86,25 +86,20 @@ pub struct Shot {
     pub output: String,
     pub details: Option<ShotDetails>,
     title: String,
-    pub(crate) presence: Presence,
+    /// `false` once dismissed: the surface lingers while the card leaves.
+    pub(crate) open: bool,
     ends: Instant,
     held_since: Option<Instant>,
 }
 
 impl Shot {
-    pub(crate) fn new(
-        path: Option<PathBuf>,
-        output: String,
-        clock: &str,
-        reduce_motion: bool,
-        now: Instant,
-    ) -> Self {
+    pub(crate) fn new(path: Option<PathBuf>, output: String, clock: &str, now: Instant) -> Self {
         Self {
             path,
             output,
             details: None,
             title: format!("Screenshot {clock}"),
-            presence: Presence::entering(reduce_motion, now),
+            open: true,
             ends: now + SCREENSHOT_HOLD,
             held_since: None,
         }
@@ -120,8 +115,9 @@ impl Shot {
         }
     }
 
-    pub(crate) fn is_animating(&self, now: Instant) -> bool {
-        !self.presence.is_settled(now) || (self.held_since.is_none() && !self.presence.is_exiting())
+    /// The countdown is running.
+    pub(crate) fn is_counting(&self) -> bool {
+        self.open && self.held_since.is_none()
     }
 
     /// The part of the hold still to run, `1.0` to `0.0`.
@@ -157,7 +153,7 @@ pub fn surface_spec(output: &str) -> SurfaceSpec {
         },
         shaped_input: true,
         output: Some(output.to_owned()),
-        ..SurfaceSpec::default()
+        ..SurfaceSpec::default().lingering()
     }
 }
 
@@ -343,7 +339,7 @@ pub fn view(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessa
     }
     card = card.child(countdown(shot.left(ctx.now), state));
 
-    let progress = shot.presence.progress(ctx.now);
+    let progress = presence::surface(ctx, "screenshot", shot.open);
     let rise = if state.reduce_motion {
         0.0
     } else {
@@ -354,11 +350,6 @@ pub fn view(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessa
         opacity: progress.clamp(0.0, 1.0),
         ..SubtreeTransform::IDENTITY
     });
-    let card = if shot.presence.is_exiting() {
-        input_transparent(card)
-    } else {
-        card
-    };
     col()
         .w_full()
         .h_full()

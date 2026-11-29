@@ -342,6 +342,37 @@ impl TritonShell {
     }
 }
 
+impl TritonShell {
+    /// Forget what a surface that has finished leaving was showing.
+    fn surface_removed(&mut self, id: SurfaceId) -> Vec<AppCommand<SurfaceId>> {
+        let Some(output) = self.output_name(id.output).map(str::to_owned) else {
+            return Vec::new();
+        };
+        match id.role {
+            SurfaceRole::Osd => {
+                self.state.osd.take_if(|o| !o.visible && o.output == output);
+            }
+            SurfaceRole::Panel(kind) => {
+                self.state
+                    .panel
+                    .take_if(|p| !p.is_open() && p.kind() == kind && p.output == output);
+            }
+            SurfaceRole::Screenshot => {
+                if self
+                    .state
+                    .screenshot
+                    .take_if(|s| !s.open && s.output == output)
+                    .is_some()
+                {
+                    self.refresh_pictures();
+                }
+            }
+            SurfaceRole::Background | SurfaceRole::Bar | SurfaceRole::Toasts => {}
+        }
+        Vec::new()
+    }
+}
+
 impl ShellApp for TritonShell {
     type SurfaceId = SurfaceId;
     type Message = ShellMessage;
@@ -370,9 +401,9 @@ impl ShellApp for TritonShell {
             }
         }
 
-        // The OSD stays mounted through its exit morph; the reap timer drops
-        // `state.osd` once the morph settles, unmounting the surface cleanly.
-        if let Some(osd) = &self.state.osd
+        // A dismissed surface is no longer listed; the engine keeps it while
+        // it leaves, then `on_surface_removed` drops its state.
+        if let Some(osd) = self.state.osd.as_ref().filter(|o| o.visible)
             && let Some(id) = self.surface_id(SurfaceRole::Osd, &osd.output)
         {
             specs.push((id, osd::surface_spec(&osd.output)));
@@ -380,13 +411,13 @@ impl ShellApp for TritonShell {
 
         specs.extend(self.toast_surface());
 
-        if let Some(shot) = &self.state.screenshot
+        if let Some(shot) = self.state.screenshot.as_ref().filter(|s| s.open)
             && let Some(id) = self.surface_id(SurfaceRole::Screenshot, &shot.output)
         {
             specs.push((id, shot::surface_spec(&shot.output)));
         }
 
-        if let Some(open) = &self.state.panel
+        if let Some(open) = self.state.panel.as_ref().filter(|p| p.is_open())
             && let Some(id) = self.surface_id(SurfaceRole::Panel(open.kind()), &open.output)
         {
             specs.push((id, panel::surface_spec(open)));
@@ -396,6 +427,8 @@ impl ShellApp for TritonShell {
     }
 
     fn view(&self, id: Self::SurfaceId, ctx: &mut ViewContext<'_>) -> Element<Self::Message> {
+        // A surface lingering on another output has nothing left to show.
+        let here = |output: &str| self.output_name(id.output) == Some(output);
         match id.role {
             SurfaceRole::Background => {
                 view_background(&self.wallpapers, id.output, &self.state.theme, ctx.now)
@@ -404,7 +437,7 @@ impl ShellApp for TritonShell {
                 let output_name = self.output_name(id.output).unwrap_or("");
                 self.bar.view(id, output_name, &self.state, ctx)
             }
-            SurfaceRole::Osd => match &self.state.osd {
+            SurfaceRole::Osd => match self.state.osd.as_ref().filter(|o| here(&o.output)) {
                 Some(osd) => {
                     let saver = self
                         .state
@@ -430,7 +463,9 @@ impl ShellApp for TritonShell {
                 None => box_(),
             },
             SurfaceRole::Panel(kind) => match &self.state.panel {
-                Some(open) if open.kind() == kind => panel::view(open, &self.state, ctx),
+                Some(open) if open.kind() == kind && here(&open.output) => {
+                    panel::view(open, &self.state, ctx)
+                }
                 _ => box_(),
             },
             SurfaceRole::Toasts => toasts::view(&self.state, self.toast_top(id), ctx),
@@ -463,7 +498,7 @@ impl ShellApp for TritonShell {
             ShellMessage::Clipboard(msg) => self.update_clipboard(msg, now),
             ShellMessage::Tray(msg) => self.update_tray(msg, now),
             ShellMessage::Wallpapers(msg) => self.update_wallpapers(msg, now),
-            ShellMessage::Screenshot(msg) => self.update_screenshot(msg, now),
+            ShellMessage::Screenshot(msg) => self.update_screenshot(msg),
             ShellMessage::Auth(msg) => self.update_auth(msg, now),
             ShellMessage::StopSharing => {
                 let mut sessions: Vec<u64> = self
@@ -486,7 +521,7 @@ impl ShellApp for TritonShell {
             }
             ShellMessage::Power(msg) => self.update_power(msg, now),
             ShellMessage::PowerSaver => {
-                let mut cmds = self.hide_osd(now);
+                let mut cmds = self.hide_osd();
                 let saver = Command::SetPowerProfile(PowerProfile::PowerSaver);
                 cmds.extend(self.send(saver, now));
                 cmds
@@ -509,20 +544,14 @@ impl ShellApp for TritonShell {
         match id.role {
             SurfaceRole::Background => self.wallpapers.is_animating(id.output, now),
             SurfaceRole::Bar => self.bar.is_animating(id.output, now),
-            // The app-owned presence channel drives frames during the
-            // enter/exit morph; once settled the surface goes idle (0% CPU).
-            SurfaceRole::Osd => self.state.osd.as_ref().is_some_and(|o| !o.is_settled(now)),
-            SurfaceRole::Panel(_) => self
-                .state
-                .panel
-                .as_ref()
-                .is_some_and(|p| !p.presence.is_settled(now)),
+            // Enter and exit run on the engine's animator.
+            SurfaceRole::Osd | SurfaceRole::Panel(_) => false,
             SurfaceRole::Toasts => self.state.inbox.is_animating(now),
             SurfaceRole::Screenshot => self
                 .state
                 .screenshot
                 .as_ref()
-                .is_some_and(|s| s.is_animating(now)),
+                .is_some_and(crate::screenshot::Shot::is_counting),
         }
     }
 
@@ -578,23 +607,28 @@ impl ShellApp for TritonShell {
         self.state.pictures.sync(images);
     }
 
+    fn on_surface_removed(
+        &mut self,
+        id: Self::SurfaceId,
+        _now: Instant,
+    ) -> Vec<AppCommand<Self::SurfaceId>> {
+        self.surface_removed(id)
+    }
+
     fn on_timer(&mut self, tag: u32, now: Instant) -> Vec<AppCommand<Self::SurfaceId>> {
         let Some(timer_tag) = TimerTag::from_u32(tag) else {
             return Vec::new();
         };
         match timer_tag {
             TimerTag::WallpaperSettle => self.settle_wallpapers(now),
-            TimerTag::PanelReap => self.reap_panel(now),
             TimerTag::PowerCountdown => self.power_elapsed(now),
             TimerTag::Toasts => self.toasts_elapsed(now),
             TimerTag::MediaFade => self.media_faded(),
             TimerTag::MediaTick => self.media_ticked(),
-            TimerTag::MediaAnnounce => self.announce_track(now),
+            TimerTag::MediaAnnounce => self.announce_track(),
             TimerTag::Paste => self.paste_keys(now),
-            TimerTag::ScreenshotHide => self.hide_screenshot(now),
-            TimerTag::ScreenshotReap => self.reap_screenshot(now),
-            TimerTag::OsdHide => self.hide_osd(now),
-            TimerTag::OsdReap => self.reap_osd(now),
+            TimerTag::ScreenshotHide => self.hide_screenshot(),
+            TimerTag::OsdHide => self.hide_osd(),
             TimerTag::BarClock | TimerTag::BarReveal(_) | TimerTag::BarHide(_) => {
                 self.bar.on_timer(tag, &self.state, now).unwrap_or_default()
             }

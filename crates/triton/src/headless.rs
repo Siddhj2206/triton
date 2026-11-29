@@ -204,6 +204,11 @@ pub fn run(args: &HeadlessArgs) -> Result<HeadlessReport, HeadlessError> {
             let (id, spec) =
                 find_surface(&app, role).ok_or(HeadlessError::SurfaceNotMounted(role.as_str()))?;
 
+            // A stretched surface takes the output, not the last one's size.
+            session.set_size(session_size(args));
+            // Entry motion starts with the first frame, so let it finish.
+            session.render_surface(&mut app, id, spec.sizing);
+            session.advance(Duration::from_millis(args.settle_ms));
             session.render_surface(&mut app, id, spec.sizing);
             if let Some(ref script) = script {
                 let mut pending = Vec::new();

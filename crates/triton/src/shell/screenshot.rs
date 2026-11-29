@@ -10,7 +10,6 @@ use triton_engine::AppCommand;
 
 use super::{SurfaceId, TritonShell};
 use crate::niri_ipc::NiriAction;
-use crate::presence::REAP_INTERVAL;
 use crate::screenshot::{SCREENSHOT_HOLD, Shot, ShotDetails, ShotMsg};
 use crate::state::{BackendMode, ShellEvent};
 use crate::timer::TimerTag;
@@ -30,7 +29,7 @@ impl TritonShell {
             return Vec::new();
         };
         let clock = self.bar.clock().format_time(now);
-        let mut shot = Shot::new(path, output, &clock, self.state.reduce_motion, now);
+        let mut shot = Shot::new(path, output, &clock, now);
         if let Some(path) = shot.path.clone() {
             if self.state.backend == BackendMode::Fake {
                 shot.details = Some(SAMPLE);
@@ -41,7 +40,6 @@ impl TritonShell {
         self.state.screenshot = Some(shot);
         self.refresh_pictures();
         vec![
-            AppCommand::CancelTimer(TimerTag::ScreenshotReap.to_u32()),
             AppCommand::ScheduleTimer {
                 tag: TimerTag::ScreenshotHide.to_u32(),
                 delay: SCREENSHOT_HOLD,
@@ -79,12 +77,7 @@ impl TritonShell {
 
     /// The pointer resting on the card keeps it.
     pub(super) fn hold_screenshot(&mut self, held: bool, now: Instant) -> Commands {
-        let Some(shot) = self
-            .state
-            .screenshot
-            .as_mut()
-            .filter(|s| !s.presence.is_exiting())
-        else {
+        let Some(shot) = self.state.screenshot.as_mut().filter(|s| s.open) else {
             return Vec::new();
         };
         let tag = TimerTag::ScreenshotHide.to_u32();
@@ -98,47 +91,18 @@ impl TritonShell {
         vec![timer, AppCommand::RedrawAll]
     }
 
-    pub(super) fn hide_screenshot(&mut self, now: Instant) -> Commands {
-        let Some(shot) = self
-            .state
-            .screenshot
-            .as_mut()
-            .filter(|s| !s.presence.is_exiting())
-        else {
+    pub(super) fn hide_screenshot(&mut self) -> Commands {
+        let Some(shot) = self.state.screenshot.as_mut().filter(|s| s.open) else {
             return Vec::new();
         };
-        shot.presence.dismiss(now);
+        shot.open = false;
         vec![
             AppCommand::CancelTimer(TimerTag::ScreenshotHide.to_u32()),
-            AppCommand::ScheduleTimer {
-                tag: TimerTag::ScreenshotReap.to_u32(),
-                delay: REAP_INTERVAL,
-            },
             AppCommand::RedrawAll,
         ]
     }
 
-    pub(super) fn reap_screenshot(&mut self, now: Instant) -> Commands {
-        let Some(shot) = self
-            .state
-            .screenshot
-            .as_ref()
-            .filter(|s| s.presence.is_exiting())
-        else {
-            return Vec::new();
-        };
-        if !shot.presence.is_settled(now) {
-            return vec![AppCommand::ScheduleTimer {
-                tag: TimerTag::ScreenshotReap.to_u32(),
-                delay: REAP_INTERVAL,
-            }];
-        }
-        self.state.screenshot = None;
-        self.refresh_pictures();
-        vec![AppCommand::RedrawAll]
-    }
-
-    pub(super) fn update_screenshot(&mut self, msg: ShotMsg, now: Instant) -> Commands {
+    pub(super) fn update_screenshot(&mut self, msg: ShotMsg) -> Commands {
         let path = self.state.screenshot.as_ref().and_then(|s| s.path.clone());
         if let Some(path) = path {
             match msg {
@@ -152,7 +116,7 @@ impl TritonShell {
                 ShotMsg::Close => {}
             }
         }
-        self.hide_screenshot(now)
+        self.hide_screenshot()
     }
 
     fn open_path(&mut self, path: &Path) {

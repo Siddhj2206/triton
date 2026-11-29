@@ -159,7 +159,7 @@ impl TritonShell {
             level: f32::from(level) / 100.0,
             muted,
         };
-        cmds.extend(self.show_osd(osd, None, now));
+        cmds.extend(self.show_osd(osd, None));
         let word = if muted { ", muted" } else { "" };
         (IpcResponse::ok(format!("volume {level}%{word}")), cmds)
     }
@@ -177,7 +177,7 @@ impl TritonShell {
         let osd = OsdPayload::Brightness {
             level: f32::from(next) / 100.0,
         };
-        cmds.extend(self.show_osd(osd, None, now));
+        cmds.extend(self.show_osd(osd, None));
         (IpcResponse::ok(format!("brightness {next}%")), cmds)
     }
 
@@ -188,7 +188,7 @@ impl TritonShell {
         }
         let muted = !audio.mic_muted;
         let mut cmds = self.send(Command::SetMicMuted(muted), now);
-        cmds.extend(self.show_osd(OsdPayload::Mic { muted }, None, now));
+        cmds.extend(self.show_osd(OsdPayload::Mic { muted }, None));
         let word = if muted { "muted" } else { "live" };
         (IpcResponse::ok(format!("microphone {word}")), cmds)
     }

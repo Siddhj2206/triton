@@ -37,8 +37,6 @@ fn the_pointer_pauses_the_card_and_leaving_resumes_it() {
     assert!(released.contains(&AppCommand::ResumeTimer(tag)));
 
     let _ = shell.on_timer(tag, now);
-    let later = now + SCREENSHOT_HOLD;
-    let _ = shell.on_timer(TimerTag::ScreenshotReap.to_u32(), later);
     assert_eq!(card(&shell), None);
 }
 
@@ -55,10 +53,8 @@ fn show_folder_opens_the_directory_and_dismisses() {
             "/shots".to_owned()
         ])]
     );
-    assert!(cmds.iter().any(|c| matches!(
-        c,
-        AppCommand::ScheduleTimer { tag, .. } if *tag == TimerTag::ScreenshotReap.to_u32()
-    )));
+    assert!(cmds.contains(&AppCommand::CancelTimer(TimerTag::ScreenshotHide.to_u32())));
+    assert_eq!(card(&shell), None);
 }
 
 #[test]

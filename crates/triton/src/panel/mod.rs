@@ -16,7 +16,7 @@ pub mod tray;
 pub mod wallpapers;
 
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use triton_design::material::Material;
@@ -30,7 +30,7 @@ use triton_services::{Command, SessionAction};
 use crate::keys::KeyPress;
 use crate::niri_ipc::NiriAction;
 use crate::notifications::card::NotifyMsg;
-use crate::presence::{Presence, input_transparent};
+use crate::presence;
 use crate::shell::ShellMessage;
 use crate::state::{BarMode, ShellState};
 use crate::wallpaper_library::Choice;
@@ -133,7 +133,8 @@ pub enum PanelView {
 pub struct Panel {
     pub output: String,
     pub view: PanelView,
-    pub(crate) presence: Presence,
+    /// `false` once dismissed: the surface lingers while the card leaves.
+    pub(crate) open: bool,
 }
 
 /// What a panel asks the shell to do.
@@ -183,16 +184,11 @@ impl PanelView {
 }
 
 impl Panel {
-    pub(crate) fn entering(
-        kind: PanelKind,
-        output: String,
-        reduce_motion: bool,
-        now: Instant,
-    ) -> Self {
+    pub(crate) fn new(kind: PanelKind, output: String) -> Self {
         Self {
             output,
             view: PanelView::new(kind),
-            presence: Presence::entering(reduce_motion, now),
+            open: true,
         }
     }
 
@@ -212,7 +208,7 @@ impl Panel {
 
     /// `true` while open; `false` once dismissal started.
     pub fn is_open(&self) -> bool {
-        !self.presence.is_exiting()
+        self.open
     }
 
     /// Work to do as the panel opens.
@@ -251,7 +247,6 @@ impl Panel {
 
 /// Full-output overlay for `panel`.
 pub(crate) fn surface_spec(panel: &Panel) -> SurfaceSpec {
-    let open = panel.is_open();
     SurfaceSpec {
         namespace: panel.kind().namespace().to_owned(),
         layer: SurfaceLayer::Overlay,
@@ -260,16 +255,12 @@ pub(crate) fn surface_spec(panel: &Panel) -> SurfaceSpec {
             | SurfaceAnchor::LEFT
             | SurfaceAnchor::RIGHT,
         margin: (0, 0, 0, 0),
-        keyboard: if open {
-            SurfaceKeyboard::Exclusive
-        } else {
-            SurfaceKeyboard::None
-        },
+        keyboard: SurfaceKeyboard::Exclusive,
         exclusive_zone: -1,
         sizing: SurfaceSize::Stretch,
-        shaped_input: !open,
+        shaped_input: false,
         output: Some(panel.output.clone()),
-        ..SurfaceSpec::default()
+        ..SurfaceSpec::default().lingering()
     }
 }
 
@@ -328,7 +319,7 @@ fn frame(
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
-    let progress = panel.presence.progress(ctx.now);
+    let progress = presence::surface(ctx, "panel", panel.open);
     let opacity = progress.clamp(0.0, 1.0);
     let Card {
         element,
@@ -382,9 +373,8 @@ fn frame(
             .top_highlight(Rgba::TRANSPARENT)
             .bg(power::scrim().with_alpha(power::scrim().a * opacity)),
     };
-    let root = root
-        .on_click(move || backdrop.clone())
-        .on_key(move |event: &InputEvent| {
+    root.on_click(move || backdrop.clone())
+        .on_surface_key(move |event: &InputEvent| {
             let press = KeyPress::from_event(event)?;
             on_key(&press).or_else(|| {
                 (press.key == triton_engine::Key::Escape).then_some(ShellMessage::DismissPanel)
@@ -394,11 +384,5 @@ fn frame(
             // Clicks between the parts of these reach the backdrop.
             Placement::Fill | Placement::Screen => element.transform(transform),
             _ => element.input_opaque().transform(transform),
-        });
-
-    if panel.is_open() {
-        root
-    } else {
-        input_transparent(root)
-    }
+        })
 }

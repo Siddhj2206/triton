@@ -6,7 +6,6 @@ use triton_design::color::Variant;
 use triton_engine::AppCommand;
 use triton_services::{Command, SessionAction};
 
-use super::events::redraw;
 use super::{SurfaceId, TritonShell};
 use crate::ipc::PanelCommand;
 use crate::panel::auth::AuthMsg;
@@ -17,7 +16,6 @@ use crate::panel::quick_settings::QsMessage;
 use crate::panel::tray::TrayMsg;
 use crate::panel::wallpapers::WallpaperMsg;
 use crate::panel::{Effect, Panel, PanelKind, PanelView, tray};
-use crate::presence::REAP_INTERVAL;
 use crate::state::{BackendMode, BarMode, ShellEvent, ShellState, SurfaceRole};
 use crate::timer::TimerTag;
 
@@ -98,12 +96,11 @@ impl TritonShell {
                 }
                 // Reopening mid-exit turns the same surface around, afresh.
                 panel.view = PanelView::new(kind);
-                panel.presence.show(now);
+                panel.open = true;
             }
             _ => {
                 cmds.extend(self.drop_panel(now));
-                self.state.panel =
-                    Some(Panel::entering(kind, output, self.state.reduce_motion, now));
+                self.state.panel = Some(Panel::new(kind, output));
             }
         }
         if kind == PanelKind::PowerMenu {
@@ -145,7 +142,6 @@ impl TritonShell {
             self.scan_apps();
         }
         self.refresh_pictures();
-        cmds.push(AppCommand::CancelTimer(TimerTag::PanelReap.to_u32()));
         cmds.push(AppCommand::RedrawAll);
         cmds
     }
@@ -156,22 +152,17 @@ impl TritonShell {
             return Vec::new();
         };
         let effects = panel.on_close();
-        panel.presence.dismiss(now);
+        panel.open = false;
         let mut cmds = self.run_effects(effects, now);
         cmds.extend(self.hold_bar(false, now));
-        cmds.push(AppCommand::ScheduleTimer {
-            tag: TimerTag::PanelReap.to_u32(),
-            delay: REAP_INTERVAL,
-        });
         cmds.push(AppCommand::RedrawAll);
         cmds
     }
 
     /// Unmount the panel at once, without an exit.
     pub(super) fn drop_panel(&mut self, now: Instant) -> Commands {
-        let mut cmds = self.close_panel(now);
+        let cmds = self.close_panel(now);
         self.state.panel = None;
-        cmds.push(AppCommand::CancelTimer(TimerTag::PanelReap.to_u32()));
         cmds
     }
 
@@ -187,21 +178,6 @@ impl TritonShell {
                 self.bar.set_held(key, held, now)
             }
             _ => Vec::new(),
-        }
-    }
-
-    pub(super) fn reap_panel(&mut self, now: Instant) -> Commands {
-        let Some(panel) = self.state.panel.as_ref().filter(|p| !p.is_open()) else {
-            return Vec::new();
-        };
-        if panel.presence.is_settled(now) {
-            self.state.panel = None;
-            redraw()
-        } else {
-            vec![AppCommand::ScheduleTimer {
-                tag: TimerTag::PanelReap.to_u32(),
-                delay: REAP_INTERVAL,
-            }]
         }
     }
 
@@ -366,9 +342,7 @@ impl TritonShell {
         };
         // A leaving launcher takes no more input.
         let effects = match &mut panel.view {
-            PanelView::Launcher(view) if !panel.presence.is_exiting() => {
-                view.update(msg, &self.state)
-            }
+            PanelView::Launcher(view) if panel.open => view.update(msg, &self.state),
             _ => Vec::new(),
         };
         self.state.panel = Some(panel);
@@ -383,9 +357,7 @@ impl TritonShell {
             return Vec::new();
         };
         let effects = match &mut panel.view {
-            PanelView::Clipboard(view) if !panel.presence.is_exiting() => {
-                view.update(msg, &self.state)
-            }
+            PanelView::Clipboard(view) if panel.open => view.update(msg, &self.state),
             _ => Vec::new(),
         };
         self.state.panel = Some(panel);
@@ -413,7 +385,7 @@ impl TritonShell {
             return Vec::new();
         };
         let effects = match &mut panel.view {
-            PanelView::Tray(view) if !panel.presence.is_exiting() => act(view, &self.state),
+            PanelView::Tray(view) if panel.open => act(view, &self.state),
             _ => Vec::new(),
         };
         self.state.panel = Some(panel);
@@ -428,9 +400,7 @@ impl TritonShell {
             return Vec::new();
         };
         let effects = match &mut panel.view {
-            PanelView::Wallpapers(view) if !panel.presence.is_exiting() => {
-                view.update(msg, &self.state)
-            }
+            PanelView::Wallpapers(view) if panel.open => view.update(msg, &self.state),
             _ => Vec::new(),
         };
         self.state.panel = Some(panel);
