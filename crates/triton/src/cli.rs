@@ -70,6 +70,7 @@ MSG SUBCOMMANDS:
     wallpaper <PATH> [--output <NAME>]     Set wallpaper globally or per output
     theme <dark|light|toggle>              Switch theme variant
     theme reduce-motion <on|off>           Toggle reduced motion
+    lock                                   Lock the session
     quit                                   Shut down the running daemon
 ";
 
@@ -469,6 +470,10 @@ fn parse_msg_args(tokens: &[String]) -> Result<MsgArgs, CliError> {
         "status" => {
             ensure_no_extra(&rest[1..])?;
             IpcCommand::Status
+        }
+        "lock" => {
+            ensure_no_extra(&rest[1..])?;
+            IpcCommand::Lock
         }
         "quit" => {
             ensure_no_extra(&rest[1..])?;

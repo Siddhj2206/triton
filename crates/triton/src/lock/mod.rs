@@ -8,6 +8,7 @@
 mod auth;
 mod view;
 
+use std::io::Write as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
@@ -28,6 +29,7 @@ pub use auth::{User, Verdict};
 
 use crate::bar::BarClock;
 use crate::keys::KeyPress;
+use crate::locker::LOCKED_LINE;
 use crate::pictures;
 use crate::theme_pipeline::extract_scheme;
 use crate::wallpaper::WallpaperImage;
@@ -96,6 +98,7 @@ pub struct LockApp {
     theme: Theme,
     backdrop: Backdrop,
     check: Check,
+    announce: Option<Box<dyn FnMut()>>,
 }
 
 // The typed password stays out of logs.
@@ -132,7 +135,13 @@ impl LockApp {
             theme: Theme::dark(),
             backdrop: Backdrop::None,
             check,
+            announce: None,
         }
+    }
+
+    /// Call `announce` once the compositor has locked the session.
+    pub fn on_locked(&mut self, announce: Box<dyn FnMut()>) {
+        self.announce = Some(announce);
     }
 
     /// For headless snapshots: a made-up user, part of a password typed, over
@@ -288,7 +297,12 @@ impl ShellApp for LockApp {
 
     fn on_session_lock(&mut self, event: SessionLockEvent, _now: Instant) -> Commands {
         match event {
-            SessionLockEvent::Locked => self.focus_fields(),
+            SessionLockEvent::Locked => {
+                if let Some(announce) = &mut self.announce {
+                    announce();
+                }
+                self.focus_fields()
+            }
             // Quitting at once could drop the unlock before it is sent.
             SessionLockEvent::Unlocked => vec![AppCommand::ScheduleTimer {
                 tag: TIMER_QUIT,
@@ -377,7 +391,12 @@ pub fn run(fake_auth: bool) -> Result<(), LockError> {
         }
     });
     let now = Instant::now();
-    let app = LockApp::new(user, BarClock::system(now), now, check);
+    let mut app = LockApp::new(user, BarClock::system(now), now, check);
+    // Whoever started the lock is waiting to hear that it holds.
+    app.on_locked(Box::new(|| {
+        // Nobody listening is fine.
+        let _ = writeln!(std::io::stdout(), "{LOCKED_LINE}");
+    }));
     let refused = Arc::clone(&app.refused);
     load_wallpaper(events);
     run_with_events(app, received, LockApp::handle_event)?;

@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use triton_design::color::Variant;
 use triton_engine::AppCommand;
-use triton_services::{Command, MediaAction};
+use triton_services::{Command, MediaAction, SessionAction};
 
 use super::{SurfaceId, TritonShell};
 use crate::ipc::{
@@ -49,6 +49,10 @@ impl TritonShell {
             IpcCommand::Volume { action } => self.ipc_volume(action, now),
             IpcCommand::Brightness { action } => self.ipc_brightness(action, now),
             IpcCommand::MicMute => self.ipc_mic_mute(now),
+            IpcCommand::Lock => {
+                let cmds = self.send(Command::Session(SessionAction::Lock), now);
+                (IpcResponse::ok("locking"), cmds)
+            }
             IpcCommand::Panel {
                 panel,
                 action,

@@ -167,6 +167,8 @@ pub enum IpcCommand {
     },
     /// Mute or unmute the microphone.
     MicMute,
+    /// Lock the session.
+    Lock,
     Panel {
         panel: PanelKind,
         action: PanelCommand,

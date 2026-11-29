@@ -16,6 +16,7 @@ mod history;
 mod ipc;
 mod keys;
 pub mod lock;
+pub mod locker;
 mod media;
 mod niri_ipc;
 mod notifications;

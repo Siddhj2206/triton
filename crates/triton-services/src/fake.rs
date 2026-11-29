@@ -488,6 +488,7 @@ pub fn apply(current: &SystemState, command: &Command) -> Vec<Update> {
         | Command::TrayOpenSubmenu(..)
         | Command::PasteKeys { .. }
         | Command::Session(_)
+        | Command::Locked(_)
         | Command::Refresh
         | Command::CloseNotification(..)
         | Command::InvokeAction(..)

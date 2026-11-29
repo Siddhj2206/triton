@@ -33,7 +33,7 @@ crates/triton-engine   (shell-agnostic Wayland + GLES3 UI engine: primitives, no
 crates/triton-kit      (shared Material 3 Futura component library, 0 D-Bus/tokio)
         │
         ▼
-Binaries: triton, triton-lock, triton-greeter, triton-settings
+Binaries: triton (with `triton lock`), triton-greeter, triton-settings
 ```
 
 | Crate | Status | Responsibility | Boundaries |
@@ -42,7 +42,7 @@ Binaries: triton, triton-lock, triton-greeter, triton-settings
 | `triton-engine` | **Done** (see `docs/engine-guide.md`) | SCTK 0.21 + calloop + dynamic EGL/GLES3 SDF renderer, Figma 256×256 corner LUT, 9-lobe wave SDF, analytic capsule/polyline SDF, Gaussian `erfc` shadows, textured image pass, `LayerCache` FBOs, `EGL_BUFFER_AGE_KHR` damage, single-commit vsync pacing, retained Taffy layout tree, generic `Animator` (springs, cubic-Bézier tweens, stagger, presence, keyframes, clocks), subtree rotation, linear/radial/conic gradients, Bézier `Path` + `path()` element (fill/stroke/dash/trim/morph/SVG data, cached coverage masks), `etagere` LRU glyph atlas, `TimerScheduler`, `StableExtent`, plus Rune-style headless dev loop (`NodeInfo`/`tree_json`, `HeadlessSession` + JSON `Script`, `Egl::headless` → offscreen PNG) | No styled (Material) components — those live in the kit; `unsafe` only for FFI in `platform/`, `gpu/` and `text/` uploads |
 | `triton-kit` | **Done** | Shared Material 3 Futura components (inventory: `crates/triton-kit/src/lib.rs`) + interactive 6-section `showcase` (`--snap`/`--tree` + `mise run dev`) | `#![forbid(unsafe_code)]`; zero D-Bus, tokio, or niri IPC; tested headlessly |
 | `triton` | **Phase 1B done; compact redesign next** | Main shell daemon (bar, panels, OSD, notifications, launcher, clipboard, wallpaper, power, capture, polkit, idle, night light, theming, `triton msg` CLI) | Builds surfaces from `triton-kit` + engine layout; design values come from tokens, never hard-coded (ADR-0006) |
-| `triton-lock` | **Phase 1E** | Separate `ext-session-lock-v1` + PAM binary (crash-isolated from shell) | Reuses `triton-kit` login components; no D-Bus bloat |
+| `triton lock` | **Done, first pass** (see `docs/design-spec.md`) | `ext-session-lock-v1` + PAM, a separate process of the `triton` binary (crash-isolated from the shell) | Reuses `triton-kit` login components; no D-Bus |
 | `triton-settings` | **Phase 3** | Floating `xdg-shell` settings app (920×640, Mica sidebar + Solid pane) | Reuses `triton-kit` controls/lists |
 | `triton-greeter` | **Phase 4** | Separate `greetd` login greeter | Reuses `triton-kit` login components |
 
@@ -58,7 +58,7 @@ One choice per job. Triton talks to each directly (D-Bus, Wayland, niri IPC) and
 |---|---|---|
 | Compositor, blur, overview, screencast | niri ≥ 26.04 (`ext-background-effect-v1`, `optional=true` includes) | Generated include files (ADR-0004), niri IPC event stream |
 | Session start | `niri-session` + systemd user units | `triton.service` bound to `graphical-session.target` |
-| Login / Lock / Auth | `greetd`, `ext-session-lock-v1`, PAM, `fprintd` | `triton-greeter`, `triton-lock`, shared `triton-kit` auth field |
+| Login / Lock / Auth | `greetd`, `ext-session-lock-v1`, PAM, `fprintd` | `triton-greeter`, `triton lock`, shared `triton-kit` auth field |
 | Privilege prompts | `polkit` | `triton` acts as the polkit authentication agent |
 | Audio | PipeWire + WirePlumber | Volume, devices, mic-in-use, OSD |
 | Network / Bluetooth | NetworkManager, BlueZ | Toggles, lists, connect/disconnect |
@@ -116,10 +116,10 @@ Every surface is built against the fake backend first, so engine and kit gaps sh
 - One `current_thread` tokio runtime, bounded channels, the fake and real backends behind one seam: NetworkManager, BlueZ, UPower, `power-profiles-daemon`, `systemd-logind`, audio (PipeWire/WirePlumber).
 - ✅ The `org.freedesktop.Notifications` server.
 
-### Phase 1E — Session Security (`triton-lock`, Polkit, Idle, Night Light)
-- **Engine extension:** add `ext-session-lock-v1` surface support to `triton-engine::platform`.
-- **`crates/triton-lock`:** separate lock binary using `triton-kit` auth components + PAM, blurred wallpaper, clock, sender-only notifications, wrong-password shake.
-- ✅ **Polkit agent** (`org.freedesktop.PolicyKit1.AuthenticationAgent`), **idle** (`ext-idle-notify-v1` dim → lock → suspend; ✅ dim and screens off, lock and suspend wait for the locker), **night light** (`wlr-gamma-control`) ✅ a fixed 4000 K warm-up from the Quick Settings tile and the launcher; a schedule and temperature wait for the Settings app.
+### Phase 1E — Session Security (Lock, Polkit, Idle, Night Light)
+- ✅ **Engine extension:** `ext-session-lock-v1` surfaces in `triton-engine::platform`.
+- ✅ **`triton lock`:** separate process using `triton-kit` auth components + PAM, blurred wallpaper, clock, wrong-password shake; started by the shell on request, logind, idle and sleep. Still to do: sender-only notifications, media, fingerprint. Real PAM authentication has not been tried on a session yet.
+- ✅ **Polkit agent** (`org.freedesktop.PolicyKit1.AuthenticationAgent`), **idle** (`ext-idle-notify-v1` dim → lock → suspend; ✅ dim, lock and screens off; no automatic suspend yet), **night light** (`wlr-gamma-control`) ✅ a fixed 4000 K warm-up from the Quick Settings tile and the launcher; a schedule and temperature wait for the Settings app.
 
 **Phase 1 done when:** you can log into `niri-session` and daily-drive Triton end to end.
 

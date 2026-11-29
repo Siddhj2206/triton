@@ -95,6 +95,10 @@ impl TritonShell {
                 redraw()
             }
             ShellEvent::Service(event) => self.service_event(event, now),
+            ShellEvent::Locker(event) => {
+                self.locker_event(event, now);
+                Vec::new()
+            }
             ShellEvent::Panel {
                 kind,
                 action,

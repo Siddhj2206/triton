@@ -32,6 +32,11 @@ pub enum Event {
     /// The user asked to end the session; the compositor does that.
     LogOut,
     SessionActionFailed(SessionAction),
+    /// logind asked for the session to be locked.
+    LockRequested,
+    /// The machine is about to sleep, and waits (briefly) for
+    /// [`Command::Locked`].
+    SleepPending,
     /// The user stopped, or started again, using the machine.
     Idle(Idle),
 }
@@ -137,7 +142,9 @@ fn domain(command: &Command) -> Domain {
         | Command::SetOutput(_)
         | Command::SetInput(_) => Domain::Audio,
         Command::SetPowerProfile(_) => Domain::Power,
-        Command::SetBrightness(_) | Command::Session(_) | Command::Refresh => Domain::Session,
+        Command::SetBrightness(_) | Command::Session(_) | Command::Locked(_) | Command::Refresh => {
+            Domain::Session
+        }
         Command::Media(..)
         | Command::SeekMedia(..)
         | Command::SetShuffle(..)

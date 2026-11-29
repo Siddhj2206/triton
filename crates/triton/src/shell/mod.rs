@@ -7,6 +7,7 @@
 
 mod events;
 mod ipc;
+mod lock;
 mod media;
 mod notifications;
 mod panels;
@@ -29,6 +30,7 @@ use triton_services::{Command, PowerProfile, ServiceHandle};
 
 use crate::bar::{BarClock, BarController};
 use crate::history::LaunchHistory;
+use crate::locker::{self, LockerCommand};
 use crate::media::MediaMsg;
 use crate::niri_ipc::{NiriAction, NiriActionSender};
 use crate::notifications::card::NotifyMsg;
@@ -124,6 +126,9 @@ pub struct TritonShell {
     services: Option<ServiceHandle>,
     /// No machine behind the controls: the shell answers its own commands.
     simulated_services: bool,
+    /// How to start the lock screen, if this shell may.
+    locker: Option<LockerCommand>,
+    lock: locker::Watch,
     /// What the fake backend was asked to do, for tests and scripts.
     sent_commands: Vec<Command>,
     sent_actions: Vec<NiriAction>,
@@ -168,6 +173,8 @@ impl TritonShell {
             niri_sink: None,
             services: None,
             simulated_services: backend == BackendMode::Fake,
+            locker: None,
+            lock: locker::Watch::default(),
             sent_commands: Vec::new(),
             sent_actions: Vec::new(),
             keyboard_layout: None,
@@ -245,6 +252,10 @@ impl TritonShell {
         self.state
             .media
             .sync(&self.state.system.media, Instant::now());
+    }
+
+    pub fn simulates_services(&self) -> bool {
+        self.simulated_services
     }
 
     /// Remember launch counts in `path`, so frequent apps rank first.

@@ -14,6 +14,7 @@ use triton_services::apps::{self, App};
 
 use crate::history::LaunchHistory;
 use crate::ipc::{IpcCommand, IpcResponse, PanelCommand};
+use crate::locker::LockerEvent;
 use crate::media::Media;
 use crate::notifications::Inbox;
 use crate::osd::{OsdPayload, OsdState};
@@ -492,6 +493,8 @@ pub enum ShellEvent {
     WindowsUpdated(Vec<WindowInfo>),
     /// The active keyboard layout changed.
     KeyboardLayout(String),
+    /// The lock screen process reported in.
+    Locker(LockerEvent),
     /// niri's overview opened or closed.
     OverviewChanged(bool),
     /// The installed wallpapers and the user's pictures were listed.

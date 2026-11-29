@@ -591,6 +591,8 @@ pub enum Command {
     SetRepeat(String, Repeat),
     SetMediaVolume(String, u8),
     Session(SessionAction),
+    /// The lock screen took, or let go of, the session.
+    Locked(bool),
     /// Tell the sender its notification is gone.
     CloseNotification(u32, CloseReason),
     InvokeAction(u32, String),

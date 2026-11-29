@@ -3,9 +3,11 @@
 
 use std::path::{Path, PathBuf};
 
+use futures_util::StreamExt;
+use futures_util::stream::{SelectAll, select_all};
 use tokio::sync::mpsc;
 use tracing::{debug, warn};
-use zbus::Connection;
+use zbus::{Connection, MatchRule, Message, MessageStream, OwnedFd, OwnedObjectPath, message};
 
 use crate::dbus;
 use crate::model::{Command, Inhibitor, SessionAction, SessionCaps, Update};
@@ -122,9 +124,143 @@ pub(crate) async fn run(
     ));
     sink.update(Update::Session(capabilities(&conn, has_locker).await));
 
-    while let Some(first) = commands.recv().await {
-        for command in drain_latest(first, &mut commands) {
-            handle(&conn, backlight.as_ref(), command, &sink).await;
+    // Without a locker, logind's requests are somebody else's to answer.
+    let mut locking = if has_locker {
+        Locking::watch(&conn)
+            .await
+            .inspect_err(|err| warn!(%err, "cannot follow logind's lock requests"))
+            .ok()
+    } else {
+        None
+    };
+
+    loop {
+        tokio::select! {
+            first = commands.recv() => {
+                let Some(first) = first else { return };
+                for command in drain_latest(first, &mut commands) {
+                    match (command, &mut locking) {
+                        (Command::Locked(locked), Some(locking)) => {
+                            locking.locked(&conn, locked).await;
+                        }
+                        (command, _) => handle(&conn, backlight.as_ref(), command, &sink).await,
+                    }
+                }
+            }
+            signal = Locking::next(&mut locking) => match (signal, &mut locking) {
+                (Some(signal), Some(locking)) => locking.signal(&conn, &signal, &sink).await,
+                _ => locking = None,
+            },
+        }
+    }
+}
+
+/// logind's side of locking: its requests, and the delay it grants before
+/// sleeping so the screen can be locked first.
+struct Locking {
+    signals: SelectAll<MessageStream>,
+    path: String,
+    /// Held while logind should wait for us before sleeping.
+    delay: Option<OwnedFd>,
+    sleeping: bool,
+}
+
+/// The object signals of this session come from; `auto` is only an alias.
+async fn session_path(conn: &Connection) -> String {
+    let id = dbus::get_all(conn, SERVICE, SESSION_PATH, SESSION)
+        .await
+        .ok()
+        .and_then(|props| dbus::string(&props, "Id"));
+    let Some(id) = id else {
+        return SESSION_PATH.to_owned();
+    };
+    let path: zbus::Result<OwnedObjectPath> =
+        dbus::call(conn, SERVICE, PATH, MANAGER, "GetSession", &(id,)).await;
+    path.map_or_else(|_| SESSION_PATH.to_owned(), |p| p.as_str().to_owned())
+}
+
+async fn signals_from(
+    conn: &Connection,
+    path: &str,
+    interface: &'static str,
+    member: &'static str,
+) -> zbus::Result<MessageStream> {
+    let rule = MatchRule::builder()
+        .msg_type(message::Type::Signal)
+        .sender(SERVICE)
+        .path(path)
+        .interface(interface)
+        .member(member)
+        .build()?;
+    MessageStream::for_match_rule(rule, conn, None).await
+}
+
+async fn sleep_delay(conn: &Connection) -> Option<OwnedFd> {
+    let body = ("sleep", "Triton", "Lock the screen first", "delay");
+    dbus::call(conn, SERVICE, PATH, MANAGER, "Inhibit", &body)
+        .await
+        .inspect_err(|err| warn!(%err, "cannot delay sleep"))
+        .ok()
+}
+
+impl Locking {
+    async fn watch(conn: &Connection) -> zbus::Result<Self> {
+        let path = session_path(conn).await;
+        let signals = select_all([
+            signals_from(conn, &path, SESSION, "Lock").await?,
+            signals_from(conn, PATH, MANAGER, "PrepareForSleep").await?,
+        ]);
+        Ok(Self {
+            signals,
+            path,
+            delay: sleep_delay(conn).await,
+            sleeping: false,
+        })
+    }
+
+    /// Never resolves when there is nothing to watch.
+    async fn next(locking: &mut Option<Self>) -> Option<Message> {
+        match locking {
+            Some(locking) => locking.signals.next().await?.ok(),
+            None => std::future::pending().await,
+        }
+    }
+
+    async fn signal(&mut self, conn: &Connection, signal: &Message, sink: &Sink) {
+        let header = signal.header();
+        match header.member().map(zbus::names::MemberName::as_str) {
+            Some("Lock") => sink.event(Event::LockRequested),
+            Some("PrepareForSleep") => {
+                let Ok(sleeping) = signal.body().deserialize::<bool>() else {
+                    return;
+                };
+                self.sleeping = sleeping;
+                if sleeping {
+                    sink.event(Event::SleepPending);
+                } else if self.delay.is_none() {
+                    self.delay = sleep_delay(conn).await;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    async fn locked(&mut self, conn: &Connection, locked: bool) {
+        // Other programs read this to know the screen is locked.
+        let hint = conn
+            .call_method(
+                Some(SERVICE),
+                self.path.as_str(),
+                Some(SESSION),
+                "SetLockedHint",
+                &(locked,),
+            )
+            .await;
+        if let Err(err) = hint {
+            debug!(%err, "setting the locked hint failed");
+        }
+        if locked && self.sleeping {
+            self.delay = None;
         }
     }
 }

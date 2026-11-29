@@ -19,6 +19,7 @@ use triton_services::{
     Command, DeviceKind, Event, Inhibitor, LinkState, PowerProfile, SessionAction,
 };
 use zbus::connection::Builder;
+use zbus::object_server::SignalEmitter;
 use zbus::{Connection, Variant, fdo, interface};
 
 type Log = Arc<Mutex<Vec<String>>>;
@@ -179,8 +180,12 @@ impl Profiles {
     }
 }
 
+/// Where the delay inhibitor's lifetime can be watched from.
+type Delay = Arc<Mutex<Option<std::io::PipeReader>>>;
+
 struct Logind {
     log: Log,
+    delay: Delay,
 }
 
 #[interface(name = "org.freedesktop.login1.Manager")]
@@ -204,6 +209,20 @@ impl Logind {
             row("handle-lid-switch", "Dock", "Docked", "block"),
         ]
     }
+    fn inhibit(
+        &self,
+        what: String,
+        who: String,
+        _why: String,
+        mode: String,
+    ) -> fdo::Result<zbus::OwnedFd> {
+        let (reader, writer) = std::io::pipe().map_err(|e| fdo::Error::Failed(e.to_string()))?;
+        *self.delay.lock().unwrap() = Some(reader);
+        push(&self.log, format!("inhibit {what} {who} {mode}"));
+        Ok(std::os::fd::OwnedFd::from(writer).into())
+    }
+    #[zbus(signal)]
+    async fn prepare_for_sleep(emitter: &SignalEmitter<'_>, start: bool) -> zbus::Result<()>;
     fn suspend(&self, interactive: bool) {
         push(&self.log, format!("suspend {interactive}"));
     }
@@ -218,12 +237,17 @@ struct Session {
 
 #[interface(name = "org.freedesktop.login1.Session")]
 impl Session {
+    #[zbus(signal)]
+    async fn lock(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
+    fn set_locked_hint(&self, locked: bool) {
+        push(&self.log, format!("locked-hint {locked}"));
+    }
     fn set_brightness(&self, subsystem: String, name: String, value: u32) {
         push(&self.log, format!("brightness {subsystem}/{name}={value}"));
     }
 }
 
-async fn fake(address: &str, log: Log) -> zbus::Result<Connection> {
+async fn fake(address: &str, log: Log, delay: Delay) -> zbus::Result<Connection> {
     let conn = Builder::address(address).build().await?;
     let server = conn.object_server();
     server.at("/", fdo::ObjectManager).await?;
@@ -270,7 +294,13 @@ async fn fake(address: &str, log: Log) -> zbus::Result<Connection> {
         )
         .await?;
     server
-        .at("/org/freedesktop/login1", Logind { log: log.clone() })
+        .at(
+            "/org/freedesktop/login1",
+            Logind {
+                log: log.clone(),
+                delay,
+            },
+        )
         .await?;
     server
         .at("/org/freedesktop/login1/session/auto", Session { log })
@@ -301,7 +331,7 @@ fn bluetooth_power_and_session() {
         .unwrap();
     let log: Log = Arc::default();
     let _service = runtime
-        .block_on(fake(&bus.address, log.clone()))
+        .block_on(fake(&bus.address, log.clone(), Delay::default()))
         .expect("fake services");
     let (services, mut seen) = common::start(bus.config());
     let logged = |entry: &str| log.lock().unwrap().iter().any(|e| e == entry);
@@ -377,4 +407,82 @@ fn bluetooth_power_and_session() {
             .contains(&Event::SessionActionFailed(SessionAction::Restart))
     );
     assert!(seen.others.contains(&Event::LogOut));
+}
+
+/// `true` once every holder of the inhibitor has let go of it.
+fn released(delay: &Delay) -> bool {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let held = delay.lock().unwrap();
+    let Some(reader) = held.as_ref() else {
+        return false;
+    };
+    let mut fds = [PollFd::new(reader, PollFlags::IN)];
+    let now = Timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    poll(&mut fds, Some(&now)).is_ok() && fds[0].revents().contains(PollFlags::HUP)
+}
+
+#[test]
+fn logind_can_lock_and_waits_for_the_lock_before_sleeping() {
+    let Some(bus) = Bus::start() else { return };
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    let log: Log = Arc::default();
+    let delay = Delay::default();
+    let service = runtime
+        .block_on(fake(&bus.address, log.clone(), delay.clone()))
+        .expect("fake services");
+    let config = triton_services::Config {
+        has_locker: true,
+        ..bus.config()
+    };
+    let (services, mut seen) = common::start(config);
+    let logged = |entry: &str| log.lock().unwrap().iter().any(|e| e == entry);
+    let count = |entry: &str| log.lock().unwrap().iter().filter(|e| *e == entry).count();
+
+    seen.until("a locker", |s| s.session.lock);
+    eventually("delay held", || logged("inhibit sleep Triton delay"));
+
+    let session = runtime
+        .block_on(
+            service
+                .object_server()
+                .interface::<_, Session>("/org/freedesktop/login1/session/auto"),
+        )
+        .unwrap();
+    runtime
+        .block_on(Session::lock(session.signal_emitter()))
+        .unwrap();
+    seen.until_event("lock request", |e| *e == Event::LockRequested);
+
+    let manager = runtime
+        .block_on(
+            service
+                .object_server()
+                .interface::<_, Logind>("/org/freedesktop/login1"),
+        )
+        .unwrap();
+    let sleep = |start| {
+        runtime
+            .block_on(Logind::prepare_for_sleep(manager.signal_emitter(), start))
+            .unwrap();
+    };
+    sleep(true);
+    seen.until_event("sleep", |e| *e == Event::SleepPending);
+    assert!(!released(&delay), "still waiting for the screen to lock");
+    services.send(Command::Locked(true));
+    eventually("delay released", || released(&delay));
+    assert!(logged("locked-hint true"));
+
+    sleep(false);
+    eventually("delay taken again", || {
+        count("inhibit sleep Triton delay") == 2
+    });
+    services.send(Command::Locked(false));
+    eventually("hint cleared", || logged("locked-hint false"));
 }

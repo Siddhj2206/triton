@@ -9,6 +9,8 @@ use anyhow::{Context, Result};
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 use triton::cli::USAGE;
+use triton::lock::LockError;
+use triton::locker::{LockerCommand, REFUSED_EXIT};
 use triton::{
     BackendMode, CliCommand, DaemonArgs, HeadlessArgs, IpcResponse, IpcServer, MsgArgs, NiriIpc,
     ShellEvent, ThemeSyncConfig, TritonShell, parse_args, resolve_socket_path, send_command,
@@ -24,7 +26,12 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("triton: {err:#}");
-            ExitCode::FAILURE
+            // The shell does not restart a locker the compositor turned down.
+            if matches!(err.downcast_ref(), Some(LockError::Refused)) {
+                ExitCode::from(REFUSED_EXIT)
+            } else {
+                ExitCode::FAILURE
+            }
         }
     }
 }
@@ -152,6 +159,11 @@ fn run_daemon(args: &DaemonArgs) -> Result<()> {
         } else {
             connect_services(&mut app, event_tx.clone());
         }
+        // Simulated services must not check the real password either.
+        match LockerCommand::this_binary(app.simulates_services()) {
+            Ok(locker) => app.set_locker(locker),
+            Err(err) => error!(%err, "no lock screen: cannot find this binary"),
+        }
     }
 
     // Live niri IPC only under --real-services; default fake dev mode never
@@ -184,6 +196,7 @@ fn run_daemon(args: &DaemonArgs) -> Result<()> {
 fn connect_services(app: &mut TritonShell, events: EventSender<ShellEvent>) {
     let config = triton_services::Config {
         wayland_socket: triton_services::wayland_socket_from_env(),
+        has_locker: true,
         ..triton_services::Config::default()
     };
     let sink = move |event| {
