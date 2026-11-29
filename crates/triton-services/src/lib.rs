@@ -18,6 +18,7 @@ pub mod icons;
 mod media;
 mod model;
 mod network;
+mod night_light;
 mod notifications;
 mod power;
 mod runtime;
@@ -30,4 +31,5 @@ pub use model::{
     NotificationTimeout, Power, PowerProfile, Repeat, Secret, SessionAction, SessionCaps,
     SystemState, Update, Urgency,
 };
+pub use night_light::wayland_socket_from_env;
 pub use runtime::{Config, Event, ServiceHandle, spawn};

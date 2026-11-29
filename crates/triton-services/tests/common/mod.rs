@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use triton_services::{Config, Event, SystemState};
 
-const WAIT: Duration = Duration::from_secs(10);
+pub const WAIT: Duration = Duration::from_secs(10);
 
 pub struct Bus {
     daemon: Child,
@@ -92,6 +92,7 @@ impl Bus {
             backlight_root: self.dir.path().join("backlight"),
             has_locker: false,
             serve_notifications: true,
+            wayland_socket: None,
         }
     }
 }

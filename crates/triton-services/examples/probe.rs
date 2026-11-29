@@ -11,6 +11,8 @@ fn main() -> std::io::Result<()> {
     // Reading only: never claim the notification name on a real session.
     let config = Config {
         serve_notifications: false,
+        // Binding to the compositor changes nothing until a command.
+        wayland_socket: triton_services::wayland_socket_from_env(),
         ..Config::default()
     };
     let _services = triton_services::spawn(config, move |event| {

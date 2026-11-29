@@ -175,7 +175,10 @@ fn run_daemon(args: &DaemonArgs) -> Result<()> {
 ///
 /// A failure leaves the shell running with the controls it cannot back hidden.
 fn connect_services(app: &mut TritonShell, events: EventSender<ShellEvent>) {
-    let config = triton_services::Config::default();
+    let config = triton_services::Config {
+        wayland_socket: triton_services::wayland_socket_from_env(),
+        ..triton_services::Config::default()
+    };
     let sink = move |event| {
         let _ = events.send(ShellEvent::Service(event));
     };

@@ -11,7 +11,7 @@ use zbus::Connection;
 use zbus::connection::Builder;
 
 use crate::model::{Command, Notification, SessionAction, Update};
-use crate::{audio, bluetooth, media, network, notifications, power, session};
+use crate::{audio, bluetooth, media, network, night_light, notifications, power, session};
 
 /// Commands queued per domain before new ones are dropped.
 const QUEUE: usize = 64;
@@ -57,6 +57,8 @@ pub struct Config {
     pub has_locker: bool,
     /// Claim `org.freedesktop.Notifications`.
     pub serve_notifications: bool,
+    /// The compositor's socket, for night light. `None` leaves it alone.
+    pub wayland_socket: Option<PathBuf>,
 }
 
 impl Default for Config {
@@ -68,6 +70,7 @@ impl Default for Config {
             backlight_root: PathBuf::from("/sys/class/backlight"),
             has_locker: false,
             serve_notifications: true,
+            wayland_socket: None,
         }
     }
 }
@@ -169,6 +172,13 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
     };
 
     tokio::spawn(audio::run(config.pactl, route(Domain::Audio), sink.clone()));
+    if let Some(socket) = config.wayland_socket {
+        tokio::spawn(night_light::run(
+            socket,
+            route(Domain::NightLight),
+            sink.clone(),
+        ));
+    }
     if let Some(conn) = system {
         tokio::spawn(network::run(
             conn.clone(),

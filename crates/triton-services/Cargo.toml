@@ -12,13 +12,18 @@ workspace = true
 
 [dependencies]
 futures-util = { workspace = true, features = ["std"] }
+rustix = { version = "1", default-features = false, features = ["std", "event"] }
 serde = { workspace = true, features = ["derive", "std"] }
 serde_json.workspace = true
+tempfile.workspace = true
 tokio = { workspace = true, features = ["rt", "macros", "sync", "time", "process", "io-util", "net"] }
 tracing.workspace = true
+wayland-client.workspace = true
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 zbus = { workspace = true, features = ["tokio", "proxy", "service", "object-manager"] }
 
 [dev-dependencies]
 futures-util = { workspace = true, features = ["std"] }
 tokio = { workspace = true, features = ["rt-multi-thread"] }
-tempfile.workspace = true
+wayland-protocols-wlr = { version = "0.3", features = ["client", "server"] }
+wayland-server = "0.31"

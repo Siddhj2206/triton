@@ -118,7 +118,7 @@ Every surface is built against the fake backend first, so engine and kit gaps sh
 ### Phase 1E — Session Security (`triton-lock`, Polkit, Idle, Night Light)
 - **Engine extension:** add `ext-session-lock-v1` surface support to `triton-engine::platform`.
 - **`crates/triton-lock`:** separate lock binary using `triton-kit` auth components + PAM, blurred wallpaper, clock, sender-only notifications, wrong-password shake.
-- **Polkit agent** (`org.freedesktop.PolicyKit1.AuthenticationAgent`), **idle** (`ext-idle-notify-v1` dim → lock → suspend), **night light** (`wlr-gamma-control`).
+- **Polkit agent** (`org.freedesktop.PolicyKit1.AuthenticationAgent`), **idle** (`ext-idle-notify-v1` dim → lock → suspend), **night light** (`wlr-gamma-control`) ✅ a fixed 4000 K warm-up from the Quick Settings tile and the launcher; a schedule and temperature wait for the Settings app.
 
 **Phase 1 done when:** you can log into `niri-session` and daily-drive Triton end to end.
 
