@@ -4,7 +4,7 @@ use triton::{
     BackendMode, PanelCommand, PanelKind, PanelView, ShellEvent, ShellMessage, SurfaceRole,
     TritonShell,
 };
-use triton_engine::{HeadlessSession, InputEvent, Key, ShellApp};
+use triton_engine::{HeadlessSession, InputEvent, Key, PointerButton, ShellApp};
 use triton_services::Command;
 
 const TRAY: SurfaceRole = SurfaceRole::Panel(PanelKind::Tray);
@@ -110,5 +110,37 @@ fn a_menu_is_walked_with_the_keys_and_escape_steps_back_out() {
     assert_eq!(rig.menu(), None);
     assert!(rig.is_open());
     rig.press(Key::Escape, false);
+    assert!(!rig.is_open());
+}
+
+#[test]
+fn a_right_click_opens_the_menu_and_a_middle_click_is_the_second_action() {
+    let click = |rig: &mut Rig, key: &str, button| {
+        let (id, spec) = rig
+            .shell
+            .surfaces()
+            .into_iter()
+            .find(|(id, _)| id.role == TRAY)
+            .expect("mounted");
+        // Once to start the entrance, again after it.
+        for _ in 0..2 {
+            rig.session.advance(std::time::Duration::from_secs(1));
+            rig.session.render_surface(&mut rig.shell, id, spec.sizing);
+        }
+        for message in rig.session.click_key(key, button).expect(key) {
+            let _ = rig.shell.update(id, message, rig.session.now());
+        }
+    };
+
+    let mut rig = Rig::open();
+    click(&mut rig, "tray-tile-backup", PointerButton::Secondary);
+    assert_eq!(rig.menu(), Some("backup"));
+
+    let mut rig = Rig::open();
+    click(&mut rig, "tray-tile-vpn", PointerButton::Middle);
+    assert_eq!(
+        rig.shell.sent_commands(),
+        [Command::TraySecondary("vpn".into())]
+    );
     assert!(!rig.is_open());
 }

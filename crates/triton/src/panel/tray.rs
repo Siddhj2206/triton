@@ -37,6 +37,8 @@ pub enum TrayMsg {
     Key(KeyPress),
     /// A tile was clicked.
     Activate(String),
+    /// A tile was middle clicked.
+    Secondary(String),
     OpenMenu(String),
     /// A menu line was chosen.
     Choose(i32),
@@ -93,6 +95,12 @@ impl State {
                     return self.open(id);
                 }
                 vec![service(Command::TrayActivate(id)), Effect::Close]
+            }
+            TrayMsg::Secondary(id) => {
+                if item(state, &id).is_none() {
+                    return Vec::new();
+                }
+                vec![service(Command::TraySecondary(id)), Effect::Close]
             }
             TrayMsg::OpenMenu(id) => {
                 if item(state, &id).is_some_and(|app| app.has_menu) {
@@ -240,17 +248,10 @@ fn send(message: TrayMsg) -> ShellMessage {
     ShellMessage::Tray(message)
 }
 
-fn tile(
-    app: &TrayItem,
-    selected: bool,
-    width: f32,
-    state: &ShellState,
-    ctx: &mut ViewContext<'_>,
-) -> Element<ShellMessage> {
+fn tile(app: &TrayItem, selected: bool, width: f32, state: &ShellState) -> Element<ShellMessage> {
     let theme = &state.theme;
     let s = &theme.scheme;
     let key = NodeKey::named(&format!("tray-tile-{}", app.id));
-    let group = NodeKey::named(&format!("tray-app-{}", app.id));
     let (fill, ink) = if app.attention {
         (
             Rgba::from_color(s.secondary_container),
@@ -264,7 +265,7 @@ fn tile(
         Some(id) => image(id, ImageStyle::default()).size(m::ICON, m::ICON),
         None => icon(Icon::Apps, IconStyle::Outlined, m::ICON, ink),
     };
-    let id = app.id.clone();
+    let [id, menu_of, other] = [(); 3].map(|()| app.id.clone());
     let mut face_box = box_()
         .id(key)
         .size(m::TILE, m::TILE)
@@ -275,40 +276,17 @@ fn tile(
         .hover_bg(fill.over(ink, STATE_LAYER.hover))
         .press_bg(fill.over(ink, STATE_LAYER.press))
         .on_click(move || send(TrayMsg::Activate(id.clone())))
+        .on_secondary_click(move || send(TrayMsg::OpenMenu(menu_of.clone())))
+        .on_middle_click(move || send(TrayMsg::Secondary(other.clone())))
         .child(face);
     if selected {
         face_box = face_box.border(2.0, Rgba::from_color(s.primary));
     }
-    let mut stack = box_().size(m::TILE, m::TILE).child(face_box);
-    let wanted = selected || ctx.interaction.is_hovered_within(group);
-    if app.has_menu && wanted {
-        let id = app.id.clone();
-        let side = SIZE.icon_s;
-        let chip = Rgba::from_color(s.surface_container_highest);
-        let on_chip = Rgba::from_color(s.on_surface);
-        stack = stack.child(
-            box_()
-                .id(NodeKey::named(&format!("tray-menu-{}", app.id)))
-                .absolute()
-                .inset_xy(m::TILE - side * 0.75, m::TILE - side * 0.75)
-                .size(side, side)
-                .items_center()
-                .justify_center()
-                .rounded(side * 0.5)
-                .smoothing(0.0)
-                .bg(chip)
-                .hover_bg(chip.over(on_chip, STATE_LAYER.hover))
-                .on_click(move || send(TrayMsg::OpenMenu(id.clone())))
-                .child(icon(Icon::ExpandMore, IconStyle::Outlined, side, on_chip)),
-        );
-    }
     col()
-        .id(group)
-        .hoverable()
         .w(width)
         .items_center()
         .gap(m::LABEL_GAP)
-        .child(stack)
+        .child(face_box)
         .child(
             row().w(width).justify_center().child(
                 text(
@@ -321,7 +299,7 @@ fn tile(
         )
 }
 
-fn grid(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
+fn grid(view: &State, state: &ShellState) -> Element<ShellMessage> {
     let columns = m::COLUMNS as usize;
     let width = ((m::WIDTH - 2.0 * m::PAD - (m::COLUMNS - 1.0) * m::GAP) / m::COLUMNS).floor();
     let mut rows = col().gap(m::GAP + m::LABEL_GAP);
@@ -329,7 +307,7 @@ fn grid(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<
         let mut cells = row().gap(m::GAP).items_start();
         for (at, app) in apps.iter().enumerate() {
             let selected = view.selected == Some(line * columns + at);
-            cells = cells.child(tile(app, selected, width, state, ctx));
+            cells = cells.child(tile(app, selected, width, state));
         }
         rows = rows.child(cells);
     }
@@ -458,7 +436,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
     let body = if view.menu.is_some() {
         menu(view, state)
     } else {
-        grid(view, state, ctx)
+        grid(view, state)
     };
     let element = panel(Material::Glass, RADII.panel, &state.theme)
         .id(NodeKey::named("tray-panel"))
