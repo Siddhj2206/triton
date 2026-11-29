@@ -8,6 +8,7 @@ use triton_engine::AppCommand;
 use super::events::redraw;
 use super::{SurfaceId, TritonShell};
 use crate::ipc::PanelCommand;
+use crate::niri_ipc::NiriAction;
 use crate::panel::launcher::LauncherMsg;
 use crate::panel::quick_settings::QsMessage;
 use crate::panel::{Effect, Panel, PanelKind, PanelView};
@@ -177,6 +178,12 @@ impl TritonShell {
                     };
                     cmds.extend(self.handle_event(event, now));
                 }
+                // No clipboard in the engine yet (see docs/engine-requests.md).
+                Effect::Copy(text) => self.niri_action(NiriAction::Spawn(vec![
+                    "wl-copy".to_owned(),
+                    "--".to_owned(),
+                    text,
+                ])),
                 Effect::SetBarMode(mode) => {
                     cmds.extend(self.handle_event(ShellEvent::SetBarMode(mode), now));
                 }

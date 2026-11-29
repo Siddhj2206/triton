@@ -8,7 +8,9 @@ use triton::{
     ShellMessage, SurfaceId, SurfaceRole, TritonShell,
 };
 use triton_design::color::Variant;
-use triton_engine::{HeadlessSession, Key, ShellApp, SurfaceKeyboard, SurfaceSize, SurfaceSpec};
+use triton_engine::{
+    HeadlessSession, InputEvent, Key, ShellApp, SurfaceKeyboard, SurfaceSize, SurfaceSpec,
+};
 use triton_services::{Command, SessionAction};
 
 type Session = HeadlessSession<ShellMessage>;
@@ -80,6 +82,26 @@ impl Rig {
         }
     }
 
+    fn chord(&mut self, key: Key) {
+        let messages = self.session.dispatch(&InputEvent::KeyDown {
+            key,
+            utf8: None,
+            ctrl: true,
+            shift: false,
+            alt: false,
+            caps_lock: false,
+        });
+        self.deliver(messages);
+        self.render();
+    }
+
+    fn action(&self) -> Option<usize> {
+        match &self.shell.state().panel.as_ref().expect("panel").view {
+            PanelView::Launcher(view) => view.action,
+            other => panic!("not the launcher: {other:?}"),
+        }
+    }
+
     fn tap(&mut self, key: &str) {
         let messages = self
             .session
@@ -129,13 +151,21 @@ fn typing_filters_and_enter_launches_once() {
     let mut rig = Rig::open();
     rig.type_text("fire");
     assert_eq!(rig.view().0, "fire");
-    assert!(rig.texts().contains("Firefox"));
+    let tree = rig.texts();
+    assert!(tree.contains("TOP HIT") && tree.contains("Firefox"));
     rig.press(Key::Enter, None);
     assert_eq!(rig.shell.sent_actions(), [spawned(&["firefox"])]);
     assert!(!rig.is_open());
     // The leaving launcher ignores further keys.
     rig.press(Key::Enter, None);
     assert_eq!(rig.shell.sent_actions().len(), 1);
+}
+
+#[test]
+fn nothing_typed_lists_apps_without_a_top_hit() {
+    let mut rig = Rig::open();
+    let tree = rig.texts();
+    assert!(tree.contains("APPS") && !tree.contains("TOP HIT"));
 }
 
 #[test]
@@ -150,25 +180,75 @@ fn terminal_apps_run_in_the_terminal() {
 }
 
 #[test]
-fn arrows_choose_and_enter_focuses_a_window() {
+fn arrows_choose_and_wrap_and_the_list_follows() {
     let mut rig = Rig::open();
-    // Open windows come first, most recent leading.
     rig.press(Key::Down, None);
     assert_eq!(rig.view().2, 1);
     rig.press(Key::Up, None);
     rig.press(Key::Up, None);
-    assert!(rig.view().2 > 1, "wraps to the end");
+    let last = rig.view().2;
+    assert!(last > 1, "wraps to the end");
+    assert!(rig.texts().contains("Text Editor"), "scrolled into view");
     rig.press(Key::Down, None);
     assert_eq!(rig.view().2, 0);
+}
+
+#[test]
+fn the_windows_filter_switches_and_closes() {
+    let mut rig = Rig::open();
+    rig.chord(Key::Char('3'));
+    assert_eq!(rig.view().1, Scope::Windows);
     rig.press(Key::Enter, None);
     assert!(matches!(
         rig.shell.sent_actions(),
         [NiriAction::FocusWindow(_)]
     ));
+
+    let mut rig = Rig::open();
+    rig.tap("launcher-scope-Windows");
+    rig.press(Key::Tab, None);
+    rig.press(Key::Right, None);
+    rig.press(Key::Enter, None);
+    assert!(matches!(
+        rig.shell.sent_actions(),
+        [NiriAction::CloseWindow(_)]
+    ));
 }
 
 #[test]
-fn escape_and_outside_clicks_dismiss() {
+fn tab_walks_the_actions_and_escape_leaves_them_first() {
+    let mut rig = Rig::open();
+    rig.type_text("firefox");
+    rig.press(Key::Tab, None);
+    assert_eq!(rig.action(), Some(0));
+    assert!(rig.texts().contains("New Private Window"));
+    rig.press(Key::Escape, None);
+    assert_eq!(rig.action(), None);
+    assert!(rig.is_open());
+    for _ in 0..3 {
+        rig.press(Key::Tab, None);
+    }
+    assert_eq!(rig.action(), Some(2));
+    rig.press(Key::Enter, None);
+    assert_eq!(
+        rig.shell.sent_actions(),
+        [spawned(&["firefox", "--private-window"])]
+    );
+}
+
+#[test]
+fn the_top_hit_offers_its_second_action() {
+    let mut rig = Rig::open();
+    rig.type_text("firefox");
+    rig.tap("launcher-action-0-1");
+    assert_eq!(
+        rig.shell.sent_actions(),
+        [spawned(&["firefox", "--new-window"])]
+    );
+}
+
+#[test]
+fn escape_dismisses() {
     let mut rig = Rig::open();
     rig.press(Key::Escape, None);
     assert!(!rig.is_open());
@@ -179,38 +259,31 @@ fn escape_and_outside_clicks_dismiss() {
 fn nothing_found_says_so_and_enter_does_nothing() {
     let mut rig = Rig::open();
     rig.type_text("zzqq");
-    assert!(rig.texts().contains("No results"));
+    assert!(rig.texts().contains("Nothing found"));
     rig.press(Key::Enter, None);
     assert!(rig.is_open());
     assert_eq!(rig.shell.sent_actions(), []);
 }
 
 #[test]
-fn tab_and_chips_change_scope() {
+fn sums_answer_and_enter_copies() {
     let mut rig = Rig::open();
-    rig.press(Key::Tab, None);
-    assert_eq!(rig.view().1, Scope::Apps);
-    assert!(rig.texts().contains("Calculator"));
-    rig.tap("launcher-scope-Commands");
-    assert_eq!(rig.view().1, Scope::Commands);
-    assert!(rig.texts().contains("Lock screen"));
-}
-
-#[test]
-fn sums_answer_and_carry_on() {
-    let mut rig = Rig::open();
-    rig.type_text("=6*7");
-    assert!(rig.texts().contains("42"));
-    assert!(!rig.texts().contains("Windows"), "no scopes under a prefix");
+    rig.type_text("6*7");
+    let tree = rig.texts();
+    assert!(tree.contains("= 42") && !tree.contains("Windows"));
     rig.press(Key::Enter, None);
-    assert_eq!(rig.view().0, "=42");
-    assert!(rig.is_open());
+    assert_eq!(
+        rig.shell.sent_actions(),
+        [spawned(&["wl-copy", "--", "42"])]
+    );
+    assert!(!rig.is_open());
 }
 
 #[test]
 fn session_commands_reach_the_service() {
     let mut rig = Rig::open();
-    rig.type_text(">suspend");
+    rig.type_text(">sleep");
+    assert!(rig.texts().contains("Commands"));
     rig.press(Key::Enter, None);
     assert_eq!(
         rig.shell.sent_commands(),
@@ -255,7 +328,6 @@ fn launched_apps_rise_to_the_top() {
     });
     rig.render();
     assert_eq!(rig.view().0, "", "reopening starts afresh");
-    rig.tap("launcher-scope-Apps");
     rig.press(Key::Enter, None);
     assert_eq!(rig.shell.sent_actions()[1], spawned(&["geary"]));
 }

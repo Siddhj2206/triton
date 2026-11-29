@@ -31,3 +31,9 @@ Gaps in `triton-engine` found while building the shell. Add an entry when shell 
 - **Need:** an `AppCommand` (or element modifier) that scrolls a `scroll_y` container so a given child is visible, or a wheel event the app can handle.
 - **Why:** keyboard selection in the launcher, and later clipboard history and the switcher, moves past the visible rows. The engine owns the scroll offset, so the app cannot follow the selection.
 - **Meanwhile:** the launcher renders its own window of rows that follows the selection, which means the mouse wheel does not scroll it.
+
+## Set the clipboard
+
+- **Need:** an `AppCommand` that offers text (and later images) as the Wayland selection.
+- **Why:** the launcher's calculator copies its result, and clipboard history has to put entries back.
+- **Meanwhile:** the launcher spawns `wl-copy` through niri and hides Copy where it is not installed.

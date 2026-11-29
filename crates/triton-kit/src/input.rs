@@ -13,6 +13,7 @@ use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric;
 use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE};
+use triton_design::typography::TypeStyle;
 use triton_engine::anim::Animator;
 use triton_engine::style::{Edges, FontSpec, Rgba, SubtreeTransform, Theme};
 use triton_engine::text::TextEngine;
@@ -563,6 +564,84 @@ pub fn search_field<M: 'static>(
         field = field.on_key(on_event);
     }
     field
+}
+
+// ── search_header ────────────────────────────────────────────────────────────
+
+/// Content of a [`search_header`].
+#[derive(Debug, Clone)]
+pub struct SearchHeader {
+    /// Focus and key-routing key.
+    pub key: NodeKey,
+    pub placeholder: String,
+    /// Glyph in the Wave badge.
+    pub glyph: Icon,
+    /// A warm badge marks a mode other than searching.
+    pub warm: bool,
+    /// Header height; the field itself has no chrome.
+    pub height: f32,
+}
+
+/// The top of a keyboard-driven picker: a Wave badge, a bare search field and
+/// whatever filters it carries, right aligned.
+pub fn search_header<M: 'static>(
+    state: &TextInputState,
+    spec: SearchHeader,
+    filters: impl IntoIterator<Item = Element<M>>,
+    theme: &Theme,
+    interaction: &InteractionState,
+    text_engine: &mut TextEngine,
+) -> Element<M> {
+    let s = &theme.scheme;
+    let (badge, on_badge) = if spec.warm {
+        (s.tertiary, s.on_tertiary)
+    } else {
+        (s.primary, s.on_primary)
+    };
+    let disc = box_()
+        .size(metric::search::DISC, metric::search::DISC)
+        .flex_shrink(0.0)
+        .items_center()
+        .justify_center()
+        .wave()
+        .bg(Rgba::from_color(badge))
+        .child(icon(
+            spec.glyph,
+            IconStyle::Outlined,
+            SIZE.icon_l,
+            Rgba::from_color(on_badge),
+        ));
+
+    let font = FontSpec::from(TypeStyle::TITLE_L);
+    let empty = state.value.is_empty();
+    let (shown, color) = if empty {
+        (spec.placeholder, s.on_surface_variant)
+    } else {
+        (state.value.clone(), s.on_surface)
+    };
+    let line = TypeStyle::TITLE_L.line_height;
+    let mut field = box_().flex_1().min_w(0.0).h(line).clip().child(text(
+        shown,
+        font.clone(),
+        Rgba::from_color(color),
+    ));
+    if interaction.is_focused(spec.key) && state.caret_visible {
+        let x = text_engine.measure_caret_x(&state.value, state.cursor, &font);
+        field = field.caret(x + 1.0, line - 2.0, Rgba::from_color(s.primary));
+    }
+
+    row()
+        .id(spec.key)
+        .focusable()
+        .w_full()
+        .h(spec.height)
+        .flex_shrink(0.0)
+        .px(metric::picker::PAD_END)
+        .gap(metric::picker::GAP)
+        .items_center()
+        .child(disc)
+        .child(field)
+        .children(filters)
 }
 
 // ── password_field ───────────────────────────────────────────────────────────

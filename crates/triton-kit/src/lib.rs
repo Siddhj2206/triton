@@ -24,6 +24,7 @@ mod chrome;
 mod control;
 mod input;
 mod overlay;
+mod picker;
 mod progress;
 mod surface;
 
@@ -33,20 +34,22 @@ pub use button::{
     toggle_tile,
 };
 pub use chrome::{
-    Badge, KeycapStyle, PillStatus, badge, badged, hint_bar, icon_disc, icon_disc_styled, keycap,
-    overflow_pill, pill, status_pill, wave_avatar, wave_avatar_image,
+    Badge, KeycapStyle, PillStatus, badge, badged, hint_bar, icon_disc, icon_disc_styled, key_hint,
+    keycap, overflow_pill, pill, status_pill, wave_avatar, wave_avatar_image,
 };
 pub use control::{
     CheckState, SliderMode, SliderOptions, SliderSurface, checkbox, radio, slider, switch,
 };
 pub use input::{
-    PASSWORD_SHAKE_AMPLITUDE, PasswordField, SearchField, SearchMode, TextInput, TextInputAction,
-    TextInputState, password_field, search_field, text_input, trigger_password_shake,
+    PASSWORD_SHAKE_AMPLITUDE, PasswordField, SearchField, SearchHeader, SearchMode, TextInput,
+    TextInputAction, TextInputState, password_field, search_field, search_header, text_input,
+    trigger_password_shake,
 };
 pub use overlay::{
     Menu, MenuEntry, MenuItem, ToastAction, ToastActionTone, ToastCard, ToastIdentity,
     ToastVariant, menu, toast_card, toast_is_hovered, tooltip,
 };
+pub use picker::{PickerRow, disc, picker_inks, picker_row};
 pub use progress::{MeterMode, Progress, level_meter, wavy_progress, wavy_ring};
 pub use surface::{
     Dialog, DividerStyle, ListFill, Orientation, ScrollAreaOptions, card, concentric_inner, dialog,

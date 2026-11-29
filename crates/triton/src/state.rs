@@ -196,6 +196,8 @@ pub struct ShellState {
     pub apps: Arc<Vec<App>>,
     /// Command prefix that runs a program in a terminal.
     pub terminal: Option<Vec<String>>,
+    /// Whether text can be put on the clipboard.
+    pub clipboard: bool,
     pub(crate) history: LaunchHistory,
     /// Everything the system services report.
     pub system: SystemState,
@@ -222,6 +224,7 @@ impl ShellState {
             overview_open: false,
             apps: Arc::new(Vec::new()),
             terminal: None,
+            clipboard: false,
             history: LaunchHistory::default(),
             system: SystemState::default(),
             osd: None,
@@ -277,6 +280,7 @@ impl ShellState {
             focused_window,
             apps: Arc::new(apps::fake()),
             terminal: Some(vec!["ghostty".to_owned(), "-e".to_owned()]),
+            clipboard: true,
             system: triton_services::fake::state(),
             ..Self::empty(BackendMode::Fake)
         }
@@ -448,6 +452,7 @@ pub enum ShellEvent {
     AppsScanned {
         apps: Vec<App>,
         terminal: Option<Vec<String>>,
+        clipboard: bool,
     },
     /// A picture finished decoding on a worker thread.
     PictureReady(crate::pictures::Decoded),

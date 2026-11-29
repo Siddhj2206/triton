@@ -182,6 +182,7 @@ impl TritonShell {
                 let _ = sender.send(ShellEvent::AppsScanned {
                     apps: apps::scan_in(&xdg::data_dirs(), &env),
                     terminal: env.terminal(),
+                    clipboard: env.has_program("wl-copy"),
                 });
             });
         if let Err(err) = spawned {

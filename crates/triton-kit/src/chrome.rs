@@ -386,3 +386,19 @@ where
                 .child(text(action, TypeStyle::BODY_S, onv))
         }))
 }
+
+/// `[key] [key] what they do`, for the foot of keyboard-driven surfaces.
+pub fn key_hint<M>(keys: &[&str], action: &str, theme: &Theme) -> Element<M> {
+    row()
+        .gap(metric::picker::PAD)
+        .items_center()
+        .children(
+            keys.iter()
+                .map(|key| keycap((*key).to_owned(), KeycapStyle::Flat, theme)),
+        )
+        .child(text(
+            action.to_owned(),
+            TypeStyle::BODY_S,
+            Rgba::from_color(theme.scheme.on_surface_variant),
+        ))
+}

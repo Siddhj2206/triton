@@ -35,17 +35,36 @@ pub struct App {
     pub exec: Vec<String>,
     pub terminal: bool,
     pub wm_class: Option<String>,
+    /// Extra ways to launch it, such as a new private window.
+    pub actions: Vec<AppAction>,
+}
+
+/// A `[Desktop Action]` of an application.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct AppAction {
+    pub id: String,
+    pub name: String,
+    pub exec: Vec<String>,
 }
 
 impl App {
-    /// The command to run, wrapped in `terminal` when the entry needs one.
-    /// `None` when it needs a terminal and there is none.
-    pub fn command(&self, terminal: Option<&[String]>) -> Option<Vec<String>> {
+    /// The command to run, or that of the action with id `action`, wrapped in
+    /// `terminal` when the entry needs one. `None` for an unknown action, or
+    /// when it needs a terminal and there is none.
+    pub fn command(
+        &self,
+        action: Option<&str>,
+        terminal: Option<&[String]>,
+    ) -> Option<Vec<String>> {
+        let exec = match action {
+            Some(id) => &self.actions.iter().find(|a| a.id == id)?.exec,
+            None => &self.exec,
+        };
         if !self.terminal {
-            return Some(self.exec.clone());
+            return Some(exec.clone());
         }
         let mut command = terminal?.to_vec();
-        command.extend(self.exec.iter().cloned());
+        command.extend(exec.iter().cloned());
         Some(command)
     }
 
@@ -144,13 +163,16 @@ pub fn parse_exec(exec: &str) -> Vec<String> {
     args
 }
 
-/// The `[Desktop Entry]` group as key/value pairs, last one winning.
-fn desktop_group(text: &str) -> Vec<(&str, &str)> {
+/// The `[group]` section as key/value pairs, last one winning.
+fn desktop_group<'a>(text: &'a str, group: &str) -> Vec<(&'a str, &'a str)> {
     let mut inside = false;
     let mut pairs = Vec::new();
     for line in text.lines().map(str::trim) {
         if line.starts_with('[') {
-            inside = line == "[Desktop Entry]";
+            inside = line
+                .strip_prefix('[')
+                .and_then(|l| l.strip_suffix(']'))
+                .is_some_and(|name| name == group);
         } else if inside
             && !line.starts_with('#')
             && let Some((key, value)) = line.split_once('=')
@@ -193,7 +215,7 @@ impl Environment {
         }
     }
 
-    fn has_program(&self, program: &str) -> bool {
+    pub fn has_program(&self, program: &str) -> bool {
         if program.contains('/') {
             Path::new(program).exists()
         } else {
@@ -237,7 +259,7 @@ fn localized(pairs: &[(&str, &str)], key: &str, locale: Option<&str>) -> Option<
 
 /// Parse one desktop file. `None` when it should not be listed.
 pub fn parse(id: &str, text: &str, env: &Environment) -> Option<App> {
-    let pairs = desktop_group(text);
+    let pairs = desktop_group(text, "Desktop Entry");
     let locale = env.locale.as_deref();
     let get = |key| localized(&pairs, key, None).filter(|v| !v.is_empty());
     let tr = |key| localized(&pairs, key, locale).filter(|v| !v.is_empty());
@@ -276,7 +298,19 @@ pub fn parse(id: &str, text: &str, env: &Environment) -> Option<App> {
         exec,
         terminal: flag("Terminal"),
         wm_class: get("StartupWMClass"),
+        actions: get("Actions")
+            .map_or_else(Vec::new, list)
+            .into_iter()
+            .filter_map(|action| parse_action(text, action, locale))
+            .collect(),
     })
+}
+
+fn parse_action(text: &str, id: String, locale: Option<&str>) -> Option<AppAction> {
+    let pairs = desktop_group(text, &format!("Desktop Action {id}"));
+    let name = localized(&pairs, "Name", locale).filter(|v| !v.is_empty())?;
+    let exec = parse_exec(&localized(&pairs, "Exec", None)?);
+    (!exec.is_empty()).then_some(AppAction { id, name, exec })
 }
 
 /// Every `.desktop` file below `dir`, with its id (subdirectories join with `-`).
@@ -340,7 +374,7 @@ pub fn fake() -> Vec<App> {
         terminal,
         ..App::default()
     };
-    vec![
+    let mut apps = vec![
         app(
             "org.gnome.Calculator",
             "Calculator",
@@ -372,7 +406,33 @@ pub fn fake() -> Vec<App> {
             "gnome-text-editor",
             false,
         ),
-    ]
+    ];
+    let action = |id: &str, name: &str, exec: &[&str]| AppAction {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        exec: exec.iter().map(|&a| a.to_owned()).collect(),
+    };
+    for app in &mut apps {
+        app.actions = match app.id.as_str() {
+            "firefox" => vec![
+                action("new-window", "New Window", &["firefox", "--new-window"]),
+                action(
+                    "new-private-window",
+                    "New Private Window",
+                    &["firefox", "--private-window"],
+                ),
+            ],
+            "com.mitchellh.ghostty" => {
+                vec![action(
+                    "new-window",
+                    "New Window",
+                    &["ghostty", "+new-window"],
+                )]
+            }
+            _ => Vec::new(),
+        };
+    }
+    apps
 }
 
 #[cfg(test)]
@@ -389,7 +449,9 @@ mod tests {
 
     const FILES: &str = "[Desktop Entry]\nType=Application\nName=Files\nName[de]=Dateien\n\
         Exec=nautilus --new-window %U\nIcon=org.gnome.Nautilus\nKeywords=folder;manager;\n\
-        [Desktop Action new]\nName=Ignored\nExec=ignored\n";
+        Actions=new;broken;\n\
+        [Desktop Action new]\nName=New Window\nName[de]=Neues Fenster\nExec=nautilus -w %U\n\
+        [Desktop Action broken]\nName=No command\n";
 
     #[test]
     fn reads_the_main_group_translated_without_field_codes() {
@@ -397,6 +459,12 @@ mod tests {
         assert_eq!(app.name, "Dateien");
         assert_eq!(app.exec, ["nautilus", "--new-window"]);
         assert_eq!(app.keywords, ["folder", "manager"]);
+        let [action] = app.actions.as_slice() else {
+            panic!("actions without a command are dropped: {:?}", app.actions);
+        };
+        assert_eq!(action.name, "Neues Fenster");
+        assert_eq!(app.command(Some("new"), None), Some(action.exec.clone()));
+        assert_eq!(app.command(Some("broken"), None), None);
     }
 
     #[test]
@@ -473,9 +541,9 @@ mod tests {
         };
         let terminal = ["foot".to_owned()];
         assert_eq!(
-            app.command(Some(&terminal)),
+            app.command(None, Some(&terminal)),
             Some(vec!["foot".to_owned(), "htop".to_owned()])
         );
-        assert_eq!(app.command(None), None);
+        assert_eq!(app.command(None, None), None);
     }
 }

@@ -92,6 +92,8 @@ pub(crate) enum Effect {
     Launched(String),
     ToggleTheme,
     SetBarMode(BarMode),
+    /// Put text on the clipboard.
+    Copy(String),
 }
 
 impl PanelView {
@@ -172,12 +174,12 @@ pub(crate) fn surface_spec(panel: &Panel) -> SurfaceSpec {
 }
 
 /// Where a card sits on its overlay.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Placement {
     /// Hanging under the right bar island.
     TopRight,
-    /// A modal in the middle of the output.
-    Center,
+    /// A modal centred across, this fraction of the output down.
+    Upper(f32),
 }
 
 pub(crate) type CardKeys = Box<dyn Fn(&KeyPress) -> Option<ShellMessage>>;
@@ -240,7 +242,10 @@ fn frame(
             0.0,
             0.0,
         )),
-        Placement::Center => root.items_center().justify_center(),
+        Placement::Upper(fraction) => {
+            let down = (ctx.logical_size.1 as f32 * fraction).round();
+            root.items_center().p(Edges::new(down, 0.0, 0.0, 0.0))
+        }
     };
     let root = root
         .on_click(|| ShellMessage::DismissPanel)

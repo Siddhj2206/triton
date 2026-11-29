@@ -1,19 +1,22 @@
-//! Launcher layout: search field, scope chips, results and key hints.
+//! Launcher layout, after `Launcher.dc.html`: a search header with filters,
+//! the top hit beside a sectioned list, and key hints.
 
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::Material;
-use triton_design::metric::launcher as m;
+use triton_design::metric::{launcher as m, picker};
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{
-    Element, ImageStyle, NodeKey, Rgba, Theme, ViewContext, box_, col, icon, image, row, text,
+    Edges, Element, ImageStyle, NodeKey, Rgba, Theme, ViewContext, box_, col, icon, image, row,
+    text,
 };
 use triton_kit::{
-    Chip, ChipKind, KeycapStyle, ListFill, SearchField, SearchMode, chip, empty_state, hint_bar,
-    keycap, list_group, list_row, list_row_text, panel, search_field,
+    Button, ButtonSize, ButtonTone, Chip, ChipKind, DividerStyle, KeycapStyle, Orientation,
+    PickerRow, SearchHeader, button, chip, disc, divider, key_hint, keycap, panel, picker_inks,
+    picker_row, search_header,
 };
 
-use super::results::{self, Entry, EntryIcon, Mode, Target};
+use super::results::{self, Mode, Row, RowIcon};
 use super::{LauncherMsg, Scope, State, search_key};
 use crate::keys::KeyPress;
 use crate::panel::{Card, Placement};
@@ -21,66 +24,90 @@ use crate::pictures::PictureKey;
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
 
-fn message(message: LauncherMsg) -> impl Fn() -> ShellMessage + 'static {
-    move || ShellMessage::Launcher(message.clone())
+/// Height of the list inside the body, with its breathing room taken off.
+const LIST: f32 = m::BODY - 2.0 * m::ACTIONS_GAP;
+
+fn send(message: LauncherMsg) -> Box<dyn Fn() -> ShellMessage> {
+    Box::new(move || ShellMessage::Launcher(message.clone()))
 }
 
-/// Whether the first result gets the large card.
-fn has_top_hit(view: &State) -> bool {
-    !results::mode(&view.query.value, view.scope).1.is_empty()
+/// The best match is shown large only when there is something to match.
+fn has_top_hit(view: &State, rows: &[Row]) -> bool {
+    results::mode(&view.query.value) == Mode::Apps
+        && !view.query.value.trim().is_empty()
+        && !rows.is_empty()
 }
 
-fn rows_that_fit(view: &State) -> usize {
-    let taken = if has_top_hit(view) {
-        m::TOP_HIT + m::GAP
+/// Whether list item `at` opens a section.
+fn opens_section(rows: &[Row], at: usize, first: usize) -> bool {
+    at == first || rows[at - 1].section != rows[at].section
+}
+
+fn item_height(rows: &[Row], at: usize, first: usize) -> f32 {
+    let header = if opens_section(rows, at, first) {
+        m::SECTION
     } else {
         0.0
     };
-    ((m::BODY - taken) / (SIZE.list_row_min + triton_design::metric::list::GROUP_GAP)) as usize
+    header + picker::ROW
 }
 
-/// The entries on screen, with their result index: the top hit, then the
-/// window of the list that holds the selection.
-pub(super) fn visible<'a>(
-    view: &State,
-    entries: &'a [Entry],
-) -> impl Iterator<Item = (usize, &'a Entry)> {
-    let head = usize::from(has_top_hit(view));
-    let fit = rows_that_fit(view);
-    // The list follows the selection, which stays on its last row going down.
-    let first = head + view.selected.saturating_sub(head + fit - 1);
-    entries
-        .iter()
+/// The results on screen, with their index: the top hit, then the part of the
+/// list that holds the selection.
+pub(super) fn visible<'a>(view: &State, rows: &'a [Row]) -> impl Iterator<Item = (usize, &'a Row)> {
+    let head = usize::from(has_top_hit(view, rows));
+    let selected = view.selected.min(rows.len().saturating_sub(1));
+    // Scroll just far enough for the selection to fit whole.
+    let mut first = head;
+    while first < selected
+        && (first..=selected)
+            .map(|at| item_height(rows, at, head))
+            .sum::<f32>()
+            > LIST
+    {
+        first += 1;
+    }
+    let mut used = 0.0;
+    let count = (first..rows.len())
+        // A row cut off by the edge shows there is more.
+        .take_while(|&at| {
+            let fits = used < LIST;
+            used += item_height(rows, at, head);
+            fits
+        })
+        .count();
+    rows.iter()
         .enumerate()
         .take(head)
-        .chain(entries.iter().enumerate().skip(first).take(fit))
+        .chain(rows.iter().enumerate().skip(first).take(count))
 }
 
 pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Card {
     let theme = &state.theme;
-    let (mode, _) = results::mode(&view.query.value, view.scope);
-    // A prefix overrides the scope, so the chips give their room to results.
-    let prefixed = view.query.value.trim_start().starts_with(['>', '=']);
-    let width = if prefixed { m::WIDTH_NARROW } else { m::WIDTH };
-    let entries = results::results(&view.query.value, view.scope, state);
-    let element = panel(Material::Thick, RADII.xl, theme)
+    let mode = results::mode(&view.query.value);
+    let width = if mode == Mode::Apps {
+        m::WIDTH
+    } else {
+        m::WIDTH_NARROW
+    };
+    let rows = results::rows(&view.query.value, view.scope, state);
+    let line = || divider(Orientation::Horizontal, DividerStyle::OnGlass, theme).flex_shrink(0.0);
+    let body = match mode {
+        Mode::Calc => calc(view, state, ctx),
+        Mode::Apps | Mode::Commands => list_body(view, &rows, state, ctx),
+    };
+    let element = panel(Material::Thick, RADII.lg, theme)
         .id(NodeKey::named("launcher-panel"))
         .w(width)
-        .p(triton_engine::Edges::all(m::PAD))
-        .gap(m::GAP * 2.0)
+        .clip()
         .child(header(view, mode, state, ctx))
-        .child(
-            // A fixed height, so the field never moves while typing.
-            col()
-                .h(m::SCOPES + m::BODY)
-                .gap(m::GAP * 2.0)
-                .child_opt((!prefixed).then(|| scopes(view, theme)))
-                .child(body(view, &entries, width - 2.0 * m::PAD, state)),
-        )
-        .child(footer(theme));
+        .child(line())
+        .child(body)
+        .child(line())
+        .child(footer(view, mode, &rows, theme));
     Card {
         element,
-        placement: Placement::Center,
+        placement: Placement::Upper(m::TOP),
         // Every key is the launcher's, `Esc` included.
         on_key: Box::new(|press: &KeyPress| {
             Some(ShellMessage::Launcher(LauncherMsg::Key(press.clone())))
@@ -94,198 +121,349 @@ fn header(
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
-    let (search_mode, placeholder) = match mode {
-        Mode::Search => (SearchMode::Search, "Search apps and windows"),
-        Mode::Command => (SearchMode::Command, "Run a command"),
-        Mode::Math => (SearchMode::Math, "Calculate"),
+    let theme = &state.theme;
+    let tag = |label: &str, kind, selected, on_click| {
+        chip(
+            theme,
+            Chip {
+                key: NodeKey::named(&format!("launcher-scope-{label}")),
+                label: label.to_owned(),
+                kind,
+                selected,
+                on_click,
+                ..Chip::default()
+            },
+        )
     };
-    search_field(
+    let filters: Vec<Element<ShellMessage>> = match mode {
+        Mode::Apps => Scope::ALL
+            .map(|scope| {
+                let pick = Some(send(LauncherMsg::Scope(scope)));
+                tag(scope.label(), ChipKind::Tag, view.scope == scope, pick)
+            })
+            .into(),
+        Mode::Commands => vec![tag("Commands", ChipKind::StatusWarm, true, None)],
+        Mode::Calc => Vec::new(),
+    };
+    search_header(
         &view.query,
-        SearchField {
+        SearchHeader {
             key: search_key(),
-            placeholder: placeholder.to_owned(),
-            mode: search_mode,
-            keycap_hint: None,
-            on_clear: Some(Box::new(message(LauncherMsg::Clear))),
-            on_event: None,
+            placeholder: "Search apps, > commands, = math".to_owned(),
+            glyph: match mode {
+                Mode::Apps => Icon::Search,
+                Mode::Calc => Icon::Calculate,
+                Mode::Commands => Icon::ChevronRight,
+            },
+            warm: mode == Mode::Commands,
+            height: m::HEADER,
         },
-        &state.theme,
+        filters,
+        theme,
         ctx.interaction,
         ctx.text,
     )
 }
 
-fn scopes(view: &State, theme: &Theme) -> Element<ShellMessage> {
-    row().gap(m::GAP * 2.0).children(Scope::ALL.map(|scope| {
-        chip(
-            theme,
-            Chip {
-                key: NodeKey::named(&format!("launcher-scope-{}", scope.label())),
-                label: scope.label().to_owned(),
-                kind: ChipKind::Filter,
-                selected: view.scope == scope,
-                on_click: Some(Box::new(message(LauncherMsg::Scope(scope)))),
-                ..Chip::default()
-            },
-        )
-    }))
-}
-
-fn body(view: &State, entries: &[Entry], width: f32, state: &ShellState) -> Element<ShellMessage> {
-    let body = col().flex_1().w(width).gap(m::GAP).clip();
-    if entries.is_empty() {
-        let (title, hint) = match results::mode(&view.query.value, view.scope).0 {
-            Mode::Math => ("Type an expression", "Such as 3 * (4 + 1)"),
-            _ => ("No results", "Try another word, or > to run a command"),
-        };
-        return body.child(empty_state(
-            Some(Icon::Search),
-            title,
-            Some(hint),
-            &state.theme,
-        ));
-    }
-    let selected = view.selected.min(entries.len() - 1);
-    let top = has_top_hit(view);
-    let mut shown = visible(view, entries).peekable();
-    let mut body = body;
-    if top && let Some((index, entry)) = shown.next() {
-        body = body.child(top_hit(index, entry, index == selected, width, state));
-    }
-    if shown.peek().is_some() {
-        let rows = shown.map(|(index, entry)| result_row(index, entry, index == selected, state));
-        body = body.child(list_group(ListFill::Veil, &state.theme, rows));
-    }
-    body
-}
-
-/// The icon of an entry at `size`, with a lettered stand-in for apps without
-/// one.
-fn entry_icon(entry: &Entry, size: f32, state: &ShellState) -> Element<ShellMessage> {
+fn calc(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
     let theme = &state.theme;
-    let tile = || {
-        box_()
-            .size(size, size)
-            .flex_shrink(0.0)
-            .items_center()
-            .justify_center()
-            .rounded(size * 0.3)
-            .bg(theme.veil_hi())
-    };
-    let glyph = |g| {
-        tile().child(icon(
-            g,
-            IconStyle::Outlined,
-            size * 0.6,
-            theme.scheme.on_surface_variant,
-        ))
-    };
-    match &entry.icon {
-        EntryIcon::Glyph(g) => glyph(*g),
-        EntryIcon::App(name) => {
-            let loaded = name
-                .as_ref()
-                .and_then(|n| state.pictures.get(&PictureKey::Icon(n.clone())));
-            if let Some(id) = loaded {
-                return image(id, ImageStyle::default())
-                    .size(size, size)
-                    .flex_shrink(0.0);
-            }
-            match entry.title.chars().find(|c| c.is_alphanumeric()) {
-                Some(letter) => tile().child(text(
-                    letter.to_uppercase().to_string(),
-                    TypeStyle::LABEL_L,
-                    Rgba::from_color(theme.scheme.on_surface),
-                )),
-                None => glyph(Icon::Apps),
-            }
-        }
-    }
-}
-
-fn row_key(index: usize) -> NodeKey {
-    NodeKey::named(&format!("launcher-result-{index}"))
-}
-
-fn top_hit(
-    index: usize,
-    entry: &Entry,
-    selected: bool,
-    width: f32,
-    state: &ShellState,
-) -> Element<ShellMessage> {
-    let theme = &state.theme;
-    let title_style = if matches!(entry.target, Target::Math(_)) {
-        TypeStyle::HEADLINE_M
-    } else {
-        TypeStyle::TITLE_M
-    };
-    let (title_color, sub_color) = if selected {
-        let on = Rgba::from_color(theme.scheme.on_secondary_container);
-        (on, on.with_alpha(0.8))
-    } else {
-        (
-            Rgba::from_color(theme.scheme.on_surface),
-            Rgba::from_color(theme.scheme.on_surface_variant),
-        )
-    };
+    let result = results::calc_result(&view.query.value);
+    let answer = result
+        .as_ref()
+        .map_or_else(|| "…".to_owned(), |value| format!("= {value}"));
     let texts = col()
         .flex_1()
         .min_w(0.0)
         .clip()
-        .child(text(entry.title.clone(), title_style, title_color))
-        .child(text(entry.subtitle.clone(), TypeStyle::BODY_S, sub_color));
-    let mut card = list_row(
-        row_key(index),
-        ListFill::Veil,
-        selected,
-        theme,
-        Some(Box::new(message(LauncherMsg::Activate(index)))),
-        [entry_icon(entry, m::TOP_ICON, state), texts],
-    )
-    .w(width)
-    .h(m::TOP_HIT)
-    .flex_shrink(0.0)
-    .rounded(RADII.md);
-    if selected {
-        card = card.child(keycap("↵", KeycapStyle::Flat, theme));
+        .child(text(
+            results::term(&view.query.value).to_owned(),
+            TypeStyle::BODY_M,
+            Rgba::from_color(theme.scheme.on_surface_variant),
+        ))
+        .child(text(
+            answer,
+            TypeStyle::DISPLAY,
+            Rgba::from_color(theme.scheme.on_surface),
+        ));
+    let copy = state.clipboard.then(|| {
+        button(
+            theme,
+            ctx.interaction,
+            ctx.anim,
+            Button {
+                key: NodeKey::named("launcher-copy"),
+                label: "Copy".to_owned(),
+                lead_icon: Some(Icon::ContentCopy),
+                tone: ButtonTone::Filled,
+                size: ButtonSize::L,
+                disabled: result.is_none(),
+                on_click: Some(send(LauncherMsg::Copy)),
+            },
+        )
+    });
+    row()
+        .h(m::TOP_DISC + 2.0 * m::PAD)
+        .px(m::PAD)
+        .gap(m::PAD)
+        .items_center()
+        .child(texts)
+        .child_opt(copy)
+}
+
+fn list_body(
+    view: &State,
+    rows: &[Row],
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
+    let theme = &state.theme;
+    // The height holds still while typing.
+    let body = row().h(m::BODY).w_full().flex_shrink(0.0);
+    if rows.is_empty() {
+        return body.items_center().justify_center().child(text(
+            "Nothing found",
+            TypeStyle::BODY_M,
+            Rgba::from_color(theme.scheme.on_surface_variant),
+        ));
     }
-    card
+    let selected = view.selected.min(rows.len() - 1);
+    let choosing = |at| view.action.filter(|_| at == selected);
+    let top = has_top_hit(view, rows);
+    let mut shown = visible(view, rows);
+    let hit = if top { shown.next() } else { None };
+    let hit = hit.map(|(at, result)| {
+        col()
+            .p(Edges::new(m::PAD, 0.0, m::PAD, m::PAD))
+            .child(top_hit(
+                result,
+                at,
+                at == selected,
+                choosing(at),
+                state,
+                ctx,
+            ))
+    });
+    let mut list: Vec<Element<ShellMessage>> = Vec::new();
+    let mut section = None;
+    for (at, result) in shown {
+        if section.replace(result.section) != Some(result.section) {
+            list.push(section_title(result.section.title(), theme));
+        }
+        list.push(result_row(
+            result,
+            at,
+            at == selected,
+            choosing(at),
+            state,
+            ctx,
+        ));
+    }
+    body.child_opt(hit).child(
+        col()
+            .flex_1()
+            .min_w(0.0)
+            .h(m::BODY)
+            .p(Edges::new(m::ACTIONS_GAP, m::PAD, m::ACTIONS_GAP, m::PAD))
+            .child(col().h(LIST).w_full().clip().children(list)),
+    )
+}
+
+fn section_title(title: &str, theme: &Theme) -> Element<ShellMessage> {
+    row()
+        .h(m::SECTION)
+        .flex_shrink(0.0)
+        .px(picker::PAD)
+        .items_center()
+        .child(text(
+            title.to_owned(),
+            TypeStyle::LABEL_S,
+            Rgba::from_color(theme.scheme.on_surface_variant),
+        ))
+}
+
+/// A result's icon in a disc of `size`, with its glyph until one loads.
+fn result_icon(result: &Row, size: f32, ink: Rgba, state: &ShellState) -> Element<ShellMessage> {
+    let inner = size * 0.5;
+    let content = match &result.icon {
+        RowIcon::Glyph(glyph) => icon(*glyph, IconStyle::Outlined, inner, ink),
+        RowIcon::App(name) => name
+            .as_ref()
+            .and_then(|n| state.pictures.get(&PictureKey::Icon(n.clone())))
+            .map_or_else(
+                || icon(Icon::Apps, IconStyle::Outlined, inner, ink),
+                |id| image(id, ImageStyle::default()).size(inner, inner),
+            ),
+    };
+    disc(size, content, &state.theme)
+}
+
+fn action_button(
+    row_index: usize,
+    action: usize,
+    label: &str,
+    tone: ButtonTone,
+    size: ButtonSize,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
+    button(
+        &state.theme,
+        ctx.interaction,
+        ctx.anim,
+        Button {
+            key: NodeKey::named(&format!("launcher-action-{row_index}-{action}")),
+            label: label.to_owned(),
+            lead_icon: None,
+            tone,
+            size,
+            disabled: false,
+            on_click: Some(send(LauncherMsg::Run {
+                row: row_index,
+                action,
+            })),
+        },
+    )
+}
+
+/// Every action of a row, the chosen one filled.
+fn choices(
+    result: &Row,
+    at: usize,
+    chosen: usize,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Vec<Element<ShellMessage>> {
+    result
+        .actions
+        .iter()
+        .enumerate()
+        .map(|(index, action)| {
+            let tone = if index == chosen {
+                ButtonTone::Filled
+            } else {
+                ButtonTone::Veil
+            };
+            action_button(at, index, &action.label, tone, ButtonSize::S, state, ctx)
+        })
+        .collect()
+}
+
+fn top_hit(
+    result: &Row,
+    at: usize,
+    selected: bool,
+    chosen: Option<usize>,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
+    let theme = &state.theme;
+    let ink = Rgba::from_color(theme.scheme.on_primary_container);
+    let mut card = col()
+        .id(NodeKey::named(&format!("launcher-result-{at}")))
+        .w(m::TOP_HIT)
+        .h(m::BODY - 2.0 * m::PAD)
+        .p(Edges::all(m::PAD))
+        .gap(m::GAP)
+        .rounded(RADII.lg)
+        .clip()
+        .bg(Rgba::from_color(theme.scheme.primary_container))
+        .on_click(send(LauncherMsg::Run { row: at, action: 0 }))
+        .child(text("TOP HIT", TypeStyle::LABEL_S, ink))
+        .child(result_icon(result, m::TOP_DISC, ink, state))
+        .child(text(result.title.clone(), TypeStyle::HEADLINE_M, ink));
+    if selected {
+        card = card.border(2.0, Rgba::from_color(theme.scheme.primary));
+    }
+    if let Some(chosen) = chosen {
+        return card.child(
+            col()
+                .gap(m::ACTIONS_GAP)
+                .items_start()
+                .children(choices(result, at, chosen, state, ctx)),
+        );
+    }
+    let open = action_button(
+        at,
+        0,
+        &result.actions[0].label,
+        ButtonTone::Filled,
+        ButtonSize::M,
+        state,
+        ctx,
+    );
+    let quick = result.quick.map(|index| {
+        let label = &result.actions[index].label;
+        action_button(
+            at,
+            index,
+            label,
+            ButtonTone::Veil,
+            ButtonSize::M,
+            state,
+            ctx,
+        )
+    });
+    card.child(text(result.subtitle.clone(), TypeStyle::BODY_M, ink))
+        .child(box_().flex_1())
+        .child(
+            row()
+                .gap(m::ACTIONS_GAP)
+                .flex_shrink(0.0)
+                .clip()
+                .child(open)
+                .child_opt(quick),
+        )
 }
 
 fn result_row(
-    index: usize,
-    entry: &Entry,
+    result: &Row,
+    at: usize,
     selected: bool,
+    chosen: Option<usize>,
     state: &ShellState,
+    ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
     let theme = &state.theme;
-    list_row(
-        row_key(index),
-        ListFill::Veil,
-        selected,
+    let (ink, sub) = picker_inks(selected, theme);
+    let below = match chosen {
+        Some(chosen) => Some(
+            row()
+                .gap(m::ACTIONS_GAP)
+                .children(choices(result, at, chosen, state, ctx)),
+        ),
+        None => (!result.subtitle.is_empty())
+            .then(|| text(result.subtitle.clone(), TypeStyle::BODY_S, sub)),
+    };
+    picker_row(
+        PickerRow {
+            key: NodeKey::named(&format!("launcher-result-{at}")),
+            leading: result_icon(result, picker::DISC, ink, state),
+            title: result.title.clone(),
+            below,
+            selected,
+            trailing: (selected && chosen.is_none())
+                .then(|| keycap("Enter", KeycapStyle::Flat, theme)),
+            on_click: send(LauncherMsg::Run { row: at, action: 0 }),
+        },
         theme,
-        Some(Box::new(message(LauncherMsg::Activate(index)))),
-        [
-            entry_icon(entry, m::ICON, state),
-            row().flex_1().min_w(0.0).clip().child(list_row_text(
-                &entry.title,
-                Some(&entry.subtitle),
-                selected,
-                theme,
-            )),
-        ],
     )
 }
 
-fn footer(theme: &Theme) -> Element<ShellMessage> {
-    hint_bar(
-        [
-            ("↑↓", "Select"),
-            ("↵", "Open"),
-            ("Tab", "Scope"),
-            ("Esc", "Close"),
-        ],
-        theme,
-    )
+fn footer(view: &State, mode: Mode, rows: &[Row], theme: &Theme) -> Element<ShellMessage> {
+    let calc = mode == Mode::Calc;
+    let actions = rows
+        .get(view.selected.min(rows.len().saturating_sub(1)))
+        .map_or(0, |r| r.actions.len());
+    let enter = if calc { "copy" } else { "open" };
+    row()
+        .h(m::HINT)
+        .flex_shrink(0.0)
+        .px(m::PAD)
+        .gap(m::PAD)
+        .items_center()
+        .child_opt((!calc).then(|| key_hint(&["↑", "↓"], "move", theme)))
+        .child(key_hint(&["Enter"], enter, theme))
+        .child_opt((actions > 1).then(|| key_hint(&["Tab"], "actions", theme)))
+        .child(box_().flex_1().h(SIZE.icon_s))
+        .child(key_hint(&["Esc"], "close", theme))
 }

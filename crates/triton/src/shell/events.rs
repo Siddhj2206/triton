@@ -73,7 +73,12 @@ impl TritonShell {
                 self.refresh_pictures();
                 redraw()
             }
-            ShellEvent::AppsScanned { apps, terminal } => {
+            ShellEvent::AppsScanned {
+                apps,
+                terminal,
+                clipboard,
+            } => {
+                self.state.clipboard = clipboard;
                 self.state.apps = Arc::new(apps);
                 self.state.terminal = terminal;
                 self.refresh_pictures();

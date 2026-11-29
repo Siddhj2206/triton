@@ -400,6 +400,9 @@ pub enum ChipKind {
     /// `selected` (`.t-chip.on`).
     #[default]
     Filter,
+    /// A picker's filter tag: like `Filter`, but the fill alone marks the
+    /// selection, so its width never changes.
+    Tag,
     /// Read-only neutral status on `surface_container_high`.
     StatusNeutral,
     /// Read-only warm status on `tertiary_container` ("Needs attention").
@@ -459,9 +462,10 @@ const CHIP_DISMISS_SALT: u64 = 0xb770_c0de_0000_0003;
 /// hit area (`input` chips).
 pub fn chip<M: 'static>(theme: &Theme, spec: Chip<M>) -> Element<M> {
     let s = &theme.scheme;
-    let selectable = spec.kind == ChipKind::Filter && spec.on_click.is_some();
+    let selectable =
+        matches!(spec.kind, ChipKind::Filter | ChipKind::Tag) && spec.on_click.is_some();
     let (bg, fg, outlined) = match spec.kind {
-        ChipKind::Filter if spec.selected => (
+        ChipKind::Filter | ChipKind::Tag if spec.selected => (
             Rgba::from_color(s.secondary_container),
             Rgba::from_color(s.on_secondary_container),
             false,
@@ -471,6 +475,7 @@ pub fn chip<M: 'static>(theme: &Theme, spec: Chip<M>) -> Element<M> {
             Rgba::from_color(s.on_surface_variant),
             true,
         ),
+        ChipKind::Tag => (Rgba::TRANSPARENT, Rgba::from_color(s.on_surface), true),
         ChipKind::StatusNeutral => (
             Rgba::from_color(s.surface_container_high),
             Rgba::from_color(s.on_surface),
@@ -499,7 +504,11 @@ pub fn chip<M: 'static>(theme: &Theme, spec: Chip<M>) -> Element<M> {
     let mut el = row()
         .id(spec.key)
         .h(metric::chip::HEIGHT)
-        .px(metric::chip::PAD)
+        .px(if spec.kind == ChipKind::Tag {
+            metric::chip::TAG_PAD
+        } else {
+            metric::chip::PAD
+        })
         .gap(metric::chip::GAP)
         .items_center()
         .rounded(metric::chip::RADIUS)
@@ -509,7 +518,12 @@ pub fn chip<M: 'static>(theme: &Theme, spec: Chip<M>) -> Element<M> {
         .child(text(spec.label, TypeStyle::LABEL_L, fg));
 
     if outlined {
-        el = el.border(1.0, Rgba::from_color(s.outline));
+        let line = if spec.kind == ChipKind::Tag {
+            s.outline_variant
+        } else {
+            s.outline
+        };
+        el = el.border(1.0, Rgba::from_color(line));
     }
     if selectable {
         el = el
