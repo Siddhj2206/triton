@@ -108,7 +108,7 @@ Every surface is built against the fake backend first, so engine and kit gaps sh
 - ✅ **Popover host:** full-output overlay, outside click and `Esc` dismiss, exclusive keyboard, enter and exit, bar held open. Still written for Quick Settings; generalise it with the second panel.
 - ⏳ **Quick Settings** (done: title, battery, tiles, sliders; next: drill pages, footer, media row, empty states): 340 px r24 Glass panel (title, battery, settings; footer with All settings and power), up to 2×2 toggle tiles, sliders, in-place Wi-Fi/Bluetooth/Sound sub-pages, empty/offline states.
 - **Launcher:** 720 px Thick Glass modal without scrim, fuzzy app/window/command (`>`) / math (`=`) search, scope chips, top-hit card, keycap footer, no-results state. Brings the desktop-entry lookup that also gives the bar real app icons.
-- ✅ **Notifications:** top-right toasts (newest 4, 6 s hover-pause, "N more" pill), inline reply and progress, grouped Notification Center (380 px), DND (`triton msg dnd`), empty state. The `org.freedesktop.Notifications` server feeds them. Still to do: call notifications, sender-only text on the lock screen, remembering DND across restarts.
+- ✅ **Notifications:** top-right toasts (newest 4, 6 s hover-pause, "N more" pill), inline reply and progress, grouped Notification Center (380 px), DND (`triton msg dnd`), empty state. The `org.freedesktop.Notifications` server feeds them. DND survives restarts. Still to do: call notifications, sender-only text on the lock screen.
 - **Power Menu:** connected button group (focused cell grows to labeled pill), keyboard nav (`←→`, `1–5`, `Enter`, `Esc`).
 
 ### Phase 1D — Real services
