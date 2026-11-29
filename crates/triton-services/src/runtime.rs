@@ -12,7 +12,7 @@ use zbus::connection::Builder;
 
 use crate::model::{Command, Notification, SessionAction, Update};
 use crate::{
-    audio, bluetooth, clipboard, media, network, night_light, notifications, power, session,
+    audio, bluetooth, clipboard, media, network, night_light, notifications, power, session, tray,
 };
 
 /// Commands queued per domain before new ones are dropped.
@@ -105,6 +105,7 @@ enum Domain {
     NightLight,
     Clipboard,
     Notifications,
+    Tray,
 }
 
 fn domain(command: &Command) -> Domain {
@@ -141,6 +142,12 @@ fn domain(command: &Command) -> Domain {
         Command::CloseNotification(..)
         | Command::InvokeAction(..)
         | Command::ReplyToNotification(..) => Domain::Notifications,
+        Command::TrayActivate(_)
+        | Command::TraySecondary(_)
+        | Command::TrayOpenMenu(_)
+        | Command::TrayOpenSubmenu(..)
+        | Command::TrayCloseMenu
+        | Command::TrayClick(..) => Domain::Tray,
     }
 }
 
@@ -216,6 +223,7 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
     }
     if let Some(conn) = session_bus {
         tokio::spawn(media::run(conn.clone(), route(Domain::Media), sink.clone()));
+        tokio::spawn(tray::run(conn.clone(), route(Domain::Tray), sink.clone()));
         if config.serve_notifications {
             tokio::spawn(notifications::run(
                 conn,

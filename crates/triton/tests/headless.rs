@@ -52,6 +52,7 @@ fn parses_headless_dev_flags() {
                 SurfaceRole::Panel(PanelKind::Notifications),
                 SurfaceRole::Panel(PanelKind::Media),
                 SurfaceRole::Panel(PanelKind::Clipboard),
+                SurfaceRole::Panel(PanelKind::Tray),
             ],
             variants: vec![Variant::Dark, Variant::Light],
             bar_mode: Some(BarMode::Pinned),

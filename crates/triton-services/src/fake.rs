@@ -8,8 +8,9 @@ use std::time::{Duration, SystemTime};
 use crate::history::{ClipContent, ClipEntry, History};
 use crate::model::{
     AccessPoint, Audio, AudioDevice, Battery, Bluetooth, BluetoothDevice, Command, DeviceKind,
-    LinkState, MediaAction, MediaPlayer, Network, Notification, NotificationTimeout, Power,
-    PowerProfile, Repeat, SessionCaps, SystemState, Update, Urgency,
+    LinkState, MediaAction, MediaPlayer, Network, Notification, NotificationImage,
+    NotificationTimeout, Power, PowerProfile, Repeat, SessionCaps, SystemState, TrayEntry,
+    TrayIcon, TrayItem, TrayMenu, Update, Urgency,
 };
 
 /// The password the fake secure networks accept.
@@ -94,6 +95,106 @@ pub fn state() -> SystemState {
         },
         night_light: Some(false),
         clipboard: Some(initial_clipboard()),
+        tray: initial_tray(),
+        tray_menu: None,
+    }
+}
+
+/// A drawn square standing in for an icon an app sends as pixels.
+fn drawn_icon() -> NotificationImage {
+    const SIDE: u32 = 48;
+    let rgba: Vec<u8> = (0..SIDE * SIDE)
+        .flat_map(|i| {
+            let (x, y) = (i % SIDE, i / SIDE);
+            let dx = x.abs_diff(SIDE / 2);
+            let dy = y.abs_diff(SIDE / 2);
+            // A diamond.
+            let alpha = if dx + dy < SIDE / 2 { 255 } else { 0 };
+            [0x7F, 0xB0, 0xFF, alpha]
+        })
+        .collect();
+    NotificationImage::Pixels {
+        width: SIDE,
+        height: SIDE,
+        rgba: rgba.into(),
+    }
+}
+
+fn initial_tray() -> Vec<TrayItem> {
+    let item = |id: &str, title: &str, icon, attention| TrayItem {
+        id: id.to_owned(),
+        title: title.to_owned(),
+        icon,
+        attention,
+        menu_only: false,
+        has_menu: true,
+    };
+    vec![
+        item("backup", "Backup", TrayIcon::Pixels(drawn_icon()), false),
+        item("vpn", "VPN", TrayIcon::None, false),
+        item("updates", "Updates", TrayIcon::None, true),
+    ]
+}
+
+fn sample_menu(item: &str) -> TrayMenu {
+    let line = |id, label: &str| TrayEntry {
+        id,
+        label: label.to_owned(),
+        enabled: true,
+        ..TrayEntry::default()
+    };
+    TrayMenu {
+        item: item.to_owned(),
+        entries: vec![
+            line(1, "Open"),
+            TrayEntry {
+                enabled: false,
+                ..line(2, "Last run today, 09:12")
+            },
+            TrayEntry {
+                separator: true,
+                ..line(3, "")
+            },
+            TrayEntry {
+                checked: Some(true),
+                ..line(4, "Pause while on battery")
+            },
+            TrayEntry {
+                submenu: true,
+                children: vec![line(6, "Every hour"), line(7, "Every day")],
+                ..line(5, "Schedule")
+            },
+            line(8, "Quit"),
+        ],
+    }
+}
+
+/// Flip the check item with this id.
+fn tick(entries: &mut [TrayEntry], id: i32) {
+    for entry in entries {
+        if entry.id == id {
+            entry.checked = entry.checked.map(|on| !on);
+        }
+        tick(&mut entry.children, id);
+    }
+}
+
+fn tray(state: &mut SystemState, command: &Command) {
+    match command {
+        Command::TrayOpenMenu(id) => {
+            state.tray_menu = state
+                .tray
+                .iter()
+                .any(|i| &i.id == id)
+                .then(|| sample_menu(id));
+        }
+        Command::TrayCloseMenu => state.tray_menu = None,
+        Command::TrayClick(_, entry) => {
+            if let Some(menu) = &mut state.tray_menu {
+                tick(&mut menu.entries, *entry);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -306,6 +407,9 @@ pub fn apply(current: &SystemState, command: &Command) -> Vec<Update> {
         | Command::PinClip(..)
         | Command::DeleteClip(_)
         | Command::ClearClipboard => clipboard(&mut next.clipboard, command),
+        Command::TrayOpenMenu(_) | Command::TrayCloseMenu | Command::TrayClick(..) => {
+            tray(&mut next, command);
+        }
         Command::Media(id, action) => media(&mut next.media, id, *action),
         Command::SeekMedia(id, position) => {
             if let Some(player) = player(&mut next.media, id) {
@@ -327,8 +431,12 @@ pub fn apply(current: &SystemState, command: &Command) -> Vec<Update> {
                 player.volume = Some((*volume).min(100));
             }
         }
-        // The fake session never types, locks or powers off the machine.
-        Command::PasteKeys { .. }
+        // The fake session never types, locks or powers off the machine, and
+        // its background apps have no windows to raise.
+        Command::TrayActivate(_)
+        | Command::TraySecondary(_)
+        | Command::TrayOpenSubmenu(..)
+        | Command::PasteKeys { .. }
         | Command::Session(_)
         | Command::Refresh
         | Command::CloseNotification(..)
@@ -360,6 +468,12 @@ fn diff(old: &SystemState, new: SystemState) -> Vec<Update> {
     }
     if old.night_light != new.night_light {
         updates.push(Update::NightLight(new.night_light));
+    }
+    if old.tray != new.tray {
+        updates.push(Update::Tray(new.tray));
+    }
+    if old.tray_menu != new.tray_menu {
+        updates.push(Update::TrayMenu(new.tray_menu));
     }
     if old.clipboard != new.clipboard {
         updates.push(Update::Clipboard(new.clipboard));

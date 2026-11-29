@@ -2,10 +2,11 @@
 //! thread and handed to the engine's [`ImageStore`] on its next sync.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use triton_engine::{ImageData, ImageId, ImageStore};
-use triton_services::{NotificationImage, icons};
+use triton_services::{NotificationImage, TrayIcon, TrayItem, icons};
 
 /// Longest side kept after decoding; enough for any in-panel use at 2×.
 const MAX_SIDE: u32 = 128;
@@ -28,6 +29,33 @@ pub enum PictureKey {
     Pixels(u32, u64),
     /// The image of a clipboard entry.
     Clip(u64),
+    /// An icon a background app keeps in a directory of its own.
+    AppIcon {
+        name: String,
+        theme_path: PathBuf,
+    },
+    /// The pixels a background app sent: its id and what they hash to.
+    TrayPixels(String, u64),
+}
+
+/// The picture of a background app's icon, if it has one.
+pub(crate) fn tray_key(app: &TrayItem) -> Option<PictureKey> {
+    match &app.icon {
+        TrayIcon::Named {
+            name,
+            theme_path: Some(dir),
+        } => Some(PictureKey::AppIcon {
+            name: name.clone(),
+            theme_path: PathBuf::from(dir),
+        }),
+        TrayIcon::Named { name, .. } => Some(PictureKey::Icon(name.clone())),
+        TrayIcon::Pixels(NotificationImage::Pixels { rgba, .. }) => {
+            let mut hasher = DefaultHasher::new();
+            rgba.hash(&mut hasher);
+            Some(PictureKey::TrayPixels(app.id.clone(), hasher.finish()))
+        }
+        _ => None,
+    }
 }
 
 /// The result of one decode; `data` is `None` when the file could not be read.
@@ -175,8 +203,19 @@ pub(crate) fn decode(key: PictureKey) -> Decoded {
         PictureKey::Icon(name) => icons::Theme::current()
             .lookup(name, ICON_SIDE)
             .and_then(|path| load(&path, ICON_SIDE)),
+        // The app's own directory first: flat, then laid out as a theme.
+        PictureKey::AppIcon { name, theme_path } => {
+            let mut theme = icons::Theme::current();
+            theme.roots.insert(0, theme_path.clone());
+            ["svg", "png"]
+                .iter()
+                .map(|ext| theme_path.join(format!("{name}.{ext}")))
+                .find(|path| !name.contains('/') && path.is_file())
+                .or_else(|| theme.lookup(name, ICON_SIDE))
+                .and_then(|path| load(&path, ICON_SIDE))
+        }
         // Handed over by `from_pixels`; there is no file to read.
-        PictureKey::Pixels(..) | PictureKey::Clip(_) => None,
+        PictureKey::Pixels(..) | PictureKey::Clip(_) | PictureKey::TrayPixels(..) => None,
     };
     Decoded { key, data }
 }

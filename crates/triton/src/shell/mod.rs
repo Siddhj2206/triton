@@ -31,7 +31,7 @@ use crate::notifications::toasts;
 use crate::osd;
 use crate::panel::{
     self, PanelKind, clipboard::ClipMsg, launcher::LauncherMsg, power::PowerMsg,
-    quick_settings::QsMessage,
+    quick_settings::QsMessage, tray::TrayMsg,
 };
 use crate::state::{
     BackendMode, OutputKey, ShellEvent, ShellState, ShellStatusSnapshot, SurfaceRole,
@@ -66,6 +66,8 @@ pub enum ShellMessage {
     NotificationBellClicked,
     /// User clicked the Bar launcher button.
     LauncherClicked,
+    /// User clicked the Bar's background apps button.
+    TrayClicked,
     /// Click outside the open panel, or `Esc`.
     DismissPanel,
     /// Interaction inside Quick Settings.
@@ -73,6 +75,8 @@ pub enum ShellMessage {
     /// Interaction inside the launcher.
     Launcher(LauncherMsg),
     Clipboard(ClipMsg),
+    /// Interaction inside the background apps popover.
+    Tray(TrayMsg),
     /// The battery warning's button.
     PowerSaver,
     /// Interaction inside the power menu.
@@ -425,6 +429,11 @@ impl ShellApp for TritonShell {
             ShellMessage::QuickSettings(msg) => self.update_quick_settings(msg, now),
             ShellMessage::Launcher(msg) => self.update_launcher(msg, now),
             ShellMessage::Clipboard(msg) => self.update_clipboard(msg, now),
+            ShellMessage::Tray(msg) => self.update_tray(msg, now),
+            ShellMessage::TrayClicked => {
+                let output = self.output_name(id.output).map(str::to_owned);
+                self.toggle_panel(PanelKind::Tray, output, now)
+            }
             ShellMessage::Power(msg) => self.update_power(msg, now),
             ShellMessage::PowerSaver => {
                 let mut cmds = self.hide_osd(now);

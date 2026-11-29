@@ -49,6 +49,7 @@ pub use panel::clipboard::{ClipFilter, ClipMsg};
 pub use panel::launcher::{LauncherMsg, Scope};
 pub use panel::power::{COUNTDOWN as POWER_COUNTDOWN, Greeting, PowerMsg};
 pub use panel::quick_settings::{Page, QsMessage};
+pub use panel::tray::TrayMsg;
 pub use panel::{Panel, PanelKind, PanelView};
 pub use pictures::{Decoded, PictureKey};
 pub use shell::{ShellMessage, SurfaceId, TIMER_WALLPAPER_SETTLE, TritonShell};

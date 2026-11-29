@@ -12,8 +12,8 @@ use std::time::Instant;
 use tracing::warn;
 use triton_engine::AppCommand;
 use triton_services::{
-    Battery, ClipContent, ClipEntry, Command, Event, NotificationImage, SystemState, Update, apps,
-    fake, xdg,
+    Battery, ClipContent, ClipEntry, Command, Event, NotificationImage, SystemState, TrayIcon,
+    Update, apps, fake, xdg,
 };
 
 use super::events::redraw;
@@ -195,6 +195,9 @@ impl TritonShell {
             view.sync(&self.state.system);
         }
         self.refresh_pictures();
+        if before.tray != self.state.system.tray {
+            cmds.extend(self.tray_changed(now));
+        }
 
         // Quick Settings already shows the level being changed.
         let watching = self
@@ -307,6 +310,22 @@ impl TritonShell {
         {
             wanted.extend(view.pictures(&self.state));
         }
+        let tray_open = self
+            .state
+            .panel
+            .as_ref()
+            .is_some_and(|p| p.kind() == PanelKind::Tray);
+        if tray_open {
+            // Named icons come from the host's theme, which the fake never has.
+            wanted.extend(
+                self.state
+                    .system
+                    .tray
+                    .iter()
+                    .filter_map(pictures::tray_key)
+                    .filter(|k| real || matches!(k, PictureKey::TrayPixels(..))),
+            );
+        }
         // The fake backend never reads the host's icon theme.
         if !real {
             return wanted;
@@ -330,10 +349,18 @@ impl TritonShell {
     }
 
     fn sent_pixels(&self, key: &PictureKey) -> Option<NotificationImage> {
-        let &PictureKey::Pixels(id, _) = key else {
-            return None;
-        };
-        self.state.inbox.get(id)?.note.image.clone()
+        match key {
+            &PictureKey::Pixels(id, _) => self.state.inbox.get(id)?.note.image.clone(),
+            PictureKey::TrayPixels(..) => self.state.system.tray.iter().find_map(|app| match &app
+                .icon
+            {
+                TrayIcon::Pixels(image) if pictures::tray_key(app).as_ref() == Some(key) => {
+                    Some(image.clone())
+                }
+                _ => None,
+            }),
+            _ => None,
+        }
     }
 
     /// The PNG behind a clipboard picture.

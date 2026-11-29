@@ -357,6 +357,53 @@ pub struct SessionCaps {
     pub power_off: bool,
 }
 
+/// What a background app offers as its icon.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum TrayIcon {
+    #[default]
+    None,
+    /// A themed icon name, or a file path.
+    Named {
+        name: String,
+        /// Where the app keeps icons of its own.
+        theme_path: Option<String>,
+    },
+    Pixels(NotificationImage),
+}
+
+/// A running app that put itself in the tray.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrayItem {
+    /// Stable while the app runs.
+    pub id: String,
+    pub title: String,
+    pub icon: TrayIcon,
+    pub attention: bool,
+    /// It has nothing to activate; a click should show the menu.
+    pub menu_only: bool,
+    pub has_menu: bool,
+}
+
+/// One line of a background app's menu.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TrayEntry {
+    pub id: i32,
+    pub label: String,
+    pub enabled: bool,
+    pub separator: bool,
+    /// `Some` when the line is a check or radio item.
+    pub checked: Option<bool>,
+    pub submenu: bool,
+    pub children: Vec<TrayEntry>,
+}
+
+/// The menu of the app whose id this is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrayMenu {
+    pub item: String,
+    pub entries: Vec<TrayEntry>,
+}
+
 /// Everything the services know, in one snapshot.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SystemState {
@@ -374,6 +421,10 @@ pub struct SystemState {
     /// What has been copied, newest first. `None` when the compositor does
     /// not let the clipboard be watched.
     pub clipboard: Option<Vec<ClipEntry>>,
+    /// Background apps that want to be seen, in the order they appeared.
+    pub tray: Vec<TrayItem>,
+    /// The menu last asked for.
+    pub tray_menu: Option<TrayMenu>,
 }
 
 /// A change reported by a service.
@@ -389,6 +440,8 @@ pub enum Update {
     Session(SessionCaps),
     NightLight(Option<bool>),
     Clipboard(Option<Vec<ClipEntry>>),
+    Tray(Vec<TrayItem>),
+    TrayMenu(Option<TrayMenu>),
 }
 
 impl SystemState {
@@ -409,6 +462,8 @@ impl SystemState {
             Update::Session(v) => set(&mut self.session, v),
             Update::NightLight(v) => set(&mut self.night_light, v),
             Update::Clipboard(v) => set(&mut self.clipboard, v),
+            Update::Tray(v) => set(&mut self.tray, v),
+            Update::TrayMenu(v) => set(&mut self.tray_menu, v),
         }
     }
 }
@@ -447,6 +502,16 @@ impl Command {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Command {
+    /// The app's main action, by item id.
+    TrayActivate(String),
+    TraySecondary(String),
+    /// Read the app's menu into [`SystemState::tray_menu`].
+    TrayOpenMenu(String),
+    /// A submenu is about to be shown.
+    TrayOpenSubmenu(String, i32),
+    TrayCloseMenu,
+    /// A menu line was chosen.
+    TrayClick(String, i32),
     SetWifi(bool),
     ScanWifi,
     /// Join `ssid`; `password` is needed for unsaved secure networks.

@@ -34,6 +34,7 @@ use triton_kit::{
 use triton_services::apps;
 
 use crate::media;
+use crate::panel::PanelKind;
 use crate::pictures::PictureKey;
 use crate::shell::{ShellMessage, SurfaceId};
 use crate::state::{
@@ -699,6 +700,7 @@ impl BarController {
             .gap(metric::bar::GAP)
             .items_center()
             .child_opt(view_mic_chip(output_name, &status, theme, ctx))
+            .child_opt(view_tray_button(output_name, state, ctx))
             .child(clock_el)
             .child(status_el)
             .child(bell_el)
@@ -1044,6 +1046,39 @@ fn view_mic_chip(
             icon(glyph, IconStyle::Filled, SIZE.icon_s, ink),
             text(app.clone(), TypeStyle::LABEL_L, ink),
         ],
+    ))
+}
+
+/// The background apps button, only while there are some.
+fn view_tray_button(
+    output_name: &str,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Option<Element<ShellMessage>> {
+    if state.system.tray.is_empty() {
+        return None;
+    }
+    let open = state
+        .panel
+        .as_ref()
+        .is_some_and(|p| p.is_open() && p.kind() == PanelKind::Tray && p.output == output_name);
+    Some(icon_button(
+        &state.theme,
+        ctx.interaction,
+        ctx.anim,
+        IconButton {
+            key: NodeKey::named(&format!("bar-tray-{output_name}")),
+            icon: Icon::MoreHoriz,
+            toggled: false,
+            tone: if open {
+                ButtonTone::Tonal
+            } else {
+                ButtonTone::Text
+            },
+            size: ButtonSize::S,
+            disabled: false,
+            on_click: Some(Box::new(|| ShellMessage::TrayClicked)),
+        },
     ))
 }
 

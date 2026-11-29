@@ -20,6 +20,7 @@ Triton is a desktop shell, not a touch one. The boards' sizes are too large in r
 | Notification Center / toast | `380` / `340` wide |
 | Launcher | `720` wide (`520` for math and commands), header `56`, body `360` |
 | Clipboard | `760×520` |
+| Background apps | `264` wide, tiles `44`, three across |
 | Power menu cell | `104`, focused `232` |
 | Settings window | `920×640`, minimum `560×440` |
 
@@ -36,6 +37,7 @@ Type, as size/line: display `36/44`, headline `28/32` and `22/26`, title `15/20`
 - **Notification cards:** the one tight corner is bottom right. The callisto board draws it bottom left; triton keeps its own.
 - **Toasts:** top right, the newest four with a count under them; `6 s` each, held while the pointer is over them or a reply is half typed; critical ones and those asking to stay never time out. They never take the keyboard unless one has a reply field, and never steal typing. Do Not Disturb lets only critical ones through.
 - **Clipboard history:** search and All/Text/Images/Links/Pinned on the left, the selection in full on the right. Pinned entries sit first; the newest unpinned one starts selected. `Enter` pastes (the picker closes, then `Ctrl+V`, with Shift for terminals), `Shift+Enter` only copies, `Ctrl+P` pins, `Delete` removes, `Ctrl+Shift+Delete` clears after asking. Entries marked as passwords are masked, drain a ring for 30 s, paste once and cannot be pinned. History lives in memory only, so it ends with the session. Not built from the board: a Code filter, "Copy as file", reveal, retention settings.
+- **Background apps:** a `⋯` button beside the clock, only while an app is in the tray. Its popover is a grid of icons; clicking one activates it (or opens its menu, if that is all it has). A menu takes the grid's place, with submenus stepped into; `Esc` steps back, then closes. Menus open from the button on a tile's corner or `Shift+Enter`, not by right click (see the engine requests). An app asking for attention gets a filled tile.
 - **Notification Center:** everything not yet dealt with, newest group first, up to three cards a group until asked for more; folded groups peek the next card. Opening it takes the toasts down and marks all as seen. `↑↓` select, `Enter` open, `Delete` dismiss, `←→` fold, `c` clear the group. Opened by the bell, the count pill or `Super+N`.
 - **Controls that do nothing are not shown.** A tile or setting for absent hardware or an unimplemented feature is hidden.
 - **Light mode:** lock, greeter, power menu, overview chrome and screenshot overlay are always dark. Everything else follows the scheme.

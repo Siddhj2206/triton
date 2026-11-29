@@ -123,7 +123,7 @@ Every surface is built against the fake backend first, so engine and kit gaps sh
 **Phase 1 done when:** you can log into `niri-session` and daily-drive Triton end to end.
 
 ### Phase 2 — Complete Shell
-✅ Media pill + popover (MPRIS), ✅ clipboard history (`Super+V`, sensitive masking + 30 s TTL), screenshot overlay (region/window/screen + post-capture preview card), wallpaper bottom-shelf picker + dynamic day/dusk/night sets, SNI tray popover, recording & mic-in-use bar chips, rich notifications (inline reply, progress, call), 5 s cancellable power countdown on a wavy ring + `org.gnome.SessionManager` unsaved-work interception (first verify how many apps register inhibitors; Wayland has no list of unsaved documents), workspace preview popover.
+✅ Media pill + popover (MPRIS), ✅ clipboard history (`Super+V`, sensitive masking + 30 s TTL), ✅ SNI tray popover with DBusMenu menus, screenshot overlay (region/window/screen + post-capture preview card), wallpaper bottom-shelf picker + dynamic day/dusk/night sets, recording & mic-in-use bar chips, rich notifications (inline reply, progress, call), 5 s cancellable power countdown on a wavy ring + `org.gnome.SessionManager` unsaved-work interception (first verify how many apps register inhibitors; Wayland has no list of unsaved documents), workspace preview popover.
 
 ### Phase 3 — Settings (`triton-settings`)
 - **Engine extension:** add `xdg-shell` floating toplevel window support to `triton-engine::platform`.

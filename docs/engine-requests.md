@@ -55,3 +55,9 @@ Gaps in `triton-engine` found while building the shell. Add an entry when shell 
 - **Need:** `ext-session-lock-v1` surfaces, and plain `xdg_toplevel` windows, beside layer surfaces.
 - **Why:** the lock screen must be a session lock (a layer surface that looks like one is not safe), and the Settings app is an ordinary window.
 - **Meanwhile:** neither is built. The shell asks logind to lock and relies on whatever locker is installed.
+
+## Which pointer button was pressed
+
+- **Need:** handlers that see the button (`on_secondary_click`, or the code passed to `on_click`). Today every button fires `on_click`.
+- **Why:** tray icons show their menu on right click and have a second action on middle click; a right click anywhere currently does the primary action.
+- **Meanwhile:** tray menus open from a button on the tile's corner or `Shift+Enter`, and `SecondaryActivate` is not reachable.

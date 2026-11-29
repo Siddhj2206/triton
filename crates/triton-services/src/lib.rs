@@ -26,6 +26,7 @@ mod notifications;
 mod power;
 mod runtime;
 mod session;
+mod tray;
 mod wire;
 pub mod xdg;
 
@@ -34,7 +35,7 @@ pub use model::{
     AccessPoint, Audio, AudioDevice, Battery, Bluetooth, BluetoothDevice, CloseReason, Command,
     DeviceKind, LinkState, MediaAction, MediaPlayer, Network, Notification, NotificationImage,
     NotificationTimeout, Power, PowerProfile, Repeat, Secret, SessionAction, SessionCaps,
-    SystemState, Update, Urgency,
+    SystemState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency,
 };
 pub use night_light::wayland_socket_from_env;
 pub use runtime::{Config, Event, ServiceHandle, spawn};

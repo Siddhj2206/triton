@@ -11,6 +11,7 @@ pub mod media;
 pub mod notifications;
 pub mod power;
 pub mod quick_settings;
+pub mod tray;
 
 use std::time::{Duration, Instant};
 
@@ -44,16 +45,19 @@ pub enum PanelKind {
     Media,
     /// Clipboard history.
     Clipboard,
+    /// Background apps and their menus.
+    Tray,
 }
 
 impl PanelKind {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::QuickSettings,
         Self::Launcher,
         Self::PowerMenu,
         Self::Notifications,
         Self::Media,
         Self::Clipboard,
+        Self::Tray,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -64,6 +68,7 @@ impl PanelKind {
             Self::Notifications => "notifications",
             Self::Media => "player",
             Self::Clipboard => "clipboard",
+            Self::Tray => "tray",
         }
     }
 
@@ -75,13 +80,14 @@ impl PanelKind {
             Self::Notifications => "triton-notifications",
             Self::Media => "triton-player",
             Self::Clipboard => "triton-clipboard",
+            Self::Tray => "triton-tray",
         }
     }
 
     /// What the panel's card is made of, for the compositor's layer rules.
     pub const fn material(self) -> Material {
         match self {
-            Self::QuickSettings | Self::Notifications | Self::Media => Material::Glass,
+            Self::QuickSettings | Self::Notifications | Self::Media | Self::Tray => Material::Glass,
             Self::Launcher | Self::Clipboard => Material::Thick,
             // Full screen: no corners or shadow; it asks for its own blur.
             Self::PowerMenu => Material::Solid,
@@ -103,6 +109,7 @@ pub enum PanelView {
     Notifications(notifications::State),
     Media,
     Clipboard(clipboard::State),
+    Tray(tray::State),
 }
 
 /// The open (or leaving) panel and the output it is bound to.
@@ -145,6 +152,7 @@ impl PanelView {
             PanelKind::Notifications => Self::Notifications(notifications::State::default()),
             PanelKind::Media => Self::Media,
             PanelKind::Clipboard => Self::Clipboard(clipboard::State::default()),
+            PanelKind::Tray => Self::Tray(tray::State::default()),
         }
     }
 }
@@ -171,6 +179,7 @@ impl Panel {
             PanelView::Notifications(_) => PanelKind::Notifications,
             PanelView::Media => PanelKind::Media,
             PanelView::Clipboard(_) => PanelKind::Clipboard,
+            PanelView::Tray(_) => PanelKind::Tray,
         }
     }
 
@@ -186,7 +195,10 @@ impl Panel {
             PanelView::QuickSettings(_) => vec![Effect::Service(Command::Refresh)],
             PanelView::Launcher(_) => vec![Effect::Focus(launcher::search_key())],
             PanelView::Clipboard(_) => vec![Effect::Focus(clipboard::search_key())],
-            PanelView::PowerMenu(_) | PanelView::Notifications(_) | PanelView::Media => Vec::new(),
+            PanelView::PowerMenu(_)
+            | PanelView::Notifications(_)
+            | PanelView::Media
+            | PanelView::Tray(_) => Vec::new(),
         }
     }
 
@@ -199,6 +211,7 @@ impl Panel {
             | PanelView::Media
             | PanelView::Clipboard(_) => Vec::new(),
             PanelView::PowerMenu(view) => view.stop(),
+            PanelView::Tray(view) => view.leave(),
         }
     }
 }
@@ -265,6 +278,7 @@ pub(crate) fn view(
         PanelView::Notifications(view) => notifications::card(view, state, ctx),
         PanelView::Media => media::card(state, ctx),
         PanelView::Clipboard(view) => clipboard::card(view, state, ctx),
+        PanelView::Tray(view) => tray::card(view, state, ctx),
     };
     frame(panel, card, state, ctx)
 }

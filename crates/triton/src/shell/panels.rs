@@ -13,9 +13,10 @@ use crate::panel::clipboard::ClipMsg;
 use crate::panel::launcher::LauncherMsg;
 use crate::panel::power::{Greeting, PowerMsg};
 use crate::panel::quick_settings::QsMessage;
-use crate::panel::{Effect, Panel, PanelKind, PanelView};
+use crate::panel::tray::TrayMsg;
+use crate::panel::{Effect, Panel, PanelKind, PanelView, tray};
 use crate::presence::REAP_INTERVAL;
-use crate::state::{BackendMode, BarMode, ShellEvent, SurfaceRole};
+use crate::state::{BackendMode, BarMode, ShellEvent, ShellState, SurfaceRole};
 use crate::timer::TimerTag;
 
 /// Time for the compositor to hand the keyboard back before pasting.
@@ -121,7 +122,10 @@ impl TritonShell {
         // The bar only needs to stay up for what hangs from it.
         let hangs = matches!(
             kind,
-            PanelKind::QuickSettings | PanelKind::Notifications | PanelKind::Media
+            PanelKind::QuickSettings
+                | PanelKind::Notifications
+                | PanelKind::Media
+                | PanelKind::Tray
         );
         cmds.extend(self.hold_bar(hangs, now));
         if kind == PanelKind::Launcher {
@@ -322,6 +326,34 @@ impl TritonShell {
             PanelView::Clipboard(view) if !panel.presence.is_exiting() => {
                 view.update(msg, &self.state)
             }
+            _ => Vec::new(),
+        };
+        self.state.panel = Some(panel);
+        let mut cmds = self.run_effects(effects, now);
+        self.refresh_pictures();
+        cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+
+    pub(super) fn update_tray(&mut self, msg: TrayMsg, now: Instant) -> Commands {
+        self.with_tray(now, |view, state| view.update(msg, state))
+    }
+
+    /// The tray's apps changed under an open popover.
+    pub(super) fn tray_changed(&mut self, now: Instant) -> Commands {
+        self.with_tray(now, tray::State::apps_changed)
+    }
+
+    fn with_tray(
+        &mut self,
+        now: Instant,
+        act: impl FnOnce(&mut tray::State, &ShellState) -> Vec<Effect>,
+    ) -> Commands {
+        let Some(mut panel) = self.state.panel.take() else {
+            return Vec::new();
+        };
+        let effects = match &mut panel.view {
+            PanelView::Tray(view) if !panel.presence.is_exiting() => act(view, &self.state),
             _ => Vec::new(),
         };
         self.state.panel = Some(panel);
