@@ -100,7 +100,8 @@ Stood up `crates/triton` cleanly from scratch:
 ### Phase 1R — Compact Redesign ⏳ In progress
 Two reasons: the engine gained a generic `Animator`, rotation, gradients, paths and a retained layout tree after the shell was written, and building the same design as a daily shell (callisto, a QML and Hyprland sibling) showed the boards' sizes are too large. Sizes and layouts: `docs/design-spec.md`.
 - ✅ Compact tokens; component sizes moved out of kit literals into `tokens.json`; kit deflated and checked in the showcase gallery.
-- ✅ Bar and OSD rebuilt compact: wave launcher button, divider and window glyph in the left island, OSD number. Their enter and exit animations stay app-owned until the engine gap in `docs/engine-requests.md` is closed.
+- ✅ Bar and OSD rebuilt compact: wave launcher button, divider and window glyph in the left island, OSD number.
+- ✅ Surfaces linger through their exits, the engine cuts long text, and scrolling, right and middle click and hover are the engine's.
 - Per-wallpaper legibility alpha replaces the Mica brightness threshold.
 
 ### Phase 1C — Interactive Surfaces on fake data ⏳ Next
