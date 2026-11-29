@@ -357,7 +357,10 @@ fn parse_osd_flag(raw: &str) -> Result<OsdPayload, CliError> {
         "workspace" => Ok(OsdPayload::Workspace {
             label: "3".to_owned(),
         }),
-        "battery" => Ok(OsdPayload::LowBattery { percent: 14 }),
+        "battery" => Ok(OsdPayload::LowBattery {
+            percent: 14,
+            minutes: Some(40),
+        }),
         other => Err(CliError::InvalidValue {
             flag: "--osd".to_owned(),
             value: other.to_owned(),
@@ -562,7 +565,10 @@ fn parse_osd_command(tokens: &[String]) -> Result<IpcCommand, CliError> {
             let output = parse_optional_output(&tokens[2..])?;
             Ok(IpcCommand::Osd {
                 action: OsdCommand::Show {
-                    payload: OsdPayload::LowBattery { percent },
+                    payload: OsdPayload::LowBattery {
+                        percent,
+                        minutes: None,
+                    },
                     output,
                 },
             })

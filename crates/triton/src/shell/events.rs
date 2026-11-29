@@ -9,7 +9,7 @@ use triton_design::color::{Scheme, Variant};
 use triton_engine::{AppCommand, OutputInfo, Theme};
 
 use super::{SurfaceId, TritonShell};
-use crate::osd::{self, OSD_HOLD_DURATION, OsdPayload, OsdState};
+use crate::osd::{self, OsdPayload, OsdState};
 use crate::state::{BarMode, OutputKey, ShellEvent};
 use crate::theme_pipeline;
 use crate::timer::TimerTag;
@@ -183,6 +183,7 @@ impl TritonShell {
             return Vec::new();
         };
 
+        let hold = payload.hold();
         // Payload switches and mid-exit revivals morph in place: the surface id
         // never changes, so the compositor keeps the same layer surface.
         match self.state.osd.as_mut() {
@@ -198,11 +199,11 @@ impl TritonShell {
         }
 
         // Re-arming the same tag refreshes the hold deadline on every event.
+        let tag = TimerTag::OsdHide.to_u32();
         vec![
-            AppCommand::ScheduleTimer {
-                tag: TimerTag::OsdHide.to_u32(),
-                delay: OSD_HOLD_DURATION,
-            },
+            hold.map_or(AppCommand::CancelTimer(tag), |delay| {
+                AppCommand::ScheduleTimer { tag, delay }
+            }),
             AppCommand::RedrawAll,
         ]
     }

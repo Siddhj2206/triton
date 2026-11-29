@@ -18,7 +18,7 @@ use triton_engine::{
     AppCommand, Element, EventSender, ImageStore, OutputInfo, ShellApp, SurfaceAnchor,
     SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, box_,
 };
-use triton_services::{Command, ServiceHandle};
+use triton_services::{Command, PowerProfile, ServiceHandle};
 
 use crate::bar::{BarClock, BarController};
 use crate::history::LaunchHistory;
@@ -66,6 +66,8 @@ pub enum ShellMessage {
     QuickSettings(QsMessage),
     /// Interaction inside the launcher.
     Launcher(LauncherMsg),
+    /// The battery warning's button.
+    PowerSaver,
     /// Interaction inside the power menu.
     Power(PowerMsg),
 }
@@ -90,6 +92,8 @@ pub struct TritonShell {
     sent_commands: Vec<Command>,
     sent_actions: Vec<NiriAction>,
     keyboard_layout: Option<String>,
+    /// The lowest battery level warned about this discharge.
+    battery_warned: Option<u8>,
     /// External desktop theme sync target (GTK3/4 `gtk.css`, `colors.kdl`,
     /// `gsettings`). Only honored when `state.backend == BackendMode::RealServices`.
     theme_sync: Option<ThemeSyncConfig>,
@@ -114,6 +118,7 @@ impl TritonShell {
             sent_commands: Vec::new(),
             sent_actions: Vec::new(),
             keyboard_layout: None,
+            battery_warned: None,
             theme_sync: None,
         };
         let initial_outputs = shell.state.outputs.clone();
@@ -343,7 +348,15 @@ impl ShellApp for TritonShell {
                 self.bar.view(id, output_name, &self.state, ctx)
             }
             SurfaceRole::Osd => match &self.state.osd {
-                Some(osd) => osd::view(osd, &self.state.theme, self.state.reduce_motion, ctx),
+                Some(osd) => {
+                    let saver = self
+                        .state
+                        .system
+                        .power
+                        .profiles
+                        .contains(&PowerProfile::PowerSaver);
+                    osd::view(osd, &self.state.theme, self.state.reduce_motion, saver, ctx)
+                }
                 None => box_(),
             },
             SurfaceRole::Panel(kind) => match &self.state.panel {
@@ -377,6 +390,12 @@ impl ShellApp for TritonShell {
             ShellMessage::QuickSettings(msg) => self.update_quick_settings(msg, now),
             ShellMessage::Launcher(msg) => self.update_launcher(msg, now),
             ShellMessage::Power(msg) => self.update_power(msg, now),
+            ShellMessage::PowerSaver => {
+                let mut cmds = self.hide_osd(now);
+                let saver = Command::SetPowerProfile(PowerProfile::PowerSaver);
+                cmds.extend(self.send(saver, now));
+                cmds
+            }
             ShellMessage::LauncherClicked => {
                 let output = self.output_name(id.output).map(str::to_owned);
                 self.toggle_panel(PanelKind::Launcher, output, now)

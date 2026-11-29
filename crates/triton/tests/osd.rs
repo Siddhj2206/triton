@@ -55,7 +55,7 @@ fn reap_until_unmounted(shell: &mut TritonShell, session: &mut HeadlessSession<S
 }
 
 #[test]
-fn all_six_payloads_render_pointer_transparent_glass_pill() {
+fn all_six_payloads_render_a_glass_pill_that_only_the_warning_makes_clickable() {
     let payloads: Vec<(OsdPayload, &str)> = vec![
         (
             OsdPayload::Volume {
@@ -65,7 +65,7 @@ fn all_six_payloads_render_pointer_transparent_glass_pill() {
             "polyline",
         ),
         (OsdPayload::Brightness { level: 0.4 }, "polyline"),
-        (OsdPayload::Mic { muted: true }, "muted"),
+        (OsdPayload::Mic { muted: true }, "Microphone off"),
         (
             OsdPayload::KeyboardLayout {
                 name: "English (Dvorak)".to_owned(),
@@ -78,17 +78,33 @@ fn all_six_payloads_render_pointer_transparent_glass_pill() {
             },
             "3",
         ),
-        (OsdPayload::LowBattery { percent: 15 }, "15%"),
+        (
+            OsdPayload::LowBattery {
+                percent: 15,
+                minutes: Some(40),
+            },
+            "15%",
+        ),
     ];
 
     for (payload, expected_in_tree) in payloads {
         let mut shell = fake_shell();
         let mut session = HeadlessSession::<ShellMessage>::new((420.0, 224.0), 1.0);
+        // A muted microphone stays up; the battery warning waits longer.
+        let expected = match &payload {
+            OsdPayload::Mic { muted: true } => AppCommand::CancelTimer(TIMER_OSD_HIDE),
+            OsdPayload::LowBattery { .. } => AppCommand::ScheduleTimer {
+                tag: TIMER_OSD_HIDE,
+                delay: Duration::from_secs(6),
+            },
+            _ => AppCommand::ScheduleTimer {
+                tag: TIMER_OSD_HIDE,
+                delay: OSD_HOLD,
+            },
+        };
+        let clickable = matches!(payload, OsdPayload::LowBattery { .. });
         let cmds = show_osd(&mut shell, payload, session.now());
-        assert!(cmds.contains(&AppCommand::ScheduleTimer {
-            tag: TIMER_OSD_HIDE,
-            delay: OSD_HOLD,
-        }));
+        assert!(cmds.contains(&expected), "{cmds:?}");
 
         let (id, spec) = osd_spec(&shell).expect("osd surface must mount");
         assert_eq!(spec.layer, SurfaceLayer::Overlay);
@@ -101,8 +117,9 @@ fn all_six_payloads_render_pointer_transparent_glass_pill() {
         session.render_surface(&mut shell, id, spec.sizing);
         // Pointer transparency: nothing in the pill captures input, so the
         // compositor receives an empty input region and clicks pass through.
-        assert!(
-            session.frame().input_rects.is_empty(),
+        assert_eq!(
+            session.frame().input_rects.len(),
+            usize::from(clickable),
             "osd must emit empty input_rects for pointer transparency ({expected_in_tree})"
         );
         // Glass pill must report a compositor blur region.

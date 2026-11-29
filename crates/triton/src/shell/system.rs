@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use tracing::warn;
 use triton_engine::AppCommand;
-use triton_services::{Command, Event, SystemState, Update, apps, fake, xdg};
+use triton_services::{Battery, Command, Event, SystemState, Update, apps, fake, xdg};
 
 use super::events::redraw;
 use super::{SurfaceId, TritonShell};
@@ -22,8 +22,8 @@ use crate::state::{BackendMode, ShellEvent};
 
 type Commands = Vec<AppCommand<SurfaceId>>;
 
-/// Charge at or below which a discharging battery warns.
-const LOW_BATTERY: u8 = 15;
+/// Charges that warn, once each per discharge.
+const BATTERY_WARNINGS: [u8; 3] = [5, 10, 20];
 
 /// Commands whose outcome is certain enough to show before the service
 /// confirms it, so sliders and switches follow the finger.
@@ -66,15 +66,27 @@ fn announcement(old: &SystemState, new: &SystemState) -> Option<OsdPayload> {
             level: f32::from(is) / 100.0,
         });
     }
-    if let (Some(was), Some(is)) = (old.power.battery, new.power.battery) {
-        let low = |b: triton_services::Battery| !b.charging && b.percent <= LOW_BATTERY;
-        if low(is) && !low(was) {
-            return Some(OsdPayload::LowBattery {
-                percent: is.percent,
-            });
-        }
-    }
     None
+}
+
+/// The warning this reading calls for. `warned` is the lowest level already
+/// warned about; the charger clears it.
+fn battery_warning(warned: &mut Option<u8>, battery: Option<Battery>) -> Option<OsdPayload> {
+    let Some(battery) = battery.filter(|b| !b.charging) else {
+        *warned = None;
+        return None;
+    };
+    let level = BATTERY_WARNINGS
+        .into_iter()
+        .find(|&level| battery.percent <= level && warned.is_none_or(|w| level < w))?;
+    *warned = Some(level);
+    Some(OsdPayload::LowBattery {
+        percent: battery.percent,
+        minutes: battery
+            .seconds_left
+            .filter(|&s| s > 0)
+            .and_then(|s| u32::try_from(s.div_ceil(60)).ok()),
+    })
 }
 
 impl TritonShell {
@@ -146,11 +158,40 @@ impl TritonShell {
             .panel
             .as_ref()
             .is_some_and(|p| p.is_open() && p.kind() == PanelKind::QuickSettings);
-        let payload = announcement(&before, &self.state.system)
-            .filter(|p| !watching || matches!(p, OsdPayload::LowBattery { .. }));
-        let mut cmds = payload.map_or_else(Vec::new, |p| self.show_osd(p, None, now));
+        let news = announcement(&before, &self.state.system).filter(|_| !watching);
+        let mut cmds = news.map_or_else(Vec::new, |p| self.announce(p, now));
+        cmds.extend(self.watch_battery(now));
         cmds.extend(redraw());
         cmds
+    }
+
+    /// Unmuting the microphone only takes its warning down.
+    fn announce(&mut self, payload: OsdPayload, now: Instant) -> Commands {
+        if payload == (OsdPayload::Mic { muted: false }) {
+            return if self.osd_shows(|p| matches!(p, OsdPayload::Mic { muted: true })) {
+                self.hide_osd(now)
+            } else {
+                Vec::new()
+            };
+        }
+        self.show_osd(payload, None, now)
+    }
+
+    fn osd_shows(&self, kind: impl Fn(&OsdPayload) -> bool) -> bool {
+        self.state.osd.as_ref().is_some_and(|o| kind(&o.payload))
+    }
+
+    /// The first reading counts: logging in on an empty battery should say so.
+    fn watch_battery(&mut self, now: Instant) -> Commands {
+        let battery = self.state.system.power.battery;
+        if let Some(warning) = battery_warning(&mut self.battery_warned, battery) {
+            return self.show_osd(warning, None, now);
+        }
+        let plugged = battery.is_none_or(|b| b.charging);
+        if plugged && self.osd_shows(|p| matches!(p, OsdPayload::LowBattery { .. })) {
+            return self.hide_osd(now);
+        }
+        Vec::new()
     }
 
     pub(super) fn keyboard_layout_changed(&mut self, name: String, now: Instant) -> Commands {
@@ -268,16 +309,24 @@ mod tests {
             announcement(&old, &new),
             Some(OsdPayload::Brightness { level: 0.1 })
         );
+    }
 
-        let mut new = old.clone();
-        if let Some(battery) = &mut new.power.battery {
-            battery.percent = 15;
-            battery.charging = false;
-        }
-        assert_eq!(
-            announcement(&old, &new),
-            Some(OsdPayload::LowBattery { percent: 15 })
-        );
-        assert_eq!(announcement(&new, &new), None);
+    #[test]
+    fn each_battery_level_warns_once_until_plugged_in() {
+        let mut warned = None;
+        let mut at = |percent, charging| {
+            let battery = Battery {
+                percent,
+                charging,
+                seconds_left: Some(2400),
+            };
+            battery_warning(&mut warned, Some(battery)).is_some()
+        };
+        assert!(!at(50, false));
+        assert!(at(20, false));
+        assert!(!at(18, false), "already said");
+        assert!(at(9, false));
+        assert!(!at(9, true));
+        assert!(at(9, false), "a new discharge");
     }
 }

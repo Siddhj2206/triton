@@ -191,7 +191,10 @@ fn parses_all_osd_subcommands() {
             socket: None,
             command: IpcCommand::Osd {
                 action: OsdCommand::Show {
-                    payload: OsdPayload::LowBattery { percent: 15 },
+                    payload: OsdPayload::LowBattery {
+                        percent: 15,
+                        minutes: None,
+                    },
                     output: None,
                 },
             },

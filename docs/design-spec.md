@@ -28,7 +28,7 @@ Type, as size/line: display `36/44`, headline `28/32` and `22/26`, title `15/20`
 ## Surface Layouts
 
 - **Bar:** floating Glass islands. Left: wave launcher button, workspaces, divider, app icon and focused title (edge-faded, max `200`). Centre: media pill, only while a player exists. Right: clock and date, status pill, bell. Modes: autohide (default), pinned, hidden.
-- **OSD:** disc, wavy level (kept on purpose; the board draws a straight slider), number. Text-only variants (mic off, layout) drop the level. Low battery carries a power-saver button.
+- **OSD:** disc, wavy level (kept on purpose; the board draws a straight slider), number; the pill is as wide as what it holds. Muted and microphone off turn the disc into a warm wave. Microphone off stays until unmuted. Low battery warns at 20, 10 and 5 percent, holds 6 s (stays at 5) and carries the one button, a power-saver switch.
 - **Quick Settings:** title with the power button; 2-column grid of up to four tiles (Wi-Fi, Bluetooth, Sound, Night light); brightness and volume sliders; media row while playing. The settings entries wait for the Settings app. Drill pages end in "All … settings". Height follows content. Hangs `8` below the bar and `8` from the side; the padding is measured to what is visible, so the title and the bottom row sit as far from their edge as from the side. Opened by the status pill or `Super+A`; closed by a click outside or `Esc`.
 - **Power menu:** full screen over a dimmed, blurred desktop: greeting and uptime, one connected group of actions, key hints. No footer line (the board's machine name is left out on purpose).
 - **Launcher:** no scrim. The top-hit card appears only once there is a query.
