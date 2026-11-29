@@ -303,11 +303,10 @@ fn entry(
     let glyph = |g| icon(g, IconStyle::Outlined, SIZE.icon_m, color);
     let mut children = vec![
         glyph(lead),
-        // Names are arbitrary: clip rather than push the trailing glyph out.
+        // Names are arbitrary: cut them rather than push the glyph out.
         row()
             .flex_1()
             .min_w(0.0)
-            .clip()
             .child(list_row_text(title, supporting, selected, theme)),
     ];
     children.extend(trail.map(glyph));

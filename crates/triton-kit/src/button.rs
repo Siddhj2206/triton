@@ -651,9 +651,9 @@ pub fn toggle_tile<M: 'static>(
 
     let mut texts = col()
         .flex_1()
-        .child(text(spec.title, TypeStyle::LABEL_L, fg));
+        .child(text(spec.title, TypeStyle::LABEL_L, fg).truncate());
     if let Some(sub) = spec.subtitle {
-        texts = texts.child(text(sub, TypeStyle::BODY_S, target_sub));
+        texts = texts.child(text(sub, TypeStyle::BODY_S, target_sub).truncate());
     }
 
     let mut el = row()

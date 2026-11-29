@@ -281,11 +281,11 @@ fn blocker_note(line: String, theme: &Theme) -> Element<ShellMessage> {
             SIZE.icon_s,
             Rgba::from_color(s.tertiary),
         ))
-        .child(row().min_w(0.0).clip().child(text(
-            line,
-            TypeStyle::BODY_M,
-            Rgba::from_color(s.on_surface),
-        )))
+        .child(
+            row()
+                .min_w(0.0)
+                .child(text(line, TypeStyle::BODY_M, Rgba::from_color(s.on_surface)).truncate()),
+        )
 }
 
 fn menu(

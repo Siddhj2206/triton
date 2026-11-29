@@ -241,7 +241,7 @@ fn entry_row(
             key: NodeKey::named(&format!("clipboard-entry-{}", clip.id)),
             leading,
             title: entry::title(clip),
-            below: Some(text(entry::detail(clip, now), TypeStyle::BODY_S, sub)),
+            below: Some(text(entry::detail(clip, now), TypeStyle::BODY_S, sub).truncate()),
             selected,
             trailing,
             on_click: send(ClipMsg::Select(at)),
@@ -407,17 +407,22 @@ fn preview(
                 .w_full()
                 .flex_shrink(0.0)
                 .px(picker::PAD)
-                .clip()
-                .child(text(
-                    entry::title(clip),
-                    TypeStyle::LABEL_L,
-                    Rgba::from_color(theme.scheme.on_surface),
-                ))
-                .child(text(
-                    from,
-                    TypeStyle::BODY_S,
-                    Rgba::from_color(theme.scheme.on_surface_variant),
-                )),
+                .child(
+                    text(
+                        entry::title(clip),
+                        TypeStyle::LABEL_L,
+                        Rgba::from_color(theme.scheme.on_surface),
+                    )
+                    .truncate(),
+                )
+                .child(
+                    text(
+                        from,
+                        TypeStyle::BODY_S,
+                        Rgba::from_color(theme.scheme.on_surface_variant),
+                    )
+                    .truncate(),
+                ),
         )
         .child(
             row()

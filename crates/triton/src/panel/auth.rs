@@ -193,13 +193,8 @@ fn dialog(
             col()
                 .flex_grow(1.0)
                 .min_w(0.0)
-                .clip()
-                .child(text("Authentication required", TypeStyle::TITLE_M, strong))
-                .child(text(
-                    format!("as {}", request.user),
-                    TypeStyle::BODY_S,
-                    muted,
-                )),
+                .child(text("Authentication required", TypeStyle::TITLE_M, strong).truncate())
+                .child(text(format!("as {}", request.user), TypeStyle::BODY_S, muted).truncate()),
         );
     let body = text(request.message.clone(), TypeStyle::BODY_M, muted).text_wrap();
     let info = request

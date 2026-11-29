@@ -401,9 +401,10 @@ pub fn list_row_text<M>(
     };
     col()
         .flex_1()
+        .min_w(0.0)
         .gap(1.0)
-        .child(text(title, TypeStyle::LABEL_L, title_col))
-        .child_opt(supporting.map(|s| text(s, TypeStyle::BODY_S, sub_col)))
+        .child(text(title, TypeStyle::LABEL_L, title_col).truncate())
+        .child_opt(supporting.map(|s| text(s, TypeStyle::BODY_S, sub_col).truncate()))
 }
 
 // ── Scroll area ──────────────────────────────────────────────────────────────

@@ -175,17 +175,22 @@ fn calc(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<
     let texts = col()
         .flex_1()
         .min_w(0.0)
-        .clip()
-        .child(text(
-            results::term(&view.query.value).to_owned(),
-            TypeStyle::BODY_M,
-            Rgba::from_color(theme.scheme.on_surface_variant),
-        ))
-        .child(text(
-            answer,
-            TypeStyle::DISPLAY,
-            Rgba::from_color(theme.scheme.on_surface),
-        ));
+        .child(
+            text(
+                results::term(&view.query.value).to_owned(),
+                TypeStyle::BODY_M,
+                Rgba::from_color(theme.scheme.on_surface_variant),
+            )
+            .truncate(),
+        )
+        .child(
+            text(
+                answer,
+                TypeStyle::DISPLAY,
+                Rgba::from_color(theme.scheme.on_surface),
+            )
+            .truncate(),
+        );
     let copy = state.system.clipboard.is_some().then(|| {
         button(
             theme,
@@ -433,7 +438,7 @@ fn result_row(
                 .children(choices(result, at, chosen, state, ctx)),
         ),
         None => (!result.subtitle.is_empty())
-            .then(|| text(result.subtitle.clone(), TypeStyle::BODY_S, sub)),
+            .then(|| text(result.subtitle.clone(), TypeStyle::BODY_S, sub).truncate()),
     };
     picker_row(
         PickerRow {

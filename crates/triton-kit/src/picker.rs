@@ -82,8 +82,7 @@ pub fn picker_row<M: 'static>(spec: PickerRow<M>, theme: &Theme) -> Element<M> {
             col()
                 .flex_1()
                 .min_w(0.0)
-                .clip()
-                .child(text(spec.title, TypeStyle::LABEL_L, ink))
+                .child(text(spec.title, TypeStyle::LABEL_L, ink).truncate())
                 .child_opt(spec.below),
         )
         .child_opt(spec.trailing)

@@ -464,13 +464,13 @@ fn toast_header<M: 'static>(
     on_dismiss: Option<ClickHandler<M>>,
     (content, muted): (Rgba, Rgba),
 ) -> Element<M> {
-    let title = title.map(|title| text(title, TypeStyle::LABEL_L, content));
+    let title = title.map(|title| text(title, TypeStyle::LABEL_L, content).truncate());
     let mut header = row()
         .w_full()
         .h(metric::toast::DISMISS)
         .gap(8.0)
         .items_center()
-        .child(row().flex_1().min_w(0.0).clip().child_opt(title));
+        .child(row().flex_1().min_w(0.0).child_opt(title));
     if let Some(time) = timestamp {
         header = header.child(text(time, TypeStyle::BODY_S, muted));
     }

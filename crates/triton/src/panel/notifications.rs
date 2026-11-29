@@ -215,14 +215,9 @@ fn group_header(
             row()
                 .flex_1()
                 .min_w(0.0)
-                .clip()
                 .gap(metric::toast::GAP_STACK)
                 .items_center()
-                .child(text(
-                    app.to_owned(),
-                    TypeStyle::LABEL_L,
-                    theme.scheme.on_surface,
-                ))
+                .child(text(app.to_owned(), TypeStyle::LABEL_L, theme.scheme.on_surface).truncate())
                 .child(text(count.to_string(), TypeStyle::BODY_S, quiet)),
         );
     if count > 1 {

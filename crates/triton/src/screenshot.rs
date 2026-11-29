@@ -202,13 +202,15 @@ fn heading(shot: &Shot, state: &ShellState, ctx: &mut ViewContext<'_>) -> Elemen
     let names = col()
         .flex_grow(1.0)
         .min_w(0.0)
-        .clip()
-        .child(text(
-            shot.title.clone(),
-            TypeStyle::LABEL_L,
-            Rgba::from_color(s.on_surface),
-        ))
-        .child_opt(line.map(|line| text(line, TypeStyle::MONO, muted)));
+        .child(
+            text(
+                shot.title.clone(),
+                TypeStyle::LABEL_L,
+                Rgba::from_color(s.on_surface),
+            )
+            .truncate(),
+        )
+        .child_opt(line.map(|line| text(line, TypeStyle::MONO, muted).truncate()));
     let trailing = if ctx.interaction.is_hovered_within(key("card")) {
         round(
             "close",

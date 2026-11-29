@@ -309,11 +309,16 @@ fn tile(
         .items_center()
         .gap(m::LABEL_GAP)
         .child(stack)
-        .child(row().w(width).justify_center().clip().child(text(
-            app.title.clone(),
-            TypeStyle::BODY_S,
-            Rgba::from_color(s.on_surface),
-        )))
+        .child(
+            row().w(width).justify_center().child(
+                text(
+                    app.title.clone(),
+                    TypeStyle::BODY_S,
+                    Rgba::from_color(s.on_surface),
+                )
+                .truncate(),
+            ),
+        )
 }
 
 fn grid(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
@@ -367,11 +372,12 @@ fn menu_line(entry: &TrayEntry, selected: bool, state: &ShellState) -> Element<S
         .items_center()
         .rounded(m::ROW_RADIUS)
         .bg(fill)
-        .child(row().flex_grow(1.0).min_w(0.0).clip().child(text(
-            entry.label.clone(),
-            TypeStyle::BODY_S,
-            ink,
-        )))
+        .child(
+            row()
+                .flex_grow(1.0)
+                .min_w(0.0)
+                .child(text(entry.label.clone(), TypeStyle::BODY_S, ink).truncate()),
+        )
         .child_opt(mark.map(|glyph| {
             icon(
                 glyph,
@@ -435,11 +441,16 @@ fn heading(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Eleme
         .items_center()
         .p(Edges::new(0.0, 0.0, 0.0, inset))
         .child_opt(back)
-        .child(row().flex_grow(1.0).min_w(0.0).clip().child(text(
-            title,
-            style,
-            Rgba::from_color(theme.scheme.on_surface_variant),
-        )))
+        .child(
+            row().flex_grow(1.0).min_w(0.0).child(
+                text(
+                    title,
+                    style,
+                    Rgba::from_color(theme.scheme.on_surface_variant),
+                )
+                .truncate(),
+            ),
+        )
 }
 
 pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Card {

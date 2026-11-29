@@ -250,17 +250,27 @@ pub(crate) fn pill(
         .rounded(SIZE.control_s * 0.5)
         .on_click(send(MediaMsg::Open))
         .child(cover)
-        .child(box_().max_w(m::TITLE_MAX).clip().child(text(
-            player.title.clone(),
-            TypeStyle::LABEL_L,
-            Rgba::from_color(theme.scheme.on_surface),
-        )));
+        .child(
+            box_().max_w(m::TITLE_MAX).child(
+                text(
+                    player.title.clone(),
+                    TypeStyle::LABEL_L,
+                    Rgba::from_color(theme.scheme.on_surface),
+                )
+                .truncate(),
+            ),
+        );
     if !player.artist.is_empty() {
-        info = info.child(box_().max_w(m::ARTIST_MAX).clip().child(text(
-            player.artist.clone(),
-            TypeStyle::BODY_S,
-            Rgba::from_color(theme.scheme.on_surface_variant),
-        )));
+        info = info.child(
+            box_().max_w(m::ARTIST_MAX).child(
+                text(
+                    player.artist.clone(),
+                    TypeStyle::BODY_S,
+                    Rgba::from_color(theme.scheme.on_surface_variant),
+                )
+                .truncate(),
+            ),
+        );
     }
     if player.playing {
         let meter = level_meter(

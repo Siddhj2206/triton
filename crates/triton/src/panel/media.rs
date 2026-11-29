@@ -79,9 +79,8 @@ pub(crate) fn card(state: &ShellState, ctx: &mut ViewContext<'_>) -> Card {
     }
 }
 
-/// One line, cut at the edge when it is too long.
 fn line(value: String, style: TypeStyle, color: Rgba) -> Element<ShellMessage> {
-    box_().w_full().clip().child(text(value, style, color))
+    text(value, style, color).truncate()
 }
 
 fn header(player: &MediaPlayer, state: &ShellState) -> Element<ShellMessage> {
@@ -349,7 +348,7 @@ fn players(
                 Some(send(MediaMsg::Choose(player.id.clone()))),
                 [
                     media::art(player, m::BAR_ART, state),
-                    box_().flex_1().min_w(0.0).clip().child(list_row_text(
+                    box_().flex_1().min_w(0.0).child(list_row_text(
                         &player.title,
                         Some(&sub.join(" · ")),
                         selected,

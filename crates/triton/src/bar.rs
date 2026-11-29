@@ -23,9 +23,9 @@ use triton_design::motion::{Animated, Motion, Spring};
 use triton_design::shape::{RADII, SIZE, SPACE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{
-    AppCommand, DropShadow, Edges, Element, FontSpec, ImageStyle, NodeKey, OutputInfo, Rgba,
+    AppCommand, DropShadow, Edges, Element, ImageStyle, NodeKey, OutputInfo, Rgba,
     SubtreeTransform, SurfaceAnchor, SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec,
-    Theme, ViewContext, box_, icon, image, row, text,
+    TextOverflow, Theme, ViewContext, box_, icon, image, row, text,
 };
 use triton_kit::{
     Badge, ButtonSize, ButtonTone, DividerStyle, IconButton, Orientation, PillStatus, badged,
@@ -745,7 +745,7 @@ fn view_left_cluster(
         .items_center()
         .child(view_launcher_button(output_name, &state.theme))
         .child(view_workspaces(output_name, state, ctx));
-    if let Some(title) = view_focused_title(output_name, state, ctx) {
+    if let Some(title) = view_focused_title(output_name, state) {
         left = left.child(title);
     }
     left
@@ -841,11 +841,7 @@ fn window_names(win: &crate::state::FocusedWindow, state: &ShellState) -> (Strin
 
 /// Divider, app icon, app name and document. The document fades out on the
 /// right, only when it does not fit.
-fn view_focused_title(
-    output_name: &str,
-    state: &ShellState,
-    ctx: &mut ViewContext<'_>,
-) -> Option<Element<ShellMessage>> {
+fn view_focused_title(output_name: &str, state: &ShellState) -> Option<Element<ShellMessage>> {
     let win = focused_window_for_output(state, output_name)?;
     let (name, document) = window_names(win, state);
     if name.is_empty() {
@@ -863,18 +859,13 @@ fn view_focused_title(
             Rgba::from_color(theme.scheme.on_surface),
         ));
     if !document.is_empty() {
-        let font = FontSpec::from(TypeStyle::BODY_S);
-        let overflows =
-            ctx.text.measure_caret_x(&document, document.len(), &font) > metric::bar::TITLE_MAX;
-        let mut body = box_().max_w(metric::bar::TITLE_MAX).clip().child(text(
+        let body = text(
             document,
-            font,
+            TypeStyle::BODY_S,
             Rgba::from_color(theme.scheme.on_surface_variant),
-        ));
-        if overflows {
-            body = body.edge_fade(Edges::new(0.0, metric::bar::TITLE_FADE, 0.0, 0.0));
-        }
-        title = title.child(body);
+        )
+        .text_overflow(TextOverflow::Fade(metric::bar::TITLE_FADE as u16));
+        title = title.child(box_().max_w(metric::bar::TITLE_MAX).child(body));
     }
 
     Some(

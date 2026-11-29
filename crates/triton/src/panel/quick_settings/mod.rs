@@ -478,7 +478,6 @@ fn tiles(state: &ShellState, ctx: &mut ViewContext<'_>) -> Option<Element<ShellM
             // A long network or device name must not widen its column.
             row()
                 .w(width)
-                .clip()
                 .child(toggle_tile(&state.theme, ctx.anim, spec))
         })
         .collect();
@@ -563,15 +562,10 @@ fn level_row(
         ))
 }
 
-/// Cover art, what is playing and transport controls.
-fn media_row(
-    player: &MediaPlayer,
-    state: &ShellState,
-    ctx: &mut ViewContext<'_>,
-) -> Element<ShellMessage> {
+fn media_cover(player: &MediaPlayer, state: &ShellState) -> Element<ShellMessage> {
     let theme = &state.theme;
     let art = media::art_key(player).and_then(|key| state.pictures.get(&key));
-    let cover = match art {
+    match art {
         Some(id) => image(id, ImageStyle::default())
             .size(m::ART, m::ART)
             .flex_shrink(0.0)
@@ -589,7 +583,17 @@ fn media_row(
                 SIZE.icon_m,
                 theme.scheme.on_surface_variant,
             )),
-    };
+    }
+}
+
+/// Cover art, what is playing and transport controls.
+fn media_row(
+    player: &MediaPlayer,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
+    let theme = &state.theme;
+    let cover = media_cover(player, state);
     let subtitle = if player.artist.is_empty() {
         &player.app
     } else {
@@ -598,17 +602,22 @@ fn media_row(
     let texts = col()
         .flex_1()
         .min_w(0.0)
-        .clip()
-        .child(text(
-            player.title.clone(),
-            TypeStyle::LABEL_L,
-            Rgba::from_color(theme.scheme.on_surface),
-        ))
-        .child(text(
-            subtitle.clone(),
-            TypeStyle::BODY_S,
-            Rgba::from_color(theme.scheme.on_surface_variant),
-        ));
+        .child(
+            text(
+                player.title.clone(),
+                TypeStyle::LABEL_L,
+                Rgba::from_color(theme.scheme.on_surface),
+            )
+            .truncate(),
+        )
+        .child(
+            text(
+                subtitle.clone(),
+                TypeStyle::BODY_S,
+                Rgba::from_color(theme.scheme.on_surface_variant),
+            )
+            .truncate(),
+        );
 
     let mut button = |key: &'static str, glyph, tone, enabled: bool, action| {
         icon_button(

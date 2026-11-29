@@ -228,8 +228,7 @@ fn thumbnail(
                 .h(m::CAPTION)
                 .justify_center()
                 .items_center()
-                .clip()
-                .child(text(wallpaper.name.clone(), TypeStyle::BODY_S, ink)),
+                .child(text(wallpaper.name.clone(), TypeStyle::BODY_S, ink).truncate()),
         )
 }
 
@@ -378,11 +377,16 @@ fn palette(view: &State, state: &ShellState) -> Element<ShellMessage> {
         .w(m::PALETTE)
         .p(Edges::all(m::PAD))
         .gap(m::GAP)
-        .child(row().w_full().clip().child(text(
-            format!("Colors from {name}"),
-            TypeStyle::TITLE_M,
-            Rgba::from_color(s.on_surface),
-        )))
+        .child(
+            row().w_full().child(
+                text(
+                    format!("Colors from {name}"),
+                    TypeStyle::TITLE_M,
+                    Rgba::from_color(s.on_surface),
+                )
+                .truncate(),
+            ),
+        )
         .child(row().gap(m::SWATCH_GAP).children(swatches.map(|color| {
             box_()
                 .size(m::SWATCH, m::SWATCH)
