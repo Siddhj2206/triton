@@ -337,6 +337,7 @@ impl TritonShell {
             sizing: SurfaceSize::Stretch,
             shaped_input: false,
             output: Some(output.name.clone()),
+            ..SurfaceSpec::default()
         }
     }
 }

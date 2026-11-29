@@ -269,6 +269,7 @@ pub(crate) fn surface_spec(panel: &Panel) -> SurfaceSpec {
         sizing: SurfaceSize::Stretch,
         shaped_input: !open,
         output: Some(panel.output.clone()),
+        ..SurfaceSpec::default()
     }
 }
 

@@ -23,7 +23,7 @@ mod frame;
 mod layout;
 mod paint;
 
-pub use frame::{BuiltFrame, HitEntry, NodeFlags, NodeInfo, NodeKind};
+pub use frame::{BuiltFrame, HitEntry, NodeFlags, NodeInfo, NodeKind, ScrollUpdate};
 pub use layout::{LayoutTree, layout_and_paint, measure_tree};
 
 /// Stable widget identity used for hover, press, drag, focus, and scroll state.
@@ -95,10 +95,17 @@ pub enum InputEvent {
         y: f32,
         button: u32,
     },
+    /// Vertical wheel or touchpad scroll (positive = content moves up).
     Scroll {
         x: f32,
         y: f32,
         delta_y: f32,
+    },
+    /// Horizontal wheel or touchpad scroll (positive = content moves left).
+    ScrollX {
+        x: f32,
+        y: f32,
+        delta_x: f32,
     },
     KeyDown {
         key: Key,
@@ -108,6 +115,109 @@ pub enum InputEvent {
         alt: bool,
         caps_lock: bool,
     },
+    /// A key was let go. Delivered like [`Self::KeyDown`]: to the focused
+    /// handler, then [`Element::on_surface_key`], then any `on_key`.
+    /// Modifier keys arrive as [`Key::Alt`], [`Key::Ctrl`], [`Key::Shift`]
+    /// and [`Key::Super`]; `modifiers` is the state *after* the release.
+    KeyUp {
+        key: Key,
+        modifiers: Modifiers,
+    },
+}
+
+/// Keyboard modifiers held at a moment (see [`InteractionState::modifiers`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one flag per modifier, mirroring xkb"
+)]
+pub struct Modifiers {
+    pub ctrl: bool,
+    pub shift: bool,
+    pub alt: bool,
+    /// The Super / Logo / Windows key.
+    pub logo: bool,
+    pub caps_lock: bool,
+}
+
+/// Which pointer button a click came from (see [`Element::on_secondary_click`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PointerButton {
+    /// `BTN_LEFT` (272).
+    Primary,
+    /// `BTN_RIGHT` (273).
+    Secondary,
+    /// `BTN_MIDDLE` (274).
+    Middle,
+    /// Any other evdev button code.
+    Other(u32),
+}
+
+impl PointerButton {
+    /// Linux evdev code of `BTN_LEFT`.
+    pub const BTN_LEFT: u32 = 272;
+    /// Linux evdev code of `BTN_RIGHT`.
+    pub const BTN_RIGHT: u32 = 273;
+    /// Linux evdev code of `BTN_MIDDLE`.
+    pub const BTN_MIDDLE: u32 = 274;
+
+    /// Classify an evdev button code.
+    pub fn from_code(code: u32) -> Self {
+        match code {
+            Self::BTN_LEFT => Self::Primary,
+            Self::BTN_RIGHT => Self::Secondary,
+            Self::BTN_MIDDLE => Self::Middle,
+            other => Self::Other(other),
+        }
+    }
+
+    /// The evdev code of this button.
+    pub fn code(self) -> u32 {
+        match self {
+            Self::Primary => Self::BTN_LEFT,
+            Self::Secondary => Self::BTN_RIGHT,
+            Self::Middle => Self::BTN_MIDDLE,
+            Self::Other(c) => c,
+        }
+    }
+}
+
+/// Phase of a drag reported to [`Element::on_drag_gesture`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DragPhase {
+    /// The press that began the drag (`pos == origin`).
+    Start,
+    /// The pointer moved while held.
+    Move,
+    /// The button was released (`pos` is where it was let go).
+    End,
+}
+
+/// One step of a drag gesture (see [`Element::on_drag_gesture`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DragEvent {
+    pub phase: DragPhase,
+    /// Where the press began, in logical surface px.
+    pub origin: (f32, f32),
+    /// Current pointer position, in logical surface px.
+    pub pos: (f32, f32),
+    /// The dragged element's placed rect.
+    pub rect: Rect,
+}
+
+impl DragEvent {
+    /// `pos - origin`.
+    pub fn delta(&self) -> (f32, f32) {
+        (self.pos.0 - self.origin.0, self.pos.1 - self.origin.1)
+    }
+}
+
+/// A wheel or touchpad step delivered to [`Element::on_scroll`], in logical px.
+/// Positive `dy` scrolls content up (wheel down); positive `dx` scrolls left.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScrollDelta {
+    pub dx: f32,
+    pub dy: f32,
 }
 
 /// Normalized keyboard keys exposed to safe UI code.
@@ -125,9 +235,32 @@ pub enum Key {
     Down,
     Home,
     End,
+    PageUp,
+    PageDown,
     Space,
+    /// Either Shift key.
+    Shift,
+    /// Either Control key.
+    Ctrl,
+    /// Either Alt key (`AltGr`, `ISO_Level3_Shift`, is not mapped here).
+    Alt,
+    /// Either Super / Logo key.
+    Super,
     Char(char),
     Other,
+}
+
+/// How a single-line [`text`] leaf narrower than its content shows the overflow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TextOverflow {
+    /// Draw the whole run; it may spill past the element (the default).
+    #[default]
+    Visible,
+    /// Cut the run and end it with `…`.
+    Ellipsis,
+    /// Clip to the element and fade the trailing edge out over the given
+    /// logical px.
+    Fade(u16),
 }
 
 /// Text alignment inside a text node.
@@ -159,10 +292,22 @@ pub struct InteractionState {
     /// always set while the pointer is anywhere over a scroll viewport.
     pub scroll_hovered: Option<NodeKey>,
     pub scroll_offsets: HashMap<NodeKey, f32>,
+    /// Horizontal offsets of `scroll_x()` containers.
+    pub scroll_offsets_x: HashMap<NodeKey, f32>,
     pub pointer_pos: Option<(f32, f32)>,
     /// Live keyboard Caps Lock latch state (synced from Wayland modifiers and
     /// [`InputEvent::KeyDown`]).
     pub caps_lock: bool,
+    /// Modifiers held right now, kept live from the seat (including the state
+    /// when the surface took the keyboard).
+    pub modifiers: Modifiers,
+    /// Button of the press in progress, if any.
+    pub pressed_button: Option<PointerButton>,
+    /// Where the drag in progress began (see [`DragEvent::origin`]).
+    pub drag_origin: Option<(f32, f32)>,
+    /// Elements to bring into view on the next paint (see
+    /// [`InteractionState::request_scroll_into_view`]). Cleared once resolved.
+    pub scroll_into_view: Vec<NodeKey>,
 }
 
 impl InteractionState {
@@ -209,6 +354,29 @@ impl InteractionState {
     pub fn set_scroll_offset(&mut self, key: NodeKey, offset: f32) {
         self.scroll_offsets.insert(key, offset.max(0.0));
     }
+
+    pub fn scroll_offset_x(&self, key: NodeKey) -> f32 {
+        self.scroll_offsets_x.get(&key).copied().unwrap_or(0.0)
+    }
+
+    pub fn set_scroll_offset_x(&mut self, key: NodeKey, offset: f32) {
+        self.scroll_offsets_x.insert(key, offset.max(0.0));
+    }
+
+    /// Ask the next paint to scroll every scroll container enclosing the
+    /// element keyed `key` just far enough that it is fully visible (nearest
+    /// edge; no motion when it already is). Requests for keys not in the next
+    /// frame are dropped.
+    pub fn request_scroll_into_view(&mut self, key: NodeKey) {
+        if !self.scroll_into_view.contains(&key) {
+            self.scroll_into_view.push(key);
+        }
+    }
+
+    /// Modifiers held right now.
+    pub fn modifiers(&self) -> Modifiers {
+        self.modifiers
+    }
 }
 
 /// A blur region reported by a `Glass` / `Thick` / `Mica` element during paint.
@@ -251,22 +419,63 @@ impl Default for ScrollbarStyle {
 
 pub type ClickHandler<M> = Box<dyn Fn() -> M>;
 pub type DragHandler<M> = Box<dyn Fn(f32, f32, Rect) -> M>;
+pub type DragGestureHandler<M> = Box<dyn Fn(DragEvent) -> Option<M>>;
 pub type KeyHandler<M> = Box<dyn Fn(&InputEvent) -> Option<M>>;
+pub type HoverHandler<M> = Box<dyn Fn(bool) -> M>;
+pub type ScrollHandler<M> = Box<dyn Fn(ScrollDelta) -> Option<M>>;
 
 /// Click / drag / scroll / key callbacks attached to a declarative [`Element`].
 pub struct Handlers<M> {
+    /// Primary (left) button click.
     pub on_click: Option<ClickHandler<M>>,
+    /// Secondary (right) button click.
+    pub on_secondary_click: Option<ClickHandler<M>>,
+    /// Middle button click.
+    pub on_middle_click: Option<ClickHandler<M>>,
     pub on_drag: Option<DragHandler<M>>,
+    pub on_drag_gesture: Option<DragGestureHandler<M>>,
     pub on_key: Option<KeyHandler<M>>,
+    /// Keys nothing focused handled (see [`Element::on_surface_key`]).
+    pub on_surface_key: Option<KeyHandler<M>>,
+    pub on_hover: Option<HoverHandler<M>>,
+    pub on_scroll: Option<ScrollHandler<M>>,
 }
 
 impl<M> Default for Handlers<M> {
     fn default() -> Self {
         Self {
             on_click: None,
+            on_secondary_click: None,
+            on_middle_click: None,
             on_drag: None,
+            on_drag_gesture: None,
             on_key: None,
+            on_surface_key: None,
+            on_hover: None,
+            on_scroll: None,
         }
+    }
+}
+
+impl<M> Handlers<M> {
+    /// Whether a press of `button` on this element does anything.
+    pub fn handles_button(&self, button: PointerButton) -> bool {
+        match button {
+            PointerButton::Primary => {
+                self.on_click.is_some() || self.on_drag.is_some() || self.on_drag_gesture.is_some()
+            }
+            PointerButton::Secondary => self.on_secondary_click.is_some(),
+            PointerButton::Middle => self.on_middle_click.is_some(),
+            PointerButton::Other(_) => false,
+        }
+    }
+
+    fn is_pointer_interactive(&self) -> bool {
+        self.on_click.is_some()
+            || self.on_secondary_click.is_some()
+            || self.on_middle_click.is_some()
+            || self.on_drag.is_some()
+            || self.on_drag_gesture.is_some()
     }
 }
 
@@ -274,8 +483,14 @@ impl<M> std::fmt::Debug for Handlers<M> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Handlers")
             .field("on_click", &self.on_click.is_some())
+            .field("on_secondary_click", &self.on_secondary_click.is_some())
+            .field("on_middle_click", &self.on_middle_click.is_some())
             .field("on_drag", &self.on_drag.is_some())
+            .field("on_drag_gesture", &self.on_drag_gesture.is_some())
             .field("on_key", &self.on_key.is_some())
+            .field("on_surface_key", &self.on_surface_key.is_some())
+            .field("on_hover", &self.on_hover.is_some())
+            .field("on_scroll", &self.on_scroll.is_some())
             .finish()
     }
 }
@@ -332,6 +547,7 @@ pub enum ElementContent {
         color: Rgba,
         align: TextAlign,
         wrap: bool,
+        overflow: TextOverflow,
     },
     Image {
         id: ImageId,
@@ -377,7 +593,10 @@ pub struct Element<M> {
     pub content: ElementContent,
     pub children: Vec<Element<M>>,
     pub handlers: Handlers<M>,
+    /// Vertical scroll container (`scroll_y()`).
     pub scrollable: bool,
+    /// Horizontal scroll container (`scroll_x()`).
+    pub scrollable_x: bool,
     /// Scrollbar appearance when [`Self::scrollable`] (see [`ScrollbarStyle`]).
     pub scrollbar: ScrollbarStyle,
     pub focusable: bool,
@@ -389,6 +608,10 @@ pub struct Element<M> {
     /// Pair with [`Element::id`] so a press started here cannot release onto a
     /// lower interactive element.
     pub input_opaque: bool,
+    /// The whole subtree ignores the pointer: it reports no input region and
+    /// no hit targets, so clicks fall through to whatever is below (OSDs,
+    /// panels on their way out).
+    pub input_transparent: bool,
     /// Marks whether this element claims pointer input for Wayland input regions
     /// (defaults to true when it has a fill or interaction handler).
     pub captures_input: bool,
@@ -408,28 +631,44 @@ pub struct Element<M> {
 const BLUR_OPACITY_THRESHOLD: f32 = 0.85;
 
 impl<M> Element<M> {
-    fn container(dir: FlexDirection) -> Self {
+    /// A bare element with `content` and `layout` and every flag off.
+    fn with_content(content: ElementContent, layout: Style) -> Self {
         Self {
             key: None,
-            layout: Style {
+            layout,
+            visual: VisualStyle::default(),
+            content,
+            children: Vec::new(),
+            handlers: Handlers::default(),
+            scrollable: false,
+            scrollable_x: false,
+            scrollbar: ScrollbarStyle::default(),
+            focusable: false,
+            hoverable: false,
+            input_opaque: false,
+            input_transparent: false,
+            captures_input: false,
+            wave: None,
+            edge_fade: None,
+            layer_key: None,
+        }
+    }
+
+    fn container(dir: FlexDirection) -> Self {
+        Self::with_content(
+            ElementContent::Container,
+            Style {
                 display: Display::Flex,
                 position: Position::Relative,
                 flex_direction: dir,
                 ..Style::default()
             },
-            visual: VisualStyle::default(),
-            content: ElementContent::Container,
-            children: Vec::new(),
-            handlers: Handlers::default(),
-            scrollable: false,
-            scrollbar: ScrollbarStyle::default(),
-            focusable: false,
-            hoverable: false,
-            input_opaque: false,
-            captures_input: false,
-            wave: None,
-            edge_fade: None,
-            layer_key: None,
+        )
+    }
+
+    fn adopt_child(&self, child: &mut Element<M>) {
+        if self.scrollable || self.scrollable_x {
+            child.layout.flex_shrink = 0.0;
         }
     }
 
@@ -441,18 +680,14 @@ impl<M> Element<M> {
     }
 
     pub fn child(mut self, mut child: Element<M>) -> Self {
-        if self.scrollable {
-            child.layout.flex_shrink = 0.0;
-        }
+        self.adopt_child(&mut child);
         self.children.push(child);
         self
     }
 
     pub fn child_opt(mut self, child: Option<Element<M>>) -> Self {
         if let Some(mut c) = child {
-            if self.scrollable {
-                c.layout.flex_shrink = 0.0;
-            }
+            self.adopt_child(&mut c);
             self.children.push(c);
         }
         self
@@ -460,9 +695,7 @@ impl<M> Element<M> {
 
     pub fn children<I: IntoIterator<Item = Element<M>>>(mut self, iter: I) -> Self {
         for mut c in iter {
-            if self.scrollable {
-                c.layout.flex_shrink = 0.0;
-            }
+            self.adopt_child(&mut c);
             self.children.push(c);
         }
         self
@@ -834,6 +1067,21 @@ impl<M> Element<M> {
         self
     }
 
+    /// Horizontal scroll container: children keep their width and the row
+    /// scrolls sideways under the wheel (vertical wheel steps scroll it too
+    /// when it does not also scroll vertically), the scrollbar, and
+    /// [`InteractionState::request_scroll_into_view`]. Pair with `.id(..)`:
+    /// the offset is keyed by it.
+    pub fn scroll_x(mut self) -> Self {
+        self.visual.clip = true;
+        self.scrollable_x = true;
+        self.layout.overflow.x = Overflow::Scroll;
+        for child in &mut self.children {
+            child.layout.flex_shrink = 0.0;
+        }
+        self
+    }
+
     /// Restyle the scrollbar thumb of a `scroll_y()` container.
     pub fn scrollbar_style(mut self, style: ScrollbarStyle) -> Self {
         self.scrollbar = style;
@@ -887,8 +1135,34 @@ impl<M> Element<M> {
         self
     }
 
+    /// Right-button click. Without it a right click on this element does
+    /// nothing (it never falls back to [`Self::on_click`]).
+    pub fn on_secondary_click(mut self, f: impl Fn() -> M + 'static) -> Self {
+        self.handlers.on_secondary_click = Some(Box::new(f));
+        self.captures_input = true;
+        self
+    }
+
+    /// Middle-button click.
+    pub fn on_middle_click(mut self, f: impl Fn() -> M + 'static) -> Self {
+        self.handlers.on_middle_click = Some(Box::new(f));
+        self.captures_input = true;
+        self
+    }
+
     pub fn on_drag(mut self, f: impl Fn(f32, f32, Rect) -> M + 'static) -> Self {
         self.handlers.on_drag = Some(Box::new(f));
+        self.captures_input = true;
+        self
+    }
+
+    /// Full drag gesture: [`DragPhase::Start`] on press, `Move` while held
+    /// (even outside the element) and `End` on release, each carrying where
+    /// the press began. Return `None` to ignore a step. If the element also
+    /// has [`Self::on_click`], a release within 4 px of the press is a click
+    /// as well (after `End`), so a swipeable card stays clickable.
+    pub fn on_drag_gesture(mut self, f: impl Fn(DragEvent) -> Option<M> + 'static) -> Self {
+        self.handlers.on_drag_gesture = Some(Box::new(f));
         self.captures_input = true;
         self
     }
@@ -896,6 +1170,36 @@ impl<M> Element<M> {
     pub fn on_key(mut self, f: impl Fn(&InputEvent) -> Option<M> + 'static) -> Self {
         self.handlers.on_key = Some(Box::new(f));
         self.focusable = true;
+        self.captures_input = true;
+        self
+    }
+
+    /// Keys for the surface as a whole: a key the focused element did not
+    /// handle (or any key while nothing is focused) goes to the topmost
+    /// `on_surface_key` first, before the remaining `on_key` handlers are
+    /// tried from the top of the paint order. Put it on a surface's root so
+    /// an idle text field painted above cannot swallow the surface's keys.
+    /// Does not make the element focusable or claim input.
+    pub fn on_surface_key(mut self, f: impl Fn(&InputEvent) -> Option<M> + 'static) -> Self {
+        self.handlers.on_surface_key = Some(Box::new(f));
+        self
+    }
+
+    /// Message when the pointer enters (`true`) or leaves (`false`) this
+    /// element or any of its descendants (the same test as
+    /// [`InteractionState::is_hovered_within`]). Needs `.id(..)`.
+    pub fn on_hover(mut self, f: impl Fn(bool) -> M + 'static) -> Self {
+        self.handlers.on_hover = Some(Box::new(f));
+        self.hoverable = true;
+        self.captures_input = true;
+        self
+    }
+
+    /// Wheel and touchpad scroll over this element. Return `Some` to consume
+    /// the step; `None` lets it reach the scroll container below. The topmost
+    /// `on_scroll` or scroll container under the pointer is asked first.
+    pub fn on_scroll(mut self, f: impl Fn(ScrollDelta) -> Option<M> + 'static) -> Self {
+        self.handlers.on_scroll = Some(Box::new(f));
         self.captures_input = true;
         self
     }
@@ -923,6 +1227,14 @@ impl<M> Element<M> {
         self.captures_input = true;
         self
     }
+
+    /// Make the whole subtree ignore the pointer: no input region and no hit
+    /// targets, so a shaped-input surface is click-through wherever only this
+    /// subtree is painted. Handlers inside stay attached but never fire.
+    pub fn input_transparent(mut self) -> Self {
+        self.input_transparent = true;
+        self
+    }
 }
 
 // ── ergonomic constructors ───────────────────────────────────────────────────
@@ -948,32 +1260,20 @@ pub fn text<M>(
     font: impl Into<FontSpec>,
     color: impl Into<Rgba>,
 ) -> Element<M> {
-    Element {
-        key: None,
-        layout: Style {
-            flex_shrink: 1.0,
-            ..Style::default()
-        },
-        visual: VisualStyle::default(),
-        content: ElementContent::Text {
+    Element::with_content(
+        ElementContent::Text {
             text: content.into(),
             font: font.into(),
             color: color.into(),
             align: TextAlign::Start,
             wrap: false,
+            overflow: TextOverflow::Visible,
         },
-        children: Vec::new(),
-        handlers: Handlers::default(),
-        scrollable: false,
-        scrollbar: ScrollbarStyle::default(),
-        focusable: false,
-        hoverable: false,
-        input_opaque: false,
-        captures_input: false,
-        wave: None,
-        edge_fade: None,
-        layer_key: None,
-    }
+        Style {
+            flex_shrink: 1.0,
+            ..Style::default()
+        },
+    )
 }
 
 /// Material Symbols icon leaf using Triton's embedded symbol fonts.
@@ -999,23 +1299,7 @@ pub fn icon<M>(glyph: Icon, style: IconStyle, size: f32, color: impl Into<Rgba>)
 /// `.rounded()`, `.smoothing()`, `.wave()`, `.wave_animated()`, `.opacity()`,
 /// `.shadow()`, `.border()`, `.transform()`, `.edge_fade()`, `.on_click()`.
 pub fn image<M>(id: ImageId, style: ImageStyle) -> Element<M> {
-    Element {
-        key: None,
-        layout: Style::default(),
-        visual: VisualStyle::default(),
-        content: ElementContent::Image { id, style },
-        children: Vec::new(),
-        handlers: Handlers::default(),
-        scrollable: false,
-        scrollbar: ScrollbarStyle::default(),
-        focusable: false,
-        hoverable: false,
-        input_opaque: false,
-        captures_input: false,
-        wave: None,
-        edge_fade: None,
-        layer_key: None,
-    }
+    Element::with_content(ElementContent::Image { id, style }, Style::default())
 }
 
 /// Round-capped SDF polyline leaf stroked at `width` logical px.
@@ -1025,27 +1309,14 @@ pub fn image<M>(id: ImageId, style: ImageStyle) -> Element<M> {
 /// and `triton_design::wave::wavy_ring`). Give the element explicit dimensions
 /// via `.size(w, h)` / `.w()` / `.h()`.
 pub fn polyline<M>(points: Vec<Point>, width: f32, color: impl Into<Rgba>) -> Element<M> {
-    Element {
-        key: None,
-        layout: Style::default(),
-        visual: VisualStyle::default(),
-        content: ElementContent::Polyline {
+    Element::with_content(
+        ElementContent::Polyline {
             points,
             width,
             color: color.into(),
         },
-        children: Vec::new(),
-        handlers: Handlers::default(),
-        scrollable: false,
-        scrollbar: ScrollbarStyle::default(),
-        focusable: false,
-        hoverable: false,
-        input_opaque: false,
-        captures_input: false,
-        wave: None,
-        edge_fade: None,
-        layer_key: None,
-    }
+        Style::default(),
+    )
 }
 
 /// Natural element size of a path: its view box, or the extent of its
@@ -1089,18 +1360,8 @@ fn path_natural_size(path: &Path, view_box: Option<(f32, f32)>) -> (f32, f32) {
 /// ```
 pub fn path<M>(path: Path) -> Element<M> {
     let (w, h) = path_natural_size(&path, None);
-    Element {
-        key: None,
-        layout: Style {
-            size: Size {
-                width: length(w),
-                height: length(h),
-            },
-            flex_shrink: 0.0,
-            ..Style::default()
-        },
-        visual: VisualStyle::default(),
-        content: ElementContent::Path(Box::new(PathContent {
+    Element::with_content(
+        ElementContent::Path(Box::new(PathContent {
             path,
             fill: None,
             fill_rule: FillRule::NonZero,
@@ -1108,18 +1369,15 @@ pub fn path<M>(path: Path) -> Element<M> {
             trim: (0.0, 1.0),
             view_box: None,
         })),
-        children: Vec::new(),
-        handlers: Handlers::default(),
-        scrollable: false,
-        scrollbar: ScrollbarStyle::default(),
-        focusable: false,
-        hoverable: false,
-        input_opaque: false,
-        captures_input: false,
-        wave: None,
-        edge_fade: None,
-        layer_key: None,
-    }
+        Style {
+            size: Size {
+                width: length(w),
+                height: length(h),
+            },
+            flex_shrink: 0.0,
+            ..Style::default()
+        },
+    )
 }
 
 impl<M> Element<M> {
@@ -1135,6 +1393,25 @@ impl<M> Element<M> {
             *wrap = true;
         }
         self
+    }
+
+    /// How a single-line text leaf shows content wider than itself. Any mode
+    /// but [`TextOverflow::Visible`] also lets the leaf shrink below its
+    /// natural width in a flex row (`min-width: 0`), so a long title in a
+    /// fixed-width row ends in `…` or a fade instead of pushing siblings out.
+    pub fn text_overflow(mut self, mode: TextOverflow) -> Self {
+        if let ElementContent::Text { overflow, .. } = &mut self.content {
+            *overflow = mode;
+            if mode != TextOverflow::Visible {
+                self.layout.min_size.width = length(0.0);
+            }
+        }
+        self
+    }
+
+    /// Shorthand for `.text_overflow(TextOverflow::Ellipsis)`.
+    pub fn truncate(self) -> Self {
+        self.text_overflow(TextOverflow::Ellipsis)
     }
 }
 

@@ -15,10 +15,16 @@ use crate::error::EngineError;
 use crate::gpu::{DrawList, Gpu};
 use crate::image::ImageStore;
 use crate::platform::egl::Egl;
-use crate::platform::{AppCommand, EventReceiver, OutputInfo, ShellApp, SurfaceSize, ViewContext};
+use crate::platform::{
+    AppCommand, EventReceiver, OutputInfo, ShellApp, SurfaceAnchor, SurfaceSize, SurfaceSpec,
+    ViewContext,
+};
 use crate::style::{Rect, Rgba};
 use crate::text::TextEngine;
-use crate::ui::{BuiltFrame, Element, InputEvent, InteractionState, Key, LayoutTree, NodeKey};
+use crate::ui::{
+    BuiltFrame, Element, InputEvent, InteractionState, Key, LayoutTree, Modifiers, NodeKey,
+    PointerButton,
+};
 
 /// Default left mouse button code (Linux `BTN_LEFT`).
 const BTN_LEFT: u32 = 272;
@@ -137,6 +143,18 @@ impl<M> HeadlessSession<M> {
 
     pub fn is_animating(&self) -> bool {
         self.anim.is_animating()
+    }
+
+    /// Whether any presence in the last frame is still mounted (the test a
+    /// lingering surface waits on; see [`SurfaceSpec::linger`]).
+    pub fn has_mounted_presence(&self) -> bool {
+        self.anim.has_mounted_presence()
+    }
+
+    /// Bring the element keyed `key` into view on the next render (see
+    /// [`InteractionState::request_scroll_into_view`]).
+    pub fn scroll_into_view(&mut self, key: impl Into<NodeKey>) {
+        self.interaction.request_scroll_into_view(key.into());
     }
 
     /// Sync images from a [`ShellApp`] into this session's [`ImageStore`].
@@ -292,6 +310,7 @@ impl<M> HeadlessSession<M> {
             &self.images,
             &mut self.draw_list,
         );
+        self.frame.commit_scroll(&mut self.interaction);
         if adopt_content_size {
             self.size = (
                 self.frame.content_size.0.ceil().max(1.0),
@@ -394,6 +413,24 @@ impl<M> HeadlessSession<M> {
         Ok(msgs)
     }
 
+    /// Click the center of the element addressed by `key` with `button`.
+    pub fn click_key(&mut self, key: &str, button: PointerButton) -> Result<Vec<M>, EngineError> {
+        let rect = self.require_rect(key)?;
+        let (x, y) = rect_center(rect);
+        let mut msgs = self.dispatch(&InputEvent::PointerMove { x, y });
+        msgs.extend(self.dispatch(&InputEvent::PointerDown {
+            x,
+            y,
+            button: button.code(),
+        }));
+        msgs.extend(self.dispatch(&InputEvent::PointerUp {
+            x,
+            y,
+            button: button.code(),
+        }));
+        Ok(msgs)
+    }
+
     /// Move the pointer to the center of the element addressed by `key`.
     pub fn hover_key(&mut self, key: &str) -> Result<Vec<M>, EngineError> {
         let rect = self.require_rect(key)?;
@@ -434,6 +471,18 @@ impl<M> HeadlessSession<M> {
         let rect = self.require_rect(key)?;
         let (x, y) = rect_center(rect);
         Ok(self.dispatch(&InputEvent::Scroll { x, y, delta_y }))
+    }
+
+    /// Dispatch a key release with `modifiers` held afterwards.
+    pub fn send_key_up(&mut self, key: Key, modifiers: Modifiers) -> Vec<M> {
+        self.dispatch(&InputEvent::KeyUp { key, modifiers })
+    }
+
+    /// Dispatch a horizontal wheel step centered on the element addressed by `key`.
+    pub fn scroll_x_key(&mut self, key: &str, delta_x: f32) -> Result<Vec<M>, EngineError> {
+        let rect = self.require_rect(key)?;
+        let (x, y) = rect_center(rect);
+        Ok(self.dispatch(&InputEvent::ScrollX { x, y, delta_x }))
     }
 
     /// Dispatch a keyboard key press event.
@@ -550,6 +599,20 @@ impl<M> HeadlessSession<M> {
                     delta_y: *delta_y,
                 }))
             }
+            ScriptEventKind::ScrollX { target, delta_x } => {
+                let (x, y) = self.resolve_target(target)?;
+                Ok(self.dispatch_dirty(&InputEvent::ScrollX {
+                    x,
+                    y,
+                    delta_x: *delta_x,
+                }))
+            }
+            ScriptEventKind::KeyUp { key, modifiers } => {
+                Ok(self.dispatch_dirty(&InputEvent::KeyUp {
+                    key: *key,
+                    modifiers: *modifiers,
+                }))
+            }
             ScriptEventKind::Key {
                 key,
                 utf8,
@@ -621,6 +684,14 @@ pub enum ScriptEventKind {
         target: ScriptTarget,
         delta_y: f32,
     },
+    ScrollX {
+        target: ScriptTarget,
+        delta_x: f32,
+    },
+    KeyUp {
+        key: Key,
+        modifiers: Modifiers,
+    },
     Key {
         key: Key,
         utf8: Option<String>,
@@ -679,6 +750,7 @@ impl Script {
     }
 }
 
+#[allow(clippy::too_many_lines)]
 fn parse_script_event(item: &serde_json::Value, idx: usize) -> Result<ScriptEvent, EngineError> {
     let t = item
         .get("t")
@@ -689,11 +761,27 @@ fn parse_script_event(item: &serde_json::Value, idx: usize) -> Result<ScriptEven
         .and_then(serde_json::Value::as_str)
         .ok_or_else(|| EngineError::Script(format!("event[{idx}] missing string 'type'")))?;
 
-    let button = item
-        .get("button")
-        .and_then(serde_json::Value::as_u64)
-        .and_then(|v| u32::try_from(v).ok())
-        .unwrap_or(BTN_LEFT);
+    let button = match item.get("button") {
+        Some(serde_json::Value::String(name)) => match name.as_str() {
+            "left" | "primary" => BTN_LEFT,
+            "right" | "secondary" => PointerButton::BTN_RIGHT,
+            "middle" => PointerButton::BTN_MIDDLE,
+            other => {
+                return Err(EngineError::Script(format!(
+                    "event[{idx}] unknown button '{other}'"
+                )));
+            }
+        },
+        other => other
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|v| u32::try_from(v).ok())
+            .unwrap_or(BTN_LEFT),
+    };
+    let flag = |name: &str| {
+        item.get(name)
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+    };
 
     let kind = match ty {
         "tap" => ScriptEventKind::Tap {
@@ -721,6 +809,34 @@ fn parse_script_event(item: &serde_json::Value, idx: usize) -> Result<ScriptEven
             ScriptEventKind::Scroll {
                 target: parse_target(item, idx)?,
                 delta_y,
+            }
+        }
+        "scroll_x" => {
+            let delta_x = item
+                .get("delta_x")
+                .and_then(serde_json::Value::as_f64)
+                .ok_or_else(|| {
+                    EngineError::Script(format!("event[{idx}] scroll_x missing 'delta_x'"))
+                })? as f32;
+            ScriptEventKind::ScrollX {
+                target: parse_target(item, idx)?,
+                delta_x,
+            }
+        }
+        "key_up" => {
+            let key_str = item
+                .get("key")
+                .and_then(serde_json::Value::as_str)
+                .ok_or_else(|| EngineError::Script(format!("event[{idx}] key_up missing 'key'")))?;
+            ScriptEventKind::KeyUp {
+                key: parse_key(key_str),
+                modifiers: Modifiers {
+                    ctrl: flag("ctrl"),
+                    shift: flag("shift"),
+                    alt: flag("alt"),
+                    logo: flag("logo"),
+                    caps_lock: flag("caps_lock"),
+                },
             }
         }
         "key" => {
@@ -802,7 +918,13 @@ fn parse_key(name: &str) -> Key {
         "Down" | "ArrowDown" => Key::Down,
         "Home" => Key::Home,
         "End" => Key::End,
+        "PageUp" => Key::PageUp,
+        "PageDown" => Key::PageDown,
         "Space" | " " => Key::Space,
+        "Shift" => Key::Shift,
+        "Ctrl" | "Control" => Key::Ctrl,
+        "Alt" => Key::Alt,
+        "Super" | "Logo" => Key::Super,
         other => {
             let mut chars = other.chars();
             match (chars.next(), chars.next()) {
@@ -885,6 +1007,133 @@ impl HeadlessRenderer {
         write_png(path, w, h, &rgba)?;
         Ok((w, h))
     }
+}
+
+// ── Multi-surface composite ──────────────────────────────────────────────────
+
+/// Where a layer surface of logical `size` lands on an output of logical
+/// `output` size, following the layer-shell rules for `spec.anchor` and
+/// `spec.margin`: anchored to both opposite edges it stretches between them
+/// (minus margins), anchored to one it sits against it, anchored to neither
+/// it is centered. Returns the logical rect.
+pub fn place_surface(spec: &SurfaceSpec, size: (f32, f32), output: (f32, f32)) -> Rect {
+    let (top, right, bottom, left) = (
+        spec.margin.0 as f32,
+        spec.margin.1 as f32,
+        spec.margin.2 as f32,
+        spec.margin.3 as f32,
+    );
+    let anchor = spec.anchor;
+    let axis = |lo: bool, hi: bool, len: f32, m_lo: f32, m_hi: f32, extent: f32| {
+        match (lo, hi) {
+            (true, true) => {
+                // Stretched (size 0) or centered between the margins.
+                if len <= 0.0 || matches!(spec.sizing, SurfaceSize::Stretch) {
+                    (m_lo, (extent - m_lo - m_hi).max(0.0))
+                } else {
+                    (m_lo + ((extent - m_lo - m_hi) - len) * 0.5, len)
+                }
+            }
+            (true, false) => (m_lo, len),
+            (false, true) => (extent - m_hi - len, len),
+            (false, false) => ((extent - len) * 0.5, len),
+        }
+    };
+    let (left_x, width) = axis(
+        anchor.contains(SurfaceAnchor::LEFT),
+        anchor.contains(SurfaceAnchor::RIGHT),
+        size.0,
+        left,
+        right,
+        output.0,
+    );
+    let (top_y, height) = axis(
+        anchor.contains(SurfaceAnchor::TOP),
+        anchor.contains(SurfaceAnchor::BOTTOM),
+        size.1,
+        top,
+        bottom,
+        output.1,
+    );
+    Rect::new(left_x, top_y, width, height)
+}
+
+/// One rendered surface for [`composite_surfaces`]: straight RGBA8 pixels of
+/// `size` physical px placed at `at` logical px.
+#[derive(Debug, Clone)]
+pub struct CompositeLayer<'a> {
+    pub at: (f32, f32),
+    pub size: (u32, u32),
+    pub rgba: &'a [u8],
+}
+
+/// Alpha-blend `layers` (back to front) over a `backdrop` on an output of
+/// logical `output` size at display `scale`, the way a compositor stacks layer
+/// surfaces, returning `(width, height, rgba)` in physical px. Pair with
+/// [`place_surface`] to judge spacing between surfaces (a panel against the
+/// bar it hangs from) in one image.
+pub fn composite_surfaces(
+    output: (f32, f32),
+    scale: f32,
+    backdrop: Rgba,
+    layers: &[CompositeLayer<'_>],
+) -> (u32, u32, Vec<u8>) {
+    let ow = (output.0 * scale).round().max(1.0) as u32;
+    let oh = (output.1 * scale).round().max(1.0) as u32;
+    let to_u8 = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let bg = [
+        to_u8(backdrop.r),
+        to_u8(backdrop.g),
+        to_u8(backdrop.b),
+        to_u8(backdrop.a),
+    ];
+    let mut out: Vec<u8> = bg
+        .iter()
+        .copied()
+        .cycle()
+        .take((ow * oh * 4) as usize)
+        .collect();
+    for layer in layers {
+        let ox = (layer.at.0 * scale).round() as i64;
+        let oy = (layer.at.1 * scale).round() as i64;
+        let (lw, lh) = (i64::from(layer.size.0), i64::from(layer.size.1));
+        if layer.rgba.len() < (lw * lh * 4) as usize {
+            continue;
+        }
+        for sy in 0..lh {
+            let dy = oy + sy;
+            if dy < 0 || dy >= i64::from(oh) {
+                continue;
+            }
+            for sx in 0..lw {
+                let dx = ox + sx;
+                if dx < 0 || dx >= i64::from(ow) {
+                    continue;
+                }
+                let si = ((sy * lw + sx) * 4) as usize;
+                let di = ((dy * i64::from(ow) + dx) * 4) as usize;
+                let src = &layer.rgba[si..si + 4];
+                let sa = f32::from(src[3]) / 255.0;
+                if sa <= 0.0 {
+                    continue;
+                }
+                let da = f32::from(out[di + 3]) / 255.0;
+                let oa = sa + da * (1.0 - sa);
+                for c in 0..3 {
+                    let sc = f32::from(src[c]) / 255.0;
+                    let dc = f32::from(out[di + c]) / 255.0;
+                    let v = if oa > 0.0 {
+                        (sc * sa + dc * da * (1.0 - sa)) / oa
+                    } else {
+                        0.0
+                    };
+                    out[di + c] = to_u8(v);
+                }
+                out[di + 3] = to_u8(oa);
+            }
+        }
+    }
+    (ow, oh, out)
 }
 
 // ── Zero-dependency safe PNG encoder (zlib stored blocks + CRC32 + Adler32) ──

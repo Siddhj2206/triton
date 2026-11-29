@@ -46,16 +46,24 @@ use smithay_client_toolkit::reexports::protocols::wp::viewporter::client::{
 };
 use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
 use smithay_client_toolkit::seat::keyboard::{
-    KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers,
+    KeyEvent, KeyboardHandler, Keysym, Modifiers as XkbModifiers, RawModifiers,
 };
 use smithay_client_toolkit::seat::pointer::{
     AxisScroll, PointerEvent, PointerEventKind, PointerHandler,
 };
 use smithay_client_toolkit::seat::{Capability, SeatHandler, SeatState};
+use smithay_client_toolkit::session_lock::{
+    SessionLock, SessionLockHandler, SessionLockState, SessionLockSurface,
+    SessionLockSurfaceConfigure,
+};
 use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shell::wlr_layer::{
     Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface,
     LayerSurfaceConfigure,
+};
+use smithay_client_toolkit::shell::xdg::XdgShell;
+use smithay_client_toolkit::shell::xdg::window::{
+    Window, WindowConfigure, WindowDecorations, WindowHandler,
 };
 use smithay_client_toolkit::{delegate_registry, registry_handlers};
 use triton_design::shape::rounded_rect_bands;
@@ -70,7 +78,8 @@ use crate::platform::wl_egl::{EglWindow, WlEgl};
 use crate::text::TextEngine;
 use crate::timer::TimerScheduler;
 use crate::ui::{
-    BlurRect, BuiltFrame, Element, InputEvent, InteractionState, Key, LayoutTree, measure_tree,
+    BlurRect, BuiltFrame, Element, InputEvent, InteractionState, Key, LayoutTree, Modifiers,
+    measure_tree,
 };
 
 /// Re-exported layer-shell enums for safe consumer use without importing SCTK directly.
@@ -129,7 +138,55 @@ impl OutputInfo {
     }
 }
 
-/// Declarative specification of one layer-shell surface.
+/// What kind of Wayland surface a [`SurfaceSpec`] asks for.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum SurfaceKind {
+    /// A `zwlr_layer_shell_v1` surface (bars, panels, OSDs). Every layout
+    /// field of the spec applies.
+    #[default]
+    Layer,
+    /// An `ext-session-lock-v1` lock surface covering one output: the lock
+    /// screen or greeter. Declaring any lock surface locks the session; the
+    /// session unlocks once the last one is gone from [`ShellApp::surfaces`]
+    /// (after its linger, see [`SurfaceSpec::linger`]). The surface goes on
+    /// [`SurfaceSpec::output`] (or the first output) and the compositor sizes
+    /// it; `layer`, `anchor`, `margin`, `keyboard`, `exclusive_zone` and
+    /// `sizing` are ignored. The outcome arrives in [`ShellApp::on_session_lock`].
+    Lock,
+    /// A plain `xdg_toplevel` window (the Settings app). `sizing` gives the
+    /// initial size (`Fixed`; anything else starts at 960 × 640) and the
+    /// compositor may resize it; the layer-only fields are ignored. A close
+    /// request arrives in [`ShellApp::on_close_requested`].
+    Window(WindowSpec),
+}
+
+/// Title, app id and size limits of a [`SurfaceKind::Window`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WindowSpec {
+    pub title: String,
+    /// Desktop-file id (`xdg_toplevel.set_app_id`).
+    pub app_id: String,
+    /// Smallest logical size the window accepts.
+    pub min_size: Option<(u32, u32)>,
+}
+
+/// State of the session lock, reported to [`ShellApp::on_session_lock`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SessionLockEvent {
+    /// The compositor locked the session; lock surfaces are being created.
+    Locked,
+    /// The compositor refused the lock (another locker holds it, or the
+    /// protocol is missing), or ended a lock it had granted. The lock
+    /// surfaces are not shown; drop them from `surfaces()` and retry later.
+    Denied,
+    /// The session was unlocked after the last lock surface went away.
+    Unlocked,
+}
+
+/// Declarative specification of one surface: a layer surface by default, or
+/// a lock surface or window (see [`SurfaceKind`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SurfaceSpec {
     pub namespace: String,
@@ -144,6 +201,39 @@ pub struct SurfaceSpec {
     pub shaped_input: bool,
     /// Optional Wayland output name to bind this layer surface to (`None` = compositor default).
     pub output: Option<String>,
+    /// Layer surface, lock surface or window.
+    pub kind: SurfaceKind,
+    /// Keep the surface after it leaves [`ShellApp::surfaces`] until every
+    /// [`crate::Animator::presence`] in its view has finished exiting, so the
+    /// app can drop a surface the moment it is dismissed and its exit still
+    /// plays. While lingering the surface takes no pointer or keyboard input,
+    /// `view` keeps being called for it, and listing it again revives it
+    /// where it stands. Capped at 3 s; [`ShellApp::on_surface_removed`] fires
+    /// when it is finally destroyed.
+    pub linger: bool,
+}
+
+impl Default for SurfaceSpec {
+    /// A top-layer, content-sized, shaped-input layer surface with an empty
+    /// namespace, no anchor and no margins.
+    fn default() -> Self {
+        Self {
+            namespace: String::new(),
+            layer: Layer::Top,
+            anchor: Anchor::empty(),
+            margin: (0, 0, 0, 0),
+            keyboard: KeyboardInteractivity::None,
+            exclusive_zone: 0,
+            sizing: SurfaceSize::FitContent {
+                max_w: None,
+                max_h: None,
+            },
+            shaped_input: true,
+            output: None,
+            kind: SurfaceKind::Layer,
+            linger: false,
+        }
+    }
 }
 
 impl SurfaceSpec {
@@ -166,6 +256,8 @@ impl SurfaceSpec {
             },
             shaped_input: true,
             output: None,
+            kind: SurfaceKind::Layer,
+            linger: false,
         }
     }
 
@@ -192,6 +284,8 @@ impl SurfaceSpec {
             },
             shaped_input: true,
             output: None,
+            kind: SurfaceKind::Layer,
+            linger: false,
         }
     }
 
@@ -215,6 +309,36 @@ impl SurfaceSpec {
             },
             shaped_input: true,
             output: None,
+            kind: SurfaceKind::Layer,
+            linger: false,
+        }
+    }
+
+    /// A session-lock surface on `output` (`None` = the first output). See
+    /// [`SurfaceKind::Lock`].
+    pub fn lock(namespace: impl Into<String>, output: Option<String>) -> Self {
+        Self {
+            namespace: namespace.into(),
+            layer: Layer::Overlay,
+            keyboard: KeyboardInteractivity::Exclusive,
+            sizing: SurfaceSize::Stretch,
+            shaped_input: false,
+            output,
+            kind: SurfaceKind::Lock,
+            ..Self::default()
+        }
+    }
+
+    /// An `xdg_toplevel` window starting at `size` logical px. See
+    /// [`SurfaceKind::Window`].
+    pub fn window(window: WindowSpec, size: (u32, u32)) -> Self {
+        Self {
+            namespace: window.app_id.clone(),
+            keyboard: KeyboardInteractivity::OnDemand,
+            sizing: SurfaceSize::Fixed(size.0, size.1),
+            shaped_input: false,
+            kind: SurfaceKind::Window(window),
+            ..Self::default()
         }
     }
 
@@ -222,6 +346,14 @@ impl SurfaceSpec {
     #[must_use]
     pub fn on_output(mut self, output: impl Into<String>) -> Self {
         self.output = Some(output.into());
+        self
+    }
+
+    /// Linger after removal until the view's presences finish exiting (see
+    /// [`Self::linger`]).
+    #[must_use]
+    pub fn lingering(mut self) -> Self {
+        self.linger = true;
         self
     }
 }
@@ -271,6 +403,10 @@ pub enum AppCommand<Id> {
     RedrawAll,
     /// Focus a widget key on a specific surface.
     Focus(Id, crate::ui::NodeKey),
+    /// Scroll every scroll container around the element keyed `NodeKey` on
+    /// surface `Id` just enough to show it, on the next frame (see
+    /// [`InteractionState::request_scroll_into_view`]).
+    ScrollIntoView(Id, crate::ui::NodeKey),
     /// Schedule a one-shot timer callback after `delay` with caller-defined `tag`.
     /// Re-scheduling an already-active `tag` refreshes its deadline.
     ScheduleTimer { tag: u32, delay: Duration },
@@ -338,6 +474,48 @@ pub trait ShellApp: 'static {
 
     /// Optional callback invoked when the pointer leaves surface `id`.
     fn on_pointer_leave(
+        &mut self,
+        _id: Self::SurfaceId,
+        _now: Instant,
+    ) -> Vec<AppCommand<Self::SurfaceId>> {
+        Vec::new()
+    }
+
+    /// The keyboard modifiers changed while surface `id` has keyboard focus,
+    /// and once when it takes the keyboard (with the modifiers already held,
+    /// e.g. `Alt` still down from the `Alt+Tab` that opened a switcher).
+    /// [`InputEvent::KeyUp`] reports the releases themselves.
+    fn on_modifiers(
+        &mut self,
+        _id: Self::SurfaceId,
+        _modifiers: Modifiers,
+        _now: Instant,
+    ) -> Vec<AppCommand<Self::SurfaceId>> {
+        Vec::new()
+    }
+
+    /// The session lock changed state (see [`SurfaceKind::Lock`]).
+    fn on_session_lock(
+        &mut self,
+        _event: SessionLockEvent,
+        _now: Instant,
+    ) -> Vec<AppCommand<Self::SurfaceId>> {
+        Vec::new()
+    }
+
+    /// The compositor asked window `id` to close (see [`SurfaceKind::Window`]).
+    /// Nothing happens unless the app drops it from `surfaces()`.
+    fn on_close_requested(
+        &mut self,
+        _id: Self::SurfaceId,
+        _now: Instant,
+    ) -> Vec<AppCommand<Self::SurfaceId>> {
+        Vec::new()
+    }
+
+    /// Surface `id` was destroyed after leaving `surfaces()` (once its linger,
+    /// if any, ended), or the compositor closed it.
+    fn on_surface_removed(
         &mut self,
         _id: Self::SurfaceId,
         _now: Instant,
@@ -526,9 +704,45 @@ where
 
 // ── Internal multi-surface Wayland/EGL runtime ──────────────────────────────
 
+/// Longest a removed surface lingers waiting for its exit (see [`SurfaceSpec::linger`]).
+const MAX_LINGER: Duration = Duration::from_secs(3);
+
+/// The shell role object behind a host's `wl_surface`.
+enum Role {
+    Layer(LayerSurface),
+    Lock(SessionLockSurface),
+    Window(Window),
+}
+
+impl Role {
+    fn wl_surface(&self) -> &wl_surface::WlSurface {
+        match self {
+            Self::Layer(l) => l.wl_surface(),
+            Self::Lock(l) => l.wl_surface(),
+            Self::Window(w) => w.wl_surface(),
+        }
+    }
+
+    fn layer(&self) -> Option<&LayerSurface> {
+        match self {
+            Self::Layer(l) => Some(l),
+            _ => None,
+        }
+    }
+}
+
+/// Whether the session lock has been requested, granted or neither.
+enum LockPhase {
+    Unlocked,
+    /// `lock` sent; waiting for `locked` or `finished`. Holds the lock
+    /// object alive (dropping it destroys the request).
+    Pending(#[expect(dead_code, reason = "kept alive until the compositor answers")] SessionLock),
+    Locked(SessionLock),
+}
+
 struct SurfaceHost<A: ShellApp> {
     spec: SurfaceSpec,
-    layer: LayerSurface,
+    role: Role,
     window: EglWindow,
     egl_surface: EglSurface,
     viewport: Option<wp_viewport::WpViewport>,
@@ -545,7 +759,8 @@ struct SurfaceHost<A: ShellApp> {
     animator: Animator,
     built: BuiltFrame<A::Message>,
     last_blur: Vec<BlurRect>,
-    last_input: Vec<BlurRect>,
+    /// Input region last sent; `None` forces the next frame to send it.
+    last_input: Option<Vec<BlurRect>>,
     /// Intervals between consecutive animation frames (ms).
     intervals: Vec<f64>,
     last_frame: Option<Instant>,
@@ -554,6 +769,14 @@ struct SurfaceHost<A: ShellApp> {
     damage: DamageTracker,
     /// Previous frame's draw list for `DrawList::diff_bounds` content diffs.
     prev_draw_list: DrawList,
+    /// When the app dropped this lingering surface from `surfaces()`.
+    retiring: Option<Instant>,
+}
+
+impl<A: ShellApp> SurfaceHost<A> {
+    fn wl_surface(&self) -> &wl_surface::WlSurface {
+        self.role.wl_surface()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -566,6 +789,9 @@ struct Runtime<A: ShellApp> {
     seat_state: SeatState,
     compositor: CompositorState,
     layer_shell: LayerShell,
+    xdg_shell: Option<XdgShell>,
+    lock_state: SessionLockState,
+    lock: LockPhase,
     effect_state: BackgroundEffectState,
     fs_manager: Option<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1>,
     viewporter: Option<wp_viewporter::WpViewporter>,
@@ -581,7 +807,7 @@ struct Runtime<A: ShellApp> {
     keyboard: Option<wl_keyboard::WlKeyboard>,
     pointer: Option<wl_pointer::WlPointer>,
     keyboard_surface: Option<A::SurfaceId>,
-    modifiers: Modifiers,
+    modifiers: XkbModifiers,
     loop_handle: LoopHandle<'static, Runtime<A>>,
     signal: LoopSignal,
     /// Central deadline scheduler for `AppCommand::ScheduleTimer` tags.
@@ -610,6 +836,10 @@ impl<A: ShellApp> Runtime<A> {
         let layer_shell = LayerShell::bind(globals, qh)
             .map_err(|e| EngineError::Wayland(format!("zwlr_layer_shell_v1: {e}")))?;
         let effect_state = BackgroundEffectState::new(globals, qh);
+        let xdg_shell = XdgShell::bind(globals, qh)
+            .inspect_err(|e| tracing::info!(%e, "xdg_wm_base unavailable; windows disabled"))
+            .ok();
+        let lock_state = SessionLockState::new(globals, qh);
         let fs_manager = globals
             .bind::<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1, _, _>(
                 qh,
@@ -639,6 +869,9 @@ impl<A: ShellApp> Runtime<A> {
             seat_state: SeatState::new(globals, qh),
             compositor,
             layer_shell,
+            xdg_shell,
+            lock_state,
+            lock: LockPhase::Unlocked,
             effect_state,
             fs_manager,
             viewporter,
@@ -652,7 +885,7 @@ impl<A: ShellApp> Runtime<A> {
             keyboard: None,
             pointer: None,
             keyboard_surface: None,
-            modifiers: Modifiers::default(),
+            modifiers: XkbModifiers::default(),
             loop_handle,
             signal,
             timers: TimerScheduler::new(),
@@ -734,44 +967,99 @@ impl<A: ShellApp> Runtime<A> {
         }
     }
 
+    /// Destroy `id` and tell the app.
+    fn remove_surface(&mut self, id: A::SurfaceId, qh: &QueueHandle<Self>) {
+        self.destroy_surface(id);
+        let cmds = self.app.on_surface_removed(id, Instant::now());
+        self.apply_commands(cmds, qh);
+    }
+
+    #[allow(clippy::too_many_lines)]
     fn sync_surfaces(&mut self, qh: &QueueHandle<Self>) -> Result<(), EngineError> {
         let desired = self.app.surfaces();
         let desired_ids: Vec<A::SurfaceId> = desired.iter().map(|(id, _)| *id).collect();
+        let now = Instant::now();
 
-        // Tear down removed surfaces cleanly (destroy EGLSurface before EglWindow).
-        let to_remove: Vec<A::SurfaceId> = self
+        // Removed surfaces: linger while their exit plays, else tear down
+        // (destroy EGLSurface before EglWindow).
+        let gone: Vec<A::SurfaceId> = self
             .hosts
             .keys()
             .copied()
             .filter(|id| !desired_ids.contains(id))
             .collect();
-        for id in to_remove {
-            self.destroy_surface(id);
+        for id in gone {
+            let Some(host) = self.hosts.get_mut(&id) else {
+                continue;
+            };
+            let since = *host.retiring.get_or_insert(now);
+            let exiting = host.spec.linger
+                && host.configured
+                && host.animator.has_mounted_presence()
+                && now.saturating_duration_since(since) < MAX_LINGER;
+            if exiting {
+                if since == now {
+                    // First sync after removal: let go of input and redraw so
+                    // the view runs its exit.
+                    if let Some(layer) = host.role.layer() {
+                        layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+                    }
+                    host.interaction.hovered = None;
+                    host.interaction.hovered_keys.clear();
+                    host.interaction.pressed = None;
+                    host.interaction.dragging = None;
+                    host.last_input = None;
+                    host.needs_redraw = true;
+                    queue_frame(host, qh);
+                    self.arm_linger_check(qh);
+                }
+                continue;
+            }
+            self.remove_surface(id, qh);
         }
 
         // Create missing surfaces or update changed specs.
+        let mut want_lock = false;
         for (id, spec) in desired {
+            want_lock |= spec.kind == SurfaceKind::Lock;
             let needs_recreate = self.hosts.get(&id).is_some_and(|host| {
                 host.spec.output != spec.output
                     || host.spec.layer != spec.layer
                     || host.spec.namespace != spec.namespace
+                    || std::mem::discriminant(&host.spec.kind) != std::mem::discriminant(&spec.kind)
             });
             if needs_recreate {
                 self.destroy_surface(id);
             }
             if let Some(host) = self.hosts.get_mut(&id) {
-                if host.spec != spec {
-                    host.layer.set_anchor(spec.anchor);
-                    host.layer.set_margin(
-                        spec.margin.0,
-                        spec.margin.1,
-                        spec.margin.2,
-                        spec.margin.3,
-                    );
-                    host.layer.set_keyboard_interactivity(spec.keyboard);
-                    host.layer.set_exclusive_zone(spec.exclusive_zone);
-                    if host.spec.shaped_input != spec.shaped_input {
-                        host.last_input.clear();
+                let revived = host.retiring.take().is_some();
+                if host.spec != spec || revived {
+                    match &host.role {
+                        Role::Layer(layer) => {
+                            layer.set_anchor(spec.anchor);
+                            layer.set_margin(
+                                spec.margin.0,
+                                spec.margin.1,
+                                spec.margin.2,
+                                spec.margin.3,
+                            );
+                            layer.set_keyboard_interactivity(spec.keyboard);
+                            layer.set_exclusive_zone(spec.exclusive_zone);
+                        }
+                        Role::Window(window) => {
+                            if let SurfaceKind::Window(w) = &spec.kind {
+                                window.set_title(w.title.clone());
+                                window.set_min_size(w.min_size);
+                            }
+                        }
+                        Role::Lock(_) => {}
+                    }
+                    if host.spec.shaped_input != spec.shaped_input || revived {
+                        host.last_input = None;
+                        if !spec.shaped_input {
+                            // Back to the default infinite input region.
+                            host.wl_surface().set_input_region(None);
+                        }
                     }
                     host.spec = spec;
                     host.damage.mark_full();
@@ -782,17 +1070,67 @@ impl<A: ShellApp> Runtime<A> {
                 self.create_surface(id, spec, qh)?;
             }
         }
+        // Lock surfaces still on screen (lingering) keep the session locked.
+        want_lock |= self
+            .hosts
+            .values()
+            .any(|h| h.spec.kind == SurfaceKind::Lock);
+        self.sync_lock(want_lock, qh);
         Ok(())
     }
 
+    /// Re-run `sync_surfaces` once [`MAX_LINGER`] has passed, so a lingering
+    /// surface whose view stopped animating without exiting is still reaped.
+    fn arm_linger_check(&self, qh: &QueueHandle<Self>) {
+        let qh = qh.clone();
+        let timer = Timer::from_duration(MAX_LINGER + Duration::from_millis(50));
+        let inserted = self
+            .loop_handle
+            .insert_source(timer, move |_, (), rt: &mut Runtime<A>| {
+                if let Err(e) = rt.sync_surfaces(&qh) {
+                    tracing::error!(%e, "sync_surfaces failed");
+                }
+                TimeoutAction::Drop
+            });
+        if let Err(e) = inserted {
+            tracing::error!(?e, "insert linger timer failed");
+        }
+    }
+
+    /// Request or release the session lock to match whether any lock surface
+    /// is wanted.
+    fn sync_lock(&mut self, want: bool, qh: &QueueHandle<Self>) {
+        match (&self.lock, want) {
+            (LockPhase::Unlocked, true) => match self.lock_state.lock(qh) {
+                Ok(lock) => self.lock = LockPhase::Pending(lock),
+                Err(e) => {
+                    tracing::warn!(%e, "ext-session-lock-v1 unavailable; cannot lock");
+                    let cmds = self
+                        .app
+                        .on_session_lock(SessionLockEvent::Denied, Instant::now());
+                    self.apply_commands(cmds, qh);
+                }
+            },
+            (LockPhase::Locked(lock), false) => {
+                lock.unlock();
+                self.lock = LockPhase::Unlocked;
+                let cmds = self
+                    .app
+                    .on_session_lock(SessionLockEvent::Unlocked, Instant::now());
+                self.apply_commands(cmds, qh);
+            }
+            // Pending + unwanted: settled in `locked` / `finished`.
+            _ => {}
+        }
+    }
+
+    #[allow(clippy::too_many_lines)]
     fn create_surface(
         &mut self,
         id: A::SurfaceId,
         spec: SurfaceSpec,
         qh: &QueueHandle<Self>,
     ) -> Result<(), EngineError> {
-        let initial_logical = self.compute_initial_size(id, &spec);
-        let wl = self.compositor.create_surface(qh);
         let target_output = spec.output.as_deref().and_then(|name| {
             let found = self.find_wl_output(name);
             if found.is_none() {
@@ -804,52 +1142,79 @@ impl<A: ShellApp> Runtime<A> {
             }
             found
         });
-        let layer = self.layer_shell.create_layer_surface(
-            qh,
-            wl,
-            spec.layer,
-            Some(spec.namespace.clone()),
-            target_output.as_ref(),
-        );
-        layer.set_anchor(spec.anchor);
-        layer.set_margin(spec.margin.0, spec.margin.1, spec.margin.2, spec.margin.3);
-        layer.set_keyboard_interactivity(spec.keyboard);
-        layer.set_exclusive_zone(spec.exclusive_zone);
+        let initial_logical = self.compute_initial_size(id, &spec);
+        let wl = self.compositor.create_surface(qh);
+        let role = match &spec.kind {
+            SurfaceKind::Layer => {
+                let layer = self.layer_shell.create_layer_surface(
+                    qh,
+                    wl,
+                    spec.layer,
+                    Some(spec.namespace.clone()),
+                    target_output.as_ref(),
+                );
+                layer.set_anchor(spec.anchor);
+                layer.set_margin(spec.margin.0, spec.margin.1, spec.margin.2, spec.margin.3);
+                layer.set_keyboard_interactivity(spec.keyboard);
+                layer.set_exclusive_zone(spec.exclusive_zone);
+                match spec.sizing {
+                    SurfaceSize::Stretch => {
+                        // Anchored edges determine size; 0 tells the compositor to fill.
+                        layer.set_size(0, 0);
+                    }
+                    SurfaceSize::Fixed(w, h) => {
+                        layer.set_size(w.max(1), h.max(1));
+                    }
+                    SurfaceSize::FitContent { .. } => {
+                        layer.set_size(initial_logical.0.max(1), initial_logical.1.max(1));
+                    }
+                    SurfaceSize::StableExtent { width, height } => {
+                        // Allocated once: morph animations never resize the EGL buffer.
+                        layer.set_size(width.max(1), height.max(1));
+                    }
+                }
+                Role::Layer(layer)
+            }
+            SurfaceKind::Lock => {
+                let LockPhase::Locked(lock) = &self.lock else {
+                    // Created once the compositor confirms the lock.
+                    return Ok(());
+                };
+                let Some(output) = target_output.or_else(|| self.output_state.outputs().next())
+                else {
+                    tracing::warn!(?id, "no output for a lock surface");
+                    return Ok(());
+                };
+                Role::Lock(lock.create_lock_surface(wl, &output, qh))
+            }
+            SurfaceKind::Window(w) => {
+                let Some(xdg) = &self.xdg_shell else {
+                    tracing::warn!(?id, "xdg_wm_base unavailable; window not created");
+                    return Ok(());
+                };
+                let window = xdg.create_window(wl, WindowDecorations::RequestServer, qh);
+                window.set_title(w.title.clone());
+                window.set_app_id(w.app_id.clone());
+                window.set_min_size(w.min_size);
+                Role::Window(window)
+            }
+        };
 
-        match spec.sizing {
-            SurfaceSize::Stretch => {
-                // Anchored edges determine size; 0 tells the compositor to fill.
-                layer.set_size(0, 0);
-            }
-            SurfaceSize::Fixed(w, h) => {
-                layer.set_size(w.max(1), h.max(1));
-            }
-            SurfaceSize::FitContent { .. } => {
-                layer.set_size(initial_logical.0.max(1), initial_logical.1.max(1));
-            }
-            SurfaceSize::StableExtent { width, height } => {
-                // Allocated once: morph animations never resize the EGL buffer.
-                layer.set_size(width.max(1), height.max(1));
-            }
-        }
-
-        let window =
-            self.wl_egl
-                .create_window(layer.wl_surface(), initial_logical.0, initial_logical.1)?;
+        let surface = role.wl_surface().clone();
+        let window = self
+            .wl_egl
+            .create_window(&surface, initial_logical.0, initial_logical.1)?;
         let egl_surface = self.egl.create_surface(&window)?;
         let tag = SurfaceTag(id);
         let fs = self
             .fs_manager
             .as_ref()
-            .map(|m| m.get_fractional_scale(layer.wl_surface(), qh, tag));
+            .map(|m| m.get_fractional_scale(&surface, qh, tag));
         let viewport = self
             .viewporter
             .as_ref()
-            .map(|v| v.get_viewport(layer.wl_surface(), qh, tag));
-        let effect = self
-            .effect_state
-            .get_background_effect(layer.wl_surface(), qh)
-            .ok();
+            .map(|v| v.get_viewport(&surface, qh, tag));
+        let effect = self.effect_state.get_background_effect(&surface, qh).ok();
 
         // Initialize the shared GLES3 renderer once the first EGL surface exists.
         if self.gpu.is_none() {
@@ -858,13 +1223,16 @@ impl<A: ShellApp> Runtime<A> {
             self.gpu = Some(Gpu::new(self.egl.glow())?);
         }
 
-        layer.commit();
+        // Lock surfaces must not commit before their first configure.
+        if !matches!(role, Role::Lock(_)) {
+            surface.commit();
+        }
 
         self.hosts.insert(
             id,
             SurfaceHost {
                 spec,
-                layer,
+                role,
                 window,
                 egl_surface,
                 viewport,
@@ -878,13 +1246,14 @@ impl<A: ShellApp> Runtime<A> {
                 needs_redraw: true,
                 interaction: InteractionState {
                     caps_lock: self.modifiers.caps_lock,
+                    modifiers: to_modifiers(self.modifiers),
                     ..InteractionState::default()
                 },
                 layout: LayoutTree::new().without_node_records(),
                 animator: Animator::new(),
                 built: BuiltFrame::default(),
                 last_blur: Vec::new(),
-                last_input: Vec::new(),
+                last_input: Some(Vec::new()),
                 intervals: Vec::new(),
                 last_frame: None,
                 frames: 0,
@@ -894,6 +1263,7 @@ impl<A: ShellApp> Runtime<A> {
                     d
                 },
                 prev_draw_list: DrawList::default(),
+                retiring: None,
             },
         );
         Ok(())
@@ -903,6 +1273,16 @@ impl<A: ShellApp> Runtime<A> {
     /// the compositor configures the exact final width/height on frame 1 (zero
     /// 1-frame flash or clipping!).
     fn compute_initial_size(&mut self, id: A::SurfaceId, spec: &SurfaceSpec) -> (u32, u32) {
+        match &spec.kind {
+            SurfaceKind::Layer => {}
+            SurfaceKind::Lock => return (640, 480),
+            SurfaceKind::Window(_) => {
+                return match spec.sizing {
+                    SurfaceSize::Fixed(w, h) => (w.max(1), h.max(1)),
+                    _ => (960, 640),
+                };
+            }
+        }
         match spec.sizing {
             SurfaceSize::Fixed(w, h)
             | SurfaceSize::StableExtent {
@@ -954,6 +1334,13 @@ impl<A: ShellApp> Runtime<A> {
                 AppCommand::Focus(id, key) => {
                     if let Some(host) = self.hosts.get_mut(&id) {
                         host.interaction.focused = Some(key);
+                        host.needs_redraw = true;
+                        queue_frame(host, qh);
+                    }
+                }
+                AppCommand::ScrollIntoView(id, key) => {
+                    if let Some(host) = self.hosts.get_mut(&id) {
+                        host.interaction.request_scroll_into_view(key);
                         host.needs_redraw = true;
                         queue_frame(host, qh);
                     }
@@ -1079,12 +1466,17 @@ impl<A: ShellApp> Runtime<A> {
         // Let the app stage image inserts/updates/removals before view + paint.
         self.sync_app_images();
 
-        let (logical, scale, sizing) = {
+        let (logical, scale, sizing, is_layer) = {
             let Some(host) = self.hosts.get_mut(&id) else {
                 return;
             };
             host.needs_redraw = false;
-            (host.logical, host.scale, host.spec.sizing)
+            (
+                host.logical,
+                host.scale,
+                host.spec.sizing,
+                host.role.layer().is_some(),
+            )
         };
 
         // 1. Build the declarative element tree safely.
@@ -1107,8 +1499,10 @@ impl<A: ShellApp> Runtime<A> {
             el
         };
 
-        // 2. Determine available layout constraints.
+        // 2. Determine available layout constraints. Windows and lock
+        //    surfaces are compositor-sized.
         let avail = match sizing {
+            _ if !is_layer => (Some(logical.0 as f32), Some(logical.1 as f32)),
             SurfaceSize::FitContent { max_w, max_h } => {
                 (max_w.map(|v| v as f32), max_h.map(|v| v as f32))
             }
@@ -1125,7 +1519,7 @@ impl<A: ShellApp> Runtime<A> {
             let Some(host) = self.hosts.get_mut(&id) else {
                 return;
             };
-            host.layout.layout_and_paint(
+            let built = host.layout.layout_and_paint(
                 element,
                 avail,
                 scale,
@@ -1133,20 +1527,25 @@ impl<A: ShellApp> Runtime<A> {
                 &mut self.text,
                 &self.images,
                 &mut self.draw_list,
-            )
+            );
+            built.commit_scroll(&mut host.interaction);
+            built
         };
 
         // 4. Dynamic FitContent resize: if content grew or shrank (e.g. a spring-
         //    morphing workspace island), update layer size + EGL buffer + viewport
         //    *before* swapping so there is NEVER clipping!
-        if let SurfaceSize::FitContent { .. } = sizing {
+        if let SurfaceSize::FitContent { .. } = sizing
+            && is_layer
+        {
             let want_w = built.content_size.0.ceil().max(1.0) as u32;
             let want_h = built.content_size.1.ceil().max(1.0) as u32;
             if (want_w != logical.0 || want_h != logical.1)
                 && let Some(host) = self.hosts.get_mut(&id)
+                && let Some(layer) = host.role.layer()
             {
                 host.logical = (want_w, want_h);
-                host.layer.set_size(want_w, want_h);
+                layer.set_size(want_w, want_h);
                 host.damage.mark_full();
                 rebuffer_host(host);
             }
@@ -1176,7 +1575,7 @@ impl<A: ShellApp> Runtime<A> {
             && !swapped
             && let Some(host) = self.hosts.get(&id)
         {
-            host.layer.wl_surface().commit();
+            host.wl_surface().commit();
         }
 
         // 7. Sync surface lifecycle (e.g. closing panel finished its spring) and re-arm pacing.
@@ -1216,22 +1615,24 @@ impl<A: ShellApp> Runtime<A> {
     fn sync_surface_regions(
         &mut self,
         id: A::SurfaceId,
-        built: BuiltFrame<A::Message>,
+        mut built: BuiltFrame<A::Message>,
     ) -> Option<(u32, u32, EglSurface, bool)> {
         let host = self.hosts.get_mut(&id)?;
+        if host.retiring.is_some() {
+            // A lingering surface is click-through and inert.
+            built.input_rects.clear();
+            built.hits.clear();
+        }
         let mut changed = false;
         if host.last_blur != built.blur_rects {
             update_blur_region(&self.compositor, host.effect.as_ref(), &built.blur_rects);
             host.last_blur.clone_from(&built.blur_rects);
             changed = true;
         }
-        if host.spec.shaped_input && host.last_input != built.input_rects {
-            update_input_region(
-                &self.compositor,
-                host.layer.wl_surface(),
-                &built.input_rects,
-            );
-            host.last_input.clone_from(&built.input_rects);
+        let shaped = host.spec.shaped_input || host.retiring.is_some();
+        if shaped && host.last_input.as_ref() != Some(&built.input_rects) {
+            update_input_region(&self.compositor, host.wl_surface(), &built.input_rects);
+            host.last_input = Some(built.input_rects.clone());
             changed = true;
         }
         host.built = built;
@@ -1287,9 +1688,8 @@ impl<A: ShellApp> Runtime<A> {
         let armed_frame = if let Some(host) = self.hosts.get_mut(&id)
             && !host.frame_pending
         {
-            host.layer
-                .wl_surface()
-                .frame(qh, FrameCallbackData(host.layer.wl_surface().clone()));
+            host.wl_surface()
+                .frame(qh, FrameCallbackData(host.wl_surface().clone()));
             host.frame_pending = true;
             true
         } else {
@@ -1363,7 +1763,7 @@ impl<A: ShellApp> Runtime<A> {
     fn surface_id_for_wl(&self, surface: &wl_surface::WlSurface) -> Option<A::SurfaceId> {
         self.hosts
             .iter()
-            .find(|(_, h)| h.layer.wl_surface() == surface)
+            .find(|(_, h)| h.wl_surface() == surface)
             .map(|(id, _)| *id)
     }
 
@@ -1429,11 +1829,10 @@ fn queue_frame<A: ShellApp>(host: &mut SurfaceHost<A>, qh: &QueueHandle<Runtime<
     if host.frame_pending || !host.configured {
         return;
     }
-    host.layer
-        .wl_surface()
-        .frame(qh, FrameCallbackData(host.layer.wl_surface().clone()));
+    host.wl_surface()
+        .frame(qh, FrameCallbackData(host.wl_surface().clone()));
     host.frame_pending = true;
-    host.layer.wl_surface().commit();
+    host.wl_surface().commit();
 }
 
 fn update_blur_region(
@@ -1489,8 +1888,24 @@ fn update_input_region(
     }
 }
 
+fn to_modifiers(m: XkbModifiers) -> Modifiers {
+    Modifiers {
+        ctrl: m.ctrl,
+        shift: m.shift,
+        alt: m.alt,
+        logo: m.logo,
+        caps_lock: m.caps_lock,
+    }
+}
+
 fn map_keysym(keysym: Keysym, utf8: Option<&str>) -> Key {
     match keysym {
+        Keysym::Page_Up | Keysym::KP_Page_Up => Key::PageUp,
+        Keysym::Page_Down | Keysym::KP_Page_Down => Key::PageDown,
+        Keysym::Shift_L | Keysym::Shift_R => Key::Shift,
+        Keysym::Control_L | Keysym::Control_R => Key::Ctrl,
+        Keysym::Alt_L | Keysym::Alt_R | Keysym::Meta_L | Keysym::Meta_R => Key::Alt,
+        Keysym::Super_L | Keysym::Super_R => Key::Super,
         Keysym::Escape => Key::Escape,
         Keysym::Return | Keysym::KP_Enter => Key::Enter,
         Keysym::Tab | Keysym::ISO_Left_Tab => Key::Tab,
@@ -1609,12 +2024,9 @@ impl<A: ShellApp> OutputHandler for Runtime<A> {
 }
 
 impl<A: ShellApp> LayerShellHandler for Runtime<A> {
-    fn closed(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, layer: &LayerSurface) {
-        if let Some(id) = self.surface_id_for_wl(layer.wl_surface())
-            && let Some(host) = self.hosts.remove(&id)
-        {
-            let _ = self.egl.make_current(None);
-            self.egl.destroy_surface(host.egl_surface);
+    fn closed(&mut self, _conn: &Connection, qh: &QueueHandle<Self>, layer: &LayerSurface) {
+        if let Some(id) = self.surface_id_for_wl(layer.wl_surface()) {
+            self.remove_surface(id, qh);
         }
     }
 
@@ -1687,7 +2099,7 @@ impl<A: ShellApp> KeyboardHandler for Runtime<A> {
     fn enter(
         &mut self,
         _: &Connection,
-        _: &QueueHandle<Self>,
+        qh: &QueueHandle<Self>,
         _: &wl_keyboard::WlKeyboard,
         surface: &wl_surface::WlSurface,
         _: u32,
@@ -1695,6 +2107,11 @@ impl<A: ShellApp> KeyboardHandler for Runtime<A> {
         _: &[Keysym],
     ) {
         self.keyboard_surface = self.surface_id_for_wl(surface);
+        if let Some(id) = self.keyboard_surface {
+            let mods = to_modifiers(self.modifiers);
+            let cmds = self.app.on_modifiers(id, mods, Instant::now());
+            self.flush_app_commands(cmds, qh, "keyboard enter");
+        }
     }
 
     fn leave(
@@ -1735,11 +2152,19 @@ impl<A: ShellApp> KeyboardHandler for Runtime<A> {
     fn release_key(
         &mut self,
         _: &Connection,
-        _: &QueueHandle<Self>,
+        qh: &QueueHandle<Self>,
         _: &wl_keyboard::WlKeyboard,
         _: u32,
-        _: KeyEvent,
+        event: KeyEvent,
     ) {
+        let Some(id) = self.keyboard_surface else {
+            return;
+        };
+        let ev = InputEvent::KeyUp {
+            key: map_keysym(event.keysym, event.utf8.as_deref()),
+            modifiers: to_modifiers(self.modifiers),
+        };
+        self.dispatch_ui_event(id, &ev, qh);
     }
 
     fn update_modifiers(
@@ -1748,18 +2173,25 @@ impl<A: ShellApp> KeyboardHandler for Runtime<A> {
         qh: &QueueHandle<Self>,
         _: &wl_keyboard::WlKeyboard,
         _: u32,
-        modifiers: Modifiers,
+        modifiers: XkbModifiers,
         _: RawModifiers,
         _: u32,
     ) {
         let caps_changed = modifiers.caps_lock != self.modifiers.caps_lock;
+        let changed = to_modifiers(modifiers) != to_modifiers(self.modifiers);
         self.modifiers = modifiers;
-        if caps_changed {
-            for host in self.hosts.values_mut() {
+        let mods = to_modifiers(modifiers);
+        for host in self.hosts.values_mut() {
+            host.interaction.modifiers = mods;
+            if caps_changed {
                 host.interaction.caps_lock = modifiers.caps_lock;
                 host.needs_redraw = true;
                 queue_frame(host, qh);
             }
+        }
+        if changed && let Some(id) = self.keyboard_surface {
+            let cmds = self.app.on_modifiers(id, mods, Instant::now());
+            self.flush_app_commands(cmds, qh, "modifiers");
         }
     }
 }
@@ -1822,21 +2254,29 @@ impl<A: ShellApp> PointerHandler for Runtime<A> {
                 PointerEventKind::Release { button, .. } => {
                     self.dispatch_ui_event_deferred(id, &InputEvent::PointerUp { x, y, button }, qh)
                 }
-                PointerEventKind::Axis { vertical, .. } => {
-                    let delta = scroll_delta_px(vertical);
-                    if delta.abs() > 0.01 {
-                        self.dispatch_ui_event_deferred(
+                PointerEventKind::Axis {
+                    vertical,
+                    horizontal,
+                    ..
+                } => {
+                    let dy = scroll_delta_px(vertical);
+                    let dx = scroll_delta_px(horizontal);
+                    let mut dirty = false;
+                    if dy.abs() > 0.01 {
+                        dirty |= self.dispatch_ui_event_deferred(
                             id,
-                            &InputEvent::Scroll {
-                                x,
-                                y,
-                                delta_y: delta,
-                            },
+                            &InputEvent::Scroll { x, y, delta_y: dy },
                             qh,
-                        )
-                    } else {
-                        false
+                        );
                     }
+                    if dx.abs() > 0.01 {
+                        dirty |= self.dispatch_ui_event_deferred(
+                            id,
+                            &InputEvent::ScrollX { x, y, delta_x: dx },
+                            qh,
+                        );
+                    }
+                    dirty
                 }
             };
             if dirty && !dirty_surfaces.contains(&id) {
@@ -1856,6 +2296,86 @@ fn scroll_delta_px(axis: AxisScroll) -> f32 {
         axis.discrete as f32 * 36.0
     } else {
         0.0
+    }
+}
+
+impl<A: ShellApp> SessionLockHandler for Runtime<A> {
+    fn locked(&mut self, _conn: &Connection, qh: &QueueHandle<Self>, session_lock: SessionLock) {
+        self.lock = LockPhase::Locked(session_lock);
+        let cmds = self
+            .app
+            .on_session_lock(SessionLockEvent::Locked, Instant::now());
+        // Creates the lock surfaces, or unlocks at once if none is wanted now.
+        self.flush_app_commands(cmds, qh, "session locked");
+    }
+
+    fn finished(&mut self, _conn: &Connection, qh: &QueueHandle<Self>, session_lock: SessionLock) {
+        // Denied, or a granted lock was ended by the compositor. Dropping the
+        // last handle destroys the lock object, as the protocol asks.
+        drop(session_lock);
+        self.lock = LockPhase::Unlocked;
+        let lock_hosts: Vec<A::SurfaceId> = self
+            .hosts
+            .iter()
+            .filter(|(_, h)| matches!(h.role, Role::Lock(_)))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in lock_hosts {
+            self.destroy_surface(id);
+        }
+        let cmds = self
+            .app
+            .on_session_lock(SessionLockEvent::Denied, Instant::now());
+        self.apply_commands(cmds, qh);
+    }
+
+    fn configure(
+        &mut self,
+        _conn: &Connection,
+        qh: &QueueHandle<Self>,
+        surface: SessionLockSurface,
+        configure: SessionLockSurfaceConfigure,
+        _serial: u32,
+    ) {
+        let Some(id) = self.surface_id_for_wl(surface.wl_surface()) else {
+            return;
+        };
+        let (w, h) = configure.new_size;
+        self.resize_host(id, w, h);
+        self.present(id, qh);
+    }
+}
+
+impl<A: ShellApp> WindowHandler for Runtime<A> {
+    fn request_close(&mut self, _conn: &Connection, qh: &QueueHandle<Self>, window: &Window) {
+        if let Some(id) = self.surface_id_for_wl(window.wl_surface()) {
+            let cmds = self.app.on_close_requested(id, Instant::now());
+            self.flush_app_commands(cmds, qh, "close request");
+        }
+    }
+
+    fn configure(
+        &mut self,
+        _conn: &Connection,
+        qh: &QueueHandle<Self>,
+        window: &Window,
+        configure: WindowConfigure,
+        _serial: u32,
+    ) {
+        let Some(id) = self.surface_id_for_wl(window.wl_surface()) else {
+            return;
+        };
+        let cur = self.hosts.get(&id).map_or((1, 1), |h| h.logical);
+        let w = configure
+            .new_size
+            .0
+            .map_or(cur.0, std::num::NonZeroU32::get);
+        let h = configure
+            .new_size
+            .1
+            .map_or(cur.1, std::num::NonZeroU32::get);
+        self.resize_host(id, w, h);
+        self.present(id, qh);
     }
 }
 

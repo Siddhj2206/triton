@@ -2233,6 +2233,7 @@ impl ShellApp for ShowcaseApp {
                     },
                     shaped_input: true,
                     output: None,
+                    ..SurfaceSpec::default()
                 },
             ));
         }

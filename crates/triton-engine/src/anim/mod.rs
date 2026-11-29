@@ -605,6 +605,17 @@ impl Animator {
         entry.offset(self.now)
     }
 
+    /// Whether any [`Self::presence`] seen in the last frame is still mounted:
+    /// shown, or exiting and not yet settled at `0`. A surface removed with
+    /// [`crate::SurfaceSpec::linger`] stays until this turns `false`.
+    pub fn has_mounted_presence(&self) -> bool {
+        let now = self.now;
+        self.presences.values().any(|p| {
+            p.last_seen == self.generation
+                && (p.visible || p.anim.value(now).clamp(0.0, 1.0) > PRESENCE_EPSILON)
+        })
+    }
+
     /// Return `true` if any value, presence, keyframe sequence, clock, shake
     /// or continuous-frame request is still active at `self.now`.
     pub fn is_animating(&self) -> bool {

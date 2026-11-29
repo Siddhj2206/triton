@@ -37,6 +37,7 @@ pub fn surface_spec(output: &str, height: u32, keyboard: bool) -> SurfaceSpec {
         },
         shaped_input: true,
         output: Some(output.to_owned()),
+        ..SurfaceSpec::default()
     }
 }
 

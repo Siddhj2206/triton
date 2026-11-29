@@ -521,6 +521,7 @@ impl BarController {
                 },
                 shaped_input: true,
                 output: Some(output.name.clone()),
+                ..SurfaceSpec::default()
             }),
             BarMode::Pinned => Some(SurfaceSpec {
                 namespace: SurfaceRole::Bar.namespace().to_owned(),
@@ -532,6 +533,7 @@ impl BarController {
                 sizing: SurfaceSize::Fixed(width, SIZE.bar_height as u32),
                 shaped_input: false,
                 output: Some(output.name.clone()),
+                ..SurfaceSpec::default()
             }),
         }
     }

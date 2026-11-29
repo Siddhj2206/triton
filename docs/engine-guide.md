@@ -39,7 +39,11 @@ assert!(session.frame().content_size.0 > 0.0);
 | Alignment | `.items_center()`, `.justify_center()`, `.justify_between()`, `.align_self_center()` |
 | Overlay | `.absolute().inset_xy(x, y)` |
 | Paint | `.bg(color)`, `.bg_gradient(g)` / `.fill(color or gradient)`, `.border(w, color)`, `.rounded(r)`, `.shadow(..)`, `.material(m, &theme)` |
-| Interaction | `.id(key)` + `.on_click(..)`, `.on_drag(..)`, `.hoverable()`, `.focusable()`, `.scroll_y()` |
+| Interaction | `.id(key)` + `.on_click(..)`, `.on_secondary_click(..)`, `.on_middle_click(..)`, `.on_drag(..)`, `.on_drag_gesture(..)`, `.on_hover(..)`, `.on_scroll(..)`, `.hoverable()`, `.focusable()` |
+| Keys | `.on_key(..)` (focusable), `.on_surface_key(..)` (surface-wide) |
+| Scrolling | `.scroll_y()`, `.scroll_x()`, `InteractionState::request_scroll_into_view` / `AppCommand::ScrollIntoView` |
+| Pointer pass-through | `.input_transparent()` (subtree), `.input_opaque()` (blocks below) |
+| Long single-line text | `.truncate()` or `.text_overflow(TextOverflow::Fade(px))` |
 | Leaves | `text(..)`, `icon(..)`, `image(..)`, `path(..)`, `polyline(..)` |
 | Whole-subtree motion | `.transform(SubtreeTransform)`, `.opacity(a)` |
 | Cache a static subtree as one texture | `.layer("key")` |
@@ -323,11 +327,127 @@ The engine is cheap when you let its caches work.
 - **Keys are cheap.** Give list rows stable keys so animations and hover follow the data, not the index.
 - **Frames:** don't request them yourself. The `Animator` keeps frames coming only while values move, and `clock`/infinite keyframes keep them coming until they leave the tree.
 
+## Input
+
+Every handler returns a message for `update`; none of them touch app state directly.
+
+- **Buttons.** `.on_click` is the primary button only. `.on_secondary_click` and `.on_middle_click` take the others; a right click on an element without one does nothing.
+- **Hover.** `.on_hover(|inside| ..)` fires on enter and leave, counting descendants (the `is_hovered_within` test). It needs `.id(..)`.
+- **Wheel.** `.on_scroll(|d| ..)` sees wheel and touchpad steps. Return `Some` to consume one, or `None` to let it reach the scroll container below.
+- **Drags.** `.on_drag_gesture(|e| ..)` reports `Start`, `Move` and `End`, each with where the press began. If the element also has `.on_click`, a release within 4 px of the press counts as a click.
+- **Click-through.** `.input_transparent()` takes a whole subtree out of the input region and the hit test.
+- **Keys.** `on_key` makes an element focusable and gets keys first while it is focused. `on_surface_key` gets every key nothing focused handled, before the other `on_key` handlers, so put it on the surface root. Key handlers also receive `InputEvent::KeyUp`, with `Key::Alt`, `Key::Ctrl`, `Key::Shift` and `Key::Super` for the modifier keys. `ctx.interaction.modifiers()` holds the live state, and `ShellApp::on_modifiers` reports it in `update`, including when a surface takes the keyboard with `Alt` already down.
+
+```rust
+use triton_engine::{
+    DragEvent, DragPhase, HeadlessSession, InputEvent, Key, PointerButton, Rgba, box_, col, row,
+};
+
+#[derive(Debug, PartialEq)]
+enum Msg { Open, Menu, Preview(bool), Workspace(f32), Swipe(f32), Released, Next }
+
+let mut s = HeadlessSession::<Msg>::new((300.0, 100.0), 1.0);
+s.render(|_| {
+    col()
+        .on_surface_key(|e| match e {
+            InputEvent::KeyDown { key: Key::Down, .. } => Some(Msg::Next),
+            InputEvent::KeyUp { key: Key::Alt, .. } => Some(Msg::Released),
+            _ => None,
+        })
+        .child(
+            row()
+                .child(
+                    box_().id("tile").size(100.0, 40.0).bg(Rgba::WHITE)
+                        .on_click(|| Msg::Open)
+                        .on_secondary_click(|| Msg::Menu)
+                        .on_hover(Msg::Preview)
+                        .on_scroll(|d| Some(Msg::Workspace(d.dy))),
+                )
+                .child(
+                    box_().id("toast").size(150.0, 40.0).bg(Rgba::WHITE).on_drag_gesture(
+                        |e: DragEvent| (e.phase == DragPhase::End).then(|| Msg::Swipe(e.delta().0)),
+                    ),
+                ),
+        )
+});
+assert_eq!(s.click_key("tile", PointerButton::Secondary).unwrap(), [Msg::Preview(true), Msg::Menu]);
+assert_eq!(s.scroll_key("tile", 36.0).unwrap(), [Msg::Workspace(36.0)]);
+assert_eq!(s.drag_key("toast", (0.2, 0.5), (0.9, 0.5)).unwrap(), [Msg::Preview(false), Msg::Swipe(105.0)]);
+assert_eq!(s.send_key(Key::Down, None), [Msg::Next]);
+assert_eq!(s.send_key_up(Key::Alt, Default::default()), [Msg::Released]);
+```
+
+## Scrolling
+
+`.scroll_y()` and `.scroll_x()` make a keyed container scroll. Its children keep their size, and the engine owns the offset (`ctx.interaction.scroll_offset(key)` / `scroll_offset_x(key)`). A vertical wheel step moves a horizontal-only container sideways.
+
+To follow a keyboard selection, ask for the selected row to be brought into view: `AppCommand::ScrollIntoView(surface, row_key)` from `update`, or `InteractionState::request_scroll_into_view` headless. On the next frame every scroll container around the row moves by the least amount that shows it, including the container's padding. Nothing moves if the row is already visible. The new offset applies to the same frame, and the wheel keeps working.
+
+```rust
+use triton_engine::{HeadlessSession, NodeKey, box_, col};
+
+let list = || col().id("list").size(200.0, 100.0).scroll_y()
+    .children((0..10).map(|i| box_().id(("row", i)).size(200.0, 40.0)));
+let mut s = HeadlessSession::<()>::new((200.0, 100.0), 1.0);
+s.render(|_| list());
+s.scroll_into_view(("row", 5));
+s.render(|_| list());
+assert_eq!(s.interaction().scroll_offset(NodeKey::named("list")), 140.0);
+```
+
+## Text overflow
+
+A single-line `text` leaf draws its whole run by default. `.truncate()` ends it in `…`, cut on a glyph cluster, and `.text_overflow(TextOverflow::Fade(24))` clips it and fades the last 24 px. Either mode also lets the leaf shrink below its natural width in a row (`min-width: 0`), so give the row a width and the text takes what is left. `TextEngine::ellipsize` returns the cut string when you need it yourself.
+
+```rust
+use triton_engine::{FontSpec, HeadlessSession, Rgba, box_, row, text};
+
+let mut s = HeadlessSession::<()>::new((200.0, 40.0), 1.0);
+let frame = s.render(|_| {
+    row().w(200.0)
+        .child(text("A network name far too long for the row", FontSpec::ui(14.0), Rgba::WHITE)
+            .id("ssid").truncate())
+        .child(box_().size(24.0, 24.0).flex_shrink(0.0))
+});
+assert!(frame.node_by_key("ssid".into()).unwrap().rect.w <= 176.5);
+```
+
+## Surfaces
+
+`ShellApp::surfaces()` lists `SurfaceSpec`s. A spec is a layer surface by default. Two other `SurfaceKind`s exist:
+
+- **`SurfaceSpec::lock(namespace, output)`** creates an `ext-session-lock-v1` surface, one per output. Listing any lock surface locks the session, and the lock surfaces appear once the compositor confirms. The session unlocks when the last one leaves `surfaces()`. `ShellApp::on_session_lock` reports `Locked`, `Denied` (refused, the protocol is missing, or the compositor ended the lock) and `Unlocked`.
+- **`SurfaceSpec::window(WindowSpec { title, app_id, min_size }, size)`** creates a plain `xdg_toplevel` window. The compositor sizes it after the first configure. `ShellApp::on_close_requested` reports the close button; the window closes only when the app drops it.
+
+**Exit animations without bookkeeping.** Set `.lingering()` (`linger: true`) and drop the surface from `surfaces()` as soon as it is dismissed. The engine keeps it, still calling `view`, until every `ctx.anim.presence(..)` in it has finished exiting, then destroys it and calls `ShellApp::on_surface_removed`. The view only has to pass `visible = false` once the app state says closed. While it lingers the surface takes no pointer or keyboard input. Listing it again revives it mid-exit, and a 3 s cap reaps a view that never exits. `HeadlessSession::has_mounted_presence()` is the same test, for headless use.
+
+**Several surfaces in one image.** `place_surface(spec, size, output)` applies the layer-shell anchor and margin rules. `composite_surfaces(output, scale, backdrop, layers)` stacks rendered surfaces (e.g. from `HeadlessRenderer::render_rgba` over a transparent backdrop) into one RGBA image for `write_png`. That is how to check the gap between a panel and the bar it hangs from.
+
+```rust
+use triton_engine::{SurfaceAnchor, SurfaceSize, SurfaceSpec, place_surface};
+
+let bar = SurfaceSpec {
+    anchor: SurfaceAnchor::TOP | SurfaceAnchor::LEFT | SurfaceAnchor::RIGHT,
+    margin: (8, 8, 0, 8),
+    sizing: SurfaceSize::Fixed(0, 40),
+    ..SurfaceSpec::default()
+};
+let panel = SurfaceSpec {
+    anchor: SurfaceAnchor::TOP | SurfaceAnchor::RIGHT,
+    margin: (56, 12, 0, 0),
+    ..SurfaceSpec::default().lingering()
+};
+let (b, p) = (place_surface(&bar, (0.0, 40.0), (1920.0, 1080.0)),
+              place_surface(&panel, (360.0, 400.0), (1920.0, 1080.0)));
+assert_eq!(p.y - (b.y + b.h), 8.0); // gap between bar and panel
+```
+
 ## Testing without a compositor
 
 - **`HeadlessSession`** runs layout, paint and animation with a virtual clock:
   - `render`, `advance(dt)`, `is_animating`;
-  - input: `tap_key("id")`, `hover_key`, `drag_key`, `scroll_key`, `send_key`;
+  - input: `tap_key("id")`, `click_key(key, PointerButton::Secondary)`, `hover_key`, `drag_key`, `scroll_key`, `scroll_x_key`, `send_key`, `send_key_up`, `scroll_into_view`;
+  - scripts also take `"type": "scroll_x"` (`delta_x`), `"key_up"` (with `alt`/`ctrl`/`shift`/`logo` flags held afterwards) and `"button": "right" | "middle"`;
   - inspection: `frame().nodes` (semantic tree with rects, rotation, opacity, kinds) and `tree_json()`.
 - **`HeadlessRenderer`** renders through the real GPU shaders with no display: `render_rgba` gives pixels to assert on, `snap_png` writes a PNG to look at. See `crates/triton-engine/tests/vector_render.rs` for pixel assertions on rotation, gradients and paths.
 - **From the CLI:** `mise run snap -- target/snap --surface all` and `--tree -` for the shell's real surfaces; `mise run dev` for a live nested niri session.

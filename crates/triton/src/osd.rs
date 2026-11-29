@@ -197,6 +197,7 @@ pub fn surface_spec(output_name: &str) -> SurfaceSpec {
         },
         shaped_input: true,
         output: Some(output_name.to_owned()),
+        ..SurfaceSpec::default()
     }
 }
 
