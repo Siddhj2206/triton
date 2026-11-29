@@ -19,7 +19,7 @@ pub mod wave;
 pub use color::{Color, Scheme, StateLayer, Variant};
 pub use icon::{Icon, IconStyle};
 pub use material::{Material, MaterialSpec, ShadowToken};
-pub use motion::{Animated, Motion, Spring};
+pub use motion::{Animated, Easing, Motion, Spring};
 pub use shape::{Point, RADII, Radii, SIZE, SPACE, Size};
 pub use typography::{Family, TypeStyle, Weight};
 

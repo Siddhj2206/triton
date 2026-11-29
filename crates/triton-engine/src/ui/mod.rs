@@ -50,6 +50,25 @@ impl From<&str> for NodeKey {
     }
 }
 
+impl From<&String> for NodeKey {
+    fn from(s: &String) -> Self {
+        Self::named(s)
+    }
+}
+
+impl From<String> for NodeKey {
+    fn from(s: String) -> Self {
+        Self::named(&s)
+    }
+}
+
+/// `("row", index)` keys an item of a list, same as [`NodeKey::from_pair`].
+impl From<(&str, usize)> for NodeKey {
+    fn from((prefix, index): (&str, usize)) -> Self {
+        Self::from_pair(prefix, index)
+    }
+}
+
 impl From<u64> for NodeKey {
     fn from(v: u64) -> Self {
         Self(v)

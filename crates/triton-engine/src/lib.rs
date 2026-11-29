@@ -36,7 +36,7 @@ pub mod text;
 pub mod timer;
 pub mod ui;
 
-pub use anim::{Animator, Presence};
+pub use anim::{Animatable, Animator, Direction, Keyframes, Presence, Repeat, Transition};
 pub use damage::{DamageRect, DamageTracker};
 pub use error::EngineError;
 pub use headless::{
@@ -51,7 +51,7 @@ pub use platform::{
 };
 pub use style::{Corners, DropShadow, Edges, FontSpec, Rect, Rgba, SubtreeTransform, Theme};
 pub use timer::TimerScheduler;
-pub use triton_design::motion::Spring;
+pub use triton_design::motion::{Easing, Motion, Spring};
 pub use ui::{
     BlurRect, BuiltFrame, Element, InputEvent, InteractionState, Key, LayoutTree, NodeFlags,
     NodeInfo, NodeKey, NodeKind, ScrollbarStyle, TextAlign, box_, col, icon, image, polyline, row,
