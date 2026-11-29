@@ -142,6 +142,7 @@ pub fn state() -> SystemState {
         tray: initial_tray(),
         tray_menu: None,
         auth: None,
+        blockers: Vec::new(),
     }
 }
 

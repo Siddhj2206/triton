@@ -15,7 +15,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use common::{Bus, eventually};
-use triton_services::{Command, DeviceKind, Event, LinkState, PowerProfile, SessionAction};
+use triton_services::{
+    Command, DeviceKind, Event, Inhibitor, LinkState, PowerProfile, SessionAction,
+};
 use zbus::connection::Builder;
 use zbus::{Connection, Variant, fdo, interface};
 
@@ -192,6 +194,16 @@ impl Logind {
     fn can_power_off(&self) -> String {
         "no".into()
     }
+    fn list_inhibitors(&self) -> Vec<(String, String, String, String, u32, u32)> {
+        let row = |what: &str, who: &str, why: &str, mode: &str| {
+            (what.into(), who.into(), why.into(), mode.into(), 1000, 1)
+        };
+        vec![
+            row("shutdown:sleep", "Updater", "Installing", "block"),
+            row("shutdown", "Player", "Saving", "delay"),
+            row("handle-lid-switch", "Dock", "Docked", "block"),
+        ]
+    }
     fn suspend(&self, interactive: bool) {
         push(&self.log, format!("suspend {interactive}"));
     }
@@ -353,6 +365,13 @@ fn bluetooth_power_and_session() {
     std::fs::write(backlight.join("brightness"), "200\n").unwrap();
     services.send(Command::Refresh);
     seen.until("refresh", |s| s.brightness == Some(100));
+    seen.until("blockers", |s| {
+        s.blockers
+            == [Inhibitor {
+                who: "Updater".to_owned(),
+                why: "Installing".to_owned(),
+            }]
+    });
     assert!(
         seen.others
             .contains(&Event::SessionActionFailed(SessionAction::Restart))

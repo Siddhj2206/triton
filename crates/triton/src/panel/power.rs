@@ -5,16 +5,19 @@
 use std::time::{Duration, Instant};
 
 use triton_design::color::{Scheme, Variant};
-use triton_design::icon::Icon;
+use triton_design::icon::{Icon, IconStyle};
+use triton_design::material::Material;
 use triton_design::metric::{self, power as m};
-use triton_design::shape::RADII;
+use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
-use triton_engine::{Edges, Element, Key, NodeKey, Rgba, Theme, ViewContext, box_, col, row, text};
+use triton_engine::{
+    Edges, Element, Key, NodeKey, Rgba, Theme, ViewContext, box_, col, icon, row, text,
+};
 use triton_kit::{
     Button, ButtonSize, ButtonTone, PowerCellTone, PowerItem, button, key_hint, power_menu,
     wavy_ring,
 };
-use triton_services::{Command, SessionAction, SessionCaps};
+use triton_services::{Command, Inhibitor, SessionAction, SessionCaps, SystemState};
 
 use super::{Card, Effect, Placement};
 use crate::keys::KeyPress;
@@ -226,7 +229,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
     let (width, height) = ctx.logical_size;
     let body = match view.pending {
         Some((action, since)) => countdown(action, since, &theme, ctx),
-        None => menu(view, state.system.session, &theme, ctx),
+        None => menu(view, &state.system, &theme, ctx),
     };
     let element = col()
         .id(NodeKey::named("power-menu"))
@@ -244,12 +247,58 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
     }
 }
 
+/// Who is holding off shutdown, in one line.
+fn blocker_line(blockers: &[Inhibitor]) -> Option<String> {
+    match blockers {
+        [] => None,
+        [one] => Some(format!("{} is blocking this · {}", one.who, one.why)),
+        many => {
+            let names: Vec<&str> = many.iter().map(|b| b.who.as_str()).take(3).collect();
+            let more = if many.len() > 3 { " and more" } else { "" };
+            Some(format!(
+                "{} apps are blocking this · {}{more}",
+                many.len(),
+                names.join(", ")
+            ))
+        }
+    }
+}
+
+/// Shown only when it changes what choosing the focused action does.
+fn blocker_note(line: String, theme: &Theme) -> Element<ShellMessage> {
+    let s = &theme.scheme;
+    row()
+        .items_center()
+        .gap(m::HINT_GAP)
+        .max_w(m::NOTE_MAX)
+        .px(m::NOTE_PAD)
+        .h(m::NOTE_HEIGHT)
+        .rounded(m::NOTE_HEIGHT / 2.0)
+        .material(Material::Glass, theme)
+        .child(icon(
+            Icon::Warning,
+            IconStyle::Filled,
+            SIZE.icon_s,
+            Rgba::from_color(s.tertiary),
+        ))
+        .child(row().min_w(0.0).clip().child(text(
+            line,
+            TypeStyle::BODY_M,
+            Rgba::from_color(s.on_surface),
+        )))
+}
+
 fn menu(
     view: &State,
-    caps: SessionCaps,
+    system: &SystemState,
     theme: &Theme,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
+    let caps = system.session;
+    let ends = actions(caps)
+        .get(view.focused)
+        .is_some_and(|action| matches!(action, SessionAction::Restart | SessionAction::PowerOff));
+    let note = blocker_line(&system.blockers).filter(|_| ends);
     let items = actions(caps)
         .into_iter()
         .map(|action| {
@@ -294,6 +343,7 @@ fn menu(
                 )),
         )
         .child(group)
+        .child_opt(note.map(|line| blocker_note(line, theme)))
         .child(
             row()
                 .gap(m::HINT_GAP)
@@ -377,5 +427,22 @@ mod tests {
         assert_eq!(up(61), "Up 1 minute");
         assert_eq!(up(2 * 3600), "Up 2 hours");
         assert_eq!(up(3 * 86400 + 3600), "Up 3 days, 1 hour");
+    }
+
+    #[test]
+    fn blockers_are_named_and_counted() {
+        let blocker = |who: &str| Inhibitor {
+            who: who.to_owned(),
+            why: "busy".to_owned(),
+        };
+        assert_eq!(blocker_line(&[]), None);
+        assert_eq!(
+            blocker_line(&[blocker("Updater")]).as_deref(),
+            Some("Updater is blocking this · busy")
+        );
+        assert_eq!(
+            blocker_line(&["a", "b", "c", "d"].map(blocker)).as_deref(),
+            Some("4 apps are blocking this · a, b, c and more")
+        );
     }
 }

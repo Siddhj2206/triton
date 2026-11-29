@@ -357,6 +357,13 @@ pub struct SessionCaps {
     pub power_off: bool,
 }
 
+/// Something holding off shutdown, as it told logind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Inhibitor {
+    pub who: String,
+    pub why: String,
+}
+
 /// What a background app offers as its icon.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum TrayIcon {
@@ -427,6 +434,8 @@ pub struct SystemState {
     pub tray_menu: Option<TrayMenu>,
     /// The password prompt that should be on screen.
     pub auth: Option<AuthRequest>,
+    /// What blocks shutdown, as of the last [`Command::Refresh`].
+    pub blockers: Vec<Inhibitor>,
 }
 
 /// Something asking the user to prove who they are, from polkit.
@@ -467,6 +476,7 @@ pub enum Update {
     Tray(Vec<TrayItem>),
     TrayMenu(Option<TrayMenu>),
     Auth(Option<AuthRequest>),
+    Blockers(Vec<Inhibitor>),
 }
 
 impl SystemState {
@@ -490,6 +500,7 @@ impl SystemState {
             Update::Tray(v) => set(&mut self.tray, v),
             Update::TrayMenu(v) => set(&mut self.tray_menu, v),
             Update::Auth(v) => set(&mut self.auth, v),
+            Update::Blockers(v) => set(&mut self.blockers, v),
         }
     }
 }

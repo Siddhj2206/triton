@@ -97,11 +97,12 @@ fn shutting_down_waits_for_the_countdown() {
         AppCommand::ScheduleTimer { tag, .. } if *tag == TimerTag::PowerCountdown.to_u32()
     )));
     assert_eq!(rig.pending(), Some(SessionAction::PowerOff));
-    assert_eq!(rig.shell.sent_commands(), []);
+    // Opening only read what blocks shutdown.
+    assert_eq!(rig.shell.sent_commands(), [Command::Refresh]);
     rig.elapse();
     assert_eq!(
         rig.shell.sent_commands(),
-        [Command::Session(SessionAction::PowerOff)]
+        [Command::Refresh, Command::Session(SessionAction::PowerOff)]
     );
     assert!(!rig.is_open());
 }
@@ -115,7 +116,8 @@ fn any_key_stops_the_countdown() {
     assert_eq!(rig.pending(), None);
     assert!(rig.is_open());
     rig.elapse();
-    assert_eq!(rig.shell.sent_commands(), []);
+    // Opening only read what blocks shutdown.
+    assert_eq!(rig.shell.sent_commands(), [Command::Refresh]);
     rig.press(Key::Escape);
     assert!(!rig.is_open());
 }
@@ -126,7 +128,7 @@ fn locking_needs_no_countdown() {
     rig.press(Key::Enter);
     assert_eq!(
         rig.shell.sent_commands(),
-        [Command::Session(SessionAction::Lock)]
+        [Command::Refresh, Command::Session(SessionAction::Lock)]
     );
     assert!(!rig.is_open());
 }

@@ -218,13 +218,15 @@ impl Panel {
     /// Work to do as the panel opens.
     pub(crate) fn on_open(&self, _state: &ShellState) -> Vec<Effect> {
         match self.view {
-            // Brightness has no change signal, so re-read it when it matters.
-            PanelView::QuickSettings(_) => vec![Effect::Service(Command::Refresh)],
+            // Brightness and shutdown blockers have no change signal, so they
+            // are re-read when they are about to matter.
+            PanelView::QuickSettings(_) | PanelView::PowerMenu(_) => {
+                vec![Effect::Service(Command::Refresh)]
+            }
             PanelView::Launcher(_) => vec![Effect::Focus(launcher::search_key())],
             PanelView::Clipboard(_) => vec![Effect::Focus(clipboard::search_key())],
             PanelView::Auth(_) => vec![Effect::Focus(auth::field_key())],
-            PanelView::PowerMenu(_)
-            | PanelView::Notifications(_)
+            PanelView::Notifications(_)
             | PanelView::Media
             | PanelView::Tray(_)
             | PanelView::Wallpapers(_) => Vec::new(),

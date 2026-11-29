@@ -8,7 +8,7 @@ use tracing::{debug, warn};
 use zbus::Connection;
 
 use crate::dbus;
-use crate::model::{Command, SessionAction, SessionCaps, Update};
+use crate::model::{Command, Inhibitor, SessionAction, SessionCaps, Update};
 use crate::runtime::{Event, Sink, drain_latest};
 
 const SERVICE: &str = "org.freedesktop.login1";
@@ -74,6 +74,22 @@ async fn capabilities(conn: &Connection, lock: bool) -> SessionCaps {
     }
 }
 
+/// One row of `ListInhibitors`: what, who, why, mode, uid and pid.
+type InhibitorRow = (String, String, String, String, u32, u32);
+
+/// What would make shutting down or restarting fail.
+async fn blockers(conn: &Connection) -> Vec<Inhibitor> {
+    let rows: zbus::Result<Vec<InhibitorRow>> =
+        dbus::call(conn, SERVICE, PATH, MANAGER, "ListInhibitors", &()).await;
+    rows.unwrap_or_default()
+        .into_iter()
+        .filter(|(what, _, _, mode, _, _)| {
+            mode == "block" && what.split(':').any(|w| w == "shutdown")
+        })
+        .map(|(_, who, why, ..)| Inhibitor { who, why })
+        .collect()
+}
+
 async fn session_action(conn: &Connection, action: SessionAction) -> zbus::Result<()> {
     let manager = |method: &'static str| async move {
         // `true`: let polkit ask for a password when it needs one.
@@ -134,6 +150,7 @@ async fn handle(conn: &Connection, backlight: Option<&Backlight>, command: Comma
         // Hardware or other tools may have moved the backlight.
         Command::Refresh => {
             sink.update(Update::Brightness(backlight.and_then(Backlight::percent)));
+            sink.update(Update::Blockers(blockers(conn).await));
         }
         Command::Session(SessionAction::LogOut) => sink.event(Event::LogOut),
         Command::Session(action) => {

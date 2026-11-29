@@ -285,7 +285,8 @@ fn session_commands_are_confirmed_in_the_power_menu() {
     rig.type_text(">restart");
     assert!(rig.texts().contains("Commands"));
     rig.press(Key::Enter, None);
-    assert_eq!(rig.shell.sent_commands(), []);
+    // Only the menu reading what blocks shutdown; nothing is restarted.
+    assert_eq!(rig.shell.sent_commands(), [Command::Refresh]);
     let panel = rig.shell.state().panel.as_ref().expect("panel");
     assert!(panel.is_open());
     match &panel.view {

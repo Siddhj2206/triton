@@ -34,7 +34,7 @@ pub mod xdg;
 pub use history::{ClipContent, ClipEntry, History, SECRET_TTL};
 pub use model::{
     AccessPoint, Audio, AudioDevice, AuthRequest, Battery, Bluetooth, BluetoothDevice, CloseReason,
-    Command, DeviceKind, LinkState, MediaAction, MediaPlayer, Network, Notification,
+    Command, DeviceKind, Inhibitor, LinkState, MediaAction, MediaPlayer, Network, Notification,
     NotificationImage, NotificationTimeout, Power, PowerProfile, Repeat, Secret, SessionAction,
     SessionCaps, SystemState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency,
 };
