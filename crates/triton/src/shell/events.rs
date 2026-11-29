@@ -80,6 +80,10 @@ impl TritonShell {
                 redraw()
             }
             ShellEvent::KeyboardLayout(name) => self.keyboard_layout_changed(name, now),
+            ShellEvent::CastsChanged(casts) => {
+                self.state.casts = casts;
+                redraw()
+            }
             ShellEvent::OverviewChanged(open) => {
                 self.state.overview_open = open;
                 redraw()

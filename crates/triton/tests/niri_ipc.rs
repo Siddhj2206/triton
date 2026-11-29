@@ -623,3 +623,47 @@ fn session_and_window_actions_use_niri_wire_names() {
     }
     drop(rx);
 }
+
+#[test]
+fn screencasts_are_followed_and_can_be_stopped() {
+    let cast = |stream: u64, session: u64, kind: &str| {
+        format!(
+            r#"{{"stream_id":{stream},"session_id":{session},"kind":"{kind}","target":{{"Output":{{"name":"eDP-1"}}}},"is_dynamic_target":false,"is_active":true,"pid":null,"pw_node_id":null}}"#
+        )
+    };
+    let mock = MockNiri::start(
+        "casts",
+        MockConfig::events(vec![
+            format!(
+                r#"{{"CastsChanged":{{"casts":[{}]}}}}"#,
+                cast(1, 7, "PipeWire")
+            ),
+            format!(
+                r#"{{"CastStartedOrChanged":{{"cast":{}}}}}"#,
+                cast(2, 8, "WlrScreencopy")
+            ),
+            r#"{"CastStopped":{"stream_id":1}}"#.to_owned(),
+        ]),
+    );
+    let (tx, rx) = event_channel::<ShellEvent>();
+    let ipc = NiriIpc::connect_to(mock.socket_path(), tx).expect("connect");
+
+    let only_screencopy = |e: &ShellEvent| matches!(e, ShellEvent::CastsChanged(c) if c.len() == 1 && c[0].stream_id == 2 && !c[0].stoppable);
+    let events = collect_until(&rx, 1, Duration::from_secs(5), only_screencopy);
+    let counts: Vec<usize> = events
+        .iter()
+        .filter_map(|e| match e {
+            ShellEvent::CastsChanged(casts) => Some(casts.len()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(counts, [1, 2, 1]);
+
+    assert_eq!(mock.next_request(), "\"Outputs\"");
+    assert_eq!(mock.next_request(), "\"EventStream\"");
+    ipc.action_sink().send(NiriAction::StopCast(7));
+    assert_eq!(
+        mock.next_request(),
+        r#"{"Action":{"StopCast":{"session_id":7}}}"#
+    );
+}

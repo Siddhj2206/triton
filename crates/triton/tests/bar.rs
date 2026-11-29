@@ -9,8 +9,8 @@ use triton::bar::{
     TIMER_BAR_CLOCK, bar_hide_timer_tag, bar_reveal_timer_tag,
 };
 use triton::{
-    BackendMode, BarMode, FocusedWindow, ShellEvent, ShellMessage, SurfaceRole, TritonShell,
-    WorkspaceInfo,
+    BackendMode, BarMode, FocusedWindow, NiriAction, ScreenCast, ShellEvent, ShellMessage,
+    SurfaceRole, TritonShell, WorkspaceInfo,
 };
 use triton_design::color::{Scheme, Variant};
 use triton_design::material::Material;
@@ -614,4 +614,24 @@ fn first_bar_strip_fill_alpha(session: &HeadlessSession<ShellMessage>) -> f32 {
         }
     }
     panic!("expected 1920x36 pinned bar strip quad in DrawList");
+}
+
+#[test]
+fn the_sharing_chip_stops_each_pipewire_session_once() {
+    let mut shell = TritonShell::new(BackendMode::Fake);
+    let session = HeadlessSession::<ShellMessage>::new((1920.0, 1080.0), 1.0);
+    let cast = |stream_id, session_id, stoppable| ScreenCast {
+        stream_id,
+        session_id,
+        stoppable,
+    };
+    let casts = vec![cast(1, 7, true), cast(2, 7, true), cast(3, 9, false)];
+    let _ = shell.handle_event(ShellEvent::CastsChanged(casts), session.now());
+    let (bar, _) = shell
+        .surfaces()
+        .into_iter()
+        .find(|(id, _)| id.role == SurfaceRole::Bar)
+        .expect("bar");
+    let _ = shell.update(bar, ShellMessage::StopSharing, session.now());
+    assert_eq!(shell.sent_actions(), [NiriAction::StopCast(7)]);
 }

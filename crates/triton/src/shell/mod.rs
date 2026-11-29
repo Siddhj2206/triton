@@ -68,6 +68,8 @@ pub enum ShellMessage {
     LauncherClicked,
     /// User clicked the Bar's background apps button.
     TrayClicked,
+    /// The stop button of the screen sharing chip.
+    StopSharing,
     /// Click outside the open panel, or `Esc`.
     DismissPanel,
     /// Interaction inside Quick Settings.
@@ -430,6 +432,21 @@ impl ShellApp for TritonShell {
             ShellMessage::Launcher(msg) => self.update_launcher(msg, now),
             ShellMessage::Clipboard(msg) => self.update_clipboard(msg, now),
             ShellMessage::Tray(msg) => self.update_tray(msg, now),
+            ShellMessage::StopSharing => {
+                let mut sessions: Vec<u64> = self
+                    .state
+                    .casts
+                    .iter()
+                    .filter(|c| c.stoppable)
+                    .map(|c| c.session_id)
+                    .collect();
+                sessions.sort_unstable();
+                sessions.dedup();
+                for session in sessions {
+                    self.niri_action(NiriAction::StopCast(session));
+                }
+                Vec::new()
+            }
             ShellMessage::TrayClicked => {
                 let output = self.output_name(id.output).map(str::to_owned);
                 self.toggle_panel(PanelKind::Tray, output, now)

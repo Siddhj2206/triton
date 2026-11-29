@@ -54,8 +54,8 @@ pub use panel::{Panel, PanelKind, PanelView};
 pub use pictures::{Decoded, PictureKey};
 pub use shell::{ShellMessage, SurfaceId, TIMER_WALLPAPER_SETTLE, TritonShell};
 pub use state::{
-    BackendMode, BarMode, FocusedWindow, NetworkGlyph, OutputKey, ShellEvent, ShellStatusSnapshot,
-    StatusSummary, SurfaceRole, WindowInfo, WorkspaceInfo,
+    BackendMode, BarMode, FocusedWindow, NetworkGlyph, OutputKey, ScreenCast, ShellEvent,
+    ShellStatusSnapshot, StatusSummary, SurfaceRole, WindowInfo, WorkspaceInfo,
 };
 pub use theme_pipeline::{
     ThemeSyncConfig, apply_gsettings, extract_scheme, extract_source_color,

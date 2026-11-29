@@ -35,7 +35,7 @@ use thiserror::Error;
 use tracing::{debug, error, trace, warn};
 use triton_engine::EventSender;
 
-use crate::state::{FocusedWindow, ShellEvent, WindowInfo, WorkspaceInfo};
+use crate::state::{FocusedWindow, ScreenCast, ShellEvent, WindowInfo, WorkspaceInfo};
 
 /// Environment variable holding the niri IPC socket path.
 pub const NIRI_SOCKET_ENV: &str = "NIRI_SOCKET";
@@ -98,6 +98,8 @@ pub enum NiriAction {
     Quit,
     /// Open or close the overview.
     ToggleOverview,
+    /// End a screencast session.
+    StopCast(u64),
 }
 
 impl NiriAction {
@@ -118,6 +120,9 @@ impl NiriAction {
                 skip_confirmation: true,
             },
             Self::ToggleOverview => wire::Action::ToggleOverview {},
+            Self::StopCast(session_id) => wire::Action::StopCast {
+                session_id: *session_id,
+            },
         }
     }
 }
@@ -414,6 +419,8 @@ struct StreamState {
     last_focused_output: Option<String>,
     last_windows: Vec<WindowInfo>,
     layouts: Vec<String>,
+    /// Screencasts by stream id.
+    casts: BTreeMap<u64, ScreenCast>,
 }
 
 impl StreamState {
@@ -428,6 +435,7 @@ impl StreamState {
             last_focused_output: None,
             last_windows: Vec::new(),
             layouts: Vec::new(),
+            casts: BTreeMap::new(),
         }
     }
 
@@ -505,14 +513,28 @@ impl StreamState {
             wire::Event::OverviewOpenedOrClosed { is_open } => {
                 Self::push(events, ShellEvent::OverviewChanged(is_open))
             }
-            wire::Event::ScreenshotCaptured { .. }
-            | wire::Event::CastsChanged { .. }
-            | wire::Event::CastStartedOrChanged { .. }
-            | wire::Event::CastStopped { .. } => {
+            wire::Event::CastsChanged { casts } => {
+                self.casts = casts.iter().map(|c| (c.stream_id, c.known())).collect();
+                self.emit_casts(events)
+            }
+            wire::Event::CastStartedOrChanged { cast } => {
+                self.casts.insert(cast.stream_id, cast.known());
+                self.emit_casts(events)
+            }
+            wire::Event::CastStopped { stream_id } => {
+                self.casts.remove(&stream_id);
+                self.emit_casts(events)
+            }
+            wire::Event::ScreenshotCaptured { .. } => {
                 trace!("ignoring niri event");
                 true
             }
         }
+    }
+
+    fn emit_casts(&self, events: &EventSender<ShellEvent>) -> bool {
+        let casts = self.casts.values().copied().collect();
+        Self::push(events, ShellEvent::CastsChanged(casts))
     }
 
     /// [`Self::apply`] for the events about windows.
@@ -751,6 +773,7 @@ mod wire {
         Spawn { command: Vec<String> },
         Quit { skip_confirmation: bool },
         ToggleOverview {},
+        StopCast { session_id: u64 },
     }
 
     /// `niri_ipc::WorkspaceReferenceArg` (only `Id` is needed today).
@@ -893,17 +916,32 @@ mod wire {
             path: Option<String>,
         },
         CastsChanged {
-            #[expect(dead_code, reason = "not consumed by triton yet")]
-            casts: Vec<serde_json::Value>,
+            casts: Vec<Cast>,
         },
         CastStartedOrChanged {
-            #[expect(dead_code, reason = "not consumed by triton yet")]
-            cast: serde_json::Value,
+            cast: Cast,
         },
         CastStopped {
-            #[expect(dead_code, reason = "not consumed by triton yet")]
             stream_id: u64,
         },
+    }
+
+    /// `niri_ipc::Cast` (the target is not shown).
+    #[derive(Debug, Deserialize)]
+    pub struct Cast {
+        pub stream_id: u64,
+        pub session_id: u64,
+        pub kind: String,
+    }
+
+    impl Cast {
+        pub fn known(&self) -> crate::state::ScreenCast {
+            crate::state::ScreenCast {
+                stream_id: self.stream_id,
+                session_id: self.session_id,
+                stoppable: self.kind == "PipeWire",
+            }
+        }
     }
 }
 

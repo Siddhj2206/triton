@@ -699,6 +699,7 @@ impl BarController {
         row()
             .gap(metric::bar::GAP)
             .items_center()
+            .child_opt(view_cast_chip(output_name, state, ctx))
             .child_opt(view_mic_chip(output_name, &status, theme, ctx))
             .child_opt(view_tray_button(output_name, state, ctx))
             .child(clock_el)
@@ -1027,6 +1028,59 @@ fn view_status_pill(
 }
 
 /// Which application has the microphone open.
+/// Shown while anything captures the screen, with a way to end it where niri
+/// has one.
+fn view_cast_chip(
+    output_name: &str,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Option<Element<ShellMessage>> {
+    if state.casts.is_empty() {
+        return None;
+    }
+    let theme = &state.theme;
+    let ink = status_fg(PillStatus::Urgent, theme);
+    let stop = state.casts.iter().any(|c| c.stoppable).then(|| {
+        let side = metric::bar::ITEM - 2.0 * metric::bar::PAD;
+        box_()
+            .id(NodeKey::named(&format!("bar-cast-stop-{output_name}")))
+            .size(side, side)
+            .items_center()
+            .justify_center()
+            .rounded(side * 0.5)
+            .smoothing(0.0)
+            .bg(ink.with_alpha(STATE_LAYER.press))
+            .hover_bg(ink.with_alpha(STATE_LAYER.press + STATE_LAYER.hover))
+            .on_click(|| ShellMessage::StopSharing)
+            .child(icon(Icon::Stop, IconStyle::Filled, SIZE.icon_s, ink))
+    });
+    let stoppable = stop.is_some();
+    let chip = status_pill(
+        NodeKey::named(&format!("bar-cast-{output_name}")),
+        PillStatus::Urgent,
+        theme,
+        ctx.anim,
+        None,
+        [
+            icon(Icon::Videocam, IconStyle::Filled, SIZE.icon_s, ink),
+            text("Screen shared", TypeStyle::LABEL_L, ink),
+        ]
+        .into_iter()
+        .chain(stop),
+    );
+    // The stop button sits as far from the end as from the top and bottom.
+    Some(if stoppable {
+        chip.p(Edges::new(
+            0.0,
+            metric::bar::PAD,
+            0.0,
+            metric::bar::STATUS_PAD,
+        ))
+    } else {
+        chip
+    })
+}
+
 fn view_mic_chip(
     output_name: &str,
     status: &StatusSummary,

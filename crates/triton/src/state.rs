@@ -134,6 +134,15 @@ pub struct WindowInfo {
     pub focused_at: u128,
 }
 
+/// Something is capturing the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScreenCast {
+    pub stream_id: u64,
+    pub session_id: u64,
+    /// niri can only end the casts that go through `PipeWire`.
+    pub stoppable: bool,
+}
+
 /// Which link the status pill draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NetworkGlyph {
@@ -197,6 +206,8 @@ pub struct ShellState {
     pub windows: Vec<WindowInfo>,
     pub focused_window: Option<FocusedWindow>,
     pub overview_open: bool,
+    /// Screen captures in progress, as niri reports them.
+    pub casts: Vec<ScreenCast>,
     /// Installed applications, sorted by name.
     pub apps: Arc<Vec<App>>,
     /// Command prefix that runs a program in a terminal.
@@ -229,6 +240,7 @@ impl ShellState {
             windows: Vec::new(),
             focused_window: None,
             overview_open: false,
+            casts: Vec::new(),
             apps: Arc::new(Vec::new()),
             terminal: None,
             clip_sources: HashMap::new(),
@@ -453,6 +465,8 @@ pub enum ShellEvent {
     KeyboardLayout(String),
     /// niri's overview opened or closed.
     OverviewChanged(bool),
+    /// The screen captures in progress changed.
+    CastsChanged(Vec<ScreenCast>),
     /// A system service reported something.
     Service(triton_services::Event),
     /// Open, close, or toggle a panel on `output` (or the focused output if
