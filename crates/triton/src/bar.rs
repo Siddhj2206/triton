@@ -171,6 +171,11 @@ impl BarClock {
         }
     }
 
+    /// Hour of the local day, 0 to 23.
+    pub fn local_hour(&self, now: Instant) -> u8 {
+        (self.wall_parts(now).0.rem_euclid(86_400) / 3600) as u8
+    }
+
     /// Format `HH:MM` (24-hour) at `now`.
     pub fn format_time(&self, now: Instant) -> String {
         let (local_secs, _) = self.wall_parts(now);
@@ -470,7 +475,8 @@ impl BarController {
             TimerTag::OsdHide
             | TimerTag::OsdReap
             | TimerTag::WallpaperSettle
-            | TimerTag::PanelReap => None,
+            | TimerTag::PanelReap
+            | TimerTag::PowerCountdown => None,
         }
     }
 

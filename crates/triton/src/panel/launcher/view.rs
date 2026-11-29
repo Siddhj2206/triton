@@ -108,6 +108,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
     Card {
         element,
         placement: Placement::Upper(m::TOP),
+        backdrop: ShellMessage::DismissPanel,
         // Every key is the launcher's, `Esc` included.
         on_key: Box::new(|press: &KeyPress| {
             Some(ShellMessage::Launcher(LauncherMsg::Key(press.clone())))

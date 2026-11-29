@@ -24,7 +24,9 @@ use crate::bar::{BarClock, BarController};
 use crate::history::LaunchHistory;
 use crate::niri_ipc::{NiriAction, NiriActionSender};
 use crate::osd;
-use crate::panel::{self, PanelKind, launcher::LauncherMsg, quick_settings::QsMessage};
+use crate::panel::{
+    self, PanelKind, launcher::LauncherMsg, power::PowerMsg, quick_settings::QsMessage,
+};
 use crate::state::{
     BackendMode, OutputKey, ShellEvent, ShellState, ShellStatusSnapshot, SurfaceRole,
     SurfaceSummary, variant_as_str,
@@ -64,6 +66,8 @@ pub enum ShellMessage {
     QuickSettings(QsMessage),
     /// Interaction inside the launcher.
     Launcher(LauncherMsg),
+    /// Interaction inside the power menu.
+    Power(PowerMsg),
 }
 
 /// Main Triton desktop shell application implementing [`ShellApp`].
@@ -372,6 +376,7 @@ impl ShellApp for TritonShell {
             ShellMessage::DismissPanel => self.close_panel(now),
             ShellMessage::QuickSettings(msg) => self.update_quick_settings(msg, now),
             ShellMessage::Launcher(msg) => self.update_launcher(msg, now),
+            ShellMessage::Power(msg) => self.update_power(msg, now),
             ShellMessage::LauncherClicked => {
                 let output = self.output_name(id.output).map(str::to_owned);
                 self.toggle_panel(PanelKind::Launcher, output, now)
@@ -443,6 +448,7 @@ impl ShellApp for TritonShell {
         match timer_tag {
             TimerTag::WallpaperSettle => self.settle_wallpapers(now),
             TimerTag::PanelReap => self.reap_panel(now),
+            TimerTag::PowerCountdown => self.power_elapsed(now),
             TimerTag::OsdHide => self.hide_osd(now),
             TimerTag::OsdReap => self.reap_osd(now),
             TimerTag::BarClock | TimerTag::BarReveal(_) | TimerTag::BarHide(_) => {

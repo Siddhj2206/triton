@@ -31,7 +31,7 @@ HEADLESS FLAGS (offscreen dev loop; always the fake backend, no Wayland):
     --snap <PATH>         Write offscreen EGL PNG snapshot(s) to a file or directory
     --tree <PATH>         Write semantic tree JSON to a file, directory, or `-` for stdout
     --script <PATH>       Replay a timestamped input-event script (JSON `events` array)
-    --surface <ROLE>      bar | osd | quick-settings | launcher | wallpaper | all (repeatable; default: bar)
+    --surface <ROLE>      bar | osd | quick-settings | launcher | power-menu | wallpaper | all (repeatable; default: bar)
     --variant <V>         dark | light | both (default: dark)
     --mode <MODE>         autohide | pinned | hidden (Bar mode during the run)
     --osd <KIND>          volume | brightness | mic | layout | workspace | battery
@@ -54,6 +54,7 @@ MSG SUBCOMMANDS:
     osd hide
     quick-settings [show|hide|toggle] [--output <NAME>]
     launcher [show|hide|toggle] [--output <NAME>]
+    power-menu [show|hide|toggle] [--output <NAME>]
     wallpaper <PATH> [--output <NAME>]     Set wallpaper globally or per output
     theme <dark|light|toggle>              Switch theme variant
     theme reduce-motion <on|off>           Toggle reduced motion
@@ -299,6 +300,7 @@ fn parse_surface_flag(raw: &str) -> Result<Vec<SurfaceRole>, CliError> {
             SurfaceRole::Osd,
             SurfaceRole::Panel(PanelKind::QuickSettings),
             SurfaceRole::Panel(PanelKind::Launcher),
+            SurfaceRole::Panel(PanelKind::PowerMenu),
         ]),
         "bar" => Ok(vec![SurfaceRole::Bar]),
         "osd" => Ok(vec![SurfaceRole::Osd]),

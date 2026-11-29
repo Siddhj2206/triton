@@ -6,7 +6,7 @@ mod view;
 
 use triton_engine::{Key, NodeKey};
 use triton_kit::{TextInputAction, TextInputState};
-use triton_services::Command;
+use triton_services::{Command, SessionAction};
 
 use self::results::{Mode, Row, Run, ShellCommand};
 use super::Effect;
@@ -88,7 +88,14 @@ fn run_effects(run: Run, state: &ShellState) -> Vec<Effect> {
                 Effect::Close,
             ];
         }
-        Run::Command(ShellCommand::Session(action)) => Effect::Service(Command::Session(action)),
+        // Locking is harmless; the rest are confirmed in the power menu,
+        // which replaces the launcher.
+        Run::Command(ShellCommand::Session(SessionAction::Lock)) => {
+            Effect::Service(Command::Session(SessionAction::Lock))
+        }
+        Run::Command(ShellCommand::Session(action)) => {
+            return vec![Effect::OpenPower(action)];
+        }
         Run::Command(ShellCommand::Service(command)) => Effect::Service(command),
         Run::Command(ShellCommand::ToggleTheme) => Effect::ToggleTheme,
         Run::Command(ShellCommand::Bar(mode)) => Effect::SetBarMode(mode),

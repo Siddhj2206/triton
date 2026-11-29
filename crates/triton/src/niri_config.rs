@@ -268,6 +268,11 @@ pub fn install(
 /// lands and fails harmlessly until then.
 const BINDS: &[Bind] = &[
     Bind {
+        key: "Super+X",
+        overlay_title: Some("Triton: Power Menu"),
+        action: Action::Spawn(&["triton", "msg", "power-menu", "toggle"]),
+    },
+    Bind {
         key: "Super+Space",
         overlay_title: Some("Triton: Launcher"),
         action: Action::Spawn(&["triton", "msg", "launcher", "toggle"]),

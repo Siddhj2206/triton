@@ -1,19 +1,21 @@
 //! The panel host: opening, closing, holding the bar and running effects.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use triton_design::color::Variant;
 use triton_engine::AppCommand;
+use triton_services::SessionAction;
 
 use super::events::redraw;
 use super::{SurfaceId, TritonShell};
 use crate::ipc::PanelCommand;
 use crate::niri_ipc::NiriAction;
 use crate::panel::launcher::LauncherMsg;
+use crate::panel::power::{Greeting, PowerMsg};
 use crate::panel::quick_settings::QsMessage;
 use crate::panel::{Effect, Panel, PanelKind, PanelView};
 use crate::presence::REAP_INTERVAL;
-use crate::state::{BarMode, ShellEvent, SurfaceRole};
+use crate::state::{BackendMode, BarMode, ShellEvent, SurfaceRole};
 use crate::timer::TimerTag;
 
 type Commands = Vec<AppCommand<SurfaceId>>;
@@ -81,6 +83,13 @@ impl TritonShell {
                 cmds.extend(self.drop_panel(now));
                 self.state.panel =
                     Some(Panel::entering(kind, output, self.state.reduce_motion, now));
+            }
+        }
+        if kind == PanelKind::PowerMenu {
+            let greeting = self.greeting(now);
+            if let Some(PanelView::PowerMenu(view)) = self.state.panel.as_mut().map(|p| &mut p.view)
+            {
+                view.greeting = greeting;
             }
         }
         let effects = self
@@ -184,6 +193,16 @@ impl TritonShell {
                     "--".to_owned(),
                     text,
                 ])),
+                Effect::OpenPower(action) => {
+                    cmds.extend(self.open_power(action, now));
+                }
+                Effect::Countdown(duration) => {
+                    let tag = TimerTag::PowerCountdown.to_u32();
+                    cmds.push(match duration {
+                        Some(delay) => AppCommand::ScheduleTimer { tag, delay },
+                        None => AppCommand::CancelTimer(tag),
+                    });
+                }
                 Effect::SetBarMode(mode) => {
                     cmds.extend(self.handle_event(ShellEvent::SetBarMode(mode), now));
                 }
@@ -197,6 +216,60 @@ impl TritonShell {
                 }
             }
         }
+        cmds
+    }
+
+    /// Open the power menu with `action` focused, on the same output as
+    /// whatever asked for it.
+    fn open_power(&mut self, action: SessionAction, now: Instant) -> Commands {
+        let output = self.state.panel.as_ref().map(|p| p.output.clone());
+        let cmds = self.open_panel(PanelKind::PowerMenu, output, now);
+        let caps = self.state.system.session;
+        if let Some(PanelView::PowerMenu(view)) = self.state.panel.as_mut().map(|p| &mut p.view) {
+            view.focus(action, caps);
+        }
+        cmds
+    }
+
+    /// The fake backend greets the same way every time.
+    fn greeting(&self, now: Instant) -> Greeting {
+        if self.state.backend != BackendMode::RealServices {
+            let uptime = Duration::from_hours(3 * 24 + 4);
+            return Greeting::new(21, Some(uptime), "neptuno");
+        }
+        // Two small reads of virtual files; nothing that can stall.
+        let uptime = std::fs::read_to_string("/proc/uptime")
+            .ok()
+            .and_then(|text| text.split_whitespace().next()?.parse::<f64>().ok())
+            .map(Duration::from_secs_f64);
+        let host = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
+        Greeting::new(self.bar.clock().local_hour(now), uptime, host.trim())
+    }
+
+    pub(super) fn update_power(&mut self, msg: PowerMsg, now: Instant) -> Commands {
+        let caps = self.state.system.session;
+        let effects = match self.state.panel.as_mut().filter(|p| p.is_open()) {
+            Some(Panel {
+                view: PanelView::PowerMenu(view),
+                ..
+            }) => view.update(msg, caps, now),
+            _ => Vec::new(),
+        };
+        let mut cmds = self.run_effects(effects, now);
+        cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+
+    pub(super) fn power_elapsed(&mut self, now: Instant) -> Commands {
+        let effects = match self.state.panel.as_mut().filter(|p| p.is_open()) {
+            Some(Panel {
+                view: PanelView::PowerMenu(view),
+                ..
+            }) => view.elapsed(),
+            _ => Vec::new(),
+        };
+        let mut cmds = self.run_effects(effects, now);
+        cmds.push(AppCommand::RedrawAll);
         cmds
     }
 
@@ -220,6 +293,11 @@ impl TritonShell {
     }
 
     pub(super) fn update_quick_settings(&mut self, msg: QsMessage, now: Instant) -> Commands {
+        if msg == QsMessage::Power {
+            let mut cmds = self.open_power(SessionAction::Lock, now);
+            cmds.push(AppCommand::RedrawAll);
+            return cmds;
+        }
         let Some(Panel {
             view: PanelView::QuickSettings(view),
             ..

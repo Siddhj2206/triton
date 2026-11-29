@@ -47,6 +47,7 @@ fn parses_headless_dev_flags() {
                 SurfaceRole::Osd,
                 SurfaceRole::Panel(PanelKind::QuickSettings),
                 SurfaceRole::Panel(PanelKind::Launcher),
+                SurfaceRole::Panel(PanelKind::PowerMenu),
             ],
             variants: vec![Variant::Dark, Variant::Light],
             bar_mode: Some(BarMode::Pinned),

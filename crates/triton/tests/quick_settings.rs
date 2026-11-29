@@ -189,7 +189,7 @@ fn bar_status_pill_toggles_the_panel() {
 #[test]
 fn escape_and_outside_click_dismiss_but_clicks_inside_do_not() {
     let mut rig = Rig::open();
-    // Bare panel area, between the title and the battery readout.
+    // Bare panel area, between the title and the power button.
     rig.click_at(1720.0, 64.0);
     assert!(rig.is_open(), "a click on the panel keeps it open");
 
@@ -199,6 +199,16 @@ fn escape_and_outside_click_dismiss_but_clicks_inside_do_not() {
     let mut rig = Rig::open();
     rig.press(Key::Escape, None);
     assert!(!rig.is_open(), "Esc dismisses");
+}
+
+#[test]
+fn the_power_button_opens_the_power_menu() {
+    let mut rig = Rig::open();
+    // The panel is replaced, so there is no frame of it to redraw.
+    let messages = rig.session.tap_key("qs-power").expect("power button");
+    rig.deliver(messages);
+    let panel = rig.shell.state().panel.as_ref().expect("panel");
+    assert!(matches!(panel.view, triton::PanelView::PowerMenu(_)));
 }
 
 #[test]

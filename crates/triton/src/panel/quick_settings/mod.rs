@@ -9,7 +9,7 @@ mod pages;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::Material;
 use triton_design::metric::quick_settings as m;
-use triton_design::shape::{RADII, SIZE};
+use triton_design::shape::{RADII, SIZE, SPACE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{
     Edges, Element, ImageStyle, Key, NodeKey, Rgba, Theme, ViewContext, box_, col, icon, image,
@@ -61,6 +61,8 @@ pub struct State {
 #[non_exhaustive]
 pub enum QsMessage {
     Show(Page),
+    /// Open the power menu.
+    Power,
     ToggleWifi,
     ToggleBluetooth,
     ToggleMute,
@@ -97,6 +99,8 @@ impl State {
     pub(crate) fn update(&mut self, message: QsMessage, system: &SystemState) -> Vec<Effect> {
         match message {
             QsMessage::Show(page) => self.show(page, system),
+            // The shell opens the menu before this page sees it.
+            QsMessage::Power => Vec::new(),
             QsMessage::ToggleWifi => {
                 self.join = None;
                 vec![service(Command::SetWifi(!system.network.wifi_enabled))]
@@ -287,17 +291,10 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         Page::Bluetooth => pages::bluetooth(state, ctx),
         Page::Sound => pages::sound(state, ctx),
     };
-    // No fixed height, and `PAD_Y` above: the title's line box and the last
-    // row carry their own air, so what you see is `PAD` from every edge.
     let element = panel(Material::Glass, RADII.panel, &state.theme)
         .id(NodeKey::named("qs-panel"))
         .w(m::WIDTH)
-        .p(Edges::new(
-            m::PAD_Y,
-            m::PAD,
-            bottom_pad(view.page, &state.system),
-            m::PAD,
-        ))
+        .p(Edges::all(m::PAD))
         .gap(m::GAP)
         .child(body);
 
@@ -305,20 +302,12 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
     Card {
         element,
         placement: Placement::TopRight,
+        backdrop: ShellMessage::DismissPanel,
         on_key: Box::new(move |press: &KeyPress| {
             (on_sub_page && press.key == Key::Escape)
                 .then_some(ShellMessage::QuickSettings(QsMessage::Show(Page::Main)))
         }),
     }
-}
-
-/// A slider row carries its own air below the track; anything solid in last
-/// place needs the full side padding to sit evenly.
-fn bottom_pad(page: Page, system: &SystemState) -> f32 {
-    let ends_in_slider = page == Page::Main
-        && system.media.is_none()
-        && (system.brightness.is_some() || system.audio.available);
-    if ends_in_slider { m::PAD_Y } else { m::PAD }
 }
 
 fn message(message: QsMessage) -> impl Fn() -> ShellMessage + 'static {
@@ -328,14 +317,16 @@ fn message(message: QsMessage) -> impl Fn() -> ShellMessage + 'static {
 fn main_page(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
     let theme = &state.theme;
     let system = &state.system;
-    let mut page = col().gap(m::GAP).child(header(state));
+    let mut page = col().gap(m::GAP).child(header(state, ctx));
     if let Some(grid) = tiles(state, ctx) {
         page = page.child(grid);
     }
+    let mut sliders = col().gap(m::TILE_GAP);
     if let Some(percent) = system.brightness {
-        page = page.child(level_row(
+        let lead = level_icon(Icon::BrightnessHigh, theme);
+        sliders = sliders.child(level_row(
             "qs-brightness",
-            Icon::BrightnessHigh,
+            lead,
             percent,
             QsMessage::SetBrightness,
             theme,
@@ -343,19 +334,19 @@ fn main_page(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMess
         ));
     }
     if system.audio.available {
-        let glyph = if system.audio.muted {
-            Icon::VolumeOff
-        } else {
-            Icon::VolumeUp
-        };
-        page = page.child(level_row(
+        let muted = system.audio.muted;
+        let lead = mute_button(muted, theme, ctx);
+        sliders = sliders.child(level_row(
             "qs-volume",
-            glyph,
-            system.audio.volume,
+            lead,
+            if muted { 0 } else { system.audio.volume },
             QsMessage::SetVolume,
             theme,
             ctx,
         ));
+    }
+    if system.brightness.is_some() || system.audio.available {
+        page = page.child(sliders);
     }
     if let Some(player) = &system.media {
         page = page.child(media_row(player, state, ctx));
@@ -364,52 +355,31 @@ fn main_page(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMess
 }
 
 /// Title and, on a machine with a battery, its charge and time left.
-fn header(state: &ShellState) -> Element<ShellMessage> {
+fn header(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
     let theme = &state.theme;
-    let mut header = row().items_center().child(row().flex_1().child(text(
-        "Quick Settings",
-        TypeStyle::TITLE_M,
-        theme.scheme.on_surface,
-    )));
-    if let Some(battery) = state.system.power.battery {
-        let glyph = if battery.charging {
-            Icon::BatteryChargingFull
-        } else {
-            Icon::BatteryFull
-        };
-        let mut label = format!("{}%", battery.percent);
-        if let Some(seconds) = battery.seconds_left {
-            let suffix = if battery.charging { "to full" } else { "left" };
-            label = format!("{label} · {} {suffix}", duration_label(seconds));
-        }
-        header = header.child(
-            row()
-                .gap(4.0)
-                .items_center()
-                .child(icon(
-                    glyph,
-                    IconStyle::Outlined,
-                    SIZE.icon_s,
-                    theme.scheme.on_surface_variant,
-                ))
-                .child(text(
-                    label,
-                    TypeStyle::BODY_S,
-                    theme.scheme.on_surface_variant,
-                )),
-        );
-    }
-    header
-}
-
-/// `3 h 05 m` or `12 m`.
-fn duration_label(seconds: u64) -> String {
-    let minutes = seconds / 60;
-    if minutes >= 60 {
-        format!("{} h {:02} m", minutes / 60, minutes % 60)
-    } else {
-        format!("{minutes} m")
-    }
+    let power = icon_button(
+        theme,
+        ctx.interaction,
+        ctx.anim,
+        IconButton {
+            key: NodeKey::named("qs-power"),
+            icon: Icon::PowerSettingsNew,
+            toggled: false,
+            tone: ButtonTone::Veil,
+            size: ButtonSize::M,
+            disabled: false,
+            on_click: Some(Box::new(message(QsMessage::Power))),
+        },
+    );
+    row()
+        .h(SIZE.control_m)
+        .items_center()
+        .child(row().flex_1().child(text(
+            "Quick settings",
+            TypeStyle::TITLE_L,
+            theme.scheme.on_surface,
+        )))
+        .child(power)
 }
 
 struct Tile {
@@ -500,7 +470,7 @@ fn tile_list(system: &SystemState) -> Vec<Tile> {
 
 /// The two-column toggle grid, or nothing without any toggle.
 fn tiles(state: &ShellState, ctx: &mut ViewContext<'_>) -> Option<Element<ShellMessage>> {
-    let width = (m::WIDTH - 2.0 * m::PAD - m::GAP) / 2.0;
+    let width = (m::WIDTH - 2.0 * m::PAD - m::TILE_GAP) / 2.0;
     let mut cells: Vec<Element<ShellMessage>> = tile_list(&state.system)
         .into_iter()
         .map(|tile| {
@@ -525,34 +495,66 @@ fn tiles(state: &ShellState, ctx: &mut ViewContext<'_>) -> Option<Element<ShellM
     if cells.is_empty() {
         return None;
     }
-    let mut grid = col().gap(m::GAP);
+    let mut grid = col().gap(m::TILE_GAP);
     while !cells.is_empty() {
         let rest = cells.split_off(cells.len().min(2));
-        grid = grid.child(row().gap(m::GAP).children(cells));
+        grid = grid.child(row().gap(m::TILE_GAP).children(cells));
         cells = rest;
     }
     Some(grid)
 }
 
-/// Glyph plus an on-glass slider filling the rest of the panel width.
+/// The square a slider's leading glyph sits in.
+fn level_icon(glyph: Icon, theme: &Theme) -> Element<ShellMessage> {
+    box_()
+        .size(SIZE.control_m, SIZE.control_m)
+        .flex_shrink(0.0)
+        .items_center()
+        .justify_center()
+        .child(icon(
+            glyph,
+            IconStyle::Outlined,
+            SIZE.icon_l,
+            theme.scheme.on_surface_variant,
+        ))
+}
+
+/// The volume row's glyph doubles as the mute button.
+fn mute_button(muted: bool, theme: &Theme, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
+    icon_button(
+        theme,
+        ctx.interaction,
+        ctx.anim,
+        IconButton {
+            key: NodeKey::named("qs-mute"),
+            icon: if muted {
+                Icon::VolumeOff
+            } else {
+                Icon::VolumeUp
+            },
+            toggled: false,
+            tone: ButtonTone::Text,
+            size: ButtonSize::M,
+            disabled: false,
+            on_click: Some(Box::new(message(QsMessage::ToggleMute))),
+        },
+    )
+}
+
+/// A leading control plus an on-glass slider filling the rest of the panel.
 fn level_row(
     key: &'static str,
-    glyph: Icon,
+    lead: Element<ShellMessage>,
     percent: u8,
     msg: fn(u8) -> QsMessage,
     theme: &Theme,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
-    let width = m::WIDTH - 2.0 * m::PAD - SIZE.icon_l - m::GAP;
+    let width = m::WIDTH - 2.0 * m::PAD - SIZE.control_m - m::TILE_GAP;
     row()
-        .gap(m::GAP)
+        .gap(m::TILE_GAP)
         .items_center()
-        .child(box_().size(SIZE.icon_l, SIZE.icon_l).child(icon(
-            glyph,
-            IconStyle::Outlined,
-            SIZE.icon_l,
-            theme.scheme.on_surface_variant,
-        )))
+        .child(lead)
         .child(slider(
             NodeKey::named(key),
             f32::from(percent.min(100)) / 100.0,
@@ -586,13 +588,13 @@ fn media_row(
         Some(id) => image(id, ImageStyle::default())
             .size(m::ART, m::ART)
             .flex_shrink(0.0)
-            .rounded(RADII.sm),
+            .rounded(m::ART * 0.5),
         None => box_()
             .size(m::ART, m::ART)
             .flex_shrink(0.0)
             .items_center()
             .justify_center()
-            .rounded(RADII.sm)
+            .rounded(m::ART * 0.5)
             .bg(theme.veil())
             .child(icon(
                 Icon::MusicNote,
@@ -643,46 +645,39 @@ fn media_row(
         Icon::PlayArrow
     };
     let controls = row()
+        .gap(SPACE[0])
         .items_center()
         .flex_shrink(0.0)
         .child(button(
             "qs-media-previous",
             Icon::SkipPrevious,
-            ButtonTone::Text,
+            ButtonTone::Veil,
             player.can_previous,
             MediaAction::Previous,
         ))
         .child(button(
             "qs-media-play",
             play,
-            ButtonTone::Tonal,
+            ButtonTone::Filled,
             true,
             MediaAction::PlayPause,
         ))
         .child(button(
             "qs-media-next",
             Icon::SkipNext,
-            ButtonTone::Text,
+            ButtonTone::Veil,
             player.can_next,
             MediaAction::Next,
         ));
 
     row()
         .gap(m::GAP)
+        .p(Edges::all(m::MEDIA_PAD))
         .items_center()
+        .rounded(RADII.full)
+        .smoothing(0.0)
+        .bg(theme.veil())
         .child(cover)
         .child(texts)
         .child(controls)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn durations_read_naturally() {
-        assert_eq!(duration_label(59), "0 m");
-        assert_eq!(duration_label(12 * 60), "12 m");
-        assert_eq!(duration_label(3 * 3600 + 5 * 60), "3 h 05 m");
-    }
 }

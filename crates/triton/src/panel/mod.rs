@@ -6,18 +6,19 @@
 //! motion and lifetime live here.
 
 pub mod launcher;
+pub mod power;
 pub mod quick_settings;
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use triton_design::material::Material;
 use triton_design::metric;
 use triton_engine::{
-    Edges, Element, InputEvent, NodeKey, SubtreeTransform, SurfaceAnchor, SurfaceKeyboard,
+    Edges, Element, InputEvent, NodeKey, Rgba, SubtreeTransform, SurfaceAnchor, SurfaceKeyboard,
     SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, col,
 };
-use triton_services::Command;
+use triton_services::{Command, SessionAction};
 
 use crate::keys::KeyPress;
 use crate::niri_ipc::NiriAction;
@@ -32,15 +33,17 @@ use crate::state::{BarMode, ShellState};
 pub enum PanelKind {
     QuickSettings,
     Launcher,
+    PowerMenu,
 }
 
 impl PanelKind {
-    pub const ALL: [Self; 2] = [Self::QuickSettings, Self::Launcher];
+    pub const ALL: [Self; 3] = [Self::QuickSettings, Self::Launcher, Self::PowerMenu];
 
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::QuickSettings => "quick-settings",
             Self::Launcher => "launcher",
+            Self::PowerMenu => "power-menu",
         }
     }
 
@@ -48,6 +51,7 @@ impl PanelKind {
         match self {
             Self::QuickSettings => "triton-quick-settings",
             Self::Launcher => "triton-launcher",
+            Self::PowerMenu => "triton-power-menu",
         }
     }
 
@@ -56,6 +60,8 @@ impl PanelKind {
         match self {
             Self::QuickSettings => Material::Glass,
             Self::Launcher => Material::Thick,
+            // Full screen: no corners or shadow; it asks for its own blur.
+            Self::PowerMenu => Material::Solid,
         }
     }
 
@@ -70,6 +76,7 @@ impl PanelKind {
 pub enum PanelView {
     QuickSettings(quick_settings::State),
     Launcher(launcher::State),
+    PowerMenu(power::State),
 }
 
 /// The open (or leaving) panel and the output it is bound to.
@@ -94,6 +101,10 @@ pub(crate) enum Effect {
     SetBarMode(BarMode),
     /// Put text on the clipboard.
     Copy(String),
+    /// Open the power menu on this action.
+    OpenPower(SessionAction),
+    /// Start or stop the power menu's countdown.
+    Countdown(Option<Duration>),
 }
 
 impl PanelView {
@@ -102,6 +113,7 @@ impl PanelView {
         match kind {
             PanelKind::QuickSettings => Self::QuickSettings(quick_settings::State::default()),
             PanelKind::Launcher => Self::Launcher(launcher::State::default()),
+            PanelKind::PowerMenu => Self::PowerMenu(power::State::default()),
         }
     }
 }
@@ -124,6 +136,7 @@ impl Panel {
         match self.view {
             PanelView::QuickSettings(_) => PanelKind::QuickSettings,
             PanelView::Launcher(_) => PanelKind::Launcher,
+            PanelView::PowerMenu(_) => PanelKind::PowerMenu,
         }
     }
 
@@ -138,6 +151,7 @@ impl Panel {
             // Brightness has no change signal, so re-read it when it matters.
             PanelView::QuickSettings(_) => vec![Effect::Service(Command::Refresh)],
             PanelView::Launcher(_) => vec![Effect::Focus(launcher::search_key())],
+            PanelView::PowerMenu(_) => Vec::new(),
         }
     }
 
@@ -146,6 +160,7 @@ impl Panel {
         match &mut self.view {
             PanelView::QuickSettings(view) => view.leave(),
             PanelView::Launcher(_) => Vec::new(),
+            PanelView::PowerMenu(view) => view.stop(),
         }
     }
 }
@@ -180,6 +195,8 @@ pub(crate) enum Placement {
     TopRight,
     /// A modal centred across, this fraction of the output down.
     Upper(f32),
+    /// The whole output, dimmed.
+    Fill,
 }
 
 pub(crate) type CardKeys = Box<dyn Fn(&KeyPress) -> Option<ShellMessage>>;
@@ -188,6 +205,8 @@ pub(crate) type CardKeys = Box<dyn Fn(&KeyPress) -> Option<ShellMessage>>;
 pub(crate) struct Card {
     pub element: Element<ShellMessage>,
     pub placement: Placement,
+    /// What a click outside the card means.
+    pub backdrop: ShellMessage,
     /// Handles keys the card wants before the host's `Esc`.
     pub on_key: CardKeys,
 }
@@ -200,6 +219,7 @@ pub(crate) fn view(
     let card = match &panel.view {
         PanelView::QuickSettings(view) => quick_settings::card(view, state, ctx),
         PanelView::Launcher(view) => launcher::card(view, state, ctx),
+        PanelView::PowerMenu(view) => power::card(view, state, ctx),
     };
     frame(panel, card, state, ctx)
 }
@@ -213,6 +233,12 @@ fn frame(
 ) -> Element<ShellMessage> {
     let progress = panel.presence.progress(ctx.now);
     let opacity = progress.clamp(0.0, 1.0);
+    let Card {
+        element,
+        placement,
+        backdrop,
+        on_key,
+    } = card;
     // Enter moves in from the anchor; exit and reduced motion only fade.
     let transform = if state.reduce_motion || !panel.is_open() {
         SubtreeTransform {
@@ -221,19 +247,19 @@ fn frame(
         }
     } else {
         let scale = metric::popover::ENTER_SCALE;
+        let rise = if placement == Placement::Fill {
+            0.0
+        } else {
+            metric::popover::RISE
+        };
         SubtreeTransform {
-            translate_y: (progress - 1.0) * metric::popover::RISE,
+            translate_y: (progress - 1.0) * rise,
             scale: scale + (1.0 - scale) * progress,
             opacity,
             ..SubtreeTransform::IDENTITY
         }
     };
 
-    let Card {
-        element,
-        placement,
-        on_key,
-    } = card;
     let root = col().id(NodeKey::named("panel-backdrop")).w_full().h_full();
     let root = match placement {
         Placement::TopRight => root.items_end().p(Edges::new(
@@ -246,16 +272,25 @@ fn frame(
             let down = (ctx.logical_size.1 as f32 * fraction).round();
             root.items_center().p(Edges::new(down, 0.0, 0.0, 0.0))
         }
+        // `material` asks for blur behind the whole output.
+        Placement::Fill => root
+            .material(Material::Thick, &state.theme)
+            .border(0.0, Rgba::TRANSPARENT)
+            .top_highlight(Rgba::TRANSPARENT)
+            .bg(power::scrim().with_alpha(power::scrim().a * opacity)),
     };
     let root = root
-        .on_click(|| ShellMessage::DismissPanel)
+        .on_click(move || backdrop.clone())
         .on_key(move |event: &InputEvent| {
             let press = KeyPress::from_event(event)?;
             on_key(&press).or_else(|| {
                 (press.key == triton_engine::Key::Escape).then_some(ShellMessage::DismissPanel)
             })
         })
-        .child(element.input_opaque().transform(transform));
+        .child(match placement {
+            Placement::Fill => element.transform(transform),
+            _ => element.input_opaque().transform(transform),
+        });
 
     if panel.is_open() {
         root

@@ -21,6 +21,8 @@ pub enum TimerTag {
     WallpaperSettle,
     /// Exit poll before unmounting a dismissed panel.
     PanelReap,
+    /// The power menu's countdown ran out.
+    PowerCountdown,
     /// Autohide Bar hover-reveal timer for `output`.
     BarReveal(OutputKey),
     /// Autohide Bar pointer-leave hide timer for `output`.
@@ -36,6 +38,7 @@ impl TimerTag {
             Self::OsdReap => 3,
             Self::WallpaperSettle => 4,
             Self::PanelReap => 5,
+            Self::PowerCountdown => 6,
             Self::BarReveal(output) => BAR_OUTPUT_BASE + output.0 * 2,
             Self::BarHide(output) => BAR_OUTPUT_BASE + output.0 * 2 + 1,
         }
@@ -49,6 +52,7 @@ impl TimerTag {
             3 => Some(Self::OsdReap),
             4 => Some(Self::WallpaperSettle),
             5 => Some(Self::PanelReap),
+            6 => Some(Self::PowerCountdown),
             t if t >= BAR_OUTPUT_BASE => {
                 let offset = t - BAR_OUTPUT_BASE;
                 let key = OutputKey(offset / 2);

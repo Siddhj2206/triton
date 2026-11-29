@@ -11,7 +11,6 @@ use triton_design::color::Variant;
 use triton_engine::{
     HeadlessSession, InputEvent, Key, ShellApp, SurfaceKeyboard, SurfaceSize, SurfaceSpec,
 };
-use triton_services::{Command, SessionAction};
 
 type Session = HeadlessSession<ShellMessage>;
 
@@ -280,16 +279,18 @@ fn sums_answer_and_enter_copies() {
 }
 
 #[test]
-fn session_commands_reach_the_service() {
+fn session_commands_are_confirmed_in_the_power_menu() {
     let mut rig = Rig::open();
-    rig.type_text(">sleep");
+    rig.type_text(">restart");
     assert!(rig.texts().contains("Commands"));
     rig.press(Key::Enter, None);
-    assert_eq!(
-        rig.shell.sent_commands(),
-        [Command::Session(SessionAction::Suspend)]
-    );
-    assert!(!rig.is_open());
+    assert_eq!(rig.shell.sent_commands(), []);
+    let panel = rig.shell.state().panel.as_ref().expect("panel");
+    assert!(panel.is_open());
+    match &panel.view {
+        PanelView::PowerMenu(view) => assert_eq!((view.focused, view.pending), (3, None)),
+        other => panic!("not the power menu: {other:?}"),
+    }
 }
 
 #[test]
