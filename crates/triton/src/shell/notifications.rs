@@ -1,13 +1,16 @@
 //! Notifications: what arrives, what the user does with it, and the timer that
 //! takes toasts down.
 
+use std::path::PathBuf;
 use std::time::Instant;
 
+use tracing::warn;
 use triton_engine::{AppCommand, Key, OutputInfo, SurfaceSpec};
 use triton_kit::{TextInputAction, TextInputState};
 use triton_services::{CloseReason, Command, Notification};
 
 use super::{SurfaceId, TritonShell};
+use crate::fs_util;
 use crate::keys::KeyPress;
 use crate::notifications::card::NotifyMsg;
 use crate::notifications::toasts;
@@ -67,8 +70,34 @@ impl TritonShell {
         self.after_inbox(Vec::new(), now)
     }
 
+    /// Keep Do Not Disturb across restarts, in `file`.
+    pub fn set_dnd_file(&mut self, file: PathBuf) {
+        let dnd = std::fs::read_to_string(&file).is_ok_and(|held| held.trim() == "on");
+        self.state.inbox.dnd = dnd;
+        self.dnd_file = Some((file, dnd));
+    }
+
+    fn remember_dnd(&mut self) {
+        let dnd = self.state.inbox.dnd;
+        let Some((file, held)) = &mut self.dnd_file else {
+            return;
+        };
+        if *held == dnd {
+            return;
+        }
+        *held = dnd;
+        let word = if dnd { "on" } else { "off" };
+        let made = file.parent().map_or(Ok(()), std::fs::create_dir_all);
+        if let Err(err) = made {
+            warn!(%err, "failed to remember do not disturb");
+        } else if let Err((op, path, err)) = fs_util::atomic_write(file, word, "dnd") {
+            warn!(op, path = %path.display(), %err, "failed to remember do not disturb");
+        }
+    }
+
     /// Answer the services, place the toasts and re-arm their timer.
     fn after_inbox(&mut self, commands: Vec<Command>, now: Instant) -> Commands {
+        self.remember_dnd();
         let mut cmds = Vec::new();
         for command in commands {
             cmds.extend(self.send(command, now));

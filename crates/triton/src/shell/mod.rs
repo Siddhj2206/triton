@@ -121,6 +121,8 @@ pub struct TritonShell {
     battery_warned: Option<u8>,
     /// Where the toast stack is, while there is one.
     toasts_output: Option<String>,
+    /// Where Do Not Disturb is remembered, and what it last held.
+    dnd_file: Option<(PathBuf, bool)>,
     /// Where the chosen wallpaper is remembered.
     wallpaper_file: Option<PathBuf>,
     /// The colours to return to if a wallpaper preview is abandoned.
@@ -153,6 +155,7 @@ impl TritonShell {
             keyboard_layout: None,
             battery_warned: None,
             toasts_output: None,
+            dnd_file: None,
             wallpaper_file: None,
             before_preview: None,
             fade_armed: false,

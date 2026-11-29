@@ -41,3 +41,16 @@ fn brightness_keys_never_reach_zero() {
     press(&mut shell, &["brightness", "0"]);
     assert_eq!(shell.sent_commands(), [Command::SetBrightness(1)]);
 }
+
+#[test]
+fn do_not_disturb_survives_a_restart() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let file = dir.path().join("triton/dnd");
+    let mut shell = TritonShell::new(BackendMode::Fake);
+    shell.set_dnd_file(file.clone());
+    press(&mut shell, &["dnd", "on"]);
+
+    let mut next = TritonShell::new(BackendMode::Fake);
+    next.set_dnd_file(file);
+    assert!(next.state().inbox.dnd);
+}

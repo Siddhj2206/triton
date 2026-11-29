@@ -129,6 +129,7 @@ fn run_daemon(args: &DaemonArgs) -> Result<()> {
     {
         app.set_history_path(state_home.join("triton/launcher.json"));
         app.set_wallpaper_file(state_home.join("triton/wallpaper"));
+        app.set_dnd_file(state_home.join("triton/dnd"));
     }
 
     // ADR-0004: the only write the host `config.kdl` ever gets, and only under
