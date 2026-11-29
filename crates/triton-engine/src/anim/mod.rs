@@ -1,33 +1,136 @@
 //! First-class per-surface animation registry keyed by [`NodeKey`].
 //!
-//! [`Animator`] owns spring-driven scalars, colors, corner radii, layout rects,
-//! presence mount/unmount lifecycles, and damped one-shot shakes. Entries not
-//! touched for more than 2 frames are automatically pruned so unmounted
-//! elements never leak memory.
+//! [`Animator`] drives any [`Animatable`] value (scalars, colors, corner radii,
+//! rects, points, transforms, or your own types) with springs or eased tweens,
+//! plus enter/exit [`Presence`], [`Keyframes`] sequences, looping clocks and
+//! damped shakes. Entries not touched for more than 2 frames are pruned, so
+//! unmounted elements never leak.
 //!
 //! Time is always passed explicitly via [`Animator::begin_frame`], keeping
-//! every animation deterministic and testable without sleeping.
+//! every animation deterministic and testable without sleeping. Under
+//! `reduce_motion` every transition becomes a 120 ms fade, delays are dropped,
+//! looping motion freezes and finite keyframes jump to their end.
+//!
+//! ```
+//! use std::time::{Duration, Instant};
+//! use triton_engine::{Animator, Easing, Rgba, Spring, Transition};
+//!
+//! let mut anim = Animator::new();
+//! let t0 = Instant::now();
+//! anim.begin_frame(t0, false);
+//! // Springs for interactive state…
+//! let width = anim.animate("pill/width", 120.0_f32, Spring::SPATIAL);
+//! // …eased tweens with a stagger delay for choreography.
+//! let tint = anim.animate(
+//!     ("row-tint", 3),
+//!     Rgba::WHITE,
+//!     Transition::tween(Duration::from_millis(240), Easing::STANDARD).stagger(3, Duration::from_millis(30)),
+//! );
+//! anim.end_frame();
+//! assert_eq!(width, 120.0);
+//! # let _ = tint;
+//! ```
 
 #![forbid(unsafe_code)]
 
+mod keyframes;
+mod value;
+
+use std::any::TypeId;
 use std::collections::HashMap;
 use std::f32::consts::TAU;
 use std::time::{Duration, Instant};
 
-use triton_design::motion::{Animated, Motion, Spring};
+use triton_design::motion::{Animated, Easing, Motion, Spring};
+
+pub use keyframes::{Direction, Keyframes, Repeat};
+pub use value::{Animatable, MAX_CHANNELS};
 
 use crate::style::{Corners, Rect, Rgba};
 use crate::ui::NodeKey;
 
 const DEFAULT_SCALAR_EPSILON: f32 = 0.01;
 const PIXEL_EPSILON: f32 = 0.5;
-const COLOR_EPSILON: f32 = 0.002;
-const CORNERS_EPSILON: f32 = 0.25;
 const PRESENCE_EPSILON: f32 = 0.005;
 const SHAKE_DURATION: Duration = Duration::from_millis(300);
 const SHAKE_CYCLES: f32 = 3.0;
 const SHAKE_DECAY: f32 = 12.0;
 const PRUNE_AFTER_FRAMES: u64 = 2;
+
+/// How a value travels to a new target: a [`Motion`] (spring, tween or fade)
+/// plus an optional start delay.
+///
+/// `Spring`, `Motion` and `Easing`-free shorthands convert via `From`, so most
+/// call sites just pass `Spring::SPATIAL`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Transition {
+    pub motion: Motion,
+    pub delay: Duration,
+}
+
+impl Transition {
+    /// A physically based spring (the default for interactive state).
+    pub const fn spring(spring: Spring) -> Self {
+        Self {
+            motion: Motion::Spring(spring),
+            delay: Duration::ZERO,
+        }
+    }
+
+    /// A fixed-length transition shaped by `easing`.
+    pub const fn tween(duration: Duration, easing: Easing) -> Self {
+        Self {
+            motion: Motion::Tween { duration, easing },
+            delay: Duration::ZERO,
+        }
+    }
+
+    /// Jump to the target with no animation.
+    pub const INSTANT: Self = Self {
+        motion: Motion::Fade(Duration::ZERO),
+        delay: Duration::ZERO,
+    };
+
+    /// Wait `delay` (from the moment the target changes) before moving.
+    #[must_use]
+    pub const fn delay(mut self, delay: Duration) -> Self {
+        self.delay = delay;
+        self
+    }
+
+    /// Add `index * step` to the delay: item `index` of a staggered list.
+    #[must_use]
+    pub fn stagger(mut self, index: usize, step: Duration) -> Self {
+        self.delay += step * u32::try_from(index).unwrap_or(u32::MAX);
+        self
+    }
+
+    fn resolve(self, reduce_motion: bool) -> Self {
+        if reduce_motion {
+            Self {
+                motion: self.motion.or_reduced(true),
+                delay: Duration::ZERO,
+            }
+        } else {
+            self
+        }
+    }
+}
+
+impl From<Spring> for Transition {
+    fn from(spring: Spring) -> Self {
+        Self::spring(spring)
+    }
+}
+
+impl From<Motion> for Transition {
+    fn from(motion: Motion) -> Self {
+        Self {
+            motion,
+            delay: Duration::ZERO,
+        }
+    }
+}
 
 /// Mount/unmount animation state returned by [`Animator::presence`].
 #[must_use]
@@ -39,56 +142,26 @@ pub struct Presence {
     pub progress: f32,
 }
 
-#[derive(Debug, Clone, Copy)]
-struct Entry<T> {
-    value: T,
+#[derive(Debug, Clone)]
+struct Track {
+    channels: Vec<Animated>,
+    transition: Transition,
     last_seen: u64,
-}
-
-impl<T> Entry<T> {
-    fn new(value: T, generation: u64) -> Self {
-        Self {
-            value,
-            last_seen: generation,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-struct ColorState {
-    channels: [Animated; 4],
-    motion: Motion,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct CornersState {
-    channels: [Animated; 4],
-    motion: Motion,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct RectState {
-    channels: [Animated; 4],
-    motion: Motion,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct ScalarState {
-    anim: Animated,
-    motion: Motion,
 }
 
 #[derive(Debug, Clone, Copy)]
 struct PresenceState {
     anim: Animated,
     visible: bool,
-    motion: Motion,
+    transition: Transition,
+    last_seen: u64,
 }
 
 #[derive(Debug, Clone, Copy)]
 struct ShakeState {
     start: Instant,
     amplitude_px: f32,
+    last_seen: u64,
 }
 
 impl ShakeState {
@@ -109,6 +182,16 @@ impl ShakeState {
     }
 }
 
+/// Start time and restart trigger of a keyframe sequence or looping clock.
+#[derive(Debug, Clone, Copy)]
+struct Timeline {
+    start: Instant,
+    trigger: u64,
+    /// `None` = runs forever; `Some(end)` = finished at `end`.
+    end: Option<Instant>,
+    last_seen: u64,
+}
+
 /// Engine-owned per-surface animation registry.
 #[derive(Debug)]
 pub struct Animator {
@@ -117,12 +200,10 @@ pub struct Animator {
     reduce_motion: bool,
     continuous_active: bool,
     generation: u64,
-    scalars: HashMap<NodeKey, Entry<ScalarState>>,
-    colors: HashMap<NodeKey, Entry<ColorState>>,
-    corners: HashMap<NodeKey, Entry<CornersState>>,
-    rects: HashMap<NodeKey, Entry<RectState>>,
-    presences: HashMap<NodeKey, Entry<PresenceState>>,
-    shakes: HashMap<NodeKey, Entry<ShakeState>>,
+    tracks: HashMap<(NodeKey, TypeId), Track>,
+    presences: HashMap<NodeKey, PresenceState>,
+    shakes: HashMap<NodeKey, ShakeState>,
+    timelines: HashMap<NodeKey, Timeline>,
 }
 
 impl Default for Animator {
@@ -140,12 +221,10 @@ impl Animator {
             reduce_motion: false,
             continuous_active: false,
             generation: 0,
-            scalars: HashMap::new(),
-            colors: HashMap::new(),
-            corners: HashMap::new(),
-            rects: HashMap::new(),
+            tracks: HashMap::new(),
             presences: HashMap::new(),
             shakes: HashMap::new(),
+            timelines: HashMap::new(),
         }
     }
 
@@ -161,13 +240,11 @@ impl Animator {
     /// Prune keys that have not been touched for more than 2 frames.
     pub fn end_frame(&mut self) {
         let generation = self.generation;
-        let is_fresh = |last_seen: u64| generation.wrapping_sub(last_seen) <= PRUNE_AFTER_FRAMES;
-        self.scalars.retain(|_, e| is_fresh(e.last_seen));
-        self.colors.retain(|_, e| is_fresh(e.last_seen));
-        self.corners.retain(|_, e| is_fresh(e.last_seen));
-        self.rects.retain(|_, e| is_fresh(e.last_seen));
-        self.presences.retain(|_, e| is_fresh(e.last_seen));
-        self.shakes.retain(|_, e| is_fresh(e.last_seen));
+        let fresh = |last_seen: u64| generation.wrapping_sub(last_seen) <= PRUNE_AFTER_FRAMES;
+        self.tracks.retain(|_, e| fresh(e.last_seen));
+        self.presences.retain(|_, e| fresh(e.last_seen));
+        self.shakes.retain(|_, e| fresh(e.last_seen));
+        self.timelines.retain(|_, e| fresh(e.last_seen));
     }
 
     /// Current frame timestamp set by [`Self::begin_frame`].
@@ -200,16 +277,136 @@ impl Animator {
         }
     }
 
+    // ── generic values ──────────────────────────────────────────────────────
+
+    /// Animate any [`Animatable`] value toward `target`.
+    ///
+    /// The first time `key` is seen the value starts at rest *at* `target` (no
+    /// jump from zero); use [`Self::animate_from`] for an entrance. Retargeting
+    /// mid-flight keeps each channel's velocity. Keys are namespaced per value
+    /// type, so `animate::<f32>("x", ..)` and `animate::<Rgba>("x", ..)` never
+    /// collide.
+    pub fn animate<T: Animatable>(
+        &mut self,
+        key: impl Into<NodeKey>,
+        target: T,
+        transition: impl Into<Transition>,
+    ) -> T {
+        self.drive(key.into(), None, target, transition.into(), None)
+    }
+
+    /// Like [`Self::animate`], but a first-seen key starts at `from` and
+    /// immediately animates to `target` (entrance animations).
+    pub fn animate_from<T: Animatable>(
+        &mut self,
+        key: impl Into<NodeKey>,
+        from: T,
+        target: T,
+        transition: impl Into<Transition>,
+    ) -> T {
+        self.drive(key.into(), Some(from), target, transition.into(), None)
+    }
+
+    /// Jump `key` to `value` with no animation (e.g. after a drag ends).
+    pub fn snap<T: Animatable>(&mut self, key: impl Into<NodeKey>, value: T) -> T {
+        let key = key.into();
+        let generation = self.generation;
+        let now = self.now;
+        let mut ch = [0.0; MAX_CHANNELS];
+        value.write(&mut ch);
+        if let Some(track) = self.tracks.get_mut(&(key, TypeId::of::<T>())) {
+            track.last_seen = generation;
+            for (i, a) in track.channels.iter_mut().enumerate() {
+                a.snap(ch[i], now);
+            }
+        }
+        value
+    }
+
+    /// Current per-channel velocity of `key` (units per second), if tracked.
+    pub fn velocity<T: Animatable>(&self, key: impl Into<NodeKey>) -> Option<T> {
+        let track = self.tracks.get(&(key.into(), TypeId::of::<T>()))?;
+        let mut ch = [0.0; MAX_CHANNELS];
+        for (i, a) in track.channels.iter().enumerate() {
+            ch[i] = a.velocity(self.now);
+        }
+        Some(T::read(&ch[..T::CHANNELS]))
+    }
+
+    /// Whether `key` is still moving this frame.
+    pub fn is_moving<T: Animatable>(&self, key: impl Into<NodeKey>) -> bool {
+        self.tracks
+            .get(&(key.into(), TypeId::of::<T>()))
+            .is_some_and(|t| t.channels.iter().any(|c| !c.is_settled(self.now)))
+    }
+
+    fn drive<T: Animatable>(
+        &mut self,
+        key: NodeKey,
+        from: Option<T>,
+        target: T,
+        transition: Transition,
+        epsilon: Option<f32>,
+    ) -> T {
+        let tr = transition.resolve(self.reduce_motion);
+        let now = self.now;
+        let generation = self.generation;
+        let mut goal = [0.0; MAX_CHANNELS];
+        target.write(&mut goal);
+
+        let track = self
+            .tracks
+            .entry((key, TypeId::of::<T>()))
+            .or_insert_with(|| {
+                let mut start = goal;
+                if let Some(from) = from {
+                    from.write(&mut start);
+                }
+                let channels = (0..T::CHANNELS)
+                    .map(|i| {
+                        let eps = epsilon.unwrap_or_else(|| T::epsilon(i));
+                        Animated::new(start[i], tr.motion, eps, now)
+                    })
+                    .collect();
+                Track {
+                    channels,
+                    transition: tr,
+                    last_seen: generation,
+                }
+            });
+        track.last_seen = generation;
+        if track.transition.motion != tr.motion {
+            for ch in &mut track.channels {
+                ch.set_motion(tr.motion, now);
+            }
+        }
+        track.transition = tr;
+        let mut out = [0.0; MAX_CHANNELS];
+        for (i, ch) in track.channels.iter_mut().enumerate() {
+            ch.set_target_delayed(goal[i], now, tr.delay);
+            out[i] = ch.value(now);
+        }
+        T::read(&out[..T::CHANNELS])
+    }
+
+    // ── typed shorthands (kept for call-site clarity) ───────────────────────
+
     /// Animate a scalar value with default epsilon (`0.01`).
     ///
     /// First-seen keys start at rest at `target` (no jump from zero).
     pub fn spring(&mut self, key: impl Into<NodeKey>, target: f32, spring: Spring) -> f32 {
-        self.spring_with_epsilon(key, target, spring, DEFAULT_SCALAR_EPSILON)
+        self.drive(
+            key.into(),
+            None,
+            target,
+            spring.into(),
+            Some(DEFAULT_SCALAR_EPSILON),
+        )
     }
 
     /// Animate a pixel-valued scalar with pixel settle epsilon (`0.5`).
     pub fn spring_px(&mut self, key: impl Into<NodeKey>, target: f32, spring: Spring) -> f32 {
-        self.spring_with_epsilon(key, target, spring, PIXEL_EPSILON)
+        self.drive(key.into(), None, target, spring.into(), Some(PIXEL_EPSILON))
     }
 
     /// Animate a scalar value with an explicit settle `epsilon`.
@@ -220,34 +417,11 @@ impl Animator {
         spring: Spring,
         epsilon: f32,
     ) -> f32 {
-        let key = key.into();
-        let motion = Motion::pick(spring, self.reduce_motion);
-        let now = self.now;
-        let generation = self.generation;
-
-        let entry = self.scalars.entry(key).or_insert_with(|| {
-            Entry::new(
-                ScalarState {
-                    anim: Animated::new(target, motion, epsilon, now),
-                    motion,
-                },
-                generation,
-            )
-        });
-        entry.last_seen = generation;
-        if entry.value.motion != motion {
-            entry.value.anim.set_motion(motion, now);
-            entry.value.motion = motion;
-        }
-        entry.value.anim.set_target(target, now);
-        entry.value.anim.value(now)
+        self.drive(key.into(), None, target, spring.into(), Some(epsilon))
     }
 
-    /// Seed or retarget a scalar spring with an explicit initial velocity (e.g.
-    /// from a pointer drag/fling release).
-    ///
-    /// The velocity is injected by stepping a spring from `initial_value` toward
-    /// `target` with `velocity` at the current frame timestamp.
+    /// Seed or retarget a scalar spring from `initial_value` with an explicit
+    /// `velocity` (units per second), e.g. on a pointer fling release.
     pub fn spring_with_velocity(
         &mut self,
         key: impl Into<NodeKey>,
@@ -260,121 +434,144 @@ impl Animator {
         let key = key.into();
         let motion = Motion::pick(spring, self.reduce_motion);
         let now = self.now;
-        let generation = self.generation;
-
-        // `Animated` keeps velocity private, so we seed it via a 2ms linear ramp
-        // centered at `now` (`t = 1ms < 2ms`) so `sample(now)` yields the exact
-        // `(initial_value, velocity)` pair before switching to the spring.
-        let mut anim = if velocity.abs() > f32::EPSILON && !self.reduce_motion {
-            let half_dt = Duration::from_millis(1);
-            let full_dt = Duration::from_millis(2);
-            if let Some(prev) = now.checked_sub(half_dt) {
-                let delta = velocity * half_dt.as_secs_f32();
-                let mut seeded =
-                    Animated::new(initial_value - delta, Motion::Fade(full_dt), epsilon, prev);
-                seeded.set_target(initial_value + delta, prev);
-                seeded.set_motion(motion, now);
-                seeded.set_target(target, now);
-                seeded
-            } else {
-                let mut a = Animated::new(initial_value, motion, epsilon, now);
-                a.set_target(target, now);
-                a
-            }
-        } else {
-            let mut a = Animated::new(initial_value, motion, epsilon, now);
-            a.set_target(target, now);
-            a
-        };
-
-        let value = anim.value(now);
-        // Ensure target is recorded even when `initial_value == target`.
+        let mut anim = Animated::new(initial_value, motion, epsilon, now);
         anim.set_target(target, now);
-        self.scalars
-            .insert(key, Entry::new(ScalarState { anim, motion }, generation));
-        value
+        let v = if self.reduce_motion { 0.0 } else { velocity };
+        anim.restart_from(initial_value, v, now);
+        self.tracks.insert(
+            (key, TypeId::of::<f32>()),
+            Track {
+                channels: vec![anim],
+                transition: Transition::from(motion),
+                last_seen: self.generation,
+            },
+        );
+        initial_value
     }
 
     /// Animate an [`Rgba`] color across all 4 channels (epsilon `0.002`).
     pub fn color(&mut self, key: impl Into<NodeKey>, target: Rgba, spring: Spring) -> Rgba {
-        let key = key.into();
-        let motion = Motion::pick(spring, self.reduce_motion);
-        let now = self.now;
-        let generation = self.generation;
-        let arr = target.to_array();
-
-        let entry = self.colors.entry(key).or_insert_with(|| {
-            let channels = arr.map(|c| Animated::new(c, motion, COLOR_EPSILON, now));
-            Entry::new(ColorState { channels, motion }, generation)
-        });
-        entry.last_seen = generation;
-        if entry.value.motion != motion {
-            for ch in &mut entry.value.channels {
-                ch.set_motion(motion, now);
-            }
-            entry.value.motion = motion;
-        }
-        let mut out = [0.0; 4];
-        for (i, ch) in entry.value.channels.iter_mut().enumerate() {
-            ch.set_target(arr[i], now);
-            out[i] = ch.value(now).clamp(0.0, 1.0);
-        }
-        Rgba::from(out)
+        self.animate(key, target, spring)
     }
 
     /// Animate per-corner radii [`Corners`] across all 4 corners (epsilon `0.25`).
     pub fn corners(&mut self, key: impl Into<NodeKey>, target: Corners, spring: Spring) -> Corners {
-        let key = key.into();
-        let motion = Motion::pick(spring, self.reduce_motion);
-        let now = self.now;
-        let generation = self.generation;
-
-        let entry = self.corners.entry(key).or_insert_with(|| {
-            let channels = target
-                .0
-                .map(|r| Animated::new(r, motion, CORNERS_EPSILON, now));
-            Entry::new(CornersState { channels, motion }, generation)
-        });
-        entry.last_seen = generation;
-        if entry.value.motion != motion {
-            for ch in &mut entry.value.channels {
-                ch.set_motion(motion, now);
-            }
-            entry.value.motion = motion;
-        }
-        let mut out = [0.0; 4];
-        for (i, ch) in entry.value.channels.iter_mut().enumerate() {
-            ch.set_target(target.0[i], now);
-            out[i] = ch.value(now).max(0.0);
-        }
-        Corners(out)
+        self.animate(key, target, spring)
     }
 
     /// Animate a layout [`Rect`] (`x`, `y`, `w`, `h`) with pixel epsilon (`0.5`).
     pub fn layout_rect(&mut self, key: impl Into<NodeKey>, target: Rect, spring: Spring) -> Rect {
+        self.animate(key, target, spring)
+    }
+
+    // ── presence, keyframes, clocks, shakes ─────────────────────────────────
+
+    /// Track mount/unmount presence with distinct `enter` and `exit` transitions.
+    ///
+    /// - If `visible == true` on first sight, animates from `0.0 -> 1.0` so entering
+    ///   elements animate in smoothly.
+    /// - If `visible == false` on first sight, starts unmounted at `0.0`.
+    /// - During exit, `mounted` remains `true` until `progress <= 0.005` and the
+    ///   transition has settled.
+    pub fn presence(
+        &mut self,
+        key: impl Into<NodeKey>,
+        visible: bool,
+        enter: impl Into<Transition>,
+        exit: impl Into<Transition>,
+    ) -> Presence {
         let key = key.into();
-        let motion = Motion::pick(spring, self.reduce_motion);
+        let tr = if visible { enter.into() } else { exit.into() }.resolve(self.reduce_motion);
         let now = self.now;
         let generation = self.generation;
-        let arr = [target.x, target.y, target.w, target.h];
+        let target = if visible { 1.0 } else { 0.0 };
 
-        let entry = self.rects.entry(key).or_insert_with(|| {
-            let channels = arr.map(|v| Animated::new(v, motion, PIXEL_EPSILON, now));
-            Entry::new(RectState { channels, motion }, generation)
+        let entry = self.presences.entry(key).or_insert_with(|| {
+            let mut anim = Animated::new(0.0, tr.motion, PRESENCE_EPSILON, now);
+            if visible {
+                anim.set_target_delayed(1.0, now, tr.delay);
+            }
+            PresenceState {
+                anim,
+                visible,
+                transition: tr,
+                last_seen: generation,
+            }
         });
         entry.last_seen = generation;
-        if entry.value.motion != motion {
-            for ch in &mut entry.value.channels {
-                ch.set_motion(motion, now);
-            }
-            entry.value.motion = motion;
+        if entry.transition.motion != tr.motion {
+            entry.anim.set_motion(tr.motion, now);
         }
-        let mut out = [0.0; 4];
-        for (i, ch) in entry.value.channels.iter_mut().enumerate() {
-            ch.set_target(arr[i], now);
-            out[i] = ch.value(now);
+        entry.transition = tr;
+        if entry.visible != visible {
+            entry.visible = visible;
+            entry.anim.set_target_delayed(target, now, tr.delay);
         }
-        Rect::new(out[0], out[1], out[2].max(0.0), out[3].max(0.0))
+
+        let progress = entry.anim.value(now).clamp(0.0, 1.0);
+        let mounted = visible || progress > PRESENCE_EPSILON;
+        Presence { mounted, progress }
+    }
+
+    /// Play `keyframes` under `key`, starting the first time `key` is seen.
+    ///
+    /// Infinite sequences keep requesting frames; finite ones stop once done
+    /// and then hold their final value. Under reduced motion the end value (or
+    /// the first value of a looping sequence) is shown with no motion.
+    pub fn keyframes<T: Animatable>(
+        &mut self,
+        key: impl Into<NodeKey>,
+        keyframes: &Keyframes<T>,
+    ) -> T {
+        self.keyframes_with_trigger(key, keyframes, 0)
+    }
+
+    /// Like [`Self::keyframes`], but restarts from the beginning whenever
+    /// `trigger` changes (e.g. pass a counter bumped on every notification).
+    pub fn keyframes_with_trigger<T: Animatable>(
+        &mut self,
+        key: impl Into<NodeKey>,
+        keyframes: &Keyframes<T>,
+        trigger: u64,
+    ) -> T {
+        if self.reduce_motion {
+            self.touch_timeline(key.into(), trigger, Some(Duration::ZERO));
+            return keyframes.end_value();
+        }
+        let tl = self.touch_timeline(key.into(), trigger, keyframes.total());
+        let elapsed = self.now.saturating_duration_since(tl.start);
+        keyframes.sample(elapsed)
+    }
+
+    /// A looping phase in `0.0..1.0` that completes every `period`, starting
+    /// the first time `key` is seen. Drives spinners, shimmer and wave phases.
+    /// Returns `0.0` (and requests no frames) under reduced motion.
+    pub fn clock(&mut self, key: impl Into<NodeKey>, period: Duration) -> f32 {
+        if self.reduce_motion || period.is_zero() {
+            self.touch_timeline(key.into(), 0, Some(Duration::ZERO));
+            return 0.0;
+        }
+        let tl = self.touch_timeline(key.into(), 0, None);
+        let t = self.now.saturating_duration_since(tl.start).as_secs_f32();
+        (t / period.as_secs_f32()).fract()
+    }
+
+    fn touch_timeline(&mut self, key: NodeKey, trigger: u64, total: Option<Duration>) -> Timeline {
+        let now = self.now;
+        let generation = self.generation;
+        let new = || Timeline {
+            start: now,
+            trigger,
+            end: total.map(|t| now + t),
+            last_seen: generation,
+        };
+        let tl = self.timelines.entry(key).or_insert_with(new);
+        if tl.trigger != trigger {
+            *tl = new();
+        }
+        tl.end = total.map(|t| tl.start + t);
+        tl.last_seen = generation;
+        *tl
     }
 
     /// Trigger a damped ~300 ms horizontal shake animation on `key`.
@@ -384,16 +581,13 @@ impl Animator {
         if self.reduce_motion {
             return;
         }
-        let key = key.into();
         self.shakes.insert(
-            key,
-            Entry::new(
-                ShakeState {
-                    start: self.now,
-                    amplitude_px,
-                },
-                self.generation,
-            ),
+            key.into(),
+            ShakeState {
+                start: self.now,
+                amplitude_px,
+                last_seen: self.generation,
+            },
         );
     }
 
@@ -404,95 +598,34 @@ impl Animator {
         if self.reduce_motion {
             return 0.0;
         }
-        let key = key.into();
-        let Some(entry) = self.shakes.get_mut(&key) else {
+        let Some(entry) = self.shakes.get_mut(&key.into()) else {
             return 0.0;
         };
         entry.last_seen = self.generation;
-        entry.value.offset(self.now)
+        entry.offset(self.now)
     }
 
-    /// Track mount/unmount presence for an element with distinct `enter` and `exit` springs.
-    ///
-    /// - If `visible == true` on first sight, animates from `0.0 -> 1.0` so entering
-    ///   elements animate in smoothly.
-    /// - If `visible == false` on first sight, starts unmounted at `0.0`.
-    /// - During exit, `mounted` remains `true` until `progress <= 0.005` and the
-    ///   spring has settled.
-    pub fn presence(
-        &mut self,
-        key: impl Into<NodeKey>,
-        visible: bool,
-        enter: Spring,
-        exit: Spring,
-    ) -> Presence {
-        let key = key.into();
-        let chosen_spring = if visible { enter } else { exit };
-        let motion = Motion::pick(chosen_spring, self.reduce_motion);
-        let now = self.now;
-        let generation = self.generation;
-        let target = if visible { 1.0 } else { 0.0 };
-
-        let entry = self.presences.entry(key).or_insert_with(|| {
-            let mut anim = Animated::new(0.0, motion, PRESENCE_EPSILON, now);
-            if visible {
-                anim.set_target(1.0, now);
-            }
-            Entry::new(
-                PresenceState {
-                    anim,
-                    visible,
-                    motion,
-                },
-                generation,
-            )
-        });
-        entry.last_seen = generation;
-
-        if entry.value.motion != motion {
-            entry.value.anim.set_motion(motion, now);
-            entry.value.motion = motion;
-        }
-        if entry.value.visible != visible {
-            entry.value.visible = visible;
-            entry.value.anim.set_target(target, now);
-        }
-
-        let raw = entry.value.anim.value(now);
-        let progress = raw.clamp(0.0, 1.0);
-        let mounted = visible || progress > PRESENCE_EPSILON;
-        Presence { mounted, progress }
-    }
-
-    /// Return `true` if any active spring, color, corners, layout rect, shake,
-    /// or presence animation is still unsettled at `self.now`.
+    /// Return `true` if any value, presence, keyframe sequence, clock, shake
+    /// or continuous-frame request is still active at `self.now`.
     pub fn is_animating(&self) -> bool {
         let now = self.now;
-        self.scalars.values().any(|e| !e.value.anim.is_settled(now))
+        self.tracks
+            .values()
+            .any(|t| t.channels.iter().any(|c| !c.is_settled(now)))
+            || self.presences.values().any(|e| !e.anim.is_settled(now))
             || self
-                .colors
+                .timelines
                 .values()
-                .any(|e| e.value.channels.iter().any(|c| !c.is_settled(now)))
-            || self
-                .corners
-                .values()
-                .any(|e| e.value.channels.iter().any(|c| !c.is_settled(now)))
-            || self
-                .rects
-                .values()
-                .any(|e| e.value.channels.iter().any(|c| !c.is_settled(now)))
-            || self
-                .presences
-                .values()
-                .any(|e| !e.value.anim.is_settled(now))
+                .any(|t| t.last_seen == self.generation && t.end.is_none_or(|end| now < end))
             || (!self.reduce_motion && self.continuous_active)
-            || (!self.reduce_motion && self.shakes.values().any(|e| e.value.is_active(now)))
+            || (!self.reduce_motion && self.shakes.values().any(|e| e.is_active(now)))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::style::SubtreeTransform;
 
     fn step(anim: &mut Animator, t: Instant, reduce_motion: bool) {
         anim.begin_frame(t, reduce_motion);
@@ -843,6 +976,144 @@ mod tests {
         // Under reduce_motion, request_continuous_frame does not keep rendering.
         step(&mut anim, t1 + Duration::from_millis(16), true);
         anim.request_continuous_frame();
+        assert!(!anim.is_animating());
+    }
+
+    #[test]
+    fn generic_values_tween_with_delay_and_stagger() {
+        let t0 = Instant::now();
+        let mut anim = Animator::new();
+        let tr = Transition::tween(Duration::from_millis(100), Easing::Linear);
+        step(&mut anim, t0, false);
+        for i in 0..3 {
+            let _ = anim.animate(
+                ("item", i),
+                0.0_f32,
+                tr.stagger(i, Duration::from_millis(50)),
+            );
+        }
+        anim.end_frame();
+
+        step(&mut anim, t0, false);
+        for i in 0..3 {
+            let _ = anim.animate(
+                ("item", i),
+                100.0_f32,
+                tr.stagger(i, Duration::from_millis(50)),
+            );
+        }
+        anim.end_frame();
+
+        // At 75 ms: item 0 is 75% there, item 1 (50 ms delay) 25%, item 2 still waiting.
+        step(&mut anim, t0 + Duration::from_millis(75), false);
+        let v: Vec<f32> = (0..3)
+            .map(|i| {
+                anim.animate(
+                    ("item", i),
+                    100.0_f32,
+                    tr.stagger(i, Duration::from_millis(50)),
+                )
+            })
+            .collect();
+        anim.end_frame();
+        assert!((v[0] - 75.0).abs() < 0.5, "{v:?}");
+        assert!((v[1] - 25.0).abs() < 0.5, "{v:?}");
+        assert_eq!(v[2], 0.0);
+        assert!(anim.is_animating());
+
+        step(&mut anim, t0 + Duration::from_millis(400), false);
+        for i in 0..3 {
+            let done = anim.animate(
+                ("item", i),
+                100.0_f32,
+                tr.stagger(i, Duration::from_millis(50)),
+            );
+            assert_eq!(done, 100.0);
+        }
+        anim.end_frame();
+        assert!(!anim.is_animating());
+    }
+
+    #[test]
+    fn animate_from_enters_and_types_do_not_collide() {
+        let t0 = Instant::now();
+        let mut anim = Animator::new();
+        step(&mut anim, t0, false);
+        let tf = anim.animate_from(
+            "card",
+            SubtreeTransform::translation(0.0, 40.0).with_opacity(0.0),
+            SubtreeTransform::IDENTITY,
+            Spring::SPATIAL,
+        );
+        let c = anim.animate("card", Rgba::WHITE, Spring::EFFECTS);
+        anim.end_frame();
+        assert_eq!(tf.translate_y, 40.0);
+        assert_eq!(c, Rgba::WHITE);
+
+        step(&mut anim, t0 + Duration::from_millis(120), false);
+        let tf = anim.animate("card", SubtreeTransform::IDENTITY, Spring::SPATIAL);
+        anim.end_frame();
+        assert!(tf.translate_y < 40.0 && tf.opacity > 0.0, "{tf:?}");
+    }
+
+    #[test]
+    fn keyframes_play_loop_and_respect_reduce_motion() {
+        let t0 = Instant::now();
+        let kf = Keyframes::new(Duration::from_millis(100), 0.0_f32)
+            .at(0.5, 10.0, Easing::Linear)
+            .at(1.0, 0.0, Easing::Linear)
+            .repeat(Repeat::Times(2));
+        let mut anim = Animator::new();
+        step(&mut anim, t0, false);
+        assert_eq!(anim.keyframes("blink", &kf), 0.0);
+        anim.end_frame();
+        step(&mut anim, t0 + Duration::from_millis(150), false);
+        assert!((anim.keyframes("blink", &kf) - 10.0).abs() < 1e-3);
+        assert!(anim.is_animating());
+        anim.end_frame();
+        step(&mut anim, t0 + Duration::from_millis(250), false);
+        assert_eq!(anim.keyframes("blink", &kf), 0.0);
+        assert!(!anim.is_animating());
+        anim.end_frame();
+
+        // Restart on a new trigger.
+        step(&mut anim, t0 + Duration::from_millis(300), false);
+        let _ = anim.keyframes_with_trigger("blink", &kf, 1);
+        anim.end_frame();
+        step(&mut anim, t0 + Duration::from_millis(350), false);
+        assert!((anim.keyframes_with_trigger("blink", &kf, 1) - 10.0).abs() < 1e-3);
+        anim.end_frame();
+
+        // Alternate direction plays the second iteration backwards.
+        let ramp = Keyframes::new(Duration::from_millis(100), 0.0_f32)
+            .at(1.0, 1.0, Easing::Linear)
+            .repeat(Repeat::Forever)
+            .direction(Direction::Alternate);
+        assert!((ramp.sample(Duration::from_millis(125)) - 0.75).abs() < 1e-3);
+
+        let mut reduced = Animator::new();
+        step(&mut reduced, t0, true);
+        assert_eq!(reduced.keyframes("blink", &kf), 0.0);
+        assert_eq!(reduced.clock("spin", Duration::from_secs(1)), 0.0);
+        assert!(!reduced.is_animating());
+    }
+
+    #[test]
+    fn clock_loops_and_keeps_frames_coming() {
+        let t0 = Instant::now();
+        let mut anim = Animator::new();
+        step(&mut anim, t0, false);
+        assert_eq!(anim.clock("spin", Duration::from_millis(800)), 0.0);
+        assert!(anim.is_animating());
+        anim.end_frame();
+        step(&mut anim, t0 + Duration::from_millis(1000), false);
+        assert!((anim.clock("spin", Duration::from_millis(800)) - 0.25).abs() < 1e-4);
+        anim.end_frame();
+        // Untouched clocks stop requesting frames once pruned.
+        for i in 0..4 {
+            step(&mut anim, t0 + Duration::from_millis(1100 + i * 16), false);
+            anim.end_frame();
+        }
         assert!(!anim.is_animating());
     }
 }

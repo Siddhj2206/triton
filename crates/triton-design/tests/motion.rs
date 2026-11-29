@@ -87,3 +87,50 @@ fn switching_motion_mid_flight_does_not_jump() {
     assert!((a.value(mid) - x).abs() < 1e-3);
     assert_eq!(a.value(at(mid, 120)), 100.0);
 }
+
+#[test]
+fn cubic_bezier_easing_matches_css_reference_points() {
+    use triton_design::Easing;
+    // CSS `ease` at x = 0.5 is ~0.8024.
+    assert!((Easing::EASE.eval(0.5) - 0.8024).abs() < 2e-3);
+    for e in [
+        Easing::Linear,
+        Easing::EASE,
+        Easing::STANDARD,
+        Easing::EMPHASIZED_DECELERATE,
+        Easing::Emphasized,
+    ] {
+        assert!(e.eval(0.0).abs() < 1e-4, "{e:?}");
+        assert!((e.eval(1.0) - 1.0).abs() < 1e-4, "{e:?}");
+        // Monotonic for these curves.
+        let mut prev = 0.0;
+        for i in 1..=100 {
+            let v = e.eval(i as f32 / 100.0);
+            assert!(v + 1e-4 >= prev, "{e:?} not monotonic at {i}");
+            prev = v;
+        }
+    }
+    // Emphasized is continuous at its split point.
+    let a = Easing::Emphasized.eval(0.166);
+    let b = Easing::Emphasized.eval(0.1675);
+    assert!((a - b).abs() < 0.02);
+    assert_eq!(Easing::Steps(4).eval(0.3), 0.25);
+}
+
+#[test]
+fn tween_reaches_target_exactly_at_duration_and_delay_holds() {
+    use std::time::Duration;
+    use triton_design::Easing;
+    let t0 = std::time::Instant::now();
+    let tween = Motion::Tween {
+        duration: Duration::from_millis(200),
+        easing: Easing::STANDARD,
+    };
+    let mut a = Animated::new(0.0, tween, 0.001, t0);
+    a.set_target_delayed(100.0, t0, Duration::from_millis(50));
+    assert_eq!(a.value(t0 + Duration::from_millis(40)), 0.0);
+    let mid = a.value(t0 + Duration::from_millis(150));
+    assert!(mid > 50.0 && mid < 100.0, "{mid}");
+    assert_eq!(a.value(t0 + Duration::from_millis(250)), 100.0);
+    assert!(a.is_settled(t0 + Duration::from_millis(251)));
+}

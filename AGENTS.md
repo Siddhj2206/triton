@@ -2,6 +2,8 @@
 
 A desktop shell for the niri compositor, built on a 4-layer Rust stack: `triton-design` (zero-dep tokens), `triton-engine` (SCTK + EGL/GLES3 + Taffy), `triton-kit` (shared Material 3 Futura components), and the shell binaries. Architecture and design references live in `docs/adr/`, `docs/design-spec.md`, `docs/roadmap.md`, and `docs/rust-conventions.md`.
 
+Before writing UI code, read `docs/engine-guide.md`: the engine's mental model, animation, transforms (incl. rotation), gradients, vector paths, performance rules and headless testing. Its examples are doctests, so they match the current API.
+
 ## Development loop
 
 Everything runs through mise. Run `mise tasks` to see the full list.

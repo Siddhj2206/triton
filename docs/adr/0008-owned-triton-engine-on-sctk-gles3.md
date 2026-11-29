@@ -27,6 +27,7 @@ Two spikes compared alternatives (`t3/spike-custom-sdf-engine` vs `t3/spike-gpui
   - Time is passed deterministically via `ctx.now`.
   - Frame pacing binds automatically to `wl_surface.frame` callbacks while animations are active and drops to 0% idle CPU once settled.
   - Global `reduce_motion` swaps springs for 120 ms fades.
+- **Vector graphics without a second renderer:** Bézier paths rasterize on the CPU (`zeno`, already a `swash` dependency) into the shared R8 coverage atlas and are colored on the GPU, cached by geometry, scale and subpixel phase. Rotation is a GPU-side property of every instance rather than a general affine matrix, so SDF shapes, glyphs, masks and images keep analytic anti-aliasing at any angle. Gradients sample a small premultiplied ramp texture. This keeps "Quickshell-plus" visuals (draw-on rings, morphing icons, conic gauges, tilted cards) at one quad per primitive, with no tessellator and no MSAA.
 - **Headless testing:** `DrawList` snapshot tests replace `iced_test`, verifying engine layout, animation state, and widgets without a Wayland display or GPU.
 
 ## Consequences

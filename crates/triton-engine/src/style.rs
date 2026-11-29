@@ -385,7 +385,19 @@ impl Theme {
     }
 }
 
-/// A 2D scale + translate + opacity transform applied to a subtree during paint.
+/// A 2D similarity transform (translate + uniform scale + rotation) plus
+/// opacity, applied to a subtree during paint.
+///
+/// An element's own transform pivots about its layout center: scale and
+/// rotation happen around the center, then the translation applies. Nested
+/// transforms compose, so a rotated card rotates everything inside it.
+/// Rotation is in radians, clockwise on screen (y down).
+///
+/// ```
+/// use triton_engine::SubtreeTransform;
+/// let tilt = SubtreeTransform::rotation(0.1).scaled(0.95).with_opacity(0.8);
+/// assert_eq!(tilt.rotate, 0.1);
+/// ```
 #[must_use]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SubtreeTransform {
@@ -393,6 +405,8 @@ pub struct SubtreeTransform {
     pub translate_y: f32,
     pub scale: f32,
     pub opacity: f32,
+    /// Clockwise rotation in radians.
+    pub rotate: f32,
 }
 
 impl Default for SubtreeTransform {
@@ -407,39 +421,131 @@ impl SubtreeTransform {
         translate_y: 0.0,
         scale: 1.0,
         opacity: 1.0,
+        rotate: 0.0,
     };
+
+    /// A pure translation.
+    pub const fn translation(x: f32, y: f32) -> Self {
+        Self {
+            translate_x: x,
+            translate_y: y,
+            ..Self::IDENTITY
+        }
+    }
+
+    /// A pure clockwise rotation (radians) about the element center.
+    pub const fn rotation(radians: f32) -> Self {
+        Self {
+            rotate: radians,
+            ..Self::IDENTITY
+        }
+    }
+
+    /// A pure uniform scale about the element center.
+    pub const fn scaling(scale: f32) -> Self {
+        Self {
+            scale,
+            ..Self::IDENTITY
+        }
+    }
+
+    pub const fn translated(mut self, x: f32, y: f32) -> Self {
+        self.translate_x += x;
+        self.translate_y += y;
+        self
+    }
+
+    pub const fn scaled(mut self, scale: f32) -> Self {
+        self.scale *= scale;
+        self
+    }
+
+    pub const fn rotated(mut self, radians: f32) -> Self {
+        self.rotate += radians;
+        self
+    }
+
+    pub const fn with_opacity(mut self, opacity: f32) -> Self {
+        self.opacity = opacity;
+        self
+    }
 
     pub fn is_identity(&self) -> bool {
         self.translate_x.abs() < 1e-4
             && self.translate_y.abs() < 1e-4
             && (self.scale - 1.0).abs() < 1e-4
             && (self.opacity - 1.0).abs() < 1e-4
+            && self.rotate.abs() < 1e-6
     }
 
-    /// Compose `child` inside `self` around the child's center `(cx, cy)`.
+    /// Whether this transform rotates (beyond float noise).
+    pub fn is_rotated(&self) -> bool {
+        self.rotate.abs() > 1e-5
+    }
+
+    /// Compose `child` inside `self`, with the child's scale and rotation
+    /// pivoting about its center `(cx, cy)` (in the parent's layout space).
     pub fn compose_about(self, child: Self, cx: f32, cy: f32) -> Self {
-        // Transform a point p:
-        //   p' = center + (p - center) * child.scale + child.translate
-        //      = p * child.scale + center * (1 - child.scale) + child.translate
-        // Then apply self:
-        //   p'' = p' * self.scale + self.translate
-        let s = self.scale * child.scale;
-        let tx = self.translate_x + self.scale * (cx * (1.0 - child.scale) + child.translate_x);
-        let ty = self.translate_y + self.scale * (cy * (1.0 - child.scale) + child.translate_y);
+        // child:  q   = c + s_c·R_c·(p − c) + t_c
+        // parent: p'' = T_p + s_p·R_p·q
+        // ⇒ s = s_p·s_c, θ = θ_p + θ_c,
+        //   T = T_p + s_p·R_p·(c − s_c·R_c·c + t_c)
+        let (sc, cc) = child.rotate.sin_cos();
+        let rcx = child.scale * (cc * cx - sc * cy);
+        let rcy = child.scale * (sc * cx + cc * cy);
+        let (px, py) = (cx - rcx + child.translate_x, cy - rcy + child.translate_y);
+        let (tx, ty) = self.map_point(px, py);
         Self {
             translate_x: tx,
             translate_y: ty,
-            scale: s,
+            scale: self.scale * child.scale,
             opacity: (self.opacity * child.opacity).clamp(0.0, 1.0),
+            rotate: self.rotate + child.rotate,
         }
     }
 
-    pub fn map_rect(self, r: Rect) -> Rect {
-        Rect {
-            x: self.translate_x + r.x * self.scale,
-            y: self.translate_y + r.y * self.scale,
-            w: r.w * self.scale,
-            h: r.h * self.scale,
+    /// Map a layout-space point to surface space.
+    pub fn map_point(self, x: f32, y: f32) -> (f32, f32) {
+        if self.is_rotated() {
+            let (s, c) = self.rotate.sin_cos();
+            (
+                self.translate_x + self.scale * (c * x - s * y),
+                self.translate_y + self.scale * (s * x + c * y),
+            )
+        } else {
+            (
+                self.translate_x + x * self.scale,
+                self.translate_y + y * self.scale,
+            )
         }
     }
+
+    /// Map `r` to surface space *before* rotation: a rect of the scaled size
+    /// centered on the mapped center. Primitives emitted inside it are then
+    /// rotated by [`Self::rotate`] about its center.
+    pub fn place(self, r: Rect) -> Rect {
+        let (cx, cy) = self.map_point(r.x + r.w * 0.5, r.y + r.h * 0.5);
+        let (w, h) = (r.w * self.scale, r.h * self.scale);
+        Rect::new(cx - w * 0.5, cy - h * 0.5, w, h)
+    }
+
+    /// Axis-aligned surface-space bounds of `r` (equals [`Self::place`] when
+    /// not rotated).
+    pub fn map_rect(self, r: Rect) -> Rect {
+        let placed = self.place(r);
+        if !self.is_rotated() {
+            return placed;
+        }
+        rotated_bounds(placed, self.rotate)
+    }
+}
+
+/// Axis-aligned bounds of `r` rotated by `radians` about its center.
+pub fn rotated_bounds(r: Rect, radians: f32) -> Rect {
+    let (s, c) = radians.sin_cos();
+    let (hw, hh) = (r.w * 0.5, r.h * 0.5);
+    let ex = (c * hw).abs() + (s * hh).abs();
+    let ey = (s * hw).abs() + (c * hh).abs();
+    let (cx, cy) = (r.x + hw, r.y + hh);
+    Rect::new(cx - ex, cy - ey, ex * 2.0, ey * 2.0)
 }

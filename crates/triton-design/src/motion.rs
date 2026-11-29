@@ -1,6 +1,10 @@
 //! Springs, not durations. Spatial springs may overshoot a little; effects springs
 //! never do. Reduce motion swaps both for 120 ms fades.
 //!
+//! Interactive state changes are springs. [`Easing`] curves and
+//! [`Motion::Tween`] exist for clock-driven motion that has a natural length:
+//! keyframe sequences, looping indicators, and choreographed entrances.
+//!
 //! Time is always an argument: nothing here reads the clock, so every curve is
 //! deterministic and testable.
 
@@ -60,12 +64,131 @@ impl Spring {
     }
 }
 
+/// A timing curve mapping normalized time `0..=1` to normalized progress.
+///
+/// Cubic Béziers follow CSS `cubic-bezier(x1, y1, x2, y2)` semantics (end points
+/// pinned at `(0, 0)` and `(1, 1)`); `y` may leave `0..=1` for anticipation and
+/// overshoot.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Easing {
+    Linear,
+    CubicBezier(f32, f32, f32, f32),
+    /// Material 3 "emphasized": a two-segment curve with a long, soft landing.
+    Emphasized,
+    /// `n` equal jumps, CSS `steps(n, end)`.
+    Steps(u16),
+}
+
+impl Easing {
+    pub const EASE: Easing = Easing::CubicBezier(0.25, 0.1, 0.25, 1.0);
+    pub const EASE_IN: Easing = Easing::CubicBezier(0.42, 0.0, 1.0, 1.0);
+    pub const EASE_OUT: Easing = Easing::CubicBezier(0.0, 0.0, 0.58, 1.0);
+    pub const EASE_IN_OUT: Easing = Easing::CubicBezier(0.42, 0.0, 0.58, 1.0);
+    /// Material 3 standard easing.
+    pub const STANDARD: Easing = Easing::CubicBezier(0.2, 0.0, 0.0, 1.0);
+    pub const STANDARD_DECELERATE: Easing = Easing::CubicBezier(0.0, 0.0, 0.0, 1.0);
+    pub const STANDARD_ACCELERATE: Easing = Easing::CubicBezier(0.3, 0.0, 1.0, 1.0);
+    pub const EMPHASIZED_DECELERATE: Easing = Easing::CubicBezier(0.05, 0.7, 0.1, 1.0);
+    pub const EMPHASIZED_ACCELERATE: Easing = Easing::CubicBezier(0.3, 0.0, 0.8, 0.15);
+
+    /// Progress at normalized time `t` (clamped to `0..=1`).
+    pub fn eval(self, t: f32) -> f32 {
+        let t = t.clamp(0.0, 1.0);
+        match self {
+            Easing::Linear => t,
+            Easing::CubicBezier(x1, y1, x2, y2) => {
+                cubic_y_at_x([0.0, 0.0], [x1, y1], [x2, y2], [1.0, 1.0], t)
+            }
+            Easing::Emphasized => {
+                // M3 emphasized path: M0,0 C.05,0 .133333,.06 .166666,.4
+                //                          C.208333,.82 .25,1 1,1
+                const SPLIT: [f32; 2] = [0.166_666, 0.4];
+                if t <= SPLIT[0] {
+                    cubic_y_at_x([0.0, 0.0], [0.05, 0.0], [0.133_333, 0.06], SPLIT, t)
+                } else {
+                    cubic_y_at_x(SPLIT, [0.208_333, 0.82], [0.25, 1.0], [1.0, 1.0], t)
+                }
+            }
+            Easing::Steps(n) => {
+                let n = f32::from(n.max(1));
+                (t * n).floor().min(n) / n
+            }
+        }
+    }
+
+    /// `d(progress)/d(t)` at normalized time `t` (central difference).
+    pub fn slope(self, t: f32) -> f32 {
+        const H: f32 = 1e-3;
+        if matches!(self, Easing::Steps(_)) {
+            return 0.0;
+        }
+        let (a, b) = ((t - H).max(0.0), (t + H).min(1.0));
+        if b <= a {
+            return 0.0;
+        }
+        (self.eval(b) - self.eval(a)) / (b - a)
+    }
+}
+
+/// `y` of the cubic Bézier `p0..p3` where its (monotonic) `x` equals `x`.
+fn cubic_y_at_x(p0: [f32; 2], p1: [f32; 2], p2: [f32; 2], p3: [f32; 2], x: f32) -> f32 {
+    let bez = |t: f32, i: usize| {
+        let m = 1.0 - t;
+        m * m * m * p0[i] + 3.0 * m * m * t * p1[i] + 3.0 * m * t * t * p2[i] + t * t * t * p3[i]
+    };
+    let dx = |t: f32| {
+        let m = 1.0 - t;
+        3.0 * m * m * (p1[0] - p0[0])
+            + 6.0 * m * t * (p2[0] - p1[0])
+            + 3.0 * t * t * (p3[0] - p2[0])
+    };
+    if x <= p0[0] {
+        return p0[1];
+    }
+    if x >= p3[0] {
+        return p3[1];
+    }
+    // Newton-Raphson from a linear guess, then bisection as a safety net.
+    let mut t = (x - p0[0]) / (p3[0] - p0[0]);
+    for _ in 0..8 {
+        let err = bez(t, 0) - x;
+        if err.abs() < 1e-6 {
+            return bez(t, 1);
+        }
+        let d = dx(t);
+        if d.abs() < 1e-6 {
+            break;
+        }
+        t = (t - err / d).clamp(0.0, 1.0);
+    }
+    let (mut lo, mut hi) = (0.0f32, 1.0f32);
+    t = 0.5;
+    for _ in 0..32 {
+        let v = bez(t, 0);
+        if (v - x).abs() < 1e-6 {
+            break;
+        }
+        if v < x {
+            lo = t;
+        } else {
+            hi = t;
+        }
+        t = f32::midpoint(lo, hi);
+    }
+    bez(t, 1)
+}
+
 /// How a value moves to its target.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Motion {
     Spring(Spring),
     /// Linear over a fixed time. What every spring becomes under reduce motion.
     Fade(Duration),
+    /// A fixed-length eased transition.
+    Tween {
+        duration: Duration,
+        easing: Easing,
+    },
 }
 
 impl Motion {
@@ -78,6 +201,12 @@ impl Motion {
         } else {
             Motion::Spring(spring)
         }
+    }
+
+    /// This motion, or the 120 ms fade when the user asked for reduced motion.
+    #[must_use]
+    pub const fn or_reduced(self, reduce_motion: bool) -> Motion {
+        if reduce_motion { Motion::REDUCED } else { self }
     }
 }
 
@@ -124,6 +253,35 @@ impl Animated {
         self.start = now;
     }
 
+    /// Like [`Self::set_target`], but hold the current value for `delay` before
+    /// moving. A delayed start begins from rest (stagger choreography), so the
+    /// value never drifts while it waits.
+    pub fn set_target_delayed(&mut self, target: f32, now: Instant, delay: Duration) {
+        if delay.is_zero() {
+            self.set_target(target, now);
+            return;
+        }
+        if (target - self.target).abs() < f32::EPSILON {
+            return;
+        }
+        self.from = self.sample(now).0;
+        self.velocity = 0.0;
+        self.target = target;
+        self.start = now + delay;
+    }
+
+    /// Restart from `value` at rest toward the current target, at `now`.
+    pub fn restart_from(&mut self, value: f32, velocity: f32, now: Instant) {
+        self.from = value;
+        self.velocity = velocity;
+        self.start = now;
+    }
+
+    /// The motion driving this value.
+    pub fn motion(&self) -> Motion {
+        self.motion
+    }
+
     /// Jump to `value` with no animation.
     pub fn snap(&mut self, value: f32, now: Instant) {
         *self = Animated::new(value, self.motion, self.epsilon, now);
@@ -166,6 +324,19 @@ impl Animated {
                 } else {
                     let rate = (self.target - self.from) / d;
                     (self.from + rate * t, rate)
+                }
+            }
+            Motion::Tween { duration, easing } => {
+                let d = duration.as_secs_f32();
+                if d <= 0.0 || t >= d {
+                    (self.target, 0.0)
+                } else {
+                    let u = t / d;
+                    let span = self.target - self.from;
+                    (
+                        self.from + span * easing.eval(u),
+                        span * easing.slope(u) / d,
+                    )
                 }
             }
         }

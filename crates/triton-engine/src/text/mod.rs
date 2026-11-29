@@ -11,13 +11,40 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
 use cosmic_text::{
-    Attrs, Buffer, CacheKey, Family, FontSystem, Metrics, Shaping, SwashCache, SwashContent, Weight,
+    Attrs, Buffer, CacheKey, Family, FontSystem, Metrics, PhysicalGlyph, Shaping, SwashCache,
+    SwashContent, Weight,
 };
 use etagere::{AllocId, AtlasAllocator, size2};
 use glow::HasContext;
 
 use crate::gpu::GlyphInstance;
 use crate::style::{FontSpec, Rgba};
+use crate::vector::Gradient;
+
+mod ramp;
+
+/// Atlas cache key: a font glyph or a rasterized vector path mask.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum AtlasKey {
+    Glyph(CacheKey),
+    Path(u64),
+}
+
+/// Largest path mask (texels per side) that fits the mask atlas with padding.
+pub const MAX_PATH_MASK: u32 = MASK_ATLAS_SIZE - 2 * ATLAS_PAD;
+
+/// A rasterized coverage mask placed in the mask atlas.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MaskSlot {
+    /// Normalized atlas UV rect `[u, v, w, h]`.
+    pub uv: [f32; 4],
+    /// Mask origin relative to the rasterization origin, in texels.
+    pub left: i32,
+    pub top: i32,
+    /// Mask size in texels.
+    pub width: u32,
+    pub height: u32,
+}
 
 const MASK_ATLAS_SIZE: u32 = 1024;
 const BITMAP_ATLAS_SIZE: u32 = 512;
@@ -64,7 +91,7 @@ struct GlyphAtlas {
     tex: Option<glow::Texture>,
     pixels: Vec<u8>,
     allocator: AtlasAllocator,
-    slots: HashMap<CacheKey, GlyphSlot>,
+    slots: HashMap<AtlasKey, GlyphSlot>,
     dirty: Vec<[u32; 4]>,
     full_upload_needed: bool,
     /// Number of times this atlas reset after filling up (useful for telemetry/tests).
@@ -134,7 +161,7 @@ impl GlyphAtlas {
 
         // Targeted LRU eviction: collect cold slots sorted oldest-first and evict
         // in 25% batches until allocation succeeds or no cold slots remain.
-        let mut cold: Vec<(CacheKey, u64)> = self
+        let mut cold: Vec<(AtlasKey, u64)> = self
             .slots
             .iter()
             .filter(|(_, slot)| slot.last_frame < current_frame)
@@ -279,25 +306,26 @@ impl GlyphAtlas {
                 return;
             }
 
+            // One call per dirty rect: UNPACK_ROW_LENGTH strides the CPU
+            // mirror so the rect uploads straight out of `pixels`.
+            gl.pixel_store_i32(glow::UNPACK_ROW_LENGTH, size_i32);
             for [x, y, w, h] in self.dirty.drain(..) {
                 let bpp = self.bpp;
-                let row_start = ((y * self.size + x) as usize) * bpp;
-                for row in 0..h {
-                    let off = row_start + (row * self.size) as usize * bpp;
-                    let end = off + (w as usize) * bpp;
-                    gl.tex_sub_image_2d(
-                        glow::TEXTURE_2D,
-                        0,
-                        x.cast_signed(),
-                        (y + row).cast_signed(),
-                        w.cast_signed(),
-                        1,
-                        format,
-                        glow::UNSIGNED_BYTE,
-                        glow::PixelUnpackData::Slice(Some(&self.pixels[off..end])),
-                    );
-                }
+                let off = ((y * self.size + x) as usize) * bpp;
+                let end = off + (((h - 1) * self.size + w) as usize) * bpp;
+                gl.tex_sub_image_2d(
+                    glow::TEXTURE_2D,
+                    0,
+                    x.cast_signed(),
+                    y.cast_signed(),
+                    w.cast_signed(),
+                    h.cast_signed(),
+                    format,
+                    glow::UNSIGNED_BYTE,
+                    glow::PixelUnpackData::Slice(Some(&self.pixels[off..end])),
+                );
             }
+            gl.pixel_store_i32(glow::UNPACK_ROW_LENGTH, 0);
         }
     }
 }
@@ -322,9 +350,15 @@ impl AtlasUpload<'_> {
         self.text.bitmap.tex
     }
 
+    /// Gradient ramp texture (bound on texture unit 3).
+    pub fn ramp_tex(&self) -> Option<glow::Texture> {
+        self.text.ramps.tex
+    }
+
     pub fn upload(&mut self, gl: &glow::Context) {
         self.text.mask.upload(gl, glow::TEXTURE0);
         self.text.bitmap.upload(gl, glow::TEXTURE1);
+        self.text.ramps.upload(gl);
     }
 }
 
@@ -336,7 +370,10 @@ pub struct TextEngine {
     runs: HashMap<u64, CachedRun>,
     mask: GlyphAtlas,
     bitmap: GlyphAtlas,
+    ramps: ramp::RampAtlas,
     frame_gen: u64,
+    /// Reused per-run glyph staging buffer (avoids a per-text allocation).
+    physical_scratch: Vec<(PhysicalGlyph, f32, Option<cosmic_text::Color>)>,
 }
 
 impl Default for TextEngine {
@@ -359,7 +396,9 @@ impl TextEngine {
             runs: HashMap::new(),
             mask: GlyphAtlas::new(MASK_ATLAS_SIZE, 1),
             bitmap: GlyphAtlas::new(BITMAP_ATLAS_SIZE, 4),
+            ramps: ramp::RampAtlas::new(),
             frame_gen: 1,
+            physical_scratch: Vec::new(),
         }
     }
 
@@ -467,7 +506,8 @@ impl TextEngine {
         let raster_scale = ((scale * 8.0).round() / 8.0).max(0.5);
         let pos_ratio = scale / raster_scale;
 
-        let mut physical = Vec::new();
+        let mut physical = std::mem::take(&mut self.physical_scratch);
+        physical.clear();
         for layout_run in run.buffer.layout_runs() {
             for g in layout_run.glyphs {
                 let p = g.physical((0.0, 0.0), raster_scale);
@@ -476,7 +516,7 @@ impl TextEngine {
         }
 
         let color_arr = color.to_array();
-        for (p, line_y, color_opt) in physical {
+        for &(ref p, line_y, color_opt) in &physical {
             let Some(slot) = self.acquire_slot(p.cache_key) else {
                 continue;
             };
@@ -508,6 +548,7 @@ impl TextEngine {
                 misc: [f32::from(u8::from(slot.is_color)), opacity, 0.0, 0.0],
             });
         }
+        self.physical_scratch = physical;
         metrics
     }
 
@@ -553,7 +594,59 @@ impl TextEngine {
         key
     }
 
-    fn acquire_slot(&mut self, key: CacheKey) -> Option<GlyphSlot> {
+    /// Ramp-texture row for `gradient` (baked on first use).
+    pub fn gradient_ramp(&mut self, gradient: &Gradient) -> f32 {
+        self.ramps.row(gradient, self.frame_gen)
+    }
+
+    /// Fetch (or rasterize via `raster`) a vector coverage mask cached under
+    /// `key`. `raster` returns R8 coverage plus `(width, height, left, top)`;
+    /// masks larger than [`MAX_PATH_MASK`] or empty ones are rejected.
+    pub fn path_mask(
+        &mut self,
+        key: u64,
+        raster: impl FnOnce() -> Option<(Vec<u8>, u32, u32, i32, i32)>,
+    ) -> Option<MaskSlot> {
+        let akey = AtlasKey::Path(key);
+        let slot = if let Some(slot) = self.mask.slots.get_mut(&akey) {
+            slot.last_frame = self.frame_gen;
+            *slot
+        } else {
+            let (data, w, h, left, top) = raster()?;
+            if w == 0 || h == 0 || w > MAX_PATH_MASK || h > MAX_PATH_MASK {
+                return None;
+            }
+            let (alloc_id, texel) = self.mask.alloc_with_eviction(w, h, self.frame_gen, false)?;
+            self.mask.write_pixels(texel, &data, false);
+            let slot = GlyphSlot {
+                alloc_id,
+                texel,
+                left,
+                top,
+                is_color: false,
+                last_frame: self.frame_gen,
+            };
+            self.mask.slots.insert(akey, slot);
+            slot
+        };
+        let inv = 1.0 / MASK_ATLAS_SIZE as f32;
+        let [tx, ty, tw, th] = slot.texel;
+        Some(MaskSlot {
+            uv: [
+                tx as f32 * inv,
+                ty as f32 * inv,
+                tw as f32 * inv,
+                th as f32 * inv,
+            ],
+            left: slot.left,
+            top: slot.top,
+            width: tw,
+            height: th,
+        })
+    }
+
+    fn acquire_slot(&mut self, cache_key: CacheKey) -> Option<GlyphSlot> {
+        let key = AtlasKey::Glyph(cache_key);
         if let Some(slot) = self.mask.slots.get_mut(&key) {
             slot.last_frame = self.frame_gen;
             return Some(*slot);
@@ -563,7 +656,9 @@ impl TextEngine {
             return Some(*slot);
         }
 
-        let image = self.swash.get_image_uncached(&mut self.font_system, key)?;
+        let image = self
+            .swash
+            .get_image_uncached(&mut self.font_system, cache_key)?;
         let w = image.placement.width;
         let h = image.placement.height;
         if w == 0 || h == 0 {
@@ -613,16 +708,18 @@ fn run_hash(text: &str, spec: &FontSpec, max_width: Option<f32>) -> u64 {
 mod tests {
     use super::*;
 
-    fn synthetic_key(id: u16) -> CacheKey {
-        CacheKey::new(
-            cosmic_text::fontdb::ID::dummy(),
-            id,
-            16.0,
-            (0.0, 0.0),
-            Weight::NORMAL,
-            cosmic_text::CacheKeyFlags::empty(),
+    fn synthetic_key(id: u16) -> AtlasKey {
+        AtlasKey::Glyph(
+            CacheKey::new(
+                cosmic_text::fontdb::ID::dummy(),
+                id,
+                16.0,
+                (0.0, 0.0),
+                Weight::NORMAL,
+                cosmic_text::CacheKeyFlags::empty(),
+            )
+            .0,
         )
-        .0
     }
 
     #[test]

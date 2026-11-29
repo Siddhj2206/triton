@@ -136,6 +136,7 @@ fn node_info_remaps_coords_and_opacity_across_cached_layer() {
                     translate_y: 5.0,
                     scale: 1.0,
                     opacity: 0.5,
+                    ..SubtreeTransform::IDENTITY
                 })
                 .child(box_().id("inner").w(40.0).h(20.0).bg(Rgba::WHITE)),
         )

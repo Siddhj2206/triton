@@ -70,8 +70,7 @@ use crate::platform::wl_egl::{EglWindow, WlEgl};
 use crate::text::TextEngine;
 use crate::timer::TimerScheduler;
 use crate::ui::{
-    BlurRect, BuiltFrame, Element, InputEvent, InteractionState, Key, layout_and_paint,
-    measure_tree,
+    BlurRect, BuiltFrame, Element, InputEvent, InteractionState, Key, LayoutTree, measure_tree,
 };
 
 /// Re-exported layer-shell enums for safe consumer use without importing SCTK directly.
@@ -542,6 +541,7 @@ struct SurfaceHost<A: ShellApp> {
     frame_pending: bool,
     needs_redraw: bool,
     interaction: InteractionState,
+    layout: LayoutTree,
     animator: Animator,
     built: BuiltFrame<A::Message>,
     last_blur: Vec<BlurRect>,
@@ -880,6 +880,7 @@ impl<A: ShellApp> Runtime<A> {
                     caps_lock: self.modifiers.caps_lock,
                     ..InteractionState::default()
                 },
+                layout: LayoutTree::new().without_node_records(),
                 animator: Animator::new(),
                 built: BuiltFrame::default(),
                 last_blur: Vec::new(),
@@ -1119,12 +1120,12 @@ impl<A: ShellApp> Runtime<A> {
             }
         };
 
-        // 3. Layout & paint into DrawList.
+        // 3. Layout & paint into DrawList (retained layout tree per surface).
         let built = {
-            let Some(host) = self.hosts.get(&id) else {
+            let Some(host) = self.hosts.get_mut(&id) else {
                 return;
             };
-            layout_and_paint(
+            host.layout.layout_and_paint(
                 element,
                 avail,
                 scale,

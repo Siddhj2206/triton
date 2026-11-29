@@ -31,6 +31,7 @@ tempfile = { version = "3", default-features = false }
 thiserror = "2"
 tracing = "0.1.44"
 wayland-client = { version = "0.31", default-features = false }
+zeno = { version = "0.3", default-features = false }
 tracing-subscriber = { version = "0.3.23", default-features = false }
 
 [workspace.lints.rust]

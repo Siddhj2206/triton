@@ -206,6 +206,7 @@ pub fn view<M>(
             translate_y: (1.0 - progress) * LIFT_PX,
             scale: MIN_SCALE + (1.0 - MIN_SCALE) * progress,
             opacity: progress,
+            ..SubtreeTransform::IDENTITY
         }
     };
 

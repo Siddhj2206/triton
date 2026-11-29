@@ -9,20 +9,33 @@
 //!   `EGL_BUFFER_AGE_KHR` partial damage (`unsafe` quarantined in `gpu/mod.rs`).
 //! - [`text`]: `cosmic-text` + `swash` shaping and resettable/LRU shelf glyph atlas
 //!   (`unsafe` quarantined in `text/mod.rs` for texture upload).
-//! - [`ui`]: 100% safe declarative element builder API (`col`, `row`, `box_`, `text`, `icon`, `image`)
-//!   backed by Taffy flexbox layout, automatic hit-testing, hover/press/drag/focus/scroll,
-//!   blur-region reporting, and subtree transform stack.
+//! - [`ui`]: 100% safe declarative element builder API (`col`, `row`, `box_`, `text`, `icon`,
+//!   `image`, `path`) backed by a retained Taffy layout tree, automatic (rotation-aware)
+//!   hit-testing, hover/press/drag/focus/scroll, blur-region reporting, and a subtree transform
+//!   stack (translate, scale, rotate, opacity).
+//! - [`anim`]: springs, cubic-Bézier tweens, delays/stagger, presence, keyframes, clocks and
+//!   shakes over any [`Animatable`] value.
+//! - [`vector`]: Bézier [`Path`]s (SVG data, trim, morph, motion along a path) and
+//!   linear / radial / conic [`Gradient`]s, rasterized into cached coverage masks.
+//!
+//! **Start with `docs/engine-guide.md`** (compiled as doctests) for usage.
 //!
 //! Styled Material 3 Futura components live in `triton-kit`, keeping `triton-engine`
 //! strictly shell-agnostic.
 //!
 //! ## Subtree transform design
-//! Animated panels apply a hierarchical [`style::SubtreeTransform`] (translate + scale + opacity)
+//! Animated panels apply a hierarchical [`style::SubtreeTransform`] (translate + scale + rotate + opacity)
 //! directly during quad/glyph emission, with glyph rasterization scale quantized to `0.125` steps
 //! and positions computed at true floating-point scale. This keeps SDF corners, borders, and text
 //! razor-sharp at arbitrary fractional display scales (e.g. 1.75×) without allocating per-panel
 //! offscreen FBOs or thrashing the glyph atlas, while the resettable shelf atlas guarantees bounded
 //! VRAM across long-running sessions.
+
+// Compile and run every example in the engine guide as a doctest so the
+// guide can never drift from the API.
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/engine-guide.md")]
+pub struct EngineGuide;
 
 pub mod anim;
 pub mod damage;
@@ -35,8 +48,9 @@ pub mod style;
 pub mod text;
 pub mod timer;
 pub mod ui;
+pub mod vector;
 
-pub use anim::{Animator, Presence};
+pub use anim::{Animatable, Animator, Direction, Keyframes, Presence, Repeat, Transition};
 pub use damage::{DamageRect, DamageTracker};
 pub use error::EngineError;
 pub use headless::{
@@ -51,8 +65,12 @@ pub use platform::{
 };
 pub use style::{Corners, DropShadow, Edges, FontSpec, Rect, Rgba, SubtreeTransform, Theme};
 pub use timer::TimerScheduler;
-pub use triton_design::motion::Spring;
+pub use triton_design::motion::{Easing, Motion, Spring};
 pub use ui::{
-    BlurRect, BuiltFrame, Element, InputEvent, InteractionState, Key, NodeFlags, NodeInfo, NodeKey,
-    NodeKind, ScrollbarStyle, TextAlign, box_, col, icon, image, polyline, row, text,
+    BlurRect, BuiltFrame, Element, InputEvent, InteractionState, Key, LayoutTree, NodeFlags,
+    NodeInfo, NodeKey, NodeKind, PathContent, ScrollbarStyle, TextAlign, box_, col, icon, image,
+    path, polyline, row, text,
+};
+pub use vector::{
+    ColorStop, FillRule, Gradient, GradientShape, LineCap, LineJoin, Paint, Path, Stroke,
 };

@@ -205,12 +205,14 @@ fn subtree_transform_propagates_translate_scale_and_opacity_to_children() {
         translate_y: -4.0,
         scale: 0.5,
         opacity: 0.8,
+        ..SubtreeTransform::IDENTITY
     };
     let child_tf = SubtreeTransform {
         translate_x: 6.0,
         translate_y: 2.0,
         scale: 1.0,
         opacity: 0.5,
+        ..SubtreeTransform::IDENTITY
     };
 
     // Parent is (0, 0, 100, 80), center = (50, 40).
@@ -1090,6 +1092,7 @@ fn image_fx_opacity_transform_scissor_and_edge_fade_propagate() {
         translate_y: 4.0,
         scale: 0.5,
         opacity: 0.6,
+        ..SubtreeTransform::IDENTITY
     };
     let fade_edges = Edges {
         top: 5.0,
@@ -1308,6 +1311,7 @@ fn layer_content_hash_ignores_transform_but_tracks_inner_content() {
             translate_y: 8.0,
             scale: 0.5,
             opacity: 0.6,
+            ..SubtreeTransform::IDENTITY
         },
         Rgba::WHITE,
     );
@@ -1422,6 +1426,7 @@ fn layer_subtree_hits_and_regions_remap_through_transform() {
         translate_y: 20.0,
         scale: 0.5,
         opacity: 1.0,
+        ..SubtreeTransform::IDENTITY
     };
     // Layer root (0,0,200,100), center (100,50): tx = 100*0.5 + 30 = 80,
     // ty = 50*0.5 + 20 = 45. Button at local (10,10,50,30) ->
