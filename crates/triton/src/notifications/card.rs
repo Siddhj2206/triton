@@ -39,6 +39,8 @@ pub enum NotifyMsg {
     ShowAll(String),
     /// Keyboard on the center.
     Key(KeyPress),
+    /// The pointer came onto a toast, or left it.
+    Hold(u32, bool),
     /// The count of waiting toasts was clicked.
     OpenCenter,
 }

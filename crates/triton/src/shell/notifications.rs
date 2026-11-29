@@ -49,16 +49,6 @@ impl TritonShell {
         self.after_inbox(commands, now)
     }
 
-    /// The pointer resting on the toasts holds them.
-    pub(super) fn hold_toasts(&mut self, held: bool, now: Instant) -> Commands {
-        if held {
-            self.state.inbox.pause(now);
-        } else {
-            self.state.inbox.resume(now);
-        }
-        self.after_inbox(Vec::new(), now)
-    }
-
     /// The center opened: everything has been seen.
     pub(super) fn center_opened(&mut self, now: Instant) -> Commands {
         let commands = self.state.inbox.seen_all();
@@ -109,8 +99,6 @@ impl TritonShell {
             .is_some_and(|name| self.state.outputs.iter().any(|o| o.name == *name));
         if !self.state.inbox.has_toasts() {
             self.toasts_output = None;
-            // No surface left to report the pointer leaving.
-            self.state.inbox.resume(now);
         } else if !connected {
             self.toasts_output = self.resolve_output(None);
         }
@@ -159,6 +147,10 @@ impl TritonShell {
                 Vec::new()
             }
             NotifyMsg::Key(press) => return self.center_key(&press, now),
+            NotifyMsg::Hold(id, held) => {
+                inbox.hold(id, held, now);
+                Vec::new()
+            }
             NotifyMsg::OpenCenter => {
                 let output = self.toasts_output.clone();
                 return self.open_panel(PanelKind::Notifications, output, now);

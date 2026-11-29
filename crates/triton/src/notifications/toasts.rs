@@ -65,11 +65,14 @@ pub fn view(state: &ShellState, top: f32, ctx: &mut ViewContext<'_>) -> Element<
         } else {
             (1.0 - progress) * metric::toast::SLIDE
         };
-        let card = card::card(entry, place, state, ctx).transform(SubtreeTransform {
-            translate_x: slide,
-            opacity,
-            ..SubtreeTransform::IDENTITY
-        });
+        let id = entry.note.id;
+        let card = card::card(entry, place, state, ctx)
+            .on_hover(move |on| ShellMessage::Notify(NotifyMsg::Hold(id, on)))
+            .transform(SubtreeTransform {
+                translate_x: slide,
+                opacity,
+                ..SubtreeTransform::IDENTITY
+            });
         stack = stack.child(if leaving {
             card.input_transparent()
         } else {

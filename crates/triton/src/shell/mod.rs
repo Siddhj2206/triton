@@ -586,9 +586,6 @@ impl ShellApp for TritonShell {
         _pos: (f32, f32),
         now: Instant,
     ) -> Vec<AppCommand<Self::SurfaceId>> {
-        if id.role == SurfaceRole::Toasts {
-            return self.hold_toasts(true, now);
-        }
         if id.role == SurfaceRole::Screenshot {
             return self.hold_screenshot(true, now);
         }
@@ -604,9 +601,6 @@ impl ShellApp for TritonShell {
         id: Self::SurfaceId,
         now: Instant,
     ) -> Vec<AppCommand<Self::SurfaceId>> {
-        if id.role == SurfaceRole::Toasts {
-            return self.hold_toasts(false, now);
-        }
         if id.role == SurfaceRole::Screenshot {
             return self.hold_screenshot(false, now);
         }

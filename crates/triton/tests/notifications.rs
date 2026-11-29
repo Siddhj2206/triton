@@ -5,7 +5,7 @@ use triton::{
     BackendMode, IpcCommand, PanelKind, ShellEvent, ShellMessage, SurfaceId, SurfaceRole,
     TOAST_TIMEOUT, TimerTag, TritonShell,
 };
-use triton_engine::{HeadlessSession, Key, ShellApp};
+use triton_engine::{HeadlessSession, InputEvent, Key, ShellApp};
 use triton_services::{CloseReason, Command, Event, fake};
 
 const CENTER: SurfaceRole = SurfaceRole::Panel(PanelKind::Notifications);
@@ -70,6 +70,20 @@ impl Rig {
         self.deliver(id, messages);
     }
 
+    /// Move the pointer onto a toast, or off every toast.
+    fn hover(&mut self, key: &str, on: bool) {
+        let id = self.render(SurfaceRole::Toasts);
+        self.session.advance(TOAST_TIMEOUT / 8);
+        self.render(SurfaceRole::Toasts);
+        let messages = if on {
+            self.session.hover_key(key).expect(key)
+        } else {
+            self.session
+                .dispatch(&InputEvent::PointerMove { x: 0.0, y: 0.0 })
+        };
+        self.deliver(id, messages);
+    }
+
     /// Let `for_` pass and fire the toast timer.
     fn wait(&mut self, for_: std::time::Duration) {
         self.session.advance(for_);
@@ -94,13 +108,10 @@ impl Rig {
 #[test]
 fn a_toast_leaves_on_its_own_unless_hovered() {
     let mut rig = Rig::notified(1);
-    let toasts = rig.surface(SurfaceRole::Toasts).expect("a toast");
-    let _ = rig
-        .shell
-        .on_pointer_enter(toasts, (0.0, 0.0), rig.session.now());
+    rig.hover("note-1", true);
     rig.wait(TOAST_TIMEOUT * 3);
     assert!(rig.toasts_up(), "held while hovered");
-    let _ = rig.shell.on_pointer_leave(toasts, rig.session.now());
+    rig.hover("note-1", false);
     rig.wait(TOAST_TIMEOUT);
     assert!(!rig.toasts_up());
     assert_eq!(rig.shell.state().status().unread_notifications, 1, "kept");

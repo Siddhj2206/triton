@@ -24,6 +24,8 @@ struct Shown {
     presence: Presence,
     /// When it leaves; `None` stays until dealt with.
     due: Option<Instant>,
+    /// Since when the pointer has held it still.
+    held: Option<Instant>,
 }
 
 #[derive(Debug, Clone)]
@@ -95,8 +97,6 @@ pub struct Inbox {
     pub replies: HashMap<u32, TextInputState>,
     arrivals: u64,
     seen: u64,
-    /// Since when the pointer has held the toasts still.
-    paused: Option<Instant>,
     reduce_motion: bool,
 }
 
@@ -150,7 +150,6 @@ impl Inbox {
                 commands.push(close(entry.note.id, CloseReason::Expired));
             }
         }
-        self.paused = None;
         self.forget_gone();
         commands
     }
@@ -190,6 +189,7 @@ impl Inbox {
             if let Some(shown) = &mut shown {
                 shown.presence.show(now);
                 shown.due = (!entry.sticky()).then(|| now + TOAST_TIMEOUT);
+                shown.held = shown.held.map(|_| now);
             }
             entry.toast = Some(Toast {
                 shown,
@@ -324,25 +324,27 @@ impl Inbox {
             toast.shown.get_or_insert_with(|| Shown {
                 presence: Presence::entering(self.reduce_motion, now),
                 due,
+                held: None,
             });
             taken += 1;
         }
     }
 
-    /// The pointer is over the toasts: their clocks stop.
-    pub(crate) fn pause(&mut self, now: Instant) {
-        self.paused.get_or_insert(now);
-    }
-
-    pub(crate) fn resume(&mut self, now: Instant) {
-        let Some(since) = self.paused.take() else {
+    /// The pointer is over a toast: its clock stops until it leaves.
+    pub(crate) fn hold(&mut self, id: u32, held: bool, now: Instant) {
+        let shown = self
+            .entries
+            .iter_mut()
+            .find(|e| e.note.id == id)
+            .and_then(|e| e.toast.as_mut()?.shown.as_mut());
+        let Some(shown) = shown else {
             return;
         };
-        let held = now.saturating_duration_since(since);
-        for entry in &mut self.entries {
-            if let Some(shown) = entry.toast.as_mut().and_then(|t| t.shown.as_mut()) {
-                shown.due = shown.due.map(|due| due + held);
-            }
+        if held {
+            shown.held.get_or_insert(now);
+        } else if let Some(since) = shown.held.take() {
+            let pause = now.saturating_duration_since(since);
+            shown.due = shown.due.map(|due| due + pause);
         }
     }
 
@@ -353,23 +355,20 @@ impl Inbox {
 
     /// Time out what is due and drop what has finished leaving.
     pub(crate) fn tick(&mut self, now: Instant) -> Commands {
-        let due: Vec<u32> = if self.paused.is_some() {
-            Vec::new()
-        } else {
-            self.entries
-                .iter()
-                .filter(|e| !self.typing(e.note.id))
-                .filter(|e| {
-                    e.toast.as_ref().is_some_and(|t| {
-                        !t.leaving
-                            && t.shown
-                                .as_ref()
-                                .is_some_and(|s| s.due.is_some_and(|due| due <= now))
-                    })
+        let due: Vec<u32> = self
+            .entries
+            .iter()
+            .filter(|e| !self.typing(e.note.id))
+            .filter(|e| {
+                e.toast.as_ref().is_some_and(|t| {
+                    !t.leaving
+                        && t.shown.as_ref().is_some_and(|s| {
+                            s.held.is_none() && s.due.is_some_and(|due| due <= now)
+                        })
                 })
-                .map(|e| e.note.id)
-                .collect()
-        };
+            })
+            .map(|e| e.note.id)
+            .collect();
         let commands = due
             .into_iter()
             .flat_map(|id| self.expire(id, now))
@@ -398,10 +397,11 @@ impl Inbox {
             if toast.leaving {
                 return Some(REAP_INTERVAL);
             }
-            if self.paused.is_some() || self.typing(e.note.id) {
+            let shown = toast.shown.as_ref()?;
+            if shown.held.is_some() || self.typing(e.note.id) {
                 return None;
             }
-            let due = toast.shown.as_ref()?.due?;
+            let due = shown.due?;
             Some(due.saturating_duration_since(now))
         });
         toasts.min()
@@ -497,11 +497,13 @@ mod tests {
         let t = Instant::now();
         let mut inbox = Inbox::default();
         let _ = inbox.receive(note(1), false, t);
-        inbox.pause(t + secs(2));
-        assert_eq!(inbox.next_tick(t + secs(2)), None);
+        let _ = inbox.receive(note(2), false, t);
+        inbox.hold(1, true, t + secs(2));
+        // Only the one under the pointer stays.
         let _ = settle(&mut inbox, t + secs(60));
         assert_eq!(showing(&inbox), [1]);
-        inbox.resume(t + secs(60));
+        assert_eq!(inbox.next_tick(t + secs(60)), None);
+        inbox.hold(1, false, t + secs(60));
         assert_eq!(inbox.next_tick(t + secs(60)), Some(secs(4)));
     }
 
