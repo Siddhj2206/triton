@@ -1391,7 +1391,7 @@ fn power(focused: usize, anim: &mut Animator) -> Element<Msg> {
                 icon: Icon::Bedtime,
                 label: "Sleep".into(),
                 hint: None,
-                tone: PowerCellTone::Neutral,
+                tone: PowerCellTone::Secondary,
                 on_click: Some(Box::new(|| Msg::Index(1))),
             },
             PowerItem {
@@ -1451,11 +1451,11 @@ fn power_menu_focused_cell_expands_into_labeled_pill() {
     );
     let cells = power_cells(&dl);
     assert_compact_cells(&cells);
-    // Neutral cell fill + no floating shadow anywhere at rest.
+    // Secondary cell fill + no floating shadow anywhere at rest.
     assert_rgba(
         cells[1].fill,
-        Rgba::from_color(theme.scheme.surface_container_high).to_array(),
-        "neutral cell",
+        Rgba::from_color(theme.scheme.secondary_container).to_array(),
+        "secondary cell",
     );
     assert!(
         !quads(&dl).iter().any(|q| q.2.misc[0] == KIND_SHADOW),

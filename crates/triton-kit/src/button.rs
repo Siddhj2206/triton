@@ -833,10 +833,10 @@ pub fn segmented<M: 'static>(
 pub enum PowerCellTone {
     /// `primary_container`/`on_primary_container` — the default first action.
     Primary,
-    /// `surface_container_high`/`on_surface` — neutral actions.
+    /// `secondary_container` — sleep, log out.
     #[default]
-    Neutral,
-    /// `tertiary_container`/`on_tertiary_container` — caution (restart).
+    Secondary,
+    /// `tertiary_container`, solid `tertiary` when focused — restart, shut down.
     Tertiary,
 }
 
@@ -881,9 +881,9 @@ fn power_tone_colors(tone: PowerCellTone, theme: &Theme) -> (Rgba, Rgba) {
             Rgba::from_color(s.primary_container),
             Rgba::from_color(s.on_primary_container),
         ),
-        PowerCellTone::Neutral => (
-            Rgba::from_color(s.surface_container_high),
-            Rgba::from_color(s.on_surface),
+        PowerCellTone::Secondary => (
+            Rgba::from_color(s.secondary_container),
+            Rgba::from_color(s.on_secondary_container),
         ),
         PowerCellTone::Tertiary => (
             Rgba::from_color(s.tertiary_container),
@@ -893,8 +893,8 @@ fn power_tone_colors(tone: PowerCellTone, theme: &Theme) -> (Rgba, Rgba) {
 }
 
 /// Power-board connected row: square cells with round end caps, where the
-/// `focused` cell expands on `Spring::SPATIAL` into a wide `tertiary` pill — icon + Jost title + hint — while the rest stay compact icon+label
-/// tiles. One progress channel drives width, radii, smoothing, and the
+/// `focused` cell expands on `Spring::SPATIAL` into a wide pill — icon + Jost
+/// title + hint — while the rest stay compact icon+label tiles. One progress channel drives width, radii, smoothing, and the
 /// compact/expanded content crossfade so every property moves together.
 pub fn power_menu<M: 'static>(
     key: impl Into<NodeKey>,
@@ -909,7 +909,9 @@ pub fn power_menu<M: 'static>(
     let expanded_fg = Rgba::from_color(theme.scheme.on_tertiary);
 
     let cells = items.into_iter().enumerate().map(|(i, item)| {
-        let cell_key = NodeKey(group_key.0 ^ POWER_CELL_SALT ^ (i as u64 + 1));
+        // Shifted past the low bits the per-channel salts differ in, so no two
+        // cells share an animation channel.
+        let cell_key = NodeKey(group_key.0 ^ POWER_CELL_SALT ^ ((i as u64 + 1) << 8));
         let on = i == focused;
         let progress = anim.spring(
             NodeKey(cell_key.0 ^ POWER_PROGRESS_SALT),
@@ -917,14 +919,16 @@ pub fn power_menu<M: 'static>(
             Spring::SPATIAL,
         );
         let (rest_bg, rest_fg) = power_tone_colors(item.tone, theme);
+        // Only a destructive choice changes colour under focus.
+        let strong = on && item.tone == PowerCellTone::Tertiary;
         let bg = anim.color(
             NodeKey(cell_key.0 ^ POWER_BG_SALT),
-            if on { expanded_bg } else { rest_bg },
+            if strong { expanded_bg } else { rest_bg },
             Spring::EFFECTS,
         );
         let fg = anim.color(
             NodeKey(cell_key.0 ^ POWER_FG_SALT),
-            if on { expanded_fg } else { rest_fg },
+            if strong { expanded_fg } else { rest_fg },
             Spring::EFFECTS,
         );
 
@@ -958,7 +962,7 @@ pub fn power_menu<M: 'static>(
             .gap(2.0)
             .child(text(item.label, TypeStyle::HEADLINE_M, fg));
         if let Some(hint) = item.hint {
-            texts = texts.child(text(hint, TypeStyle::BODY_S, fg.with_alpha(0.8)));
+            texts = texts.child(text(hint, TypeStyle::BODY_S, fg));
         }
         let expanded = row()
             .absolute()

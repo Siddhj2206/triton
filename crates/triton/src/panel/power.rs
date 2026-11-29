@@ -5,15 +5,15 @@
 use std::time::{Duration, Instant};
 
 use triton_design::color::{Scheme, Variant};
-use triton_design::icon::{Icon, IconStyle};
+use triton_design::icon::Icon;
 use triton_design::metric::{self, power as m};
-use triton_design::motion::Spring;
 use triton_design::shape::RADII;
 use triton_design::typography::TypeStyle;
-use triton_engine::{
-    Corners, Edges, Element, Key, NodeKey, Rgba, Theme, ViewContext, box_, col, icon, row, text,
+use triton_engine::{Edges, Element, Key, NodeKey, Rgba, Theme, ViewContext, box_, col, row, text};
+use triton_kit::{
+    Button, ButtonSize, ButtonTone, PowerCellTone, PowerItem, button, key_hint, power_menu,
+    wavy_ring,
 };
-use triton_kit::{Button, ButtonSize, ButtonTone, button, key_hint, wavy_ring};
 use triton_services::{Command, SessionAction, SessionCaps};
 
 use super::{Card, Effect, Placement};
@@ -271,16 +271,30 @@ fn menu(
     theme: &Theme,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
-    let offered = actions(caps);
-    let last = offered.len().saturating_sub(1);
-    let choices: Vec<Element<ShellMessage>> = offered
-        .iter()
-        .enumerate()
-        .map(|(index, &action)| {
-            let place = (index == 0, index == last);
-            choice(action, view.focused == index, place, theme, ctx)
+    let items = actions(caps)
+        .into_iter()
+        .map(|action| {
+            let looks = looks(action);
+            PowerItem {
+                icon: looks.glyph,
+                label: looks.label.to_owned(),
+                hint: Some("Press Enter".to_owned()),
+                tone: match action {
+                    SessionAction::Lock => PowerCellTone::Primary,
+                    SessionAction::Suspend | SessionAction::LogOut => PowerCellTone::Secondary,
+                    SessionAction::Restart | SessionAction::PowerOff => PowerCellTone::Tertiary,
+                },
+                on_click: Some(send(PowerMsg::Choose(action))),
+            }
         })
         .collect();
+    let group = power_menu(
+        NodeKey::named("power-actions"),
+        view.focused,
+        theme,
+        ctx.anim,
+        items,
+    );
     let quiet = Rgba::from_color(theme.scheme.on_surface_variant);
     col()
         .items_center()
@@ -300,7 +314,7 @@ fn menu(
                     quiet,
                 )),
         )
-        .child(row().gap(m::GAP).children(choices))
+        .child(group)
         .child(
             row()
                 .gap(m::HINT_GAP)
@@ -309,75 +323,6 @@ fn menu(
                 .child(key_hint(&["1–5"], "jump", theme))
                 .child(key_hint(&["Esc"], "cancel", theme)),
         )
-}
-
-/// One action of the group; `place` is `(first, last)`.
-fn choice(
-    action: SessionAction,
-    focused: bool,
-    place: (bool, bool),
-    theme: &Theme,
-    ctx: &mut ViewContext<'_>,
-) -> Element<ShellMessage> {
-    let s = &theme.scheme;
-    let strong = matches!(action, SessionAction::Restart | SessionAction::PowerOff);
-    let (fill, ink) = match action {
-        _ if strong && focused => (s.tertiary, s.on_tertiary),
-        _ if strong => (s.tertiary_container, s.on_tertiary_container),
-        SessionAction::Lock => (s.primary_container, s.on_primary_container),
-        _ => (s.secondary_container, s.on_secondary_container),
-    };
-    let (fill, ink) = (Rgba::from_color(fill), Rgba::from_color(ink));
-    let looks = looks(action);
-    let key = NodeKey::named(&format!("power-{}", looks.label));
-    let end = |outer| {
-        if focused || outer {
-            m::CELL * 0.5
-        } else {
-            m::INNER
-        }
-    };
-    let (left, right) = (end(place.0), end(place.1));
-    let corners = ctx.anim.corners(
-        NodeKey(key.0 ^ 1),
-        Corners::each(left, right, right, left),
-        Spring::SPATIAL_FAST,
-    );
-    let width = ctx.anim.spring_px(
-        NodeKey(key.0 ^ 2),
-        if focused { m::EXPANDED } else { m::CELL },
-        Spring::SPATIAL_FAST,
-    );
-    let content = if focused {
-        row()
-            .items_center()
-            .gap(m::CONTENT_GAP)
-            .child(icon(looks.glyph, IconStyle::Filled, m::ICON_FOCUSED, ink))
-            .child(
-                col()
-                    .child(text(looks.label, TypeStyle::HEADLINE_M, ink))
-                    .child(text("Press Enter", TypeStyle::BODY_S, ink)),
-            )
-    } else {
-        col()
-            .items_center()
-            .gap(m::TEXT_GAP)
-            .child(icon(looks.glyph, IconStyle::Outlined, m::ICON, ink))
-            .child(text(looks.label, TypeStyle::LABEL_L, ink))
-    };
-    row()
-        .id(key)
-        .size(width, m::CELL)
-        .flex_shrink(0.0)
-        .items_center()
-        .justify_center()
-        .clip()
-        .rounded(corners)
-        .smoothing(0.0)
-        .bg(fill)
-        .hover_bg(fill.over(ink, triton_design::color::STATE_LAYER.hover))
-        .on_click(send(PowerMsg::Choose(action)))
-        .child(content)
 }
 
 fn countdown(
