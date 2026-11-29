@@ -10,6 +10,7 @@ use tracing::{debug, warn};
 use zbus::Connection;
 use zbus::connection::Builder;
 
+use crate::idle::{self, Idle, IdleTimes};
 use crate::model::{Command, Notification, SessionAction, Update};
 use crate::{
     audio, bluetooth, clipboard, media, network, night_light, notifications, polkit, power,
@@ -31,6 +32,8 @@ pub enum Event {
     /// The user asked to end the session; the compositor does that.
     LogOut,
     SessionActionFailed(SessionAction),
+    /// The user stopped, or started again, using the machine.
+    Idle(Idle),
 }
 
 /// Where events are delivered. Cheap to clone into every task.
@@ -65,6 +68,8 @@ pub struct Config {
     pub wayland_socket: Option<PathBuf>,
     /// Be the session's polkit agent, checking passwords with this helper.
     pub polkit: Option<polkit::Helper>,
+    /// Report idleness after these waits, over [`Config::wayland_socket`].
+    pub idle: Option<IdleTimes>,
 }
 
 impl Default for Config {
@@ -78,6 +83,7 @@ impl Default for Config {
             serve_notifications: true,
             wayland_socket: None,
             polkit: Some(polkit::Helper::default()),
+            idle: Some(IdleTimes::default()),
         }
     }
 }
@@ -196,6 +202,9 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
 
     tokio::spawn(audio::run(config.pactl, route(Domain::Audio), sink.clone()));
     if let Some(socket) = config.wayland_socket {
+        if let Some(times) = config.idle {
+            tokio::spawn(idle::run(socket.clone(), times, sink.clone()));
+        }
         tokio::spawn(clipboard::run(
             socket.clone(),
             route(Domain::Clipboard),

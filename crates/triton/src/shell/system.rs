@@ -12,8 +12,8 @@ use std::time::Instant;
 use tracing::warn;
 use triton_engine::AppCommand;
 use triton_services::{
-    Battery, ClipContent, ClipEntry, Command, Event, NotificationImage, SystemState, TrayIcon,
-    Update, apps, fake, xdg,
+    Battery, ClipContent, ClipEntry, Command, Event, Idle, NotificationImage, SystemState,
+    TrayIcon, Update, apps, fake, xdg,
 };
 
 use super::events::redraw;
@@ -161,11 +161,48 @@ impl TritonShell {
             }
             Event::Notified(note) => self.notified(*note, now),
             Event::NotificationWithdrawn(id) => self.withdrawn(id, now),
+            Event::Idle(step) => {
+                self.idle(step);
+                redraw()
+            }
             Event::SessionActionFailed(action) => {
                 warn!(?action, "session action failed");
                 Vec::new()
             }
             _ => Vec::new(),
+        }
+    }
+
+    /// Dim, then screens off, and everything back on the first input. Nothing
+    /// locks or suspends: there is no locker to come back to.
+    fn idle(&mut self, step: Idle) {
+        match step {
+            Idle::Dim => {
+                if let Some(level) = self.state.system.brightness
+                    && self.dimmed_from.is_none()
+                {
+                    self.dimmed_from = Some(level);
+                    self.backlight((level * 3 / 10).max(1));
+                }
+            }
+            Idle::Off => self.niri_action(NiriAction::PowerOffMonitors),
+            // niri turns the screens back on by itself.
+            Idle::Active => {
+                if let Some(level) = self.dimmed_from.take() {
+                    self.backlight(level);
+                }
+            }
+        }
+    }
+
+    /// Set the brightness without the OSD that a user's change gets.
+    fn backlight(&mut self, level: u8) {
+        self.state.system.brightness = Some(level);
+        let command = Command::SetBrightness(level);
+        if let Some(services) = &self.services {
+            services.send(command);
+        } else if self.simulated_services {
+            self.sent_commands.push(command);
         }
     }
 

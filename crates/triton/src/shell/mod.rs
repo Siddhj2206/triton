@@ -119,6 +119,8 @@ pub struct TritonShell {
     sent_commands: Vec<Command>,
     sent_actions: Vec<NiriAction>,
     keyboard_layout: Option<String>,
+    /// The brightness to go back to after idle dimming.
+    dimmed_from: Option<u8>,
     /// The lowest battery level warned about this discharge.
     battery_warned: Option<u8>,
     /// Where the toast stack is, while there is one.
@@ -155,6 +157,7 @@ impl TritonShell {
             sent_commands: Vec::new(),
             sent_actions: Vec::new(),
             keyboard_layout: None,
+            dimmed_from: None,
             battery_warned: None,
             toasts_output: None,
             dnd_file: None,

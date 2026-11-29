@@ -100,6 +100,8 @@ pub enum NiriAction {
     ToggleOverview,
     /// End a screencast session.
     StopCast(u64),
+    /// Turn the screens off until the next input.
+    PowerOffMonitors,
 }
 
 impl NiriAction {
@@ -123,6 +125,7 @@ impl NiriAction {
             Self::StopCast(session_id) => wire::Action::StopCast {
                 session_id: *session_id,
             },
+            Self::PowerOffMonitors => wire::Action::PowerOffMonitors {},
         }
     }
 }
@@ -772,6 +775,7 @@ mod wire {
         Spawn { command: Vec<String> },
         Quit { skip_confirmation: bool },
         ToggleOverview {},
+        PowerOffMonitors {},
         StopCast { session_id: u64 },
     }
 

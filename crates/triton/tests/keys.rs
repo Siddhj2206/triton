@@ -54,3 +54,21 @@ fn do_not_disturb_survives_a_restart() {
     next.set_dnd_file(file);
     assert!(next.state().inbox.dnd);
 }
+
+#[test]
+fn idling_dims_then_blanks_and_input_restores() {
+    use triton::NiriAction;
+    use triton_services::{Event, Idle};
+
+    let mut shell = TritonShell::new(BackendMode::Fake);
+    for step in [Idle::Dim, Idle::Off, Idle::Active, Idle::Active] {
+        let event = ShellEvent::Service(Event::Idle(step));
+        let _ = shell.handle_event(event, Instant::now());
+    }
+    assert_eq!(
+        shell.sent_commands(),
+        [Command::SetBrightness(21), Command::SetBrightness(70)]
+    );
+    assert_eq!(shell.sent_actions(), [NiriAction::PowerOffMonitors]);
+    assert!(shell.state().osd.is_none());
+}

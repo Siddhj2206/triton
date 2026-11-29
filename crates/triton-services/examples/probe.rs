@@ -12,6 +12,7 @@ fn main() -> std::io::Result<()> {
     let config = Config {
         serve_notifications: false,
         polkit: None,
+        idle: None,
         // Binding to the compositor changes nothing until a command.
         wayland_socket: triton_services::wayland_socket_from_env(),
         ..Config::default()

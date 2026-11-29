@@ -17,6 +17,7 @@ mod dbus;
 pub mod fake;
 mod history;
 pub mod icons;
+mod idle;
 mod keys;
 mod media;
 mod model;
@@ -32,6 +33,7 @@ mod wire;
 pub mod xdg;
 
 pub use history::{ClipContent, ClipEntry, History, SECRET_TTL};
+pub use idle::{Idle, IdleTimes};
 pub use model::{
     AccessPoint, Audio, AudioDevice, AuthRequest, Battery, Bluetooth, BluetoothDevice, CloseReason,
     Command, DeviceKind, Inhibitor, LinkState, MediaAction, MediaPlayer, Network, Notification,
