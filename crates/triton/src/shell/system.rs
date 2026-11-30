@@ -99,6 +99,10 @@ fn battery_warning(warned: &mut Option<u8>, battery: Option<Battery>) -> Option<
 impl TritonShell {
     /// Ask the system to do something.
     pub(super) fn send(&mut self, command: Command, now: Instant) -> Commands {
+        if let Command::SetNightLight(on) = command {
+            self.state.night_light_wanted = on;
+            self.remember_prefs();
+        }
         // The lock screen is the shell's own; no service stands in between.
         if command == Command::Session(SessionAction::Lock) && self.lock_screen() {
             return Vec::new();
@@ -159,7 +163,18 @@ impl TritonShell {
 
     pub(super) fn service_event(&mut self, event: Event, now: Instant) -> Commands {
         match event {
-            Event::Update(update) => self.apply_updates(vec![update], now),
+            Event::Update(update) => {
+                let unknown = self.state.system.night_light.is_none();
+                let mut cmds = self.apply_updates(vec![update], now);
+                // Put night light back as it was once it can be had.
+                if unknown
+                    && self.state.system.night_light == Some(false)
+                    && self.state.night_light_wanted
+                {
+                    cmds.extend(self.send(Command::SetNightLight(true), now));
+                }
+                cmds
+            }
             Event::LogOut => {
                 self.niri_action(NiriAction::Quit);
                 Vec::new()

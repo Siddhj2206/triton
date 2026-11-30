@@ -82,6 +82,7 @@ pub struct Prefs {
     pub bar_mode: BarMode,
     pub reveal_delay: Duration,
     pub suspend: SuspendAfter,
+    pub night_light: bool,
 }
 
 impl Default for Prefs {
@@ -93,6 +94,7 @@ impl Default for Prefs {
             bar_mode: BarMode::default(),
             reveal_delay: Duration::from_millis(REVEAL_DELAYS[1]),
             suspend: SuspendAfter::default(),
+            night_light: false,
         }
     }
 }
@@ -172,12 +174,14 @@ impl Prefs {
         if let Some(m) = minutes("suspend-plugged-in") {
             prefs.suspend.mains = m;
         }
+        if let Some(on) = value(&doc, "display", "night-light").and_then(KdlValue::as_bool) {
+            prefs.night_light = on;
+        }
         prefs
     }
 
-    /// Write these into `path`. A file that does not parse is left alone.
-    pub fn save(&self, path: &Path) -> io::Result<()> {
-        let mut doc = read(path)?.unwrap_or_default();
+    /// Each choice as the file spells it.
+    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 8] {
         let mode = match self.variant {
             Variant::Dark => "dark",
             Variant::Light => "light",
@@ -187,29 +191,29 @@ impl Prefs {
             BarMode::Pinned => "pinned",
             BarMode::Hidden => "hidden",
         };
-        set(&mut doc, "appearance", "mode", mode.into());
-        set(
-            &mut doc,
-            "appearance",
-            "accent",
-            accent_text(self.accent).into(),
-        );
-        set(
-            &mut doc,
-            "appearance",
-            "reduce-motion",
-            self.reduce_motion.into(),
-        );
-        set(&mut doc, "bar", "mode", bar.into());
         let delay = i128::try_from(self.reveal_delay.as_millis()).unwrap_or(120);
-        set(&mut doc, "bar", "reveal-delay", delay.into());
-        for (key, minutes) in [
-            ("suspend-on-battery", self.suspend.battery),
-            ("suspend-plugged-in", self.suspend.mains),
-        ] {
-            set(&mut doc, "power", key, i128::from(minutes).into());
-        }
+        let minutes = |m| KdlValue::from(i128::from(m));
+        [
+            ("appearance", "mode", mode.into()),
+            ("appearance", "accent", accent_text(self.accent).into()),
+            ("appearance", "reduce-motion", self.reduce_motion.into()),
+            ("bar", "mode", bar.into()),
+            ("bar", "reveal-delay", delay.into()),
+            ("power", "suspend-on-battery", minutes(self.suspend.battery)),
+            ("power", "suspend-plugged-in", minutes(self.suspend.mains)),
+            ("display", "night-light", self.night_light.into()),
+        ]
+    }
 
+    /// Write into `path` what differs from `held`, so that an edit made by hand
+    /// to anything else survives. A file that does not parse is left alone.
+    pub fn save(&self, held: &Self, path: &Path) -> io::Result<()> {
+        let mut doc = read(path)?.unwrap_or_default();
+        for ((section, key, new), (_, _, old)) in self.entries().into_iter().zip(held.entries()) {
+            if new != old {
+                set(&mut doc, section, key, new);
+            }
+        }
         fs_util::atomic_write(path, &doc.to_string(), "prefs").map_err(|(_, _, err)| err)
     }
 }
@@ -246,10 +250,11 @@ mod tests {
             reduce_motion: true,
             bar_mode: BarMode::Pinned,
             reveal_delay: Duration::from_millis(250),
+            night_light: true,
         };
-        prefs.save(&path).expect("save");
+        prefs.save(&Prefs::default(), &path).expect("save");
         assert_eq!(Prefs::load(&path), prefs);
-        Prefs::default().save(&path).expect("save again");
+        Prefs::default().save(&prefs, &path).expect("save again");
         assert_eq!(Prefs::load(&path), Prefs::default());
     }
 
@@ -262,13 +267,31 @@ mod tests {
         fs::write(&path, written).expect("write");
         let mut prefs = Prefs::load(&path);
         assert_eq!(prefs.variant, Variant::Light);
+        // A hand edit made while the shell runs, then a choice in Settings.
+        fs::write(
+            &path,
+            written.replace("extra 1", "bar {\n    mode \"pinned\"\n}\nextra 1"),
+        )
+        .expect("edit");
+        let held = prefs;
         prefs.variant = Variant::Dark;
-        prefs.save(&path).expect("save");
+        prefs.save(&held, &path).expect("save");
         let kept = fs::read_to_string(&path).expect("read");
         for part in ["// mine", "// bright", "font \"Inter\"", "extra 1"] {
             assert!(kept.contains(part), "{part} lost:\n{kept}");
         }
-        assert_eq!(Prefs::load(&path), prefs, "{kept}");
+        let edited = Prefs {
+            bar_mode: BarMode::Pinned,
+            ..prefs
+        };
+        assert_eq!(Prefs::load(&path), edited, "{kept}");
+    }
+
+    fn held_light() -> Prefs {
+        Prefs {
+            variant: Variant::Light,
+            ..Prefs::default()
+        }
     }
 
     #[test]
@@ -277,7 +300,7 @@ mod tests {
         let path = dir.path().join("config.kdl");
         fs::write(&path, "appearance {{{").expect("write");
         assert_eq!(Prefs::load(&path), Prefs::default());
-        assert!(Prefs::default().save(&path).is_err());
+        assert!(Prefs::default().save(&held_light(), &path).is_err());
         assert_eq!(fs::read_to_string(&path).expect("read"), "appearance {{{");
     }
 }

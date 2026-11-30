@@ -23,6 +23,7 @@ impl TritonShell {
             bar_mode: self.state.bar_mode,
             reveal_delay: self.state.reveal_delay,
             suspend: self.state.suspend,
+            night_light: self.state.night_light_wanted,
         }
     }
 
@@ -39,6 +40,7 @@ impl TritonShell {
         self.state.reveal_delay = prefs.reveal_delay;
         self.bar.set_reveal_delay(prefs.reveal_delay);
         self.state.suspend = prefs.suspend;
+        self.state.night_light_wanted = prefs.night_light;
         self.prefs_file = Some((file, prefs));
     }
 
@@ -51,8 +53,8 @@ impl TritonShell {
         if *held == prefs {
             return;
         }
-        *held = prefs;
-        if let Err(err) = prefs.save(file) {
+        let before = std::mem::replace(held, prefs);
+        if let Err(err) = prefs.save(&before, file) {
             warn!(%err, path = %file.display(), "failed to save the settings");
         }
     }

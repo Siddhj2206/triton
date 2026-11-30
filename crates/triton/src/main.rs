@@ -224,6 +224,8 @@ fn install_niri_config(app: &TritonShell) {
         return;
     };
     let state = app.state();
+    let config = config_dir.join("config.kdl");
+    let before = std::fs::read_to_string(&config).ok();
     match niri_config::install(
         &config_dir,
         &state.theme.scheme,
@@ -234,6 +236,13 @@ fn install_niri_config(app: &TritonShell) {
         Err(err) => {
             error!(dir = %config_dir.display(), error = %err, "owned niri config install failed");
         }
+    }
+    // An older niri would reject the include and keep the user from the desktop.
+    if let Some(before) = before
+        && !niri_config::niri_accepts(&config)
+        && let Err(err) = std::fs::write(&config, before)
+    {
+        error!(path = %config.display(), %err, "could not restore the niri config");
     }
 }
 

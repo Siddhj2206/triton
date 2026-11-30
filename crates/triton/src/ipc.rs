@@ -139,6 +139,10 @@ pub enum DndCommand {
     Toggle,
 }
 
+fn existing_file(raw: &str) -> Result<PathBuf, String> {
+    std::fs::canonicalize(raw).map_err(|err| err.to_string())
+}
+
 /// What `triton msg` asks of the running shell.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Subcommand)]
 #[serde(tag = "cmd", rename_all = "kebab-case")]
@@ -192,6 +196,8 @@ pub enum IpcCommand {
     },
     /// Set the wallpaper.
     Wallpaper {
+        /// Made absolute here: the shell has its own working directory.
+        #[arg(value_parser = existing_file)]
         path: PathBuf,
         /// Output to set it on [default: all].
         #[arg(long)]

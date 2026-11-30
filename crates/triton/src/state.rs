@@ -270,6 +270,8 @@ pub struct ShellState {
     /// How long the pointer rests at the top edge before the Bar shows.
     pub reveal_delay: Duration,
     pub suspend: SuspendAfter,
+    /// Whether night light was left on; the compositor forgets.
+    pub night_light_wanted: bool,
     /// The Settings window, while it is open.
     pub settings: Option<crate::settings::State>,
 }
@@ -310,6 +312,7 @@ impl ShellState {
             accent: Accent::Wallpaper,
             reveal_delay: Prefs::default().reveal_delay,
             suspend: SuspendAfter::default(),
+            night_light_wanted: false,
             settings: None,
         }
     }

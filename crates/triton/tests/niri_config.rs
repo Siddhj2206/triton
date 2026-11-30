@@ -42,6 +42,8 @@ fn layer_rule_block<'a>(doc: &'a str, namespace: &str) -> &'a str {
 fn install_writes_all_owned_files_and_appends_include_line() {
     let tmp = tempfile::tempdir().expect("temp dir");
     let config_dir = tmp.path().join("niri");
+    fs::create_dir_all(&config_dir).unwrap();
+    fs::write(config_dir.join("config.kdl"), "").unwrap();
 
     niri_config::install(&config_dir, &Scheme::DARK, Variant::Dark, BarMode::Autohide)
         .expect("install");
@@ -348,6 +350,8 @@ fn owned_writes_are_atomic_and_leave_no_temp_files() {
 fn niri_validate_accepts_the_generated_config() {
     let tmp = tempfile::tempdir().expect("temp dir");
     let config_dir = tmp.path().join("niri");
+    fs::create_dir_all(&config_dir).unwrap();
+    fs::write(config_dir.join("config.kdl"), "").unwrap();
     niri_config::install(&config_dir, &Scheme::DARK, Variant::Dark, BarMode::Autohide)
         .expect("install");
     let config = config_dir.join("config.kdl");

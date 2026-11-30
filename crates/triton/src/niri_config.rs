@@ -446,7 +446,11 @@ fn ensure_owned_dir(config_dir: &Path) -> Result<PathBuf, NiriConfigError> {
 fn ensure_include_line(config_path: &Path) -> Result<(), NiriConfigError> {
     let existing = match fs::read_to_string(config_path) {
         Ok(contents) => contents,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
+        // A file holding only the include would replace niri's own defaults.
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            tracing::warn!(path = %config_path.display(), "no niri config to include from");
+            return Ok(());
+        }
         Err(source) => {
             return Err(NiriConfigError::Io {
                 op: "read",
@@ -473,6 +477,16 @@ fn ensure_include_line(config_path: &Path) -> Result<(), NiriConfigError> {
     updated.push_str(INCLUDE_LINE);
     updated.push('\n');
     atomic_write(config_path, &updated)
+}
+
+/// Whether niri takes the config at `path`. Assumed so if niri cannot be asked.
+#[expect(clippy::disallowed_methods, reason = "once, before the shell starts")]
+pub fn niri_accepts(path: &Path) -> bool {
+    std::process::Command::new("niri")
+        .args(["validate", "--config"])
+        .arg(path)
+        .output()
+        .map_or(true, |out| out.status.success())
 }
 
 /// Write `contents` to `path` atomically: temp file in the same directory,
