@@ -145,22 +145,9 @@ fn a_quick_tap_swaps_without_drawing() {
     let mut rig = Rig::new();
     rig.step(SwitcherStep::Next);
     // Alt was already up when the surface took the keyboard.
-    let cmds = rig.modifiers(Modifiers::default());
-    assert!(cmds.iter().any(|c| matches!(c,
-            AppCommand::ScheduleTimer { tag, .. } if *tag == TimerTag::SwitcherSettle.to_u32())));
-    rig.fire(TimerTag::SwitcherSettle, Duration::from_millis(30));
+    rig.modifiers(Modifiers::default());
     assert_eq!(rig.actions(), [NiriAction::FocusWindow(2)]);
     assert!(rig.shell.state().switcher.is_none());
-}
-
-#[test]
-fn news_of_alt_after_the_focus_holds_it_open() {
-    let mut rig = Rig::new();
-    rig.step(SwitcherStep::Next);
-    rig.modifiers(Modifiers::default());
-    let cmds = rig.modifiers(ALT);
-    assert!(cmds.contains(&AppCommand::CancelTimer(TimerTag::SwitcherSettle.to_u32())));
-    assert_eq!(rig.actions(), []);
 }
 
 #[test]

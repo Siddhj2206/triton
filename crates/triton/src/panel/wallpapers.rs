@@ -9,7 +9,8 @@ use triton_design::metric::wallpapers as m;
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{
-    Edges, Element, ImageStyle, Key, NodeKey, Rgba, ViewContext, box_, col, icon, image, row, text,
+    Edges, Element, ImageStyle, Key, NodeKey, Rgba, ScrollbarStyle, ViewContext, box_, col, icon,
+    image, row, text,
 };
 use triton_kit::{Button, ButtonSize, ButtonTone, Chip, ChipKind, button, chip, key_hint, panel};
 
@@ -127,19 +128,22 @@ impl State {
         Vec::new()
     }
 
-    /// Thumbnails of what the shelf can show, either side of the selection.
-    pub(crate) fn pictures<'a>(
-        &self,
-        state: &'a ShellState,
-    ) -> impl Iterator<Item = PictureKey> + use<'a> {
-        const AROUND: usize = 8;
-        let all = shelf(self, state);
-        let from = self.selected.saturating_sub(AROUND);
-        all.into_iter()
-            .skip(from)
-            .take(2 * AROUND + 1)
-            .map(Wallpaper::thumbnail)
+    /// Every thumbnail of the shelf, the ones nearest the selection first, which
+    /// is the order to decode them in.
+    pub(crate) fn pictures(&self, state: &ShellState) -> Vec<PictureKey> {
+        let mut all: Vec<_> = shelf(self, state).into_iter().enumerate().collect();
+        all.sort_by_key(|(at, _)| at.abs_diff(self.selected));
+        all.into_iter().map(|(_, w)| w.thumbnail()).collect()
     }
+
+    /// The tile to keep in the middle of the shelf.
+    pub(crate) fn selected_key(&self) -> NodeKey {
+        tile_key(self.selected)
+    }
+}
+
+fn tile_key(at: usize) -> NodeKey {
+    NodeKey::named(&format!("wallpaper-{at}"))
 }
 
 /// Any place but `at`; the clock is random enough for this.
@@ -215,7 +219,7 @@ fn thumbnail(
         Rgba::from_color(s.on_surface_variant)
     };
     col()
-        .id(NodeKey::named(&format!("wallpaper-{at}")))
+        .id(tile_key(at))
         .w(m::THUMB_WIDTH)
         .gap(m::CAPTION_GAP)
         .items_center()
@@ -229,16 +233,6 @@ fn thumbnail(
                 .items_center()
                 .child(text(wallpaper.name.clone(), TypeStyle::BODY_S, ink).truncate()),
         )
-}
-
-/// How many thumbnails fit, and the first to show so the selection stays near
-/// the middle.
-fn window(width: f32, selected: usize, count: usize) -> (usize, usize) {
-    let fits = (((width + m::GAP) / (m::THUMB_WIDTH + m::GAP)).floor() as usize).max(1);
-    let first = selected
-        .saturating_sub(fits / 2)
-        .min(count.saturating_sub(fits));
-    (first, fits)
 }
 
 fn source_chip(
@@ -313,22 +307,31 @@ fn dock(
                 Rgba::from_color(theme.scheme.on_surface_variant),
             ))
     } else {
-        let (first, fits) = window(inner, view.selected, all.len());
-        let mut tiles = row().w_full().h(height).gap(m::GAP);
+        // The padding keeps the first and last tile clear of the fade.
+        let tiles = row()
+            .id(NodeKey::named("wallpapers-shelf"))
+            .w_full()
+            .h(height)
+            .px(m::FADE)
+            .gap(m::GAP)
+            .children(all.iter().enumerate().map(|(at, w)| {
+                let used = Some(&w.path) == in_use;
+                thumbnail(w, at, at == view.selected, used, state)
+            }));
+        let length = all.len() as f32 * (m::THUMB_WIDTH + m::GAP) - m::GAP + 2.0 * m::FADE;
         // A short shelf sits in the middle.
-        if all.len() < fits {
-            tiles = tiles.justify_center();
+        if length <= inner {
+            tiles.justify_center()
+        } else {
+            tiles
+                .scroll_x()
+                // The fade says there is more; a thumb would cross the captions.
+                .scrollbar_style(ScrollbarStyle {
+                    width: 0.0,
+                    ..ScrollbarStyle::default()
+                })
+                .edge_fade(Edges::new(0.0, m::FADE, 0.0, m::FADE))
         }
-        tiles.children(
-            all.iter()
-                .enumerate()
-                .skip(first)
-                .take(fits)
-                .map(|(at, w)| {
-                    let used = Some(&w.path) == in_use;
-                    thumbnail(w, at, at == view.selected, used, state)
-                }),
-        )
     };
 
     let hints = row()

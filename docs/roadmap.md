@@ -106,9 +106,10 @@ session will find bugs no nested session can.
 
 **Engine follow-ups** (`docs/engine-requests.md` says what to change)
 
-- [ ] Use `Presence::value` in `presence::surface`; centre the wallpaper
+- [x] Use `Presence::value` in `presence::surface`; centre the wallpaper
   shelf with `ScrollAlign::Center`; drop the switcher's 30 ms Alt debounce;
-  check the lock appears without the 1 s wait.
+  check the lock appears without the 1 s wait. Still to try with a real
+  keyboard: Alt+Tab holding Alt (`wtype` cannot stand in for it).
 
 ## 5. Sturdiness
 

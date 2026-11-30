@@ -58,10 +58,7 @@ fn motion(reduce_motion: bool) -> Motion {
 /// How far in a surface is: `0.0` (gone) to `1.0` (shown), over by a little as
 /// the spring lands. A lingering surface stays until this has left.
 pub(crate) fn surface(ctx: &mut ViewContext<'_>, key: &'static str, shown: bool) -> f32 {
-    // Presence keeps the surface; it clamps, so the motion has its own track.
-    let _ = ctx
-        .anim
-        .presence(key, shown, Spring::SPATIAL, Spring::SPATIAL);
-    let target = if shown { 1.0 } else { 0.0 };
-    ctx.anim.animate_from(key, 0.0_f32, target, Spring::SPATIAL)
+    ctx.anim
+        .presence(key, shown, Spring::SPATIAL, Spring::SPATIAL)
+        .value
 }

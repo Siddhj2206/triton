@@ -280,6 +280,19 @@ fn shelf() -> Element<Msg> {
 }
 
 #[test]
+fn a_scroll_request_waits_for_an_invisible_subtree_to_appear() {
+    let mut s = HeadlessSession::<Msg>::new((200.0, 60.0), 1.0);
+    s.scroll_into_view_aligned(("item", 3), ScrollAlign::Center);
+    // The first frame of an entrance: nothing of it is painted.
+    s.render(|_| col().opacity(0.0).child(shelf()));
+    s.render(|_| col().opacity(0.5).child(shelf()));
+    assert_eq!(
+        s.interaction().scroll_offset_x(NodeKey::named("shelf")),
+        245.0
+    );
+}
+
+#[test]
 fn scroll_x_scrolls_sideways_under_either_wheel_and_into_view() {
     let mut s = HeadlessSession::<Msg>::new((200.0, 60.0), 1.0);
     let frame = s.render(|_| shelf());

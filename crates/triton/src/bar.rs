@@ -381,7 +381,6 @@ impl BarController {
             | TimerTag::ScreenshotHide
             | TimerTag::PreviewShow
             | TimerTag::SwitcherShow
-            | TimerTag::SwitcherSettle
             | TimerTag::PreviewHide
             | TimerTag::Paste => None,
         }

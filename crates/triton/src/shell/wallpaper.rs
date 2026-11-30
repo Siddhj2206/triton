@@ -100,7 +100,9 @@ impl TritonShell {
             self.state.panel = Some(panel);
         }
         self.refresh_pictures();
-        vec![AppCommand::RedrawAll]
+        let mut cmds: Vec<_> = self.centre_wallpaper().into_iter().collect();
+        cmds.push(AppCommand::RedrawAll);
+        cmds
     }
 
     /// Show `path` everywhere, without telling the rest of the desktop.

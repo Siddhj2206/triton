@@ -516,7 +516,9 @@ impl TritonShell {
     /// loop to report to, inline for headless runs.
     pub(super) fn refresh_pictures(&mut self) {
         let wanted = self.wanted_pictures();
-        for key in self.state.pictures.retain(wanted) {
+        let mut new = self.state.pictures.retain(wanted);
+        self.decode_shelf(&mut new);
+        for key in new {
             // Pixels a notification carried need no file, only copying.
             let pixels = self.sent_pixels(&key);
             let png = self.clip_png(&key);
@@ -537,6 +539,41 @@ impl TritonShell {
             if let Err(err) = spawned {
                 warn!(%err, "failed to spawn picture decode");
             }
+        }
+    }
+
+    /// A shelf can hold hundreds of wallpapers: take its thumbnails out of
+    /// `new` and decode them one after another on a single worker.
+    fn decode_shelf(&self, new: &mut Vec<PictureKey>) {
+        let Some(sender) = self.event_sender.clone() else {
+            return;
+        };
+        let Some(PanelView::Wallpapers(view)) = self.state.panel.as_ref().map(|p| &p.view) else {
+            return;
+        };
+        let mut asked: HashSet<_> = new.iter().cloned().collect();
+        let shelf: Vec<_> = view
+            .pictures(&self.state)
+            .into_iter()
+            .filter(|key| asked.remove(key))
+            .collect();
+        if shelf.is_empty() {
+            return;
+        }
+        let taken: HashSet<_> = shelf.iter().cloned().collect();
+        new.retain(|key| !taken.contains(key));
+        let spawned = thread::Builder::new()
+            .name("triton-thumbnails".to_owned())
+            .spawn(move || {
+                for key in shelf {
+                    let decoded = pictures::decode(key);
+                    if sender.send(ShellEvent::PictureReady(decoded)).is_err() {
+                        return;
+                    }
+                }
+            });
+        if let Err(err) = spawned {
+            warn!(%err, "failed to spawn thumbnail decode");
         }
     }
 }

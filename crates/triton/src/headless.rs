@@ -734,6 +734,9 @@ fn pump_commands(
                 }
                 AppCommand::SetReduceMotion(enabled) => session.set_reduce_motion(enabled),
                 AppCommand::ScrollIntoView(_, key) => session.scroll_into_view(key),
+                AppCommand::ScrollIntoViewAligned(_, key, align) => {
+                    session.scroll_into_view_aligned(key, align);
+                }
                 AppCommand::Quit => return,
                 // Redraw/Focus and any future command kinds need no headless
                 // handling — the frame is re-rendered explicitly afterwards.

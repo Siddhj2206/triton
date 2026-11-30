@@ -193,6 +193,9 @@ pub struct BuiltFrame<M> {
     /// Scroll offsets this paint moved to bring requested elements into view.
     /// Already used for this frame; [`Self::commit_scroll`] stores them.
     pub scroll_updates: Vec<ScrollUpdate>,
+    /// Requested elements inside a fully transparent subtree, which was not
+    /// painted: their requests wait for a frame that shows them.
+    pub scroll_deferred: Vec<NodeKey>,
 }
 
 impl<M> Default for BuiltFrame<M> {
@@ -204,16 +207,20 @@ impl<M> Default for BuiltFrame<M> {
             hits: Vec::new(),
             nodes: Vec::new(),
             scroll_updates: Vec::new(),
+            scroll_deferred: Vec::new(),
         }
     }
 }
 
 impl<M> BuiltFrame<M> {
     /// Store the offsets this paint resolved for
-    /// [`InteractionState::request_scroll_into_view`] and clear the requests.
+    /// [`InteractionState::request_scroll_into_view`] and clear the requests,
+    /// except those in [`Self::scroll_deferred`].
     /// Returns whether any offset changed.
     pub fn commit_scroll(&self, interaction: &mut InteractionState) -> bool {
-        interaction.scroll_into_view.clear();
+        interaction
+            .scroll_into_view
+            .retain(|(key, _)| self.scroll_deferred.contains(key));
         let mut changed = false;
         for u in &self.scroll_updates {
             let cur = if u.horizontal {

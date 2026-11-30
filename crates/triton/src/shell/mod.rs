@@ -762,7 +762,6 @@ impl ShellApp for TritonShell {
             TimerTag::PreviewShow => self.open_preview(now),
             TimerTag::PreviewHide => self.close_preview(now),
             TimerTag::SwitcherShow => self.show_switcher(),
-            TimerTag::SwitcherSettle => self.commit_switcher(now),
             TimerTag::BarClock | TimerTag::BarReveal(_) | TimerTag::BarHide(_) => {
                 self.bar.on_timer(tag, &self.state, now).unwrap_or_default()
             }

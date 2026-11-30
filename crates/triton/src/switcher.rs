@@ -27,9 +27,6 @@ use crate::state::{ShellState, WindowInfo};
 /// How long Alt is held before the panel shows, so a quick Alt+Tab swaps
 /// windows without drawing anything.
 pub const SWITCHER_DELAY: Duration = Duration::from_millis(120);
-/// How long to wait, after taking the keyboard, to hear that Alt is held. The
-/// compositor reports it just after the focus.
-pub const SWITCHER_SETTLE: Duration = Duration::from_millis(30);
 
 /// Which way Alt+Tab goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
@@ -51,8 +48,6 @@ pub struct Switcher {
     pub open: bool,
     /// Alt has been held long enough for the panel to appear.
     pub shown: bool,
-    /// The keyboard has reported Alt down.
-    pub alt_held: bool,
 }
 
 impl Switcher {

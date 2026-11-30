@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use triton_design::color::Variant;
-use triton_engine::{AppCommand, NodeKey};
+use triton_engine::{AppCommand, NodeKey, ScrollAlign};
 use triton_services::{Command, SessionAction};
 
 use super::{SurfaceId, TritonShell};
@@ -142,8 +142,24 @@ impl TritonShell {
             self.scan_apps();
         }
         self.refresh_pictures();
+        cmds.extend(self.centre_wallpaper());
         cmds.push(AppCommand::RedrawAll);
         cmds
+    }
+
+    /// Scroll the picker's shelf so that the selection is in the middle.
+    pub(super) fn centre_wallpaper(&self) -> Option<AppCommand<SurfaceId>> {
+        let panel = self.state.panel.as_ref()?;
+        let PanelView::Wallpapers(view) = &panel.view else {
+            return None;
+        };
+        let id = self.surface_id(SurfaceRole::Panel(PanelKind::Wallpapers), &panel.output)?;
+        let key = view.selected_key();
+        Some(AppCommand::ScrollIntoViewAligned(
+            id,
+            key,
+            ScrollAlign::Center,
+        ))
     }
 
     /// Start the exit; the surface unmounts once it settles.
@@ -420,13 +436,23 @@ impl TritonShell {
         let Some(mut panel) = self.state.panel.take() else {
             return Vec::new();
         };
+        // Only a new selection moves the shelf: the wheel may have it elsewhere.
+        let mut moved = false;
         let effects = match &mut panel.view {
-            PanelView::Wallpapers(view) if panel.open => view.update(msg, &self.state),
+            PanelView::Wallpapers(view) if panel.open => {
+                let before = (view.source, view.selected);
+                let effects = view.update(msg, &self.state);
+                moved = before != (view.source, view.selected);
+                effects
+            }
             _ => Vec::new(),
         };
         self.state.panel = Some(panel);
         let mut cmds = self.run_effects(effects, now);
         self.refresh_pictures();
+        if moved {
+            cmds.extend(self.centre_wallpaper());
+        }
         cmds.push(AppCommand::RedrawAll);
         cmds
     }

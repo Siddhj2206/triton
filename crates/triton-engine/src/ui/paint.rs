@@ -99,6 +99,16 @@ pub(super) fn paint_node<M>(
         parent_tf.compose_about(elem.visual.transform, cx, cy)
     };
     if tf.opacity <= 0.001 {
+        // An entering surface starts out invisible: hold on to what it was
+        // asked to scroll to.
+        let hidden = interaction
+            .scroll_into_view
+            .iter()
+            .map(|&(target, _)| target)
+            .filter(|&target| {
+                elem.key == Some(target) || descendant_rect(tree, node_id, &elem, target).is_some()
+            });
+        frame.scroll_deferred.extend(hidden);
         return;
     }
 

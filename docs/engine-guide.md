@@ -382,7 +382,7 @@ assert_eq!(s.send_key_up(Key::Alt, Default::default()), [Msg::Released]);
 
 `.scroll_y()` and `.scroll_x()` make a keyed container scroll. Its children keep their size, and the engine owns the offset (`ctx.interaction.scroll_offset(key)` / `scroll_offset_x(key)`). A vertical wheel step moves a horizontal-only container sideways.
 
-To follow a keyboard selection, ask for the selected row to be brought into view: `AppCommand::ScrollIntoView(surface, row_key)` from `update`, or `InteractionState::request_scroll_into_view` headless. On the next frame every scroll container around the row moves by the least amount that shows it, including the container's padding. Nothing moves if the row is already visible. The new offset applies to the same frame, and the wheel keeps working.
+To follow a keyboard selection, ask for the selected row to be brought into view: `AppCommand::ScrollIntoView(surface, row_key)` from `update`, or `InteractionState::request_scroll_into_view` headless. On the next frame every scroll container around the row moves by the least amount that shows it, including the container's padding. Nothing moves if the row is already visible. The new offset applies to the same frame, and the wheel keeps working. A request for something inside a fully transparent subtree, as on the first frame of an entrance, waits until it shows.
 
 To keep a selection centred instead (a shelf, a carousel), use `AppCommand::ScrollIntoViewAligned(surface, key, ScrollAlign::Center)` or `request_scroll_into_view_aligned`. The element's centre goes to the viewport's centre, clamped at the ends of the content, and it moves even when the element is already visible.
 

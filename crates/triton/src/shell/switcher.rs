@@ -8,9 +8,7 @@ use triton_engine::AppCommand;
 use super::{SurfaceId, TritonShell};
 use crate::locker::LockState;
 use crate::niri_ipc::NiriAction;
-use crate::switcher::{
-    KeyAction, SWITCHER_DELAY, SWITCHER_SETTLE, Switcher, SwitcherMsg, SwitcherStep, key_action,
-};
+use crate::switcher::{KeyAction, SWITCHER_DELAY, Switcher, SwitcherMsg, SwitcherStep, key_action};
 use crate::timer::TimerTag;
 
 type Commands = Vec<AppCommand<SurfaceId>>;
@@ -89,10 +87,8 @@ impl TritonShell {
             index,
             open: true,
             shown: false,
-            alt_held: false,
         });
         self.refresh_pictures();
-        cmds.push(AppCommand::CancelTimer(TimerTag::SwitcherSettle.to_u32()));
         cmds.push(AppCommand::ScheduleTimer {
             tag: TimerTag::SwitcherShow.to_u32(),
             delay: SWITCHER_DELAY,
@@ -101,24 +97,12 @@ impl TritonShell {
         cmds
     }
 
-    /// The keyboard said whether Alt is down.
+    /// The keyboard said whether Alt is down: on taking it, and on each change.
     pub(super) fn switcher_modifiers(&mut self, alt: bool, now: Instant) -> Commands {
-        let Some(switcher) = self.state.switcher.as_mut().filter(|s| s.open) else {
-            return Vec::new();
-        };
-        let settle = TimerTag::SwitcherSettle.to_u32();
         if alt {
-            switcher.alt_held = true;
-            vec![AppCommand::CancelTimer(settle)]
-        } else if switcher.alt_held {
-            self.commit_switcher(now)
+            Vec::new()
         } else {
-            // Either released before the panel took the keyboard, or the news
-            // that it is held has yet to arrive.
-            vec![AppCommand::ScheduleTimer {
-                tag: settle,
-                delay: SWITCHER_SETTLE,
-            }]
+            self.commit_switcher(now)
         }
     }
 
@@ -157,7 +141,6 @@ impl TritonShell {
         }
         vec![
             AppCommand::CancelTimer(TimerTag::SwitcherShow.to_u32()),
-            AppCommand::CancelTimer(TimerTag::SwitcherSettle.to_u32()),
             AppCommand::RedrawAll,
         ]
     }

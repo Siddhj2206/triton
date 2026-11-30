@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use triton::{
     BackendMode, PanelCommand, PanelKind, ShellEvent, ShellMessage, SurfaceRole, TritonShell,
 };
-use triton_engine::{HeadlessSession, InputEvent, Key, ShellApp};
+use triton_engine::{AppCommand, HeadlessSession, InputEvent, Key, ShellApp};
 
 const PICKER: SurfaceRole = SurfaceRole::Panel(PanelKind::Wallpapers);
 
@@ -28,7 +28,11 @@ impl Rig {
             action: PanelCommand::Show,
             output: None,
         };
-        let _ = self.shell.handle_event(event, self.session.now());
+        for command in self.shell.handle_event(event, self.session.now()) {
+            if let AppCommand::ScrollIntoViewAligned(_, key, align) = command {
+                self.session.scroll_into_view_aligned(key, align);
+            }
+        }
     }
 
     fn press(&mut self, key: Key) {
@@ -49,8 +53,14 @@ impl Rig {
             caps_lock: false,
         });
         for message in messages {
-            let _ = self.shell.update(id, message, self.session.now());
+            for command in self.shell.update(id, message, self.session.now()) {
+                if let AppCommand::ScrollIntoViewAligned(_, key, align) = command {
+                    self.session.scroll_into_view_aligned(key, align);
+                }
+            }
         }
+        self.session
+            .render_surface(&mut self.shell, id, spec.sizing);
     }
 
     fn set(&self) -> Option<&Path> {
@@ -93,4 +103,43 @@ fn enter_keeps_the_previewed_one_and_the_next_opening_starts_on_it() {
     );
     rig.press(Key::Escape);
     assert_eq!(rig.set(), Some(last.as_path()));
+}
+
+#[test]
+fn a_long_shelf_scrolls_to_keep_the_selection_in_the_middle() {
+    const WIDTH: u32 = 800;
+    let mut rig = Rig::new();
+    rig.session = HeadlessSession::new((WIDTH as f32, 600.0), 1.0);
+    rig.open();
+    for _ in 0..3 {
+        rig.press(Key::Right);
+    }
+    // Let the picker finish coming in, then draw where it landed.
+    rig.session.advance(std::time::Duration::from_secs(1));
+    rig.press(Key::Char('x'));
+    let tile = rig.session.hit_rect("wallpaper-3").expect("selected tile");
+    let middle = tile.x + tile.w / 2.0;
+    assert!((middle - WIDTH as f32 / 2.0).abs() < 2.0, "at {middle}");
+}
+
+#[test]
+fn the_shelf_opens_on_the_wallpaper_in_use() {
+    let mut rig = Rig::new();
+    rig.session = HeadlessSession::new((800.0, 600.0), 1.0);
+    rig.open();
+    rig.press(Key::Left);
+    rig.press(Key::Enter);
+
+    let mut again = Rig::new();
+    again.session = HeadlessSession::new((800.0, 600.0), 1.0);
+    again.shell = rig.shell;
+    again.open();
+    again.press(Key::Char('x'));
+    again.session.advance(std::time::Duration::from_secs(1));
+    again.press(Key::Char('x'));
+    let tile = again
+        .session
+        .hit_rect("wallpaper-6")
+        .expect("the last tile");
+    assert!(tile.x + tile.w <= 800.0, "{tile:?}");
 }

@@ -37,8 +37,6 @@ pub enum TimerTag {
     PreviewHide,
     /// Alt has been held long enough for the switcher to show.
     SwitcherShow,
-    /// Nothing says Alt is held.
-    SwitcherSettle,
     /// Autohide Bar hover-reveal timer for `output`.
     BarReveal(OutputKey),
     /// Autohide Bar pointer-leave hide timer for `output`.
@@ -62,7 +60,6 @@ impl TimerTag {
             Self::PreviewShow => 14,
             Self::PreviewHide => 15,
             Self::SwitcherShow => 16,
-            Self::SwitcherSettle => 17,
             Self::BarReveal(output) => BAR_OUTPUT_BASE + output.0 * 2,
             Self::BarHide(output) => BAR_OUTPUT_BASE + output.0 * 2 + 1,
         }
@@ -84,7 +81,6 @@ impl TimerTag {
             14 => Some(Self::PreviewShow),
             15 => Some(Self::PreviewHide),
             16 => Some(Self::SwitcherShow),
-            17 => Some(Self::SwitcherSettle),
             t if t >= BAR_OUTPUT_BASE => {
                 let offset = t - BAR_OUTPUT_BASE;
                 let key = OutputKey(offset / 2);
