@@ -248,6 +248,31 @@ pub(crate) fn sound_content(
     body
 }
 
+pub(super) fn power(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
+    let theme = &state.theme;
+    let power = &state.system.power;
+    let rows: Rows = power
+        .profiles
+        .iter()
+        .map(|&profile| {
+            let active = power.active_profile == Some(profile);
+            entry(
+                NodeKey::named(&format!("qs-profile-{}", profile.wire_name())),
+                super::profile_icon(profile),
+                profile.label(),
+                None,
+                active.then_some(Icon::Check),
+                active,
+                QsMessage::SelectPowerProfile(profile),
+                theme,
+                PANEL.fill,
+            )
+        })
+        .collect();
+    let body = list("qs-profile-list", rows, PANEL, theme, ctx);
+    page("qs-page-power", "Power mode", Vec::new(), body, theme, ctx)
+}
+
 /// Back, title and the page's own controls above `body`, sliding in.
 fn page(
     key: &'static str,

@@ -11,6 +11,7 @@ arrow_back
 arrow_drop_down
 arrow_forward
 arrow_right_alt
+balance
 battery_0_bar
 battery_1_bar
 battery_2_bar
@@ -48,6 +49,7 @@ close
 close_fullscreen
 cloud_done
 code
+coffee
 colors
 contacts
 content_copy

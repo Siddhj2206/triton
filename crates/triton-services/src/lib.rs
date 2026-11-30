@@ -45,8 +45,8 @@ pub use history::{ClipContent, ClipEntry, History, SECRET_TTL};
 pub use idle::{Idle, IdleTimes};
 pub use model::{
     AccessPoint, Account, Audio, AudioDevice, AudioStream, AuthRequest, BLUETOOTH_PROMPTS, Battery,
-    Bluetooth, BluetoothDevice, CloseReason, Command, DeviceKind, Enroll, Inhibitor, LinkState,
-    MediaAction, MediaPlayer, NETWORK_PROMPTS, Network, Notification, NotificationImage,
+    Bluetooth, BluetoothDevice, CloseReason, Command, DeviceKind, Enroll, Inhibitor, KeyboardLight,
+    LinkState, MediaAction, MediaPlayer, NETWORK_PROMPTS, Network, Notification, NotificationImage,
     NotificationTimeout, Power, PowerProfile, PromptKind, Repeat, Secret, SessionAction,
     SessionCaps, SystemState, TimeState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency,
     Vpn, WifiSecurity,

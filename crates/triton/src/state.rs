@@ -311,6 +311,8 @@ pub struct ShellState {
     pub(crate) themes: Installed,
     /// Whether night light was left on; the compositor forgets.
     pub night_light_wanted: bool,
+    /// Nothing dims, locks or suspends for being idle; not kept across restarts.
+    pub keep_awake: bool,
     pub night_schedule: Schedule,
     pub night_temperature: u32,
     pub auto_lock: bool,
@@ -399,6 +401,7 @@ impl ShellState {
             icon_theme: None,
             themes: Installed::default(),
             night_light_wanted: false,
+            keep_awake: false,
             night_schedule: Schedule::Off,
             night_temperature: 2700,
             auto_lock: true,

@@ -415,6 +415,7 @@ fn initial_power() -> Power {
         ],
         active_profile: Some(PowerProfile::Balanced),
         charge_limit: Some(100),
+        keyboard_light: None,
     }
 }
 

@@ -8,10 +8,12 @@ use zbus::{OwnedVariant, Variant};
 
 use crate::charge::ChargeControl;
 use crate::dbus::{self, Changes, Props};
-use crate::model::{Battery, Command, Power, PowerProfile, Update};
+use crate::model::{Battery, Command, KeyboardLight, Power, PowerProfile, Update};
 use crate::runtime::Sink;
 
 const UPOWER: &str = "org.freedesktop.UPower";
+const KBD_PATH: &str = "/org/freedesktop/UPower/KbdBacklight";
+const KBD: &str = "org.freedesktop.UPower.KbdBacklight";
 const DISPLAY_DEVICE: &str = "/org/freedesktop/UPower/devices/DisplayDevice";
 const UPOWER_DEVICE: &str = "org.freedesktop.UPower.Device";
 const PROFILES: &str = "org.freedesktop.UPower.PowerProfiles";
@@ -60,9 +62,21 @@ fn profile_list(props: &Props) -> Vec<PowerProfile> {
     profiles
 }
 
+/// Its changes arrive as `UPower` signals like any other.
+async fn keyboard_light(conn: &Connection) -> Option<KeyboardLight> {
+    let get = async |method| -> Option<u8> {
+        let value: zbus::Result<i32> = dbus::call(conn, UPOWER, KBD_PATH, KBD, method, &()).await;
+        u8::try_from(value.ok()?).ok()
+    };
+    let max = get("GetMaxBrightness").await.filter(|max| *max > 0)?;
+    let level = get("GetBrightness").await?.min(max);
+    Some(KeyboardLight { level, max })
+}
+
 async fn read(conn: &Connection, charge: &ChargeControl) -> Power {
     let mut power = Power {
         charge_limit: charge.read(),
+        keyboard_light: keyboard_light(conn).await,
         ..Power::default()
     };
     match dbus::get_all(conn, UPOWER, DISPLAY_DEVICE, UPOWER_DEVICE).await {

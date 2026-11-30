@@ -281,11 +281,20 @@ impl PowerProfile {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyboardLight {
+    pub level: u8,
+    /// Never 0.
+    pub max: u8,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Power {
     pub battery: Option<Battery>,
     pub profiles: Vec<PowerProfile>,
     pub active_profile: Option<PowerProfile>,
+    /// `None` without a backlit keyboard.
+    pub keyboard_light: Option<KeyboardLight>,
     /// Charging stops at this percent; `None` where it cannot be set.
     pub charge_limit: Option<u8>,
 }

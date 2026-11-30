@@ -22,7 +22,7 @@ use triton_kit::{
     TextInputState, ToggleTile, icon_button, panel, slider, toggle_tile,
 };
 use triton_services::{
-    Command, LinkState, MediaAction, MediaPlayer, Secret, SystemState, WifiSecurity,
+    Command, LinkState, MediaAction, MediaPlayer, PowerProfile, Secret, SystemState, WifiSecurity,
 };
 
 use super::{Card, Effect, Placement};
@@ -39,6 +39,7 @@ pub enum Page {
     Wifi,
     Bluetooth,
     Sound,
+    Power,
 }
 
 /// The password prompt for a secured network that is not saved yet.
@@ -73,6 +74,10 @@ pub enum QsMessage {
     ToggleBluetooth,
     ToggleMute,
     ToggleNightLight,
+    /// Between balanced and saving power.
+    TogglePowerMode,
+    SelectPowerProfile(PowerProfile),
+    ToggleKeepAwake,
     SetBrightness(u8),
     SetVolume(u8),
     SetMicVolume(u8),
@@ -113,7 +118,7 @@ impl State {
         match message {
             QsMessage::Show(page) => self.show(page, system),
             // The shell handles these before this page sees them.
-            QsMessage::Power | QsMessage::Settings => Vec::new(),
+            QsMessage::Power | QsMessage::Settings | QsMessage::ToggleKeepAwake => Vec::new(),
             QsMessage::ToggleWifi => {
                 self.join = None;
                 vec![service(Command::SetWifi(!system.network.wifi_enabled))]
@@ -135,6 +140,16 @@ impl State {
                 .map(|on| service(Command::SetNightLight(!on)))
                 .into_iter()
                 .collect(),
+            QsMessage::TogglePowerMode => {
+                let profile = match system.power.active_profile {
+                    Some(PowerProfile::Balanced) => PowerProfile::PowerSaver,
+                    _ => PowerProfile::Balanced,
+                };
+                vec![service(Command::SetPowerProfile(profile))]
+            }
+            QsMessage::SelectPowerProfile(profile) => {
+                vec![service(Command::SetPowerProfile(profile))]
+            }
             QsMessage::SetBrightness(percent) => {
                 vec![service(Command::SetBrightness(percent))]
             }
@@ -330,6 +345,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         Page::Wifi => pages::wifi(view, state, ctx),
         Page::Bluetooth => pages::bluetooth(state, ctx),
         Page::Sound => pages::sound(state, ctx),
+        Page::Power => pages::power(state, ctx),
     };
     let element = panel(Material::Glass, RADII.panel, &state.theme)
         .id(NodeKey::named("qs-panel"))
@@ -442,7 +458,8 @@ fn on_off(on: bool) -> String {
     if on { "On" } else { "Off" }.to_owned()
 }
 
-fn tile_list(system: &SystemState) -> Vec<Tile> {
+fn tile_list(state: &ShellState) -> Vec<Tile> {
+    let system = &state.system;
     let mut tiles = Vec::new();
     let net = &system.network;
     if net.wifi_present {
@@ -511,13 +528,41 @@ fn tile_list(system: &SystemState) -> Vec<Tile> {
             page: None,
         });
     }
+    if let Some(profile) = system.power.active_profile {
+        tiles.push(Tile {
+            key: "qs-power-mode",
+            glyph: profile_icon(profile),
+            title: "Power",
+            subtitle: profile.label().to_owned(),
+            on: profile != PowerProfile::Balanced,
+            toggle: QsMessage::TogglePowerMode,
+            page: Some(Page::Power),
+        });
+    }
+    tiles.push(Tile {
+        key: "qs-caffeinate",
+        glyph: Icon::Coffee,
+        title: "Caffeinate",
+        subtitle: on_off(state.keep_awake),
+        on: state.keep_awake,
+        toggle: QsMessage::ToggleKeepAwake,
+        page: None,
+    });
     tiles
+}
+
+pub(super) fn profile_icon(profile: PowerProfile) -> Icon {
+    match profile {
+        PowerProfile::PowerSaver => Icon::BatterySaver,
+        PowerProfile::Balanced => Icon::Balance,
+        PowerProfile::Performance => Icon::Bolt,
+    }
 }
 
 /// The two-column toggle grid, or nothing without any toggle.
 fn tiles(state: &ShellState, ctx: &mut ViewContext<'_>) -> Option<Element<ShellMessage>> {
     let width = (m::WIDTH - 2.0 * m::PAD - m::TILE_GAP) / 2.0;
-    let mut cells: Vec<Element<ShellMessage>> = tile_list(&state.system)
+    let mut cells: Vec<Element<ShellMessage>> = tile_list(state)
         .into_iter()
         .map(|tile| {
             let spec = ToggleTile {

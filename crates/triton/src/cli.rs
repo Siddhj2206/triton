@@ -147,6 +147,7 @@ pub(crate) fn osd_sample(raw: &str) -> Result<OsdPayload, String> {
             muted: true,
         },
         "brightness" => OsdPayload::Brightness { level: 0.7 },
+        "keyboard-light" => OsdPayload::KeyboardLight { level: 0.67 },
         "mic" => OsdPayload::Mic { muted: true },
         "layout" => OsdPayload::KeyboardLayout {
             name: "English (US)".to_owned(),

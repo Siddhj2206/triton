@@ -483,6 +483,10 @@ impl TritonShell {
         if msg == QsMessage::Settings {
             return self.open_settings(None, now);
         }
+        if msg == QsMessage::ToggleKeepAwake {
+            self.state.keep_awake = !self.state.keep_awake;
+            return vec![AppCommand::RedrawAll];
+        }
         if msg == QsMessage::Power {
             let mut cmds = self.open_power(SessionAction::Lock, now);
             cmds.push(AppCommand::RedrawAll);

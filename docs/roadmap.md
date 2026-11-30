@@ -118,6 +118,10 @@ session will find bugs no nested session can.
   - [x] Very large pictures fail to decode as wallpapers.
   - [x] Bar: intelligent autohide (stays unless a window takes its place), and
     reveal as dux-shell does it.
+  - [x] Reveal needed the pointer at the very edge: resting just short of it
+    now reveals too, without opening on every pass.
+  - [x] Keyboard backlight changes show no OSD. Not yet seen with the keys.
+  - [x] Quick Settings: power profile and Caffeinate tiles.
   - [ ] Lock screen takes many seconds to appear, and the finger does nothing.
     The finger wait now runs in its own process, after the screen is locked;
     to be tried on the real session.
@@ -145,8 +149,8 @@ session will find bugs no nested session can.
 - [ ] **Calendar popover** on the clock: month grid, today, upcoming events
   if any, with the notification list beside it (GNOME `dateMenu.js`). No
   board: use the notification center's panel and kit components.
-- [ ] **Quick Settings:** dark mode, power profile, caffeine (keep awake), VPN
-  and airplane mode tiles; output and input device pickers on the Sound page
+- [ ] **Quick Settings:** dark mode, VPN and airplane mode tiles (power profile
+  and caffeine are in); output and input device pickers on the Sound page
   (check what the drill-down has now).
 - [ ] **Notification clicks raise the app** (`ActivationToken` through
   xdg-activation); honour `DBusActivatable` and `Path=` when launching.

@@ -69,6 +69,13 @@ fn announcement(old: &SystemState, new: &SystemState) -> Option<OsdPayload> {
             });
         }
     }
+    if let (Some(was), Some(is)) = (old.power.keyboard_light, new.power.keyboard_light)
+        && was != is
+    {
+        return Some(OsdPayload::KeyboardLight {
+            level: f32::from(is.level) / f32::from(is.max),
+        });
+    }
     if let (Some(was), Some(is)) = (old.brightness, new.brightness)
         && was != is
     {
@@ -282,6 +289,7 @@ impl TritonShell {
         let mut cmds = Vec::new();
         let lock_later = TimerTag::AutoLock.to_u32();
         match step {
+            Idle::Waited(_) if self.state.keep_awake => {}
             Idle::Waited(minutes) => {
                 if minutes == self.state.dim_after
                     && let Some(level) = self.state.system.brightness

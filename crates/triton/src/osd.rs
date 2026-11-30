@@ -58,6 +58,9 @@ pub enum OsdPayload {
     Brightness {
         level: f32,
     },
+    KeyboardLight {
+        level: f32,
+    },
     Mic {
         muted: bool,
     },
@@ -510,6 +513,7 @@ fn payload_content(
         OsdPayload::Brightness { level } => {
             level_content(brightness_glyph(*level), *level, theme, ctx)
         }
+        OsdPayload::KeyboardLight { level } => level_content(Icon::Keyboard, *level, theme, ctx),
         OsdPayload::Mic { muted } => {
             let (glyph, tone, label) = if *muted {
                 (Icon::MicOff, Disc::Warning, "Microphone off")

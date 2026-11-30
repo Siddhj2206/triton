@@ -10,7 +10,9 @@ use triton::{
 use triton_engine::{
     HeadlessSession, InputEvent, Key, ShellApp, SurfaceKeyboard, SurfaceSize, SurfaceSpec,
 };
-use triton_services::{Command, Event, LinkState, MediaAction, Secret, Update, fake};
+use triton_services::{
+    Command, Event, Idle, LinkState, MediaAction, PowerProfile, Secret, Update, fake,
+};
 
 type Session = HeadlessSession<ShellMessage>;
 
@@ -241,6 +243,25 @@ fn tiles_toggle_their_hardware() {
         rig.shell.state().osd.is_none(),
         "the panel shows it already"
     );
+}
+
+#[test]
+fn power_mode_and_caffeinate_tiles() {
+    let mut rig = Rig::open();
+    rig.tap("qs-power-mode");
+    rig.drill("qs-power-mode");
+    rig.tap("qs-profile-performance");
+    for profile in [PowerProfile::PowerSaver, PowerProfile::Performance] {
+        let command = Command::SetPowerProfile(profile);
+        assert!(rig.sent().contains(&command), "{command:?}");
+    }
+    rig.press(Key::Escape, None);
+
+    rig.tap("qs-caffeinate");
+    assert!(rig.shell.state().keep_awake);
+    let before = rig.sent().len();
+    rig.event(ShellEvent::Service(Event::Idle(Idle::Waited(5))));
+    assert_eq!(rig.sent().len(), before, "nothing dims, locks or suspends");
 }
 
 #[test]
