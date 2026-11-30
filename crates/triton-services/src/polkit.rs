@@ -21,7 +21,7 @@ use zbus::message::Header;
 use zbus::{Connection, DBusError, OwnedVariant, Variant, interface};
 
 use crate::dbus;
-use crate::model::{AuthRequest, Command, Secret, Update};
+use crate::model::{AuthRequest, Command, PromptKind, Secret, Update};
 use crate::runtime::Sink;
 
 const AUTHORITY: &str = "org.freedesktop.PolicyKit1";
@@ -360,6 +360,7 @@ impl Agent {
         }
         let request = AuthRequest {
             serial,
+            kind: PromptKind::Password,
             action_id,
             message: truncate(&message),
             user,

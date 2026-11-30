@@ -455,25 +455,45 @@ pub struct SystemState {
     pub auth: Option<AuthRequest>,
     /// The one `NetworkManager` wants.
     pub network_auth: Option<AuthRequest>,
+    /// The one pairing a Bluetooth device wants.
+    pub bluetooth_auth: Option<AuthRequest>,
     /// What blocks shutdown, as of the last [`Command::Refresh`].
     pub blockers: Vec<Inhibitor>,
 }
 
 /// Serials from here up are `NetworkManager`'s prompts, the rest polkit's.
 pub const NETWORK_PROMPTS: u64 = 1 << 32;
+/// And from here up, Bluetooth pairing's.
+pub const BLUETOOTH_PROMPTS: u64 = 2 << 32;
 
 impl SystemState {
     /// The password prompt that should be on screen.
     pub fn prompt(&self) -> Option<&AuthRequest> {
-        self.auth.as_ref().or(self.network_auth.as_ref())
+        self.auth
+            .as_ref()
+            .or(self.network_auth.as_ref())
+            .or(self.bluetooth_auth.as_ref())
     }
 }
 
-/// Something asking for a password: polkit, or `NetworkManager`.
+/// What a prompt wants of the user.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum PromptKind {
+    /// Something typed.
+    #[default]
+    Password,
+    /// A yes, with the code to compare if there is one.
+    Confirm(Option<String>),
+    /// Nothing: a code to type on the other device.
+    Show(String),
+}
+
+/// Something asking the user: polkit, `NetworkManager` or Bluetooth pairing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthRequest {
     /// Names this prompt in commands.
     pub serial: u64,
+    pub kind: PromptKind,
     pub action_id: String,
     /// What needs the permission, in polkit's words.
     pub message: String,
@@ -507,6 +527,7 @@ pub enum Update {
     TrayMenu(Option<TrayMenu>),
     Auth(Option<AuthRequest>),
     NetworkAuth(Option<AuthRequest>),
+    BluetoothAuth(Option<AuthRequest>),
     Blockers(Vec<Inhibitor>),
 }
 
@@ -532,6 +553,7 @@ impl SystemState {
             Update::TrayMenu(v) => set(&mut self.tray_menu, v),
             Update::Auth(v) => set(&mut self.auth, v),
             Update::NetworkAuth(v) => set(&mut self.network_auth, v),
+            Update::BluetoothAuth(v) => set(&mut self.bluetooth_auth, v),
             Update::Blockers(v) => set(&mut self.blockers, v),
         }
     }

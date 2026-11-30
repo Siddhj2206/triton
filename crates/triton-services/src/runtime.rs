@@ -11,7 +11,7 @@ use zbus::Connection;
 use zbus::connection::Builder;
 
 use crate::idle::{self, Idle, IdleTimes};
-use crate::model::NETWORK_PROMPTS;
+use crate::model::{BLUETOOTH_PROMPTS, NETWORK_PROMPTS};
 use crate::model::{Command, Notification, SessionAction, Update};
 use crate::{
     audio, bluetooth, clipboard, media, network, network_agent, night_light, notifications, polkit,
@@ -180,6 +180,11 @@ fn domain(command: &Command) -> Domain {
         | Command::TrayOpenSubmenu(..)
         | Command::TrayCloseMenu
         | Command::TrayClick(..) => Domain::Tray,
+        Command::AuthRespond(serial, _) | Command::AuthCancel(serial)
+            if *serial >= BLUETOOTH_PROMPTS =>
+        {
+            Domain::Bluetooth
+        }
         Command::AuthRespond(serial, _) | Command::AuthCancel(serial)
             if *serial >= NETWORK_PROMPTS =>
         {

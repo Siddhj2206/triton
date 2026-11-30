@@ -9,8 +9,8 @@ use crate::history::{ClipContent, ClipEntry, History};
 use crate::model::{
     AccessPoint, Audio, AudioDevice, AuthRequest, Battery, Bluetooth, BluetoothDevice, Command,
     DeviceKind, LinkState, MediaAction, MediaPlayer, Network, Notification, NotificationImage,
-    NotificationTimeout, Power, PowerProfile, Repeat, SessionCaps, SystemState, TrayEntry,
-    TrayIcon, TrayItem, TrayMenu, Update, Urgency, Vpn, WifiSecurity,
+    NotificationTimeout, Power, PowerProfile, PromptKind, Repeat, SessionCaps, SystemState,
+    TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency, Vpn, WifiSecurity,
 };
 
 /// The password the fake secure networks accept.
@@ -110,6 +110,7 @@ pub fn call() -> Notification {
 pub fn auth_request() -> AuthRequest {
     AuthRequest {
         serial: 1,
+        kind: PromptKind::Password,
         action_id: "org.freedesktop.systemd1.manage-units".to_owned(),
         message: "Authentication is required to restart the Bluetooth service.".to_owned(),
         user: "triton".to_owned(),
@@ -143,6 +144,7 @@ pub fn state() -> SystemState {
         tray_menu: None,
         auth: None,
         network_auth: None,
+        bluetooth_auth: None,
         blockers: Vec::new(),
     }
 }
@@ -465,10 +467,12 @@ pub fn apply(current: &SystemState, command: &Command) -> Vec<Update> {
         Command::AuthRespond(serial, answer) => {
             auth(&mut next.auth, *serial, Some(answer.expose()));
             auth(&mut next.network_auth, *serial, Some(answer.expose()));
+            auth(&mut next.bluetooth_auth, *serial, Some(answer.expose()));
         }
         Command::AuthCancel(serial) => {
             auth(&mut next.auth, *serial, None);
             auth(&mut next.network_auth, *serial, None);
+            auth(&mut next.bluetooth_auth, *serial, None);
         }
         Command::TrayOpenMenu(_) | Command::TrayCloseMenu | Command::TrayClick(..) => {
             tray(&mut next, command);
@@ -541,6 +545,9 @@ fn diff(old: &SystemState, new: SystemState) -> Vec<Update> {
     }
     if old.network_auth != new.network_auth {
         updates.push(Update::NetworkAuth(new.network_auth));
+    }
+    if old.bluetooth_auth != new.bluetooth_auth {
+        updates.push(Update::BluetoothAuth(new.bluetooth_auth));
     }
     if old.auth != new.auth {
         updates.push(Update::Auth(new.auth));

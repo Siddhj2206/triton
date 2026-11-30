@@ -193,3 +193,21 @@ impl Changes {
         true
     }
 }
+
+/// Whether the caller of a method is whoever holds the name `service`.
+pub(crate) async fn from_owner(
+    conn: &Connection,
+    header: &zbus::message::Header<'_>,
+    service: &str,
+) -> bool {
+    let owner: zbus::Result<String> = call(
+        conn,
+        "org.freedesktop.DBus",
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+        "GetNameOwner",
+        &(service,),
+    )
+    .await;
+    matches!((owner, header.sender()), (Ok(owner), Some(sender)) if sender.as_str() == owner)
+}

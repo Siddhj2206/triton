@@ -46,7 +46,8 @@ dux-shell's `dms/*.kdl`.
 - [x] **Network:** password prompt when NetworkManager asks (secret agent),
   hidden and enterprise Wi-Fi, VPN connections on and off. Still to try
   against the real NetworkManager.
-- [ ] **Bluetooth pairing** with PIN or passkey.
+- [x] **Bluetooth pairing** with PIN or passkey. Still to try with a real
+  device.
 - [ ] **Battery:** charge limit ("preserve battery health") on the Power page
   (Sid limits to 90%); percentage and time left in the status area and Quick
   Settings.

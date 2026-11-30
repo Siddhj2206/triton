@@ -15,7 +15,7 @@ use zbus::message::Header;
 use zbus::{Connection, DBusError, OwnedObjectPath, OwnedVariant, Variant, interface};
 
 use crate::dbus;
-use crate::model::{AuthRequest, Command, NETWORK_PROMPTS, Secret, Update};
+use crate::model::{AuthRequest, Command, NETWORK_PROMPTS, PromptKind, Secret, Update};
 use crate::runtime::Sink;
 
 const SERVICE: &str = "org.freedesktop.NetworkManager";
@@ -132,22 +132,6 @@ struct Agent {
     turn: tokio::sync::Mutex<()>,
 }
 
-impl Agent {
-    /// Only `NetworkManager` may put a password prompt on screen.
-    async fn from_manager(conn: &Connection, header: &Header<'_>) -> bool {
-        let owner: zbus::Result<String> = dbus::call(
-            conn,
-            "org.freedesktop.DBus",
-            "/org/freedesktop/DBus",
-            "org.freedesktop.DBus",
-            "GetNameOwner",
-            &(SERVICE,),
-        )
-        .await;
-        matches!((owner, header.sender()), (Ok(owner), Some(sender)) if sender.as_str() == owner)
-    }
-}
-
 #[interface(name = "org.freedesktop.NetworkManager.SecretAgent")]
 impl Agent {
     #[allow(
@@ -164,7 +148,7 @@ impl Agent {
         #[zbus(connection)] conn: &Connection,
         #[zbus(header)] header: Header<'_>,
     ) -> Result<Secrets, AgentError> {
-        if !Self::from_manager(conn, &header).await {
+        if !dbus::from_owner(conn, &header, SERVICE).await {
             return Err(AgentError::NoSecrets("not NetworkManager".to_owned()));
         }
         let Some((key, message)) = wanted(&connection, &setting_name, &hints) else {
@@ -184,6 +168,7 @@ impl Agent {
         });
         self.sink.update(Update::NetworkAuth(Some(AuthRequest {
             serial,
+            kind: PromptKind::Password,
             action_id: String::new(),
             message,
             user: String::new(),

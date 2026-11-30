@@ -1,4 +1,4 @@
-//! The password prompt, for polkit and `NetworkManager`. The shell only
+//! The prompt, for polkit, `NetworkManager` and Bluetooth pairing. The shell only
 //! collects the answer; whoever asked decides whether it is good.
 
 use std::time::Duration;
@@ -17,7 +17,7 @@ use triton_kit::{
     Button, ButtonTone, PASSWORD_SHAKE_AMPLITUDE, PasswordField, TextInputAction, TextInputState,
     button, panel, password_field,
 };
-use triton_services::{AuthRequest, Command, Secret};
+use triton_services::{AuthRequest, BLUETOOTH_PROMPTS, Command, PromptKind, Secret};
 
 use super::{Card, Effect, Placement};
 use crate::keys::KeyPress;
@@ -77,10 +77,14 @@ impl State {
 
     fn submit(&mut self, request: Option<&AuthRequest>) -> Vec<Effect> {
         let ready = request.is_some_and(|r| !r.busy && self.serial == Some(r.serial));
+        let kind = request.map(|r| &r.kind);
         let Some(serial) = self.serial.filter(|_| ready) else {
             return Vec::new();
         };
-        if self.input.value.is_empty() {
+        // A yes needs nothing typed; a code only shown takes no answer.
+        if matches!(kind, Some(PromptKind::Show(_)))
+            || (kind == Some(&PromptKind::Password) && self.input.value.is_empty())
+        {
             return Vec::new();
         }
         let typed = std::mem::take(&mut self.input);
@@ -183,8 +187,10 @@ fn dialog(
             SIZE.icon_l,
             Rgba::from_color(s.on_tertiary_container),
         ));
-    // NetworkManager asks for a connection's secret, not for who you are.
-    let (title, who) = if request.user.is_empty() {
+    // Only polkit asks who you are.
+    let (title, who) = if request.serial >= BLUETOOTH_PROMPTS {
+        ("Pair a device", None)
+    } else if request.user.is_empty() {
         ("Password needed", None)
     } else {
         (
@@ -221,7 +227,31 @@ fn dialog(
             ..Button::default()
         },
     );
-    let field = field(view, request, state, ctx);
+    let field = match &request.kind {
+        PromptKind::Password => Some(field(view, request, state, ctx)),
+        PromptKind::Confirm(Some(code)) | PromptKind::Show(code) => {
+            Some(row().w_full().justify_center().child(text(
+                code.clone(),
+                TypeStyle::HEADLINE_L,
+                strong,
+            )))
+        }
+        PromptKind::Confirm(None) => None,
+    };
+    let confirm = matches!(request.kind, PromptKind::Confirm(_)).then(|| {
+        button(
+            &state.theme,
+            ctx.interaction,
+            ctx.anim,
+            Button {
+                key: NodeKey::named("auth-confirm"),
+                label: "Pair".to_owned(),
+                tone: ButtonTone::Filled,
+                on_click: Some(send(AuthMsg::Submit)),
+                ..Button::default()
+            },
+        )
+    });
     panel(Material::Thick, RADII.xl, &state.theme)
         .id(NodeKey::named("auth"))
         .w(m::WIDTH)
@@ -229,9 +259,16 @@ fn dialog(
         .gap(m::GAP)
         .child(header)
         .child(body)
-        .child(field)
+        .child_opt(field)
         .child_opt(info)
-        .child(row().w_full().justify_end().child(cancel))
+        .child(
+            row()
+                .w_full()
+                .gap(m::HEADER_GAP)
+                .justify_end()
+                .child(cancel)
+                .child_opt(confirm),
+        )
 }
 
 pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Card {

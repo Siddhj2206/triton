@@ -1,13 +1,14 @@
 //! `BlueZ`.
 
 use std::collections::HashSet;
-use zbus::{ObjectPath, Variant};
+use zbus::Variant;
 
 use futures_util::StreamExt;
 use tokio::sync::mpsc;
 use tracing::{debug, warn};
-use zbus::{Connection, interface};
+use zbus::Connection;
 
+use crate::bluetooth_agent::{self, Pairing};
 use crate::dbus::{self, Changes, Objects};
 use crate::model::{Bluetooth, BluetoothDevice, Command, DeviceKind, LinkState, Update};
 use crate::runtime::{Event, Failure, Sink};
@@ -16,17 +17,6 @@ const SERVICE: &str = "org.bluez";
 const ADAPTER: &str = "org.bluez.Adapter1";
 const DEVICE: &str = "org.bluez.Device1";
 const BATTERY: &str = "org.bluez.Battery1";
-const AGENT_PATH: &str = "/org/triton/bluez_agent";
-
-/// Accepts "just works" pairing. Devices that need a PIN are refused by
-/// `BlueZ` for an agent with no input or output.
-struct Agent;
-
-#[interface(name = "org.bluez.Agent1")]
-impl Agent {
-    fn release(&self) {}
-    fn cancel(&self) {}
-}
 
 fn kind(icon: Option<&str>) -> DeviceKind {
     match icon.unwrap_or_default() {
@@ -97,20 +87,6 @@ async fn read(conn: &Connection, connecting: &HashSet<String>) -> (Option<String
     }
 }
 
-async fn register_agent(conn: &Connection) -> zbus::Result<()> {
-    conn.object_server().at(AGENT_PATH, Agent).await?;
-    let path = ObjectPath::try_from(AGENT_PATH)?;
-    conn.call_method(
-        Some(SERVICE),
-        "/org/bluez",
-        Some("org.bluez.AgentManager1"),
-        "RegisterAgent",
-        &(&path, "NoInputNoOutput"),
-    )
-    .await
-    .map(drop)
-}
-
 async fn device_call(conn: &Connection, device: &str, method: &str) -> zbus::Result<()> {
     conn.call_method(Some(SERVICE), device, Some(DEVICE), method, &())
         .await
@@ -177,7 +153,8 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
             return;
         }
     };
-    if let Err(err) = register_agent(&conn).await {
+    let pairing = Pairing::new(sink.clone());
+    if let Err(err) = bluetooth_agent::register(&conn, &pairing).await {
         debug!(%err, "no Bluetooth pairing agent");
     }
     let (done_tx, mut done_rx) = mpsc::channel::<String>(8);
@@ -193,13 +170,23 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
                 }
             }
             Some(_) = restarts.next() => {
-                if let Err(err) = register_agent(&conn).await {
+                if let Err(err) = bluetooth_agent::register(&conn, &pairing).await {
                     debug!(%err, "no Bluetooth pairing agent");
                 }
             }
             command = commands.recv() => {
                 match command {
                     None => return,
+                    Some(Command::AuthRespond(serial, answer)) => {
+                        pairing.respond(serial, Some(answer));
+                    }
+                    Some(Command::AuthCancel(serial)) => {
+                        if let Some(device) = pairing.respond(serial, None)
+                            && let Err(err) = device_call(&conn, &device, "CancelPairing").await
+                        {
+                            debug!(%err, "could not call the pairing off");
+                        }
+                    }
                     Some(Command::ConnectDevice(id)) => {
                         let paired = state.devices.iter().any(|d| d.id == id && d.paired);
                         connecting.insert(id.clone());
@@ -230,6 +217,7 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
             }
             Some(id) = done_rx.recv() => {
                 connecting.remove(&id);
+                pairing.finished(&id);
             }
         }
         let (next_adapter, next) = read(&conn, &connecting).await;
