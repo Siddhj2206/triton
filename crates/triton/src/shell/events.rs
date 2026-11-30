@@ -18,6 +18,43 @@ type Commands = Vec<AppCommand<SurfaceId>>;
 impl TritonShell {
     /// Handle an external [`ShellEvent`] and return resulting [`AppCommand`]s.
     pub fn handle_event(&mut self, event: ShellEvent, now: Instant) -> Commands {
+        let mut cmds = self.dispatch_event(event, now);
+        cmds.extend(self.sync_bar_clearance(now));
+        cmds
+    }
+
+    /// Tell each Autohide bar whether a window wants its place: any tiled one on
+    /// the workspace shown, or a floating one reaching under it.
+    fn sync_bar_clearance(&mut self, now: Instant) -> Commands {
+        if self.state.bar_mode != BarMode::Autohide {
+            return Vec::new();
+        }
+        let state = &self.state;
+        let clear: Vec<_> = state
+            .outputs
+            .iter()
+            .filter_map(|output| {
+                let key = *self.name_to_key.get(&output.name)?;
+                // With no workspaces known there is nothing to go by.
+                let shown = state
+                    .workspaces
+                    .iter()
+                    .find(|w| w.output == output.name && w.is_active)?
+                    .id;
+                let taken = state
+                    .windows
+                    .iter()
+                    .any(|w| w.workspace_id == Some(shown) && w.covers_bar);
+                Some((key, !taken && !state.overview_open))
+            })
+            .collect();
+        clear
+            .into_iter()
+            .flat_map(|(key, clear)| self.bar.set_clear(key, clear, now))
+            .collect()
+    }
+
+    fn dispatch_event(&mut self, event: ShellEvent, now: Instant) -> Commands {
         match event {
             ShellEvent::Ipc { command, reply } => {
                 let (response, cmds) = self.handle_ipc_command(command, now);

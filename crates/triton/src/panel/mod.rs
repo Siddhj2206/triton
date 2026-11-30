@@ -121,9 +121,9 @@ impl PanelKind {
     pub const fn material(self) -> Material {
         match self {
             Self::QuickSettings | Self::Notifications | Self::Media | Self::Tray => Material::Glass,
-            Self::Launcher | Self::Clipboard => Material::Thick,
+            Self::Launcher | Self::Clipboard | Self::Auth => Material::Thick,
             // Full screen: no corners or shadow; they ask for their own blur.
-            Self::PowerMenu | Self::Wallpapers | Self::Auth | Self::KeepDisplay => Material::Solid,
+            Self::PowerMenu | Self::Wallpapers | Self::KeepDisplay => Material::Solid,
         }
     }
 

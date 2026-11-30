@@ -58,8 +58,9 @@ pub const BAR_REVEAL_DELAY_DEFAULT: Duration = Duration::from_millis(120);
 /// Extended pointer-hover delay when the output has a fullscreen window (`300 ms`).
 pub const BAR_REVEAL_DELAY_FULLSCREEN: Duration = Duration::from_millis(300);
 
-/// Pointer-leave delay before retracting a revealed Autohide bar (`600 ms`).
-pub const BAR_HIDE_DELAY: Duration = Duration::from_millis(600);
+/// Pointer-leave delay before retracting a revealed Autohide bar (`250 ms`, as
+/// dux-shell has it).
+pub const BAR_HIDE_DELAY: Duration = Duration::from_millis(250);
 
 /// Stable max extent height for the floating Autohide bar (top offset + bar
 /// height + `ShadowToken::FLOATING` bottom gutter).
@@ -88,7 +89,7 @@ pub struct BarConfig {
     pub reveal_delay: Duration,
     /// Hover delay before revealing when the output has a fullscreen window (`300 ms`).
     pub fullscreen_reveal_delay: Duration,
-    /// Leave delay before retracting a revealed bar (`600 ms`).
+    /// Leave delay before retracting a revealed bar (`250 ms`).
     pub hide_delay: Duration,
 }
 
@@ -108,6 +109,8 @@ struct OutputBarState {
     revealed: bool,
     /// A panel hanging from this bar is open: stay revealed.
     held: bool,
+    /// No window wants the bar's place: stay revealed.
+    clear: bool,
     reveal_anim: Animated,
 }
 
@@ -117,6 +120,7 @@ impl OutputBarState {
             pointer_inside: false,
             revealed: false,
             held: false,
+            clear: false,
             reveal_anim: Animated::new(
                 0.0,
                 Motion::ENTER.or_reduced(reduce_motion),
@@ -218,6 +222,7 @@ impl BarController {
         for (&key, out) in &mut self.outputs {
             out.pointer_inside = false;
             out.revealed = false;
+            out.clear = false;
             out.reveal_anim.snap(0.0, now);
             cmds.push(AppCommand::CancelTimer(bar_reveal_timer_tag(key)));
             cmds.push(AppCommand::CancelTimer(bar_hide_timer_tag(key)));
@@ -258,7 +263,7 @@ impl BarController {
                 AppCommand::CancelTimer(bar_reveal_timer_tag(output)),
                 AppCommand::CancelTimer(bar_hide_timer_tag(output)),
             ]
-        } else if out.pointer_inside {
+        } else if out.pointer_inside || out.clear {
             Vec::new()
         } else {
             vec![AppCommand::ScheduleTimer {
@@ -266,6 +271,35 @@ impl BarController {
                 delay: self.config.hide_delay,
             }]
         }
+    }
+
+    /// Whether any window wants the place of the Autohide bar on `output`. It
+    /// stays up while none does, and gets out of the way at once when one does.
+    pub fn set_clear(
+        &mut self,
+        output: OutputKey,
+        clear: bool,
+        now: Instant,
+    ) -> Vec<AppCommand<SurfaceId>> {
+        let Some(out) = self.outputs.get_mut(&output) else {
+            return Vec::new();
+        };
+        if out.clear == clear {
+            return Vec::new();
+        }
+        out.clear = clear;
+        let show = clear || out.held || out.pointer_inside;
+        out.revealed = show;
+        out.reveal_anim
+            .set_target(if show { 1.0 } else { 0.0 }, now);
+        vec![
+            AppCommand::CancelTimer(bar_reveal_timer_tag(output)),
+            AppCommand::CancelTimer(bar_hide_timer_tag(output)),
+            AppCommand::Redraw(SurfaceId {
+                role: SurfaceRole::Bar,
+                output,
+            }),
+        ]
     }
 
     /// Handle pointer entering a Bar surface.
@@ -320,7 +354,7 @@ impl BarController {
         out.pointer_inside = false;
 
         let mut cmds = vec![AppCommand::CancelTimer(bar_reveal_timer_tag(id.output))];
-        if out.revealed {
+        if out.revealed && !out.clear {
             cmds.push(AppCommand::ScheduleTimer {
                 tag: bar_hide_timer_tag(id.output),
                 delay: self.config.hide_delay,
@@ -362,7 +396,11 @@ impl BarController {
             }
             TimerTag::BarHide(output_key) => {
                 let out = self.outputs.get_mut(&output_key)?;
-                if state.bar_mode == BarMode::Autohide && !out.pointer_inside && !out.held {
+                if state.bar_mode == BarMode::Autohide
+                    && !out.pointer_inside
+                    && !out.held
+                    && !out.clear
+                {
                     out.revealed = false;
                     out.reveal_anim.set_target(0.0, now);
                     return Some(vec![AppCommand::Redraw(SurfaceId {

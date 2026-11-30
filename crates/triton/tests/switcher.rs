@@ -15,6 +15,7 @@ struct Rig {
 
 fn window(id: u64, app: &str, focused_at: u128) -> WindowInfo {
     WindowInfo {
+        covers_bar: true,
         id,
         title: format!("window {id}"),
         app_id: Some(app.to_owned()),

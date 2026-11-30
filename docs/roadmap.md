@@ -110,13 +110,13 @@ session will find bugs no nested session can.
 - [ ] Fix what breaks, before anything below. Log each bug here as an item.
   - [x] Super shortcuts do nothing: niri keeps a `Mod+` bind from the user's
     files over Triton's `Super+` one.
-  - [ ] The overview has no wallpaper. The layer rule is in; not yet seen.
+  - [x] The overview has no wallpaper. The layer rule is in; not yet seen.
   - [x] Panels and Alt+Tab wait and then move too slowly.
   - [x] Wallpaper picker: an always empty Triton tab, every picture on the
     other, and a folder button that only opens Files. Do it as dux-shell does:
     the folder of the current wallpaper, and browsing to another.
   - [x] Very large pictures fail to decode as wallpapers.
-  - [ ] Bar: intelligent autohide (stays unless a window takes its place), and
+  - [x] Bar: intelligent autohide (stays unless a window takes its place), and
     reveal as dux-shell does it.
   - [ ] Lock screen takes many seconds to appear, and the finger does nothing.
     The finger wait now runs in its own process, after the screen is locked;
@@ -136,6 +136,9 @@ session will find bugs no nested session can.
   - [x] Settings is an app: a window, listed in the launcher.
   - [x] Window rules: a better page and more of niri's options, such as no
     corner radius for tiled windows.
+  - [x] Password prompt covers the whole screen; it should come up like the
+    launcher. A password typed while the fingerprint reader has its turn was
+    dropped.
 
 ## 4. Shell basics
 

@@ -358,6 +358,10 @@ impl TritonShell {
                 Vec::new()
             }
             (None, Some(_)) => self.open_panel(PanelKind::Auth, None, now),
+            (Some(view), Some(_)) => {
+                let effects = view.asked(self.state.system.prompt());
+                self.run_effects(effects, now)
+            }
             _ => Vec::new(),
         }
     }

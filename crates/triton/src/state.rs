@@ -171,6 +171,9 @@ pub struct WindowInfo {
     pub is_focused: bool,
     pub is_urgent: bool,
     pub is_floating: bool,
+    /// Tiled, or floating where the bar goes.
+    #[serde(default)]
+    pub covers_bar: bool,
     /// Monotonic focus time for most-recently-used order; opaque otherwise.
     pub focused_at: u128,
 }
@@ -462,6 +465,7 @@ impl ShellState {
             is_focused: id == 10,
             is_urgent: false,
             is_floating: false,
+            covers_bar: true,
             focused_at: u128::from(100 - id),
         };
         Self {

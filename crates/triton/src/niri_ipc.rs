@@ -30,6 +30,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, SyncSender};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
+use triton_design::shape::SIZE;
 
 use thiserror::Error;
 use tracing::{debug, error, trace, warn};
@@ -697,8 +698,8 @@ impl StreamState {
                         w.layout = layout;
                     }
                 }
-                // Dedupe keeps this quiet; only a real fullscreen flip emits.
-                self.emit_focused(events)
+                // Dedupe keeps this quiet; only a real change emits.
+                self.emit_windows(events) && self.emit_focused(events)
             }
             _ => true,
         }
@@ -816,6 +817,11 @@ impl StreamState {
                 is_focused: w.is_focused,
                 is_urgent: w.is_urgent,
                 is_floating: w.is_floating,
+                // A floating window niri has not placed is not in the way.
+                covers_bar: !w.is_floating
+                    || w.layout
+                        .tile_pos_in_workspace_view
+                        .is_some_and(|(_, y)| y < f64::from(SIZE.bar_height)),
                 focused_at: w.focus_timestamp.map_or(0, |t| {
                     u128::from(t.secs) * 1_000_000_000 + u128::from(t.nanos)
                 }),
@@ -1110,6 +1116,8 @@ mod wire {
     #[derive(Debug, Clone, Copy, Deserialize)]
     pub struct WindowLayout {
         pub tile_size: (f64, f64),
+        #[serde(default)]
+        pub tile_pos_in_workspace_view: Option<(f64, f64)>,
     }
 
     /// `niri_ipc::Event` — every variant niri 26.04 emits, so known events

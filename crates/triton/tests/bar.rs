@@ -123,7 +123,7 @@ fn autohide_enforces_reveal_fullscreen_and_hide_delays_with_2px_edge() {
         tag: hide_tag,
         delay: BAR_HIDE_DELAY,
     }));
-    assert_eq!(BAR_HIDE_DELAY, Duration::from_millis(600));
+    assert_eq!(BAR_HIDE_DELAY, Duration::from_millis(250));
 
     session.advance(Duration::from_millis(300));
     let cmds = session.pointer_enter(&mut shell, bar_id, (200.0, 30.0));
@@ -131,7 +131,7 @@ fn autohide_enforces_reveal_fullscreen_and_hide_delays_with_2px_edge() {
 
     // Leaving and firing the 600ms hide timer retracts the islands cleanly.
     let _ = session.pointer_leave(&mut shell, bar_id);
-    session.advance(Duration::from_millis(600));
+    session.advance(Duration::from_millis(250));
     let cmds = shell.on_timer(hide_tag, session.now());
     assert!(cmds.contains(&AppCommand::Redraw(bar_id)));
     assert!(shell.is_animating(bar_id, session.now()));
@@ -671,4 +671,16 @@ fn the_wheel_walks_workspaces_and_steps_the_volume() {
     let before = shell.state().system.audio.volume;
     scroll(&mut shell, &mut session, "bar-status-eDP-1", -36.0);
     assert_eq!(shell.state().system.audio.volume, before + 5);
+}
+
+#[test]
+fn the_autohide_bar_stays_while_no_window_wants_its_place() {
+    let mut shell = TritonShell::new(BackendMode::Fake);
+    let now = std::time::Instant::now();
+    let windows = shell.state().windows.clone();
+    let key = shell.surfaces()[0].0.output;
+    let _ = shell.handle_event(ShellEvent::WindowsUpdated(Vec::new()), now);
+    assert!(shell.bar().is_revealed(key));
+    let _ = shell.handle_event(ShellEvent::WindowsUpdated(windows), now);
+    assert!(!shell.bar().is_revealed(key));
 }

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::Material;
-use triton_design::metric::auth as m;
+use triton_design::metric::{auth as m, launcher};
 use triton_design::motion::Easing;
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
@@ -30,6 +30,8 @@ pub struct State {
     pub serial: Option<u64>,
     input: TextInputState,
     revealed: bool,
+    /// Enter was pressed before the password was asked for.
+    queued: bool,
 }
 
 // The typed password stays out of logs.
@@ -75,7 +77,21 @@ impl State {
         }
     }
 
+    /// The password was asked for at last: send the one waiting.
+    pub(crate) fn asked(&mut self, request: Option<&AuthRequest>) -> Vec<Effect> {
+        if self.queued && request.is_some_and(|r| !r.busy) {
+            return self.submit(request);
+        }
+        Vec::new()
+    }
+
     fn submit(&mut self, request: Option<&AuthRequest>) -> Vec<Effect> {
+        // While a fingerprint reader has its turn nothing else is asked; what
+        // was typed waits for it to give up.
+        if request.is_some_and(|r| r.busy && r.info.is_some() && r.kind == PromptKind::Password) {
+            self.queued = !self.input.value.is_empty();
+            return Vec::new();
+        }
         let ready = request.is_some_and(|r| !r.busy && self.serial == Some(r.serial));
         let kind = request.map(|r| &r.kind);
         let Some(serial) = self.serial.filter(|_| ready) else {
@@ -87,6 +103,7 @@ impl State {
         {
             return Vec::new();
         }
+        self.queued = false;
         let typed = std::mem::take(&mut self.input);
         let answer = Secret::new(typed.value);
         vec![Effect::Service(Command::AuthRespond(serial, answer))]
@@ -134,7 +151,7 @@ fn field(
     } else {
         0.0
     };
-    let placeholder = if request.busy {
+    let placeholder = if request.busy && request.info.is_none() {
         "Checking…".to_owned()
     } else if request.prompt.is_empty() {
         "Password".to_owned()
@@ -214,6 +231,13 @@ fn dialog(
     let info = request
         .info
         .clone()
+        .map(|info| {
+            if view.queued {
+                "The password is checked once the fingerprint reader gives up.".to_owned()
+            } else {
+                info
+            }
+        })
         .map(|info| text(info, TypeStyle::BODY_S, muted).text_wrap());
     let cancel = button(
         &state.theme,
@@ -272,21 +296,15 @@ fn dialog(
 }
 
 pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Card {
-    let (width, height) = ctx.logical_size;
     // Nothing to show once the request is gone, while the card leaves.
-    let body = state
-        .system
-        .prompt()
-        .map(|request| dialog(view, request, state, ctx).input_opaque());
-    let element = col()
-        .id(NodeKey::named("auth-root"))
-        .size(width as f32, height as f32)
-        .items_center()
-        .justify_center()
-        .child_opt(body);
+    let element = state.system.prompt().map_or_else(
+        || box_().id(NodeKey::named("auth-gone")),
+        |request| dialog(view, request, state, ctx),
+    );
     Card {
         element,
-        placement: Placement::Fill,
+        // Where the launcher comes up, over the desktop as it is.
+        placement: Placement::Upper(launcher::TOP),
         backdrop: ShellMessage::Auth(AuthMsg::Ignore),
         on_key: Box::new(|press: &KeyPress| Some(ShellMessage::Auth(AuthMsg::Key(press.clone())))),
     }

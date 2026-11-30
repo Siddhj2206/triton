@@ -265,6 +265,7 @@ impl Agent {
                         asked = false;
                         session.answer(&password).await?;
                         request.busy = true;
+                        request.info = None;
                         request.error = None;
                         self.show(request);
                     }
