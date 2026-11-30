@@ -85,7 +85,7 @@ impl TritonShell {
             return Vec::new();
         };
         // There is no prompt without something asking.
-        if kind == PanelKind::Auth && self.state.system.auth.is_none() {
+        if kind == PanelKind::Auth && self.state.system.prompt().is_none() {
             return Vec::new();
         }
         if kind == PanelKind::KeepDisplay && self.state.display_trial.is_none() {
@@ -114,7 +114,7 @@ impl TritonShell {
             }
         }
         if let Some(PanelView::Auth(view)) = self.state.panel.as_mut().map(|p| &mut p.view) {
-            view.serial = self.state.system.auth.as_ref().map(|r| r.serial);
+            view.serial = self.state.system.prompt().map(|r| r.serial);
         }
         let effects = self
             .state
@@ -326,7 +326,7 @@ impl TritonShell {
             Some(Panel {
                 view: PanelView::Auth(view),
                 ..
-            }) => view.update(msg, self.state.system.auth.as_ref()),
+            }) => view.update(msg, self.state.system.prompt()),
             _ => Vec::new(),
         };
         let mut cmds = self.run_effects(effects, now);
@@ -336,7 +336,7 @@ impl TritonShell {
 
     /// Put the password prompt up, keep it, or take it down.
     pub(super) fn auth_changed(&mut self, now: Instant) -> Commands {
-        let serial = self.state.system.auth.as_ref().map(|r| r.serial);
+        let serial = self.state.system.prompt().map(|r| r.serial);
         let showing = match self.state.panel.as_mut().filter(|p| p.is_open()) {
             Some(Panel {
                 view: PanelView::Auth(view),

@@ -43,8 +43,9 @@ dux-shell's `dms/*.kdl`.
 - [x] **Mouse & touchpad:** speed, acceleration, natural scroll, tap to
   click, disable while typing, click method; `triton/input.kdl`. Still to try
   on the real session.
-- [ ] **Network:** password prompt when NetworkManager asks (secret agent),
-  hidden and enterprise Wi-Fi, VPN connections on and off.
+- [x] **Network:** password prompt when NetworkManager asks (secret agent),
+  hidden and enterprise Wi-Fi, VPN connections on and off. Still to try
+  against the real NetworkManager.
 - [ ] **Bluetooth pairing** with PIN or passkey.
 - [ ] **Battery:** charge limit ("preserve battery health") on the Power page
   (Sid limits to 90%); percentage and time left in the status area and Quick

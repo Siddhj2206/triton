@@ -11,10 +11,11 @@ use zbus::Connection;
 use zbus::connection::Builder;
 
 use crate::idle::{self, Idle, IdleTimes};
+use crate::model::NETWORK_PROMPTS;
 use crate::model::{Command, Notification, SessionAction, Update};
 use crate::{
-    audio, bluetooth, clipboard, media, network, night_light, notifications, polkit, power,
-    session, tray,
+    audio, bluetooth, clipboard, media, network, network_agent, night_light, notifications, polkit,
+    power, session, tray,
 };
 
 /// Commands queued per domain before new ones are dropped.
@@ -122,6 +123,7 @@ impl ServiceHandle {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Domain {
     Network,
+    NetworkAgent,
     Bluetooth,
     Audio,
     Power,
@@ -140,7 +142,9 @@ fn domain(command: &Command) -> Domain {
         | Command::ScanWifi
         | Command::ConnectWifi { .. }
         | Command::DisconnectWifi
-        | Command::ForgetWifi { .. } => Domain::Network,
+        | Command::ForgetWifi { .. }
+        | Command::JoinWifi { .. }
+        | Command::SetVpn(..) => Domain::Network,
         Command::SetBluetooth(_)
         | Command::SetDiscovery(_)
         | Command::ConnectDevice(_)
@@ -176,6 +180,11 @@ fn domain(command: &Command) -> Domain {
         | Command::TrayOpenSubmenu(..)
         | Command::TrayCloseMenu
         | Command::TrayClick(..) => Domain::Tray,
+        Command::AuthRespond(serial, _) | Command::AuthCancel(serial)
+            if *serial >= NETWORK_PROMPTS =>
+        {
+            Domain::NetworkAgent
+        }
         Command::AuthRespond(..) | Command::AuthCancel(_) => Domain::Polkit,
     }
 }
@@ -242,6 +251,11 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
                 sink.clone(),
             ));
         }
+        tokio::spawn(network_agent::run(
+            conn.clone(),
+            route(Domain::NetworkAgent),
+            sink.clone(),
+        ));
         tokio::spawn(network::run(
             conn.clone(),
             route(Domain::Network),

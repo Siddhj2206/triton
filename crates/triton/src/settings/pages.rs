@@ -211,20 +211,25 @@ fn network(
     width: f32,
     ctx: &mut ViewContext<'_>,
 ) -> Elements {
+    let rest = super::network_page::rest(settings, state, ctx);
     if !state.system.network.wifi_present {
         let wired = if state.system.network.wired_connected {
             "Connected by cable"
         } else {
             "No Wi-Fi hardware"
         };
-        return placeholder(Icon::Lan, wired, state);
+        let mut page = placeholder(Icon::Lan, wired, state);
+        page.extend(rest);
+        return page;
     }
     let (controls, networks) = wifi_content(&settings.controls, state, host(width), ctx);
     let head = Setting::new("Wi-Fi")
         .glyph(Icon::Wifi)
         .control(row().gap(m::ROW_GAP).items_center().children(controls))
         .build(state);
-    vec![group("", [head], state), networks]
+    let mut page = vec![group("", [head], state), networks];
+    page.extend(rest);
+    page
 }
 
 fn bluetooth(state: &ShellState, width: f32, ctx: &mut ViewContext<'_>) -> Elements {

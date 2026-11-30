@@ -1,5 +1,5 @@
-//! The polkit password prompt. The shell only collects the answer; polkit's
-//! helper decides whether it is good.
+//! The password prompt, for polkit and `NetworkManager`. The shell only
+//! collects the answer; whoever asked decides whether it is good.
 
 use std::time::Duration;
 
@@ -183,6 +183,15 @@ fn dialog(
             SIZE.icon_l,
             Rgba::from_color(s.on_tertiary_container),
         ));
+    // NetworkManager asks for a connection's secret, not for who you are.
+    let (title, who) = if request.user.is_empty() {
+        ("Password needed", None)
+    } else {
+        (
+            "Authentication required",
+            Some(format!("as {}", request.user)),
+        )
+    };
     let header = row()
         .w_full()
         .gap(m::HEADER_GAP)
@@ -192,8 +201,8 @@ fn dialog(
             col()
                 .flex_grow(1.0)
                 .min_w(0.0)
-                .child(text("Authentication required", TypeStyle::TITLE_M, strong).truncate())
-                .child(text(format!("as {}", request.user), TypeStyle::BODY_S, muted).truncate()),
+                .child(text(title, TypeStyle::TITLE_M, strong).truncate())
+                .child_opt(who.map(|who| text(who, TypeStyle::BODY_S, muted).truncate())),
         );
     let body = text(request.message.clone(), TypeStyle::BODY_M, muted).text_wrap();
     let info = request
@@ -230,8 +239,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
     // Nothing to show once the request is gone, while the card leaves.
     let body = state
         .system
-        .auth
-        .as_ref()
+        .prompt()
         .map(|request| dialog(view, request, state, ctx).input_opaque());
     let element = col()
         .id(NodeKey::named("auth-root"))

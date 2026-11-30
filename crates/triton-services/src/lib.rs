@@ -23,6 +23,7 @@ mod keys;
 mod media;
 mod model;
 mod network;
+mod network_agent;
 mod night_light;
 mod notifications;
 mod polkit;
@@ -37,9 +38,10 @@ pub use history::{ClipContent, ClipEntry, History, SECRET_TTL};
 pub use idle::{Idle, IdleTimes};
 pub use model::{
     AccessPoint, Audio, AudioDevice, AuthRequest, Battery, Bluetooth, BluetoothDevice, CloseReason,
-    Command, DeviceKind, Inhibitor, LinkState, MediaAction, MediaPlayer, Network, Notification,
-    NotificationImage, NotificationTimeout, Power, PowerProfile, Repeat, Secret, SessionAction,
-    SessionCaps, SystemState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency,
+    Command, DeviceKind, Inhibitor, LinkState, MediaAction, MediaPlayer, NETWORK_PROMPTS, Network,
+    Notification, NotificationImage, NotificationTimeout, Power, PowerProfile, Repeat, Secret,
+    SessionAction, SessionCaps, SystemState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update,
+    Urgency, Vpn, WifiSecurity,
 };
 pub use night_light::wayland_socket_from_env;
 pub use polkit::Helper as PolkitHelper;

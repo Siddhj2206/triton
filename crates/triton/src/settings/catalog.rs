@@ -142,6 +142,12 @@ const fn entry(title: &'static str, keywords: &'static str, page: Page) -> Entry
 
 const ENTRIES: &[Entry] = &[
     entry("Wi-Fi", "network wireless internet password", Page::Network),
+    entry(
+        "Hidden network",
+        "wifi enterprise 802.1x peap ttls",
+        Page::Network,
+    ),
+    entry("VPN", "wireguard openvpn network", Page::Network),
     entry("Bluetooth", "pair devices headphones", Page::Bluetooth),
     entry("Resolution", "screen monitor size display", Page::Displays),
     entry("Scale", "scaling size hidpi display", Page::Displays),

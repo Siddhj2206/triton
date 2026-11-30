@@ -47,6 +47,8 @@ pub struct AccessPoint {
     pub secure: bool,
     /// A saved connection profile exists, so no password prompt is needed.
     pub saved: bool,
+    /// Joined with a name and password of one's own (802.1X).
+    pub enterprise: bool,
     pub state: LinkState,
 }
 
@@ -62,6 +64,30 @@ pub struct Network {
     pub access_points: Vec<AccessPoint>,
     /// SSID whose last connection attempt failed (usually a wrong password).
     pub failed_ssid: Option<String>,
+    /// The saved VPNs, by name.
+    pub vpns: Vec<Vpn>,
+}
+
+/// A saved VPN, or `WireGuard`, connection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Vpn {
+    /// Names it in commands.
+    pub id: String,
+    pub name: String,
+    pub state: LinkState,
+}
+
+/// How to get into a network typed in by hand.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WifiSecurity {
+    Open,
+    Password(Secret),
+    /// 802.1X with a name and password, by PEAP or TTLS.
+    Enterprise {
+        identity: String,
+        password: Secret,
+        ttls: bool,
+    },
 }
 
 impl Network {
@@ -425,13 +451,25 @@ pub struct SystemState {
     pub tray: Vec<TrayItem>,
     /// The menu last asked for.
     pub tray_menu: Option<TrayMenu>,
-    /// The password prompt that should be on screen.
+    /// The password prompt polkit wants on screen.
     pub auth: Option<AuthRequest>,
+    /// The one `NetworkManager` wants.
+    pub network_auth: Option<AuthRequest>,
     /// What blocks shutdown, as of the last [`Command::Refresh`].
     pub blockers: Vec<Inhibitor>,
 }
 
-/// Something asking the user to prove who they are, from polkit.
+/// Serials from here up are `NetworkManager`'s prompts, the rest polkit's.
+pub const NETWORK_PROMPTS: u64 = 1 << 32;
+
+impl SystemState {
+    /// The password prompt that should be on screen.
+    pub fn prompt(&self) -> Option<&AuthRequest> {
+        self.auth.as_ref().or(self.network_auth.as_ref())
+    }
+}
+
+/// Something asking for a password: polkit, or `NetworkManager`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthRequest {
     /// Names this prompt in commands.
@@ -468,6 +506,7 @@ pub enum Update {
     Tray(Vec<TrayItem>),
     TrayMenu(Option<TrayMenu>),
     Auth(Option<AuthRequest>),
+    NetworkAuth(Option<AuthRequest>),
     Blockers(Vec<Inhibitor>),
 }
 
@@ -492,6 +531,7 @@ impl SystemState {
             Update::Tray(v) => set(&mut self.tray, v),
             Update::TrayMenu(v) => set(&mut self.tray_menu, v),
             Update::Auth(v) => set(&mut self.auth, v),
+            Update::NetworkAuth(v) => set(&mut self.network_auth, v),
             Update::Blockers(v) => set(&mut self.blockers, v),
         }
     }
@@ -551,6 +591,14 @@ pub enum Command {
     ForgetWifi {
         ssid: String,
     },
+    /// Join an enterprise network, or one that does not say its name.
+    JoinWifi {
+        ssid: String,
+        hidden: bool,
+        security: WifiSecurity,
+    },
+    /// Turn the VPN of this id on or off.
+    SetVpn(String, bool),
     SetBluetooth(bool),
     SetDiscovery(bool),
     ConnectDevice(String),
@@ -590,8 +638,8 @@ pub enum Command {
     ReplyToNotification(u32, String),
     /// Re-read state that has no change notification (backlight).
     Refresh,
-    /// Answer the polkit prompt named by its serial.
+    /// Answer the password prompt named by its serial.
     AuthRespond(u64, Secret),
-    /// Dismiss the polkit prompt.
+    /// Dismiss it.
     AuthCancel(u64),
 }

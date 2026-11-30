@@ -10,7 +10,7 @@ use crate::model::{
     AccessPoint, Audio, AudioDevice, AuthRequest, Battery, Bluetooth, BluetoothDevice, Command,
     DeviceKind, LinkState, MediaAction, MediaPlayer, Network, Notification, NotificationImage,
     NotificationTimeout, Power, PowerProfile, Repeat, SessionCaps, SystemState, TrayEntry,
-    TrayIcon, TrayItem, TrayMenu, Update, Urgency,
+    TrayIcon, TrayItem, TrayMenu, Update, Urgency, Vpn, WifiSecurity,
 };
 
 /// The password the fake secure networks accept.
@@ -142,6 +142,7 @@ pub fn state() -> SystemState {
         tray: initial_tray(),
         tray_menu: None,
         auth: None,
+        network_auth: None,
         blockers: Vec::new(),
     }
 }
@@ -316,6 +317,7 @@ fn initial_network() -> Network {
         strength,
         secure,
         saved,
+        enterprise: false,
         state,
     };
     let mut network = Network {
@@ -328,6 +330,11 @@ fn initial_network() -> Network {
             ap("Nereid", 71, true, false, LinkState::Idle),
             ap("Cafe Guest", 48, false, false, LinkState::Idle),
         ],
+        vpns: vec![Vpn {
+            id: "work".to_owned(),
+            name: "Work".to_owned(),
+            state: LinkState::Idle,
+        }],
         ..Network::default()
     };
     network.sort();
@@ -432,7 +439,9 @@ pub fn apply(current: &SystemState, command: &Command) -> Vec<Update> {
         | Command::ScanWifi
         | Command::ConnectWifi { .. }
         | Command::DisconnectWifi
-        | Command::ForgetWifi { .. } => network(&mut next.network, command),
+        | Command::ForgetWifi { .. }
+        | Command::JoinWifi { .. }
+        | Command::SetVpn(..) => network(&mut next.network, command),
         Command::SetBluetooth(..)
         | Command::SetDiscovery(..)
         | Command::ConnectDevice(..)
@@ -455,8 +464,12 @@ pub fn apply(current: &SystemState, command: &Command) -> Vec<Update> {
         | Command::ClearClipboard => clipboard(&mut next.clipboard, command),
         Command::AuthRespond(serial, answer) => {
             auth(&mut next.auth, *serial, Some(answer.expose()));
+            auth(&mut next.network_auth, *serial, Some(answer.expose()));
         }
-        Command::AuthCancel(serial) => auth(&mut next.auth, *serial, None),
+        Command::AuthCancel(serial) => {
+            auth(&mut next.auth, *serial, None);
+            auth(&mut next.network_auth, *serial, None);
+        }
         Command::TrayOpenMenu(_) | Command::TrayCloseMenu | Command::TrayClick(..) => {
             tray(&mut next, command);
         }
@@ -526,6 +539,9 @@ fn diff(old: &SystemState, new: SystemState) -> Vec<Update> {
     if old.tray_menu != new.tray_menu {
         updates.push(Update::TrayMenu(new.tray_menu));
     }
+    if old.network_auth != new.network_auth {
+        updates.push(Update::NetworkAuth(new.network_auth));
+    }
     if old.auth != new.auth {
         updates.push(Update::Auth(new.auth));
     }
@@ -568,6 +584,44 @@ fn network(net: &mut Network, command: &Command) {
             let ap = &mut net.access_points[index];
             ap.state = LinkState::Connected;
             ap.saved = true;
+        }
+        Command::JoinWifi {
+            ssid,
+            hidden: _,
+            security,
+        } => {
+            let right = match security {
+                WifiSecurity::Open => true,
+                WifiSecurity::Password(p) | WifiSecurity::Enterprise { password: p, .. } => {
+                    p.expose() == FAKE_PASSWORD
+                }
+            };
+            if !right {
+                net.failed_ssid = Some(ssid.clone());
+                return;
+            }
+            net.failed_ssid = None;
+            for ap in &mut net.access_points {
+                ap.state = LinkState::Idle;
+            }
+            net.access_points.retain(|ap| ap.ssid != *ssid);
+            net.access_points.push(AccessPoint {
+                ssid: ssid.clone(),
+                strength: 60,
+                secure: *security != WifiSecurity::Open,
+                saved: true,
+                enterprise: matches!(security, WifiSecurity::Enterprise { .. }),
+                state: LinkState::Connected,
+            });
+        }
+        Command::SetVpn(id, on) => {
+            for vpn in net.vpns.iter_mut().filter(|v| v.id == *id) {
+                vpn.state = if *on {
+                    LinkState::Connected
+                } else {
+                    LinkState::Idle
+                };
+            }
         }
         Command::DisconnectWifi => {
             for ap in &mut net.access_points {

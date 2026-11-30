@@ -12,12 +12,13 @@ use triton_engine::{
 };
 use triton_kit::{
     Button, ButtonSize, ButtonTone, IconButton, ListFill, PASSWORD_SHAKE_AMPLITUDE, PasswordField,
-    ScrollAreaOptions, SliderOptions, SliderSurface, button, empty_state, icon_button, list_group,
-    list_row, list_row_text, password_field, scroll_area, slider, switch,
+    ScrollAreaOptions, SearchField, SearchMode, SliderOptions, SliderSurface, button, empty_state,
+    icon_button, list_group, list_row, list_row_text, password_field, scroll_area, search_field,
+    slider, switch,
 };
 use triton_services::{AccessPoint, AudioDevice, BluetoothDevice, DeviceKind, LinkState};
 
-use super::{Join, Page, QsMessage, State, message, password_key};
+use super::{Join, Page, QsMessage, State, identity_key, message, password_key};
 use crate::keys::KeyPress;
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
@@ -510,13 +511,35 @@ fn join_row(
         ctx.anim,
         ctx.text,
     );
-    row()
+    let identity = join.identity.as_ref().map(|identity| {
+        search_field(
+            identity,
+            SearchField {
+                key: identity_key(),
+                placeholder: "User name".to_owned(),
+                mode: SearchMode::Command,
+                keycap_hint: None,
+                on_clear: None,
+                on_event: Some(Box::new(|event| {
+                    KeyPress::from_event(event)
+                        .map(|press| ShellMessage::QuickSettings(QsMessage::JoinIdentity(press)))
+                })),
+            },
+            theme,
+            ctx.interaction,
+            ctx.text,
+        )
+    });
+    col()
         .p(triton_engine::Edges::xy(m::GAP, m::GAP))
+        .gap(m::GAP)
+        .w(host.width)
         .transform(SubtreeTransform {
             translate_x: offset,
             ..SubtreeTransform::IDENTITY
         })
-        .child(row().w(host.width - 2.0 * m::GAP).child(field))
+        .child_opt(identity)
+        .child(field)
 }
 
 fn kind_icon(kind: DeviceKind) -> Icon {

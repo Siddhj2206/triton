@@ -114,6 +114,17 @@ impl TritonShell {
             }
             SettingsMsg::Shortcut(msg) => self.update_shortcuts(msg, now),
             SettingsMsg::Keyboard(msg) => self.update_keyboard(msg, now),
+            SettingsMsg::Network(msg) => {
+                let command = self
+                    .state
+                    .settings
+                    .as_mut()
+                    .and_then(|open| open.network.update(msg));
+                match command {
+                    Some(command) => self.send(command, now),
+                    None => Vec::new(),
+                }
+            }
             SettingsMsg::Pointer(device, change) => self.change_pointer(device, change, now),
             SettingsMsg::Display(msg) => {
                 let wanted = self

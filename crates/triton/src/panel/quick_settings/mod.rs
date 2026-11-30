@@ -21,7 +21,9 @@ use triton_kit::{
     ButtonSize, ButtonTone, IconButton, SliderOptions, SliderSurface, TextInputAction,
     TextInputState, ToggleTile, icon_button, panel, slider, toggle_tile,
 };
-use triton_services::{Command, LinkState, MediaAction, MediaPlayer, Secret, SystemState};
+use triton_services::{
+    Command, LinkState, MediaAction, MediaPlayer, Secret, SystemState, WifiSecurity,
+};
 
 use super::{Card, Effect, Placement};
 use crate::keys::KeyPress;
@@ -43,6 +45,8 @@ pub enum Page {
 #[derive(Debug, Clone)]
 pub struct Join {
     pub ssid: String,
+    /// The user name, for an enterprise network.
+    pub identity: Option<TextInputState>,
     pub input: TextInputState,
     pub revealed: bool,
     /// A password was sent and the answer is pending.
@@ -76,6 +80,8 @@ pub enum QsMessage {
     Scan,
     SelectNetwork(String),
     JoinKey(KeyPress),
+    /// Typed into the user name of an enterprise network.
+    JoinIdentity(KeyPress),
     JoinSubmit,
     JoinReveal,
     JoinCancel,
@@ -89,6 +95,10 @@ pub enum QsMessage {
 }
 
 /// Focus and hit-test key of the Wi-Fi password field.
+pub fn identity_key() -> NodeKey {
+    NodeKey::named("qs-wifi-identity")
+}
+
 pub fn password_key() -> NodeKey {
     NodeKey::named("qs-wifi-password")
 }
@@ -141,6 +151,7 @@ impl State {
             QsMessage::SelectNetwork(ssid) => self.select_network(ssid, system),
             QsMessage::JoinKey(press) => self.join_key(&press),
             QsMessage::JoinSubmit => self.submit(),
+            QsMessage::JoinIdentity(press) => self.identity_key_pressed(&press),
             QsMessage::JoinReveal => {
                 if let Some(join) = &mut self.join {
                     join.revealed = !join.revealed;
@@ -200,14 +211,20 @@ impl State {
         let failed = system.network.failed_ssid.as_ref() == Some(&ssid);
         // A saved profile that just failed has a stale password: ask again.
         if ap.secure && (!ap.saved || failed) {
+            let first = if ap.enterprise {
+                identity_key()
+            } else {
+                password_key()
+            };
             self.join = Some(Join {
+                identity: ap.enterprise.then(|| TextInputState::new("")),
                 ssid,
                 input: TextInputState::new(""),
                 revealed: false,
                 submitted: false,
                 failures: 0,
             });
-            return vec![Effect::Focus(password_key())];
+            return vec![Effect::Focus(first)];
         }
         self.join = None;
         vec![service(Command::ConnectWifi {
@@ -234,15 +251,46 @@ impl State {
         }
     }
 
+    fn identity_key_pressed(&mut self, press: &KeyPress) -> Vec<Effect> {
+        if press.key == Key::Escape {
+            self.join = None;
+            return Vec::new();
+        }
+        let Some(identity) = self.join.as_mut().and_then(|j| j.identity.as_mut()) else {
+            return Vec::new();
+        };
+        match identity.apply_key(&press.to_event()) {
+            Some(TextInputAction::Submit) => vec![Effect::Focus(password_key())],
+            _ => Vec::new(),
+        }
+    }
+
     fn submit(&mut self) -> Vec<Effect> {
         let Some(join) = self.join.as_mut().filter(|j| !j.input.value.is_empty()) else {
             return Vec::new();
         };
+        let ssid = join.ssid.clone();
+        let password = Secret::new(join.input.value.clone());
+        let command = match &join.identity {
+            Some(identity) if identity.value.is_empty() => {
+                return vec![Effect::Focus(identity_key())];
+            }
+            Some(identity) => Command::JoinWifi {
+                ssid,
+                hidden: false,
+                security: WifiSecurity::Enterprise {
+                    identity: identity.value.clone(),
+                    password,
+                    ttls: false,
+                },
+            },
+            None => Command::ConnectWifi {
+                ssid,
+                password: Some(password),
+            },
+        };
         join.submitted = true;
-        vec![service(Command::ConnectWifi {
-            ssid: join.ssid.clone(),
-            password: Some(Secret::new(join.input.value.clone())),
-        })]
+        vec![service(command)]
     }
 
     fn toggle_device(id: String, system: &SystemState) -> Vec<Effect> {

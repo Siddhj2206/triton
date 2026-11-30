@@ -8,6 +8,8 @@ mod displays;
 mod keyboard;
 mod keyboard_page;
 mod keys_page;
+mod network;
+mod network_page;
 mod pages;
 mod pointer_page;
 mod shortcuts;
@@ -23,6 +25,7 @@ use triton_services::PowerProfile;
 pub use catalog::{Page, search};
 pub use displays::{DisplayMsg, Draft, Fit, Picker};
 pub use keyboard::{Draft as KeyboardDraft, KeyboardMsg, Part as KeyboardPart};
+pub use network::{Draft as NetworkDraft, Form as WifiForm, NetworkMsg, Security, WifiField};
 pub(crate) use pages::hero_key;
 pub use shortcuts::{Draft as ShortcutDraft, Field, Form, ShortcutMsg, Taken, Target};
 pub(crate) use view::{closes, nav_key, view};
@@ -69,6 +72,7 @@ pub enum SettingsMsg {
     Shortcut(ShortcutMsg),
     Keyboard(KeyboardMsg),
     Pointer(Device, Change),
+    Network(NetworkMsg),
 }
 
 /// The open window.
@@ -84,6 +88,7 @@ pub struct State {
     pub displays: Draft,
     pub shortcuts: ShortcutDraft,
     pub keyboard: KeyboardDraft,
+    pub network: NetworkDraft,
 }
 
 impl State {
@@ -96,6 +101,7 @@ impl State {
             displays: Draft::default(),
             shortcuts: ShortcutDraft::default(),
             keyboard: KeyboardDraft::default(),
+            network: NetworkDraft::default(),
         }
     }
 

@@ -315,9 +315,17 @@ impl TritonShell {
         {
             view.sync(&self.state.system);
         }
+        if let Some(open) = &mut self.state.settings {
+            let net = &self.state.system.network;
+            let connected = net
+                .access_points
+                .iter()
+                .find(|ap| ap.state == triton_services::LinkState::Connected);
+            open.network.joined(connected.map(|ap| ap.ssid.as_str()));
+        }
         self.refresh_pictures();
         // Only a new or ended prompt moves the card; the rest just redraws.
-        let serial = |s: &SystemState| s.auth.as_ref().map(|r| r.serial);
+        let serial = |s: &SystemState| s.prompt().map(|r| r.serial);
         if serial(&before) != serial(&self.state.system) {
             cmds.extend(self.auth_changed(now));
         }
