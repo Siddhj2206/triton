@@ -83,6 +83,35 @@ cargo run -q -p triton -- msg --socket "$SOCKET"
 description = "Headless offscreen PNG snapshot of triton surfaces (e.g. `mise run snap -- target/snap --all`)"
 run = "cargo run -q -p triton -- --snap"
 
+[tasks.install]
+description = "Release build, then install the binary, user unit, PAM file and greetd files (sudo)"
+run = """
+cargo build --release -p triton
+sudo sh dist/install.sh "$PWD/target/release/triton"
+"""
+
+# ── references ───────────────────────────────────────────────────────────────
+# Read-only shallow checkouts of the projects Triton copies behaviour from
+# (docs/references.md). Gitignored; rerun to update.
+
+[tasks.refs]
+description = "Clone or update the reference sources in refs/ (dux-shell, GNOME Settings and Shell, niri)"
+run = """
+mkdir -p refs
+fetch() {
+  if [ -d "refs/$1/.git" ]; then
+    git -C "refs/$1" fetch -q --depth 1 origin HEAD && git -C "refs/$1" reset -q --hard FETCH_HEAD
+  else
+    git clone -q --depth 1 "$2" "refs/$1"
+  fi
+  echo "refs/$1 $(git -C "refs/$1" log -1 --format='%h %cs')"
+}
+fetch dux-shell https://github.com/duxlabs-dev/dux-shell.git
+fetch gnome-control-center https://gitlab.gnome.org/GNOME/gnome-control-center.git
+fetch gnome-shell https://gitlab.gnome.org/GNOME/gnome-shell.git
+fetch niri https://github.com/YaLTeR/niri.git
+"""
+
 # ── assets ───────────────────────────────────────────────────────────────────
 
 [tasks.fonts]

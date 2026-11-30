@@ -1,157 +1,145 @@
-# Triton Roadmap
+# Roadmap
 
-Status: active, 30 November 2026. Every planned surface exists; what is left is trying it on a real session, filling gaps, and polish.
+The goal: Sid uses Triton every day instead of dux-shell (DMS), on niri.
+This file is the checklist. Work top to bottom (AGENTS.md, "How to work"),
+tick items as they land, and keep it short: no history, no phases.
 
-This document is the single orientation map for every session: **what exists today, how the crates fit together, what we build next, and in what order.**
-For exact visual tokens, materials, radii, springs, and resolved board conflicts, see `docs/design-spec.md`. For coding standards, see `docs/rust-conventions.md`. For architecture decisions, see `docs/adr/` (especially ADR-0006 and ADR-0008).
+`[x]` done · `[~]` partly there (what is missing is said) · `[ ]` not started.
+Every item links to its references through `docs/references.md`.
 
-*(Note: The retired iced implementation is archived untouched on branch `archive/iced-shell`. Triton is built on its own `triton-engine`.)*
+## What exists
 
----
+Bar (workspaces, focused window, media, clock, status, tray, privacy chips),
+Quick Settings (Wi-Fi, Bluetooth, sound, night light, brightness, volume),
+launcher (apps, windows, commands, maths), notifications (toasts, center, Do
+Not Disturb), OSD, media popover, clipboard history, screenshot card,
+wallpaper picker and colours from the wallpaper (shell, GTK, niri), power
+menu, Alt+Tab switcher, workspace preview, hotkey overlay, polkit agent, idle
+(dim, blank, lock, suspend), night light, `triton lock` (PAM), `triton
+greeter` (greetd), and a Settings window whose pages are mostly thin.
 
-## 1. What Triton is
+None of it has run as a real session yet.
 
-Triton is a desktop environment built on **niri**. It owns the session from greeter to power-off: the shell surfaces, lock screen, login greeter, notifications, theming, settings app, and niri's configuration.
+## 0. Run it for real
 
-It does **not** ship its own apps. Files, terminal, editor, and viewers are stock GNOME apps re-skinned (never re-laid out) via generated matugen-style `gtk.css`.
+Nothing else matters as much: every day on the real session will find bugs no
+nested session can.
 
-**Scope rule:** if GNOME Shell or `gnome-control-center` does it and niri does not, Triton does it. If a GNOME app does it, Triton does not.
+- [ ] `mise run install`. Switch over: `systemctl --user mask dms.service` (DMS
+  starts through `niri.service.wants`), `systemctl --user enable
+  triton.service`, log out and back in. Switch back: unmask `dms`, disable
+  `triton`, and delete the `include optional=true "triton/index.kdl"` line at
+  the end of `~/.config/niri/config.kdl`. Triton's binds come after `dms/*.kdl`,
+  so they win while both are included.
+- [ ] Real PAM in `triton lock`; suspend and resume; a shell restart while
+  locked; `triton greeter` under the real greetd (keep another way in).
+- [ ] Fix what breaks, before anything below. Log each bug here as an item.
 
----
+## P1. Missing basics: needed before switching for good
 
-## 2. Workspace Architecture (4-Layer Stack)
+Things Sid uses every day in DMS, or that any GNOME user would expect.
 
-One-way dependency flow — never invert it. A missing primitive goes in the engine and a missing styled component in the kit; neither needs special permission.
+**Settings that really configure niri** (written to `~/.config/niri/triton/*.kdl`,
+like dux-shell's `dms/*.kdl`)
 
-```
-crates/triton-design   (0 runtime deps: tokens, schemes, springs, wave, fonts)
-        │
-        ▼
-crates/triton-engine   (shell-agnostic Wayland + GLES3 UI engine: primitives, no styled widgets)
-        │
-        ▼
-crates/triton-kit      (shared Material 3 Futura component library, 0 D-Bus/tokio)
-        │
-        ▼
-Binaries: triton (with `triton lock` and `triton greeter`)
-```
+- [ ] **Displays:** arrangement (drag), resolution, refresh rate, scale,
+  rotation, VRR, on/off; applied live, reverted after 20 s unless kept
+  (GNOME); saved to `triton/outputs.kdl`. Today the page has only brightness
+  and night light.
+- [ ] **Keyboard shortcuts:** every bind, from the user's config and Triton's,
+  grouped and searchable; add a custom one (command or niri action), change
+  one by pressing the new keys, remove, reset to default; warn on a conflict.
+  Saved to `triton/binds.kdl`, which comes last, so it overrides a bind with
+  the same keys. Today the page is a read-only list of Triton's own binds.
+- [ ] **Keyboard:** layouts (add, remove, order), switching shortcut, repeat
+  delay and rate, Num Lock at start, Compose and Caps Lock options; saved to
+  `triton/input.kdl`. Layout indicator in the bar when there is more than one.
+- [ ] **Mouse & touchpad:** speed, acceleration, natural scroll, tap to
+  click, disable while typing, click method; `triton/input.kdl`.
 
-| Crate | Status | Responsibility | Boundaries |
-|---|---|---|---|
-| `triton-design` | **Done** | Generated constants from `tokens.json`, `Color`, `Scheme`, `Material`, `Spring`, `Wave`, embedded fonts | Zero runtime dependencies |
-| `triton-engine` | **Done** (see `docs/engine-guide.md`) | SCTK 0.21 + calloop + dynamic EGL/GLES3 SDF renderer, Figma 256×256 corner LUT, 9-lobe wave SDF, analytic capsule/polyline SDF, Gaussian `erfc` shadows, textured image pass, `LayerCache` FBOs, `EGL_BUFFER_AGE_KHR` damage, single-commit vsync pacing, retained Taffy layout tree, generic `Animator` (springs, cubic-Bézier tweens, stagger, presence, keyframes, clocks), subtree rotation, linear/radial/conic gradients, Bézier `Path` + `path()` element (fill/stroke/dash/trim/morph/SVG data, cached coverage masks), `etagere` LRU glyph atlas, `TimerScheduler`, `StableExtent`, plus Rune-style headless dev loop (`NodeInfo`/`tree_json`, `HeadlessSession` + JSON `Script`, `Egl::headless` → offscreen PNG) | No styled (Material) components — those live in the kit; `unsafe` only for FFI in `platform/`, `gpu/` and `text/` uploads |
-| `triton-kit` | **Done** | Shared Material 3 Futura components (inventory: `crates/triton-kit/src/lib.rs`) | `#![forbid(unsafe_code)]`; zero D-Bus, tokio, or niri IPC; tested headlessly |
-| `triton` | **Surfaces and services built; not yet daily-driven** | Main shell daemon (bar, panels, OSD, notifications, launcher, clipboard, wallpaper, power, switcher, Settings, polkit, idle, night light, theming, `triton msg` CLI) | Builds surfaces from `triton-kit` + engine layout; design values come from tokens, never hard-coded (ADR-0006) |
-| `triton-services` | **Done, first pass** | System integrations on one services thread (D-Bus and Wayland), the fake and real backends behind one seam, the greetd protocol | No UI |
-| `triton lock` | **Done, first pass** (see `docs/design-spec.md`) | `ext-session-lock-v1` + PAM, a separate process of the `triton` binary (crash-isolated from the shell) | Reuses `triton-kit` login components; no D-Bus |
-| `triton greeter` | **Done, first pass** (see `docs/design-spec.md`) | `greetd` login screen, its own process of the `triton` binary | Reuses `triton-kit` login components; the greetd protocol lives in `triton-services` |
+**Sign-in**
 
-*(Extract a shared `triton-config` crate only when a second consumer—e.g. `triton-settings`—actually needs it, per `docs/rust-conventions.md` §3.)*
+- [ ] **Fingerprint** on the lock screen, the polkit prompt and the greeter,
+  running beside the password as GNOME does (`js/gdm/util.js`,
+  `fingerprintManager.js`); enrollment on the Users page
+  (`cc-fingerprint-dialog.c`). Sid has fingerprint and security-key sign-in on
+  in DMS.
+- [ ] **Security key (U2F)** where PAM offers it: show the "touch your key"
+  prompt PAM sends.
 
----
+**Shell**
 
-## 3. System Stack
+- [ ] **Calendar popover** on the clock: month grid, today, upcoming events
+  if any, with the notification list beside it (GNOME `dateMenu.js`). No
+  board: use the notification center's panel and kit components.
+- [ ] **Quick Settings:** dark mode, power profile, caffeine (keep awake), VPN
+  and airplane mode tiles; output and input device pickers on the Sound page
+  (check what the drill-down has now).
+- [ ] **Battery:** percentage and time left in the status area and Quick
+  Settings; charge limit ("preserve battery health") on the Power page. Sid
+  limits to 90%.
+- [ ] **Network:** password prompt when NetworkManager asks (secret agent),
+  hidden and enterprise Wi-Fi, VPN connections on and off.
+- [ ] **Bluetooth pairing** with PIN or passkey.
+- [ ] **Notification clicks raise the app** (`ActivationToken` through
+  xdg-activation); honour `DBusActivatable` and `Path=` when launching.
+- [ ] **Failures show on screen** everywhere a user action can fail (partly
+  done: failed actions; check every Settings write).
 
-One choice per job. Triton talks to each directly (D-Bus, Wayland, niri IPC) and never shells out in hot paths.
+**Engine follow-ups** (`docs/engine-requests.md` says what to change)
 
-| Job | Provider | Triton's part |
-|---|---|---|
-| Compositor, blur, overview, screencast | niri ≥ 26.04 (`ext-background-effect-v1`, `optional=true` includes) | Generated include files (ADR-0004), niri IPC event stream |
-| Session start | `niri-session` + systemd user units | `triton.service` started with niri, stopped with the graphical session |
-| Login / Lock / Auth | `greetd`, `ext-session-lock-v1`, PAM, `fprintd` | `triton greeter`, `triton lock`, shared `triton-kit` auth field |
-| Privilege prompts | `polkit` | `triton` acts as the polkit authentication agent |
-| Audio | PipeWire + WirePlumber | Volume, devices, mic-in-use, OSD |
-| Network / Bluetooth | NetworkManager, BlueZ | Toggles, lists, connect/disconnect |
-| Power / Battery / Brightness | UPower, `power-profiles-daemon`, `systemd-logind` | Indicators, power saver, brightness, power menu, inhibitors |
-| Night light / Idle | `wlr-gamma-control`, `ext-idle-notify-v1` | Gamma ramp + dim → lock → suspend |
-| Clipboard / Media / Tray | `wlr/ext-data-control`, MPRIS, StatusNotifierItem | Clipboard history, media pill/popover, tray overflow |
-| Notifications | `org.freedesktop.Notifications` | `triton` is the notification server |
-| Colors | `material-colors` crate (in-process) | Wallpaper → scheme → shell + GTK3/4 CSS + gsettings + niri colors |
-| Fonts | Google Sans Flex, Jost, JetBrains Mono, Material Symbols Rounded | Embedded in `triton-design` (static weights) |
+- [ ] Use `Presence::value` in `presence::surface`; centre the wallpaper
+  shelf with `ScrollAlign::Center`; drop the switcher's 30 ms Alt debounce;
+  check the lock appears without the 1 s wait.
 
----
+## P2. Settings parity with GNOME
 
-## 4. Phased Build Plan
+Pages and options from the table in `docs/references.md` not covered above.
 
-Every milestone ends with `mise run check` green (the gate is defined in `mise.toml`). What each surface does, and what it leaves out of its design board, is in `docs/design-spec.md`.
+- [ ] **Power:** idle dim and blank times, lid closed and power button actions.
+- [ ] **Appearance:** light and dark on a schedule, cursor theme and size,
+  icon theme.
+- [ ] **Windows:** niri layout (gaps, focus ring, border, corner radius,
+  default column width) and simple window rules; `triton/layout.kdl`.
+- [ ] **Night light:** schedule (sunset to sunrise or set times) and
+  temperature.
+- [ ] **Notifications:** per-app on and off and banners; lock screen
+  notifications on or off.
+- [ ] **Apps:** default apps, autostart.
+- [ ] **Privacy & security:** screen lock delay, lock on suspend.
+- [ ] **Users:** name, avatar, password, fingerprint enrollment.
+- [ ] **Date & time, Region:** time zone (automatic), 12 or 24 hour,
+  language and formats.
+- [ ] **Sound:** per-app volume, alert sound.
+- [ ] **Settings search** finds every option, not only page names.
+- [ ] Removable drives: a notification on insert with Open and Eject.
 
-### Built
+## P3. Sturdiness
 
-| Phase | What landed |
-|---|---|
-| 0 Foundations | `triton-design`, `triton-engine`, `triton-kit`, design audit of the 30 boards |
-| 1A Components | The kit, the headless dev loop and the nested-niri runner |
-| 1B Daemon | Surface reconciliation, niri IPC, `triton msg`, owned niri config, bar, OSD, wallpaper and colour pipeline, `triton.service` |
-| 1R Compact redesign | Compact tokens, engine `Animator`/rotation/paths adopted, exit animations, scrolling and text cutting in the engine |
-| 1C Surfaces | Popover host, Quick Settings, launcher (apps, windows, `>` commands, `=` maths), notification toasts and center with DND, power menu |
-| 1D Services | One `current_thread` tokio runtime: NetworkManager, BlueZ, UPower, power profiles, logind, audio (`pactl` off the UI thread), notification server |
-| 1E Session security | `triton lock` (session lock + PAM), polkit agent, idle (dim, lock, screens off), night light |
-| 2 Complete shell | Media, clipboard history, tray, screenshot card, wallpaper picker, privacy chips, rich notifications, shutdown countdown and inhibitor note, workspace preview |
-| 3 Settings | Floating window in the `triton` process: Appearance, Bar & Shell, Network, Bluetooth, Sound, Displays, Power, Shortcuts (read only), Notifications, About |
-| 4 Login | `triton greeter` under greetd: user and session pickers, power controls, `--demo` |
-| 5 (part) | Alt+Tab window switcher |
+- [ ] Unit readiness (`Type=notify`); `triton doctor` that checks niri
+  version, includes, PAM files, portals.
+- [ ] Watch `config.kdl` and Triton's own config for hand edits while running.
+- [ ] External monitor brightness (DDC) and keyboard backlight.
+- [ ] Input methods (`text-input-v3`), accessibility baseline, translations.
+- [ ] CI running `mise run check`; a LICENSE.
 
-### Next: a smaller, sturdier shell
+## Undecided: Sid chooses
 
-- **Size.** `crates/triton/src` is about 19,700 lines of code (without comments, blanks and tests), from 20,400. Replacing hand-written code with `clap` and `jiff` is done. Most of what is left is features, so halving it means removing some.
-- **Branches.** About 30 local branches are already contained in this one. `t3/niri-ipc-event-stream` holds only old merge commits. Two `t3` worktrees remain, one with uncommitted files. This branch is not pushed.
-- **Large files.** `triton-engine`'s `platform/mod.rs` and `ui/mod.rs` and the shell's `bar.rs` are worth splitting.
+Sid's DMS bar and dashboard have these. They are not in GNOME, so they are
+out of scope until Sid says otherwise: a dock, weather, CPU and memory in the
+bar, a notepad, a Tailscale widget.
 
-### Next: make it a daily driver
+## Later
 
-Nothing here has run as someone's real session yet. `docs/audits/dux-shell-2026-11.md` has the evidence and fixes; its item numbers are in brackets.
+Lock screen media and notifications, unlock animation; greeter keyboard
+layout, status and the user's own wallpaper; switcher type-to-find and live
+previews (when niri offers toplevel capture); dynamic and per-display
+wallpapers; overview chrome; screen recording; screenshot markup.
 
-Fix before the first real session:
-- ✅ GTK colours go in `triton.css`, which the user's `gtk.css` imports (W1).
-- ✅ Bar, lock and greeter clocks follow wall time across suspend, DST and timezone changes (W2).
-- ✅ A shell restart or crash does not strand a locked session (W3).
-- ✅ Audio resubscribes after PipeWire restarts (W4).
-- ✅ Atomic writes follow symlinks and keep file modes (W5).
-- ✅ Suspend on idle, with battery and mains timeouts (F1).
-- ✅ `mise run install`: binary, `triton.service` (starts with niri only), PAM service, greetd files (F2). Not run on a real machine yet.
+## Known risks
 
-W2 and W3 were fixed from how Linux clocks and systemd cgroups behave, not from seeing them fail: try a suspend, and a shell restart while locked, on the first real session.
-
-Then:
-- Log into `niri-session` on a real machine and daily-drive it.
-- Try real PAM authentication in `triton lock`, and `triton greeter` under a real greetd.
-- Fix the engine gaps in `docs/engine-requests.md` that show on screen: lock is 1 s late, stale modifiers on keyboard enter.
-
-### Then: robustness and daily-driver gaps (should have for 1.0)
-
-- Done: re-registering after polkit and BlueZ restarts, waiting for taken bus names, failed actions on screen, bounded image and clipboard memory, hand edits to settings kept, night light remembered, niri's default config left alone (W6, W7, W11–W13, part of F9).
-- **Integration:** `ActivationToken` on notification clicks, unit readiness, reloading hand edits while running (W9–W11).
-- **Network and devices:** NetworkManager secret agent, hidden and enterprise Wi-Fi, VPN, Bluetooth passkey pairing, removable drives (F5, W8, F6).
-- **Settings:** display configuration with confirm-or-revert, keyboard layouts, mouse and touchpad (F3, F4).
-- **Shell:** clock calendar popover (needs a design board), external and keyboard brightness (F7, F8).
-- **Reach:** input method support (`text-input-v3`), accessibility baseline (F10, F11).
-- **Project:** `triton doctor`, CI and a LICENSE file (F12, F13).
-
-### Then: gaps in what exists
-
-- **Idle:** configurable dim and screen-off times; a warning fade before locking.
-- **Night light:** schedule and temperature.
-- **Lock:** sender-only notifications, media, status icons, fingerprint, unlock animation.
-- **Greeter:** keyboard layout, fingerprint, machine status, the user's wallpaper and scheme, accessibility menu, second-factor prompts.
-- **Settings:** Windows, Mouse & touchpad, Apps and Users pages; keyboard layouts; shortcut editing with conflict detection; display arrangement; auto light/dark, custom accent, contrast, materials.
-- **Wallpaper:** dynamic day/dusk/night sets, per-display and lock wallpapers; per-wallpaper legibility alpha in place of the Mica brightness threshold.
-- **Switcher:** compact tiles (9+), type-to-find, private-window blur, live previews once niri ships toplevel capture.
-
-### Then: 1.0
-
-- **Overview chrome:** workspace labels, window pills, type-to-launch over niri's overview.
-- Localisation mechanism; accessibility pass (announcements for OSD and toasts, `reduce_motion` sweep).
-- Memory and idle-CPU soak.
-
-### After 1.0
-
-Screen recording and its bar chip, screenshot markup editor, camera chip, user theme templates.
-
----
-
-## 5. Known Risks & Open Items
-
-- **Window live previews** depend on a niri release carrying `ext-image-copy-capture` toplevel (merged upstream post-26.04); icon-card fallback is designed in.
-- **Audio native deps:** prefer native `libpipewire` / `libpulse` via `nx` when starting Phase 1D. Shelling out to `wpctl`/`pactl` off the hot path (named thread, on user action or event) is an acceptable fallback.
-- **Light-scheme hexes** in `tokens.json` are hand-picked; regenerate via `material-colors` in Phase 1B and verify contrast against the boards.
-- **Blur correctness:** never set rule-side `blur true` (or combine `geometry-corner-radius` with rule-side blur) on Triton `layer-rule` blocks — `blur true` forces niri to blur the entire rectangular layer surface including transparent shadow gutters, overriding `ext-background-effect-v1`. Use only `xray false` in niri `layer-rule` and let `triton-engine` submit shaped rounded blur regions via `ext-background-effect-v1` directly (see `dev/nested/niri.kdl`).
+- **Blur:** never set `blur true` in a Triton `layer-rule`; niri would blur the
+  whole rectangle, shadows included. Use `xray false` and let the engine send
+  shaped regions through `ext-background-effect-v1`.
+- **Window previews** wait for a niri release with toplevel capture; cards
+  show app icons until then.

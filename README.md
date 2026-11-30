@@ -8,10 +8,12 @@ It needs niri 26.04 or later.
 
 ```sh
 mise run setup     # once: native libraries
-mise run install   # release build, then `sudo sh dist/install.sh`
+mise run install   # release build, then installs to /usr/local (sudo)
 systemctl --user daemon-reload
 systemctl --user enable triton.service
 ```
+
+To switch from another shell and back, see step 0 of `docs/roadmap.md`.
 
 The PAM file in `dist/` is written for Fedora. For the login screen, see `dist/greetd/`.
 
@@ -20,6 +22,7 @@ The PAM file in `dist/` is written for Fedora. For the login screen, see `dist/g
 ```sh
 mise run dev       # the shell in a nested niri, with simulated hardware
 mise run check     # format, lint, test
+mise run refs      # reference sources (GNOME, dux-shell, niri) into refs/
 ```
 
 `AGENTS.md` lists the layers and the documents to read.
