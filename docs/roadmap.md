@@ -152,8 +152,9 @@ session will find bugs no nested session can.
   - [x] Power menu arrives abruptly: the app was swapped for blurred wallpaper
     at once. Not yet seen.
   - [ ] The power key acts only after being held a few seconds, whatever it is
-    set to. niri acts on the press, so see when the press arrives
-    (`libinput debug-events`).
+    set to. On the Zenbook UM3402YA the Power Button device says nothing for a
+    tap, and after a hold sends press and release at once: the delay is below
+    the shell. Still to see whether another device reports a tap.
   - [x] Settings ignores the window rules: Triton's own radius beat the
     floating one. It only floats it at a size now, and the user's rules win.
     Not yet seen.
