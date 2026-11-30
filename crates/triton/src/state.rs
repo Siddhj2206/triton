@@ -20,7 +20,7 @@ use crate::notifications::Inbox;
 use crate::osd::{OsdPayload, OsdState};
 use crate::panel::{Panel, PanelKind};
 use crate::pictures::Pictures;
-use crate::prefs::{Accent, Prefs};
+use crate::prefs::{Accent, Prefs, SuspendAfter};
 use crate::wallpaper::{BRIGHT_BACKDROP_THRESHOLD, WallpaperImage};
 use crate::wallpaper_library::{self, Wallpaper};
 
@@ -270,6 +270,7 @@ pub struct ShellState {
     pub accent: Accent,
     /// How long the pointer rests at the top edge before the Bar shows.
     pub reveal_delay: Duration,
+    pub suspend: SuspendAfter,
     /// The Settings window, while it is open.
     pub settings: Option<crate::settings::State>,
 }
@@ -309,6 +310,7 @@ impl ShellState {
             reduce_motion: false,
             accent: Accent::Wallpaper,
             reveal_delay: Prefs::default().reveal_delay,
+            suspend: SuspendAfter::default(),
             settings: None,
         }
     }

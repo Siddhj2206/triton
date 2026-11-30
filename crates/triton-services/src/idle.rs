@@ -22,6 +22,14 @@ pub struct IdleTimes {
     pub dim: Duration,
     /// Turn the screens off.
     pub off: Duration,
+    /// Longer waits that are only reported, for the shell to act on as it is
+    /// set to.
+    pub waits: [Duration; IdleTimes::WAIT_MINUTES.len()],
+}
+
+impl IdleTimes {
+    /// The longer waits on offer, in minutes.
+    pub const WAIT_MINUTES: [u32; 3] = [15, 30, 60];
 }
 
 impl Default for IdleTimes {
@@ -29,6 +37,7 @@ impl Default for IdleTimes {
         Self {
             dim: Duration::from_mins(4),
             off: Duration::from_mins(5),
+            waits: Self::WAIT_MINUTES.map(|m| Duration::from_mins(m.into())),
         }
     }
 }
@@ -38,6 +47,8 @@ impl Default for IdleTimes {
 pub enum Idle {
     Dim,
     Off,
+    /// Idle for this many minutes, one of [`IdleTimes::WAIT_MINUTES`].
+    Waited(u32),
     /// Back again.
     Active,
 }
@@ -57,7 +68,13 @@ impl State {
         else {
             return;
         };
-        for (after, step) in [(self.times.dim, Idle::Dim), (self.times.off, Idle::Off)] {
+        let steps = [(self.times.dim, Idle::Dim), (self.times.off, Idle::Off)];
+        let waits = IdleTimes::WAIT_MINUTES
+            .map(Idle::Waited)
+            .into_iter()
+            .zip(self.times.waits)
+            .map(|(step, after)| (after, step));
+        for (after, step) in steps.into_iter().chain(waits) {
             let millis = u32::try_from(after.as_millis()).unwrap_or(u32::MAX);
             notifier.get_idle_notification(millis, seat, queue, step);
         }

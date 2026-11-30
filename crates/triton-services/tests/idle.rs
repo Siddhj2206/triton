@@ -81,6 +81,7 @@ fn idling_and_coming_back_are_reported() {
         idle: Some(IdleTimes {
             dim: Duration::from_secs(1),
             off: Duration::from_secs(2),
+            ..IdleTimes::default()
         }),
         ..bus.config()
     };

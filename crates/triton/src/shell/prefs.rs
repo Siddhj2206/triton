@@ -9,7 +9,7 @@ use triton_engine::AppCommand;
 
 use super::events::redraw;
 use super::{SurfaceId, TritonShell};
-use crate::prefs::{Accent, Prefs, seed_color};
+use crate::prefs::{Accent, Prefs, SuspendAfter, seed_color};
 use crate::theme_pipeline;
 
 type Commands = Vec<AppCommand<SurfaceId>>;
@@ -22,6 +22,7 @@ impl TritonShell {
             reduce_motion: self.state.reduce_motion,
             bar_mode: self.state.bar_mode,
             reveal_delay: self.state.reveal_delay,
+            suspend: self.state.suspend,
         }
     }
 
@@ -37,6 +38,7 @@ impl TritonShell {
         let _ = self.set_bar_mode(prefs.bar_mode, now);
         self.state.reveal_delay = prefs.reveal_delay;
         self.bar.set_reveal_delay(prefs.reveal_delay);
+        self.state.suspend = prefs.suspend;
         self.prefs_file = Some((file, prefs));
     }
 
@@ -73,6 +75,12 @@ impl TritonShell {
             self.state.theme.scheme = scheme;
             self.sync_external_theme();
         }
+        self.remember_prefs();
+        redraw()
+    }
+
+    pub(super) fn set_suspend(&mut self, suspend: SuspendAfter) -> Commands {
+        self.state.suspend = suspend;
         self.remember_prefs();
         redraw()
     }

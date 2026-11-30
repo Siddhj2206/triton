@@ -94,6 +94,7 @@ impl TritonShell {
             SettingsMsg::ReduceMotion(on) => self.set_reduce_motion(on, now),
             SettingsMsg::BarMode(mode) => self.set_bar_mode(mode, now),
             SettingsMsg::RevealDelay(delay) => self.set_reveal(delay),
+            SettingsMsg::SuspendAfter(suspend) => self.set_suspend(suspend),
             SettingsMsg::DoNotDisturb(on) => self.set_dnd(on, now),
             SettingsMsg::PowerProfile(profile) => {
                 self.send(triton_services::Command::SetPowerProfile(profile), now)

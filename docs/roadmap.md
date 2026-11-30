@@ -114,7 +114,7 @@ Fix before the first real session:
 - ✅ A shell restart or crash does not strand a locked session (W3).
 - ✅ Audio resubscribes after PipeWire restarts (W4).
 - ✅ Atomic writes follow symlinks and keep file modes (W5).
-- Suspend on idle, with battery and mains timeouts (F1).
+- ✅ Suspend on idle, with battery and mains timeouts (F1).
 - An install path: binary, `triton.service`, PAM service, greetd files (F2).
 
 W2 and W3 were fixed from how Linux clocks and systemd cgroups behave, not from seeing them fail: try a suspend, and a shell restart while locked, on the first real session.
@@ -136,7 +136,7 @@ Then:
 
 ### Then: gaps in what exists
 
-- **Idle:** configurable times beyond suspend.
+- **Idle:** configurable dim and screen-off times; a warning fade before locking.
 - **Night light:** schedule, temperature, and remembering it across restarts.
 - **Lock:** sender-only notifications, media, status icons, fingerprint, unlock animation.
 - **Greeter:** keyboard layout, fingerprint, machine status, the user's wallpaper and scheme, accessibility menu, second-factor prompts.

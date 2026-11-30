@@ -35,6 +35,25 @@ pub const ACCENTS: [(&str, u32); 5] = [
 /// The reveal delays on offer, in milliseconds.
 pub const REVEAL_DELAYS: [u64; 4] = [0, 120, 250, 500];
 
+/// The idle times before suspending on offer, in minutes; 0 is never.
+pub const SUSPEND_CHOICES: [u32; 4] = [0, 15, 30, 60];
+
+/// How long idle before the machine suspends, in minutes; 0 is never.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SuspendAfter {
+    pub battery: u32,
+    pub mains: u32,
+}
+
+impl Default for SuspendAfter {
+    fn default() -> Self {
+        Self {
+            battery: 15,
+            mains: 0,
+        }
+    }
+}
+
 pub(crate) fn seed_color(seed: u32) -> Color {
     let [_, r, g, b] = seed.to_be_bytes();
     Color::from_rgb8(r, g, b)
@@ -62,6 +81,7 @@ pub struct Prefs {
     pub reduce_motion: bool,
     pub bar_mode: BarMode,
     pub reveal_delay: Duration,
+    pub suspend: SuspendAfter,
 }
 
 impl Default for Prefs {
@@ -72,6 +92,7 @@ impl Default for Prefs {
             reduce_motion: false,
             bar_mode: BarMode::default(),
             reveal_delay: Duration::from_millis(REVEAL_DELAYS[1]),
+            suspend: SuspendAfter::default(),
         }
     }
 }
@@ -139,6 +160,18 @@ impl Prefs {
         if let Some(ms) = delay {
             prefs.reveal_delay = Duration::from_millis(ms);
         }
+        let minutes = |key| {
+            value(&doc, "power", key)
+                .and_then(KdlValue::as_integer)
+                .and_then(|m| u32::try_from(m).ok())
+                .filter(|m| SUSPEND_CHOICES.contains(m))
+        };
+        if let Some(m) = minutes("suspend-on-battery") {
+            prefs.suspend.battery = m;
+        }
+        if let Some(m) = minutes("suspend-plugged-in") {
+            prefs.suspend.mains = m;
+        }
         prefs
     }
 
@@ -170,6 +203,12 @@ impl Prefs {
         set(&mut doc, "bar", "mode", bar.into());
         let delay = i128::try_from(self.reveal_delay.as_millis()).unwrap_or(120);
         set(&mut doc, "bar", "reveal-delay", delay.into());
+        for (key, minutes) in [
+            ("suspend-on-battery", self.suspend.battery),
+            ("suspend-plugged-in", self.suspend.mains),
+        ] {
+            set(&mut doc, "power", key, i128::from(minutes).into());
+        }
 
         fs_util::atomic_write(path, &doc.to_string(), "prefs").map_err(|(_, _, err)| err)
     }
@@ -198,6 +237,10 @@ mod tests {
         let path = dir.path().join("triton/config.kdl");
         assert_eq!(Prefs::load(&path), Prefs::default());
         let prefs = Prefs {
+            suspend: SuspendAfter {
+                battery: 30,
+                mains: 60,
+            },
             variant: Variant::Light,
             accent: Accent::Seed(0xC0552A),
             reduce_motion: true,

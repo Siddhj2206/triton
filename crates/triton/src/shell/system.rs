@@ -188,7 +188,7 @@ impl TritonShell {
     }
 
     /// Dim, then lock and screens off, and the light back on the first input.
-    /// Nothing suspends by itself.
+    /// Suspending, later still, is as Settings has it.
     fn idle(&mut self, step: Idle) {
         match step {
             Idle::Dim => {
@@ -202,6 +202,20 @@ impl TritonShell {
             Idle::Off => {
                 self.lock_screen();
                 self.niri_action(NiriAction::PowerOffMonitors);
+            }
+            Idle::Waited(minutes) => {
+                let on_battery = (self.state.system.power.battery.as_ref())
+                    .is_some_and(|battery| !battery.charging);
+                let after = self.state.suspend;
+                let wanted = if on_battery {
+                    after.battery
+                } else {
+                    after.mains
+                };
+                if minutes == wanted {
+                    // logind says it is about to sleep, and that locks.
+                    self.tell(Command::Session(SessionAction::Suspend));
+                }
             }
             // niri turns the screens back on by itself.
             Idle::Active => {

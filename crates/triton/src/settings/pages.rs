@@ -23,7 +23,7 @@ use crate::panel::quick_settings::{
     Host, QsMessage, bluetooth_content, sound_content, wifi_content,
 };
 use crate::pictures::PictureKey;
-use crate::prefs::{ACCENTS, Accent, REVEAL_DELAYS, seed_color};
+use crate::prefs::{ACCENTS, Accent, REVEAL_DELAYS, SUSPEND_CHOICES, SuspendAfter, seed_color};
 use crate::shell::ShellMessage;
 use crate::state::{BarMode, ShellState};
 
@@ -328,9 +328,7 @@ fn power(state: &ShellState) -> Elements {
     if !rows.is_empty() {
         page.push(group("Power mode", rows, state));
     }
-    if page.is_empty() {
-        return placeholder(Icon::Bolt, "No power settings on this machine", state);
-    }
+    page.push(suspend(state));
     page
 }
 
@@ -611,31 +609,72 @@ fn bar_choice(
 }
 
 fn reveal_delay(state: &ShellState) -> Element<ShellMessage> {
-    let held = u64::try_from(state.reveal_delay.as_millis()).unwrap_or_default();
-    let choices = segmented(
-        NodeKey::named("settings-delay"),
-        SegmentedStyle::Standard,
-        REVEAL_DELAYS.iter().position(|&ms| ms == held),
-        &state.theme,
-        REVEAL_DELAYS
-            .iter()
-            .map(|&ms| SegmentedItem {
-                icon: None,
-                label: Some(if ms == 0 {
-                    "None".to_owned()
-                } else {
-                    format!("{ms} ms")
-                }),
-                on_click: Some(Box::new(send(SettingsMsg::RevealDelay(
-                    Duration::from_millis(ms),
-                )))),
-            })
-            .collect(),
-    );
+    let held = u64::try_from(state.reveal_delay.as_millis()).unwrap_or(u64::MAX);
+    let options = REVEAL_DELAYS.map(|ms| {
+        let label = if ms == 0 {
+            "None".to_owned()
+        } else {
+            format!("{ms} ms")
+        };
+        let msg = SettingsMsg::RevealDelay(Duration::from_millis(ms));
+        (label, ms == held, msg)
+    });
     Setting::new("Reveal delay")
         .subtitle("How long the pointer rests at the edge")
-        .below(choices)
+        .below(choice("settings-delay", options, state))
         .build(state)
+}
+
+/// A row of options, each with whether it is the one held.
+fn choice<const N: usize>(
+    key: &str,
+    options: [(String, bool, SettingsMsg); N],
+    state: &ShellState,
+) -> Element<ShellMessage> {
+    segmented(
+        NodeKey::named(key),
+        SegmentedStyle::Standard,
+        options.iter().position(|(_, held, _)| *held),
+        &state.theme,
+        options
+            .into_iter()
+            .map(|(label, _, msg)| SegmentedItem {
+                icon: None,
+                label: Some(label),
+                on_click: Some(Box::new(send(msg))),
+            })
+            .collect(),
+    )
+}
+
+/// How long idle before suspending, on battery and plugged in.
+fn suspend(state: &ShellState) -> Element<ShellMessage> {
+    let held = state.suspend;
+    let options = |wanted: u32, with: fn(SuspendAfter, u32) -> SuspendAfter| {
+        SUSPEND_CHOICES.map(|minutes| {
+            let label = match minutes {
+                0 => "Never".to_owned(),
+                60 => "1 hour".to_owned(),
+                m => format!("{m} min"),
+            };
+            let msg = SettingsMsg::SuspendAfter(with(held, minutes));
+            (label, minutes == wanted, msg)
+        })
+    };
+    let mut rows = Vec::new();
+    if state.system.power.battery.is_some() {
+        let on_battery = options(held.battery, |after, battery| SuspendAfter {
+            battery,
+            ..after
+        });
+        let row =
+            Setting::new("On battery").below(choice("settings-suspend-battery", on_battery, state));
+        rows.push(row.build(state));
+    }
+    let plugged_in = options(held.mains, |after, mains| SuspendAfter { mains, ..after });
+    let row = Setting::new("Plugged in").below(choice("settings-suspend-mains", plugged_in, state));
+    rows.push(row.build(state));
+    group("Suspend when idle", rows, state)
 }
 
 fn notifications(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {

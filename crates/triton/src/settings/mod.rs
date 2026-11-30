@@ -20,7 +20,7 @@ pub(crate) use view::{closes, nav_key, view};
 
 use crate::keys::KeyPress;
 use crate::panel::quick_settings;
-use crate::prefs::Accent;
+use crate::prefs::{Accent, SuspendAfter};
 use crate::state::BarMode;
 
 /// Desktop-file id of the window, for window rules.
@@ -53,6 +53,7 @@ pub enum SettingsMsg {
     ReduceMotion(bool),
     BarMode(BarMode),
     RevealDelay(Duration),
+    SuspendAfter(SuspendAfter),
     DoNotDisturb(bool),
     PowerProfile(PowerProfile),
 }

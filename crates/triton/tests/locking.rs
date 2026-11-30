@@ -3,7 +3,10 @@
 use std::time::{Duration, Instant};
 
 use triton::locker::{LockState, LockerCommand, LockerEvent};
-use triton::{BackendMode, ShellEvent, TritonShell};
+use triton::prefs::SuspendAfter;
+use triton::settings::SettingsMsg;
+use triton::{BackendMode, ShellEvent, ShellMessage, TritonShell};
+use triton_engine::ShellApp as _;
 use triton_engine::{EventReceiver, event_channel};
 use triton_services::{Command, Event, Idle, SessionAction};
 
@@ -127,4 +130,36 @@ fn choosing_lock_starts_it_instead_of_asking_a_service() {
     let seen = pump(&mut shell, &received, |s| ended(s) == 1);
     assert_eq!(seen, [LockerEvent::Exited(Some(3))]);
     assert_eq!(shell.lock_state(), LockState::Unlocked);
+}
+
+#[test]
+fn a_long_idle_suspends_only_when_set_to() {
+    let (mut shell, _received) = shell("exit 0");
+    let suspends = |shell: &TritonShell| {
+        shell
+            .sent_commands()
+            .iter()
+            .filter(|c| **c == Command::Session(SessionAction::Suspend))
+            .count()
+    };
+    // The simulated machine runs on its battery: fifteen minutes by default.
+    service(&mut shell, Event::Idle(Idle::Waited(30)));
+    assert_eq!(suspends(&shell), 0);
+    service(&mut shell, Event::Idle(Idle::Waited(15)));
+    assert_eq!(suspends(&shell), 1);
+
+    let chosen = SuspendAfter {
+        battery: 30,
+        mains: 0,
+    };
+    let choose = ShellMessage::Settings(SettingsMsg::SuspendAfter(chosen));
+    let id = triton::SurfaceId {
+        role: triton::state::SurfaceRole::Settings,
+        output: triton::state::OutputKey(0),
+    };
+    let _ = shell.update(id, choose, Instant::now());
+    service(&mut shell, Event::Idle(Idle::Waited(15)));
+    assert_eq!(suspends(&shell), 1);
+    service(&mut shell, Event::Idle(Idle::Waited(30)));
+    assert_eq!(suspends(&shell), 2);
 }
