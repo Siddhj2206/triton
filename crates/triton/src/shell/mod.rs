@@ -96,6 +96,8 @@ pub enum ShellMessage {
     /// User clicked the Bar launcher button.
     LauncherClicked,
     /// User clicked the Bar's background apps button.
+    /// The pointer is at the very top of an output.
+    BarEdge(OutputKey),
     TrayClicked,
     /// Where the background apps button of an output is.
     TrayButton(String, f32),
@@ -653,6 +655,10 @@ impl ShellApp for TritonShell {
                 self.state.tray_button = Some((output, center));
                 Vec::new()
             }
+            ShellMessage::BarEdge(output) => match self.output_name(output).map(str::to_owned) {
+                Some(name) => self.bar.on_edge(output, &self.state, &name),
+                None => Vec::new(),
+            },
             ShellMessage::TrayClicked => {
                 let output = self.output_name(id.output).map(str::to_owned);
                 self.toggle_panel(PanelKind::Tray, output, now)
@@ -731,7 +737,7 @@ impl ShellApp for TritonShell {
     fn on_pointer_enter(
         &mut self,
         id: Self::SurfaceId,
-        _pos: (f32, f32),
+        pos: (f32, f32),
         now: Instant,
     ) -> Vec<AppCommand<Self::SurfaceId>> {
         if id.role == SurfaceRole::Screenshot {
@@ -741,7 +747,7 @@ impl ShellApp for TritonShell {
             return Vec::new();
         };
         self.bar
-            .on_pointer_enter(id, &self.state, &output_name, now)
+            .on_pointer_enter(id, pos.1, &self.state, &output_name, now)
     }
 
     fn on_chord(

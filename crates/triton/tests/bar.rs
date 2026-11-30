@@ -22,7 +22,7 @@ use triton_engine::{
 use triton_services::{Battery, Event, Update};
 
 #[test]
-fn autohide_enforces_reveal_fullscreen_and_hide_delays_with_2px_edge() {
+fn autohide_enforces_reveal_fullscreen_and_hide_delays_with_a_top_zone() {
     let mut shell = TritonShell::new(BackendMode::Fake);
     let mut session = HeadlessSession::<ShellMessage>::new((1920.0, 1080.0), 1.0);
 
@@ -41,11 +41,11 @@ fn autohide_enforces_reveal_fullscreen_and_hide_delays_with_2px_edge() {
     assert_eq!(
         session.frame().input_rects.len(),
         1,
-        "retracted autohide bar should expose only the 2px reveal edge"
+        "retracted autohide bar should expose only the reveal zone"
     );
     let edge = session.frame().input_rects[0].rect;
     assert!((edge.y - 0.0).abs() < 0.5);
-    assert!((edge.h - 2.0).abs() < 0.5);
+    assert!((edge.h - 8.0).abs() < 0.5);
     assert!((edge.w - 1920.0).abs() < 1.0);
     assert!(!shell.is_animating(bar_id, session.now()));
 
@@ -683,4 +683,28 @@ fn the_autohide_bar_stays_while_no_window_wants_its_place() {
     assert!(shell.bar().is_revealed(key));
     let _ = shell.handle_event(ShellEvent::WindowsUpdated(windows), now);
     assert!(!shell.bar().is_revealed(key));
+}
+
+/// Short of the edge the pointer has to rest; on it, the reveal delay is enough.
+#[test]
+fn resting_short_of_the_edge_waits_longer_than_touching_it() {
+    let delay = |y: f32| {
+        let mut shell = TritonShell::new(BackendMode::Fake);
+        let now = std::time::Instant::now();
+        shell.set_bar_reveal_delay(Duration::ZERO);
+        let (id, _) = shell
+            .surfaces()
+            .into_iter()
+            .find(|(id, _)| id.role == SurfaceRole::Bar)
+            .expect("a bar");
+        shell
+            .on_pointer_enter(id, (100.0, y), now)
+            .into_iter()
+            .find_map(|command| match command {
+                AppCommand::ScheduleTimer { delay, .. } => Some(delay),
+                _ => None,
+            })
+    };
+    assert_eq!(delay(0.0), Some(Duration::ZERO));
+    assert_eq!(delay(6.0), Some(Duration::from_millis(120)));
 }

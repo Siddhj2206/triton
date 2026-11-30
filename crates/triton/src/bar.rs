@@ -46,8 +46,15 @@ use crate::timer::TimerTag;
 /// Timer tag for minute-aligned live clock ticks (0% idle CPU between ticks).
 pub const TIMER_BAR_CLOCK: u32 = TimerTag::BarClock.to_u32();
 
-/// Height in logical pixels of the Autohide top reveal edge.
+/// Height in logical pixels of the very top edge: touching it reveals the
+/// Autohide bar after the reveal delay alone.
 pub const BAR_REVEAL_EDGE_HEIGHT: f32 = 2.0;
+
+/// How far down resting the pointer reveals it. Passing through does not.
+pub const BAR_REVEAL_ZONE_HEIGHT: f32 = 8.0;
+
+/// How long the pointer rests in the zone short of the edge.
+pub const BAR_REVEAL_DWELL: Duration = Duration::from_millis(120);
 
 /// Top offset in logical pixels for floating Autohide Glass islands.
 pub const BAR_TOP_OFFSET: f32 = metric::bar::TOP;
@@ -302,10 +309,34 @@ impl BarController {
         ]
     }
 
-    /// Handle pointer entering a Bar surface.
+    /// The pointer reached the very edge: no need to wait for it to rest.
+    pub fn on_edge(
+        &mut self,
+        output: OutputKey,
+        state: &ShellState,
+        output_name: &str,
+    ) -> Vec<AppCommand<SurfaceId>> {
+        let waiting = self
+            .outputs
+            .get(&output)
+            .is_some_and(|out| out.pointer_inside && !out.revealed);
+        if state.bar_mode != BarMode::Autohide
+            || !waiting
+            || output_has_fullscreen(state, output_name)
+        {
+            return Vec::new();
+        }
+        vec![AppCommand::ScheduleTimer {
+            tag: bar_reveal_timer_tag(output),
+            delay: self.config.reveal_delay,
+        }]
+    }
+
+    /// Handle pointer entering a Bar surface, `y` below the top of the screen.
     pub fn on_pointer_enter(
         &mut self,
         id: SurfaceId,
+        y: f32,
         state: &ShellState,
         output_name: &str,
         now: Instant,
@@ -326,8 +357,10 @@ impl BarController {
         } else {
             let delay = if output_has_fullscreen(state, output_name) {
                 self.config.fullscreen_reveal_delay
-            } else {
+            } else if y <= BAR_REVEAL_EDGE_HEIGHT {
                 self.config.reveal_delay
+            } else {
+                self.config.reveal_delay.max(BAR_REVEAL_DWELL)
             };
             cmds.push(AppCommand::ScheduleTimer {
                 tag: bar_reveal_timer_tag(id.output),
@@ -541,14 +574,33 @@ impl BarController {
     ) -> Element<ShellMessage> {
         let theme = &state.theme;
 
-        // Always keep the 2 px top reveal edge mounted so pointer hover can
-        // trigger reveal while the rest of the surface remains click-through.
+        // Always keep the top zone mounted so the pointer can reveal the Bar
+        // while the rest of the surface remains click-through. Over a
+        // fullscreen window only the edge itself is taken.
+        let zone = if output_has_fullscreen(state, output_name) {
+            BAR_REVEAL_EDGE_HEIGHT
+        } else {
+            BAR_REVEAL_ZONE_HEIGHT
+        };
+        let output = id.output;
         let reveal_edge = box_()
             .id(NodeKey::named(&format!("bar-reveal-edge-{output_name}")))
             .w_full()
-            .h(BAR_REVEAL_EDGE_HEIGHT)
+            .h(zone)
             .bg(Rgba::TRANSPARENT)
-            .hoverable();
+            .hoverable()
+            .child(
+                box_()
+                    .w_full()
+                    .h(BAR_REVEAL_EDGE_HEIGHT)
+                    .on_hover(move |on| {
+                        if on {
+                            ShellMessage::BarEdge(output)
+                        } else {
+                            ShellMessage::None
+                        }
+                    }),
+            );
 
         let (revealed, progress) = self.outputs.get(&id.output).map_or((false, 0.0), |out| {
             (out.revealed, out.reveal_anim.value(ctx.now))

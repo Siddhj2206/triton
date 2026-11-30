@@ -69,7 +69,7 @@ Type, as size/line: display `36/44`, headline `28/32` and `22/26`, title `15/20`
 ## Resolved Board Conflicts
 
 1. **Shortcuts:** `Super+V` opens Clipboard history; `Super+Shift+V` toggles floating window; `Super+A` toggles Quick Settings; `Super+Shift+W` opens the wallpaper picker. The volume, mute, microphone, brightness and media keys go through `triton msg` and work while the screen is locked; volume and brightness step by 5% and show the OSD even at either end, and a brightness-down at the dimmest step turns the screens off until the next input.
-2. **Bar autohide timing:** Reveal delay defaults to `120 ms` (configurable via slider); fullscreen reveal delay is `300 ms`; hide delay is `250 ms`.
+2. **Bar autohide timing:** Reveal delay defaults to `120 ms` (configurable via slider); fullscreen reveal delay is `300 ms`; hide delay is `250 ms`. Touching the top `2 px` reveals after the reveal delay; resting `120 ms` within `8 px` reveals too, so the edge need not be hit and passing through does nothing. Over a fullscreen window only the edge counts.
 3. **Media popover:** Anchored below the media pill with a clean gap; never overlaps the bar pill.
 
 ## Materials
