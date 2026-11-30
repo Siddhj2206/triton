@@ -9,6 +9,7 @@ and read-only, into `refs/`:
 | `refs/gnome-control-center` | GNOME Settings (C, `.blp` UI) | What each setting offers, its defaults, how editing works. `panels/<name>/` |
 | `refs/gnome-shell` | GNOME Shell (JS) | Shell behaviour: quick settings, calendar, lock, login, OSD, notifications. `js/ui/`, `js/gdm/` |
 | `refs/dux-shell` | dux-shell / DMS (QML and Go), Sid's current shell | How to do it **on niri**: which kdl file to write, which IPC call to make. UI in `quickshell/`, backend in `core/internal/` |
+| `refs/callisto` | Sid's earlier Triton, in QuickShell for Hyprland. The shell is `shell/triton/`, its helpers `bin/callisto-*` | How Triton's own surfaces and Settings already behaved once (see below) |
 | `refs/niri` | niri | Config syntax and semantics (`docs/wiki/Configuration:-*.md`), IPC (`docs/wiki/IPC.md`, `niri-ipc/src/lib.rs`) |
 
 Sid's live DMS settings (`~/.config/DankMaterialShell/settings.json`) and niri
@@ -28,6 +29,27 @@ actually uses. Read them; never write them.
   components the way the Settings window already does.
 - Don't copy dux-shell's breadth (plugins, desktop widgets, multi-compositor
   support, per-widget theming knobs). Copy its niri plumbing.
+
+## What callisto is good for
+
+Read it beside GNOME and dux-shell, for behaviour and interaction. Its
+compositor and apply code is Hyprland's, so niri plumbing still comes from
+dux-shell. Paths are under `refs/callisto/`.
+
+| Building | Read |
+|---|---|
+| Settings rows, pages, dropdown | `shell/triton/patterns/SettingRow.qml`, `SettingGroup.qml`, `primitives/Dropdown.qml` |
+| Storing and applying settings | `bin/callisto-settingsd` (per-key validation, atomic writes, debounce), `scripts/test-settingsd.py` |
+| Displays: try a mode, keep or revert | `shell/triton/surfaces/settings/DisplaySettings.qml`, `services/SettingsService.qml`, the trial in `callisto-settingsd` |
+| Keyboard shortcuts: capture, conflicts, reset, custom | `shell/triton/services/ShortcutsService.qml`, `surfaces/settings/ShortcutRow.qml`, `ShortcutSettings.qml` |
+| Settings search | `shell/triton/services/SettingsCatalog.qml` |
+| Screen recording (Later) | `bin/callisto-shot`, `shell/triton/services/RecordState.qml` |
+
+It has no display arrangement, shortcut search, layout list, calendar,
+polkit prompt or fingerprint, and its Keyboard, Mouse, Windows, Users, Apps
+and Notifications pages are minimal. It uses a 15 s revert; Triton uses
+GNOME's 20 s. It updates the UI before a change is applied and often only logs
+failures: don't copy that.
 
 ## Settings window: target pages
 

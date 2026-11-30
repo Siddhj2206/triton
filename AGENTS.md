@@ -13,8 +13,8 @@ daily-driver checklist in `docs/roadmap.md`, top to bottom.
 1. **Pick the top open item** in `docs/roadmap.md`. Don't build things that
    aren't on the list without asking.
 2. **Read how the references do it before writing code.** `docs/references.md`
-   gives the files to read in GNOME Settings, GNOME Shell, dux-shell and niri
-   for each area. Copy GNOME's behaviour (what the setting offers, the
+   gives the files to read in GNOME Settings, GNOME Shell, dux-shell, niri and
+   callisto (Sid's earlier QuickShell Triton) for each area. Copy GNOME's behaviour (what the setting offers, the
    defaults, how editing works, confirm and revert) and dux-shell's niri
    integration (which file it writes, which niri IPC call it makes). Design
    only what neither of them covers.

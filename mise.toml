@@ -95,7 +95,7 @@ sudo sh dist/install.sh "$PWD/target/release/triton"
 # (docs/references.md). Gitignored; rerun to update.
 
 [tasks.refs]
-description = "Clone or update the reference sources in refs/ (dux-shell, GNOME Settings and Shell, niri)"
+description = "Clone or update the reference sources in refs/ (callisto, dux-shell, GNOME Settings and Shell, niri)"
 run = """
 mkdir -p refs
 fetch() {
@@ -106,6 +106,7 @@ fetch() {
   fi
   echo "refs/$1 $(git -C "refs/$1" log -1 --format='%h %cs')"
 }
+fetch callisto https://github.com/Siddhj2206/callisto.git
 fetch dux-shell https://github.com/duxlabs-dev/dux-shell.git
 fetch gnome-control-center https://gitlab.gnome.org/GNOME/gnome-control-center.git
 fetch gnome-shell https://gitlab.gnome.org/GNOME/gnome-shell.git
