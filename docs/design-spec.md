@@ -50,6 +50,7 @@ Type, as size/line: display `36/44`, headline `28/32` and `22/26`, title `15/20`
 - **Pairing prompt:** the password card, for Bluetooth: a PIN to type, a number to compare (Pair or Cancel), or a code to type on the device.
 - **Network:** the Wi-Fi list Quick Settings has; "Another network" to type one in (hidden or open, password, PEAP or TTLS), and a switch per saved VPN. An enterprise network in a list asks for user name and password. When NetworkManager needs a password it lacks, the password prompt asks for it. Not built: editing or adding VPNs, certificates, Ethernet settings.
 - **Power:** the battery with its time, a charge limit (80%, 90% or full; asks for a password, and `tmpfiles.d` restores it at boot), power mode, when idle (dim, screen off and lock, suspend), and what closing the lid and the power button do.
+- **Windows:** niri's layout, and window rules for all apps or one, tiled or floating: how they open, width, opacity, corner radius, blur behind, hidden from screen sharing. One rule is open for editing at a time. Settings is a window, in the launcher through its desktop entry.
 - **Appearance:** wallpaper, dark or light, switching by itself (with the sun at the time zone's city, or at set times; a change by hand lasts until the next turn), accent, cursor theme and size (`triton/cursor.kdl` and GNOME's settings), icon theme, reduce motion.
 - **Keyboard:** up to four layouts (add by search, remove, move up), the switching, Compose and Caps Lock keys, repeat delay and rate, Num Lock at start. Kept in `triton/input.kdl`, which carries over what the user set beside them. With two or more layouts the bar shows the current one; a click moves to the next.
 - **Mouse & Touchpad:** speed and acceleration, natural scrolling; for the touchpad also tap to click, disable while typing, and what a press is. Kept in `triton/input.kdl`.
@@ -67,7 +68,7 @@ Type, as size/line: display `36/44`, headline `28/32` and `22/26`, title `15/20`
 
 ## Resolved Board Conflicts
 
-1. **Shortcuts:** `Super+V` opens Clipboard history; `Super+Shift+V` toggles floating window; `Super+A` toggles Quick Settings; `Super+Shift+W` opens the wallpaper picker. The volume, mute, microphone, brightness and media keys go through `triton msg` and work while the screen is locked; volume and brightness step by 5% and show the OSD even at either end, and brightness never reaches zero.
+1. **Shortcuts:** `Super+V` opens Clipboard history; `Super+Shift+V` toggles floating window; `Super+A` toggles Quick Settings; `Super+Shift+W` opens the wallpaper picker. The volume, mute, microphone, brightness and media keys go through `triton msg` and work while the screen is locked; volume and brightness step by 5% and show the OSD even at either end, and a brightness-down at the dimmest step turns the screens off until the next input.
 2. **Bar autohide timing:** Reveal delay defaults to `120 ms` (configurable via slider); fullscreen reveal delay is `300 ms`; hide delay is `600 ms`.
 3. **Media popover:** Anchored below the media pill with a clean gap; never overlaps the bar pill.
 

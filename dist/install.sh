@@ -21,6 +21,11 @@ install -Dm755 "$binary" "$root$prefix/bin/triton"
 mkdir -p "$root$prefix/lib/systemd/user" "$root$prefix/share/triton/greetd"
 sed "s|@bindir@|$prefix/bin|" "$dist/triton.service" \
     >"$root$prefix/lib/systemd/user/triton.service"
+mkdir -p "$root$prefix/share/applications"
+install -Dm644 "$dist/org.triton.Settings.svg" \
+    "$root$prefix/share/icons/hicolor/scalable/apps/org.triton.Settings.svg"
+sed "s|@bindir@|$prefix/bin|" "$dist/org.triton.Settings.desktop" \
+    >"$root$prefix/share/applications/org.triton.Settings.desktop"
 install -m644 "$dist/greetd/config.toml" "$dist/greetd/niri.kdl" \
     "$root$prefix/share/triton/greetd/"
 # GeoClue refuses applications it has not been told of; this lets Triton set

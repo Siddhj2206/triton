@@ -8,6 +8,7 @@ use super::{SurfaceId, TritonShell};
 use crate::keys::KeyPress;
 use crate::panel::PanelKind;
 use crate::panel::quick_settings::{self, QsMessage};
+use crate::settings::Picking;
 use crate::settings::{self, Page, SettingsMsg, closes, nav_key};
 use crate::state::{OutputKey, ShellEvent, SurfaceRole};
 
@@ -178,7 +179,20 @@ impl TritonShell {
             }
             SettingsMsg::Privacy(choice) => self.set_privacy(choice),
             SettingsMsg::Layout(layout) => {
+                let before = self.state.window_layout.rules.len();
+                let edited = self.state.settings.as_ref().and_then(|open| open.picking);
                 self.close_pickers();
+                // A rule stays open while it is changed; a new one starts open.
+                if let Some(open) = &mut self.state.settings {
+                    let after = layout.rules.len();
+                    open.picking = match edited {
+                        _ if after > before => Some(Picking::EditRule(after - 1)),
+                        Some(Picking::EditRule(at)) if after == before => {
+                            Some(Picking::EditRule(at))
+                        }
+                        _ => None,
+                    };
+                }
                 self.keep_layout(*layout, now)
             }
             SettingsMsg::Apps(choice) => {

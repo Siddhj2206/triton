@@ -129,12 +129,12 @@ session will find bugs no nested session can.
     pushes its arrow away.
   - [x] Motion feels floaty: ease-out and short, nothing on keyboard actions,
     no overshoot, popovers from their button, press feedback.
-  - [ ] Workspace preview: the second window's card spills out of the panel.
-  - [ ] Opening the player, Quick Settings or notifications hides the focused
+  - [x] Workspace preview: the second window's card spills out of the panel.
+  - [x] Opening the player, Quick Settings or notifications hides the focused
     window's name in the bar.
-  - [ ] Brightness down at the lowest step turns the display off.
-  - [ ] Settings is an app: a window, listed in the launcher.
-  - [ ] Window rules: a better page and more of niri's options, such as no
+  - [x] Brightness down at the lowest step turns the display off.
+  - [x] Settings is an app: a window, listed in the launcher.
+  - [x] Window rules: a better page and more of niri's options, such as no
     corner radius for tiled windows.
 
 ## 4. Shell basics

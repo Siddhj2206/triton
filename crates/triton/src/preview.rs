@@ -208,6 +208,8 @@ fn tile(window: &WindowInfo, active: bool, state: &ShellState) -> Element<ShellM
         .id(NodeKey::named(&format!("preview-window-{id}")))
         .h(m::TILE_HEIGHT)
         .flex_1()
+        // Without it a long title makes its tile as wide as itself.
+        .min_w(0.0)
         .items_center()
         .justify_center()
         .gap(SPACE[2])
@@ -221,6 +223,7 @@ fn tile(window: &WindowInfo, active: bool, state: &ShellState) -> Element<ShellM
         .child(
             row()
                 .w_full()
+                .min_w(0.0)
                 .justify_center()
                 .child(text(window.title.clone(), TypeStyle::BODY_S, ink).truncate()),
         )

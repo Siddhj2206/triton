@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+GenericName=System Settings
+Comment=Network, displays, sound, appearance and the rest
+Exec=@bindir@/triton msg settings
+Icon=org.triton.Settings
+Categories=Settings;System;
+Keywords=preferences;wifi;bluetooth;display;wallpaper;appearance;sound;keyboard;touchpad;power;
+Terminal=false

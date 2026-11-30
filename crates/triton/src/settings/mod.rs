@@ -128,6 +128,8 @@ pub enum SettingsMsg {
 pub enum Picking {
     /// A new window rule's application.
     Rule,
+    /// The window rule being changed.
+    EditRule(usize),
     Default(Kind),
     Autostart,
 }

@@ -105,12 +105,51 @@ impl Values {
     }
 }
 
-/// What a window of one application opens as.
+/// Which windows of an application a rule is for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Scope {
+    #[default]
+    All,
+    Tiled,
+    Floating,
+}
+
+/// How a rule's windows open.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Opens {
+    #[default]
+    AsUsual,
+    Floating,
+    Maximized,
+    Fullscreen,
+}
+
+impl Opens {
+    const fn node(self) -> Option<&'static str> {
+        match self {
+            Self::AsUsual => None,
+            Self::Floating => Some("open-floating"),
+            Self::Maximized => Some("open-maximized"),
+            Self::Fullscreen => Some("open-fullscreen"),
+        }
+    }
+}
+
+/// One window rule: which windows, and what is different about them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Rule {
+    /// Empty for every application.
     pub app_id: String,
-    pub floating: bool,
-    pub maximized: bool,
+    pub scope: Scope,
+    pub opens: Opens,
+    pub column: Option<Column>,
+    pub radius: Option<u16>,
+    /// Percent.
+    pub opacity: Option<u8>,
+    /// Blur what is behind.
+    pub blur: bool,
+    /// Left out of screen sharing and recordings.
+    pub hidden: bool,
 }
 
 /// The layout settings: the user's own files, and Triton's on top.
@@ -223,22 +262,79 @@ fn unpattern(pattern: &str) -> String {
     out
 }
 
-/// One of Triton's own application rules.
+/// One of Triton's own rules: any window rule with a `match`.
 fn read_app_rule(node: &KdlNode) -> Option<Rule> {
-    let app = children(node)
-        .find(|c| c.name().value() == "match")?
-        .get("app-id")?
-        .as_string()?;
-    let set = |name| {
-        children(node)
-            .find(|c| c.name().value() == name)
-            .is_some_and(|c| c.get(0).and_then(|v| v.as_bool()) != Some(false))
-    };
+    let matched = children(node).find(|c| c.name().value() == "match")?;
+    let child = |name| children(node).find(|c| c.name().value() == name);
+    let set = |name| child(name).is_some_and(|c| c.get(0).and_then(|v| v.as_bool()) != Some(false));
+    let app = matched.get("app-id").and_then(|v| v.as_string());
     Some(Rule {
-        app_id: unpattern(app),
-        floating: set("open-floating"),
-        maximized: set("open-maximized"),
+        app_id: app
+            .filter(|a| *a != ".*")
+            .map(unpattern)
+            .unwrap_or_default(),
+        scope: match matched.get("is-floating").and_then(|v| v.as_bool()) {
+            Some(true) => Scope::Floating,
+            Some(false) => Scope::Tiled,
+            None => Scope::All,
+        },
+        opens: [Opens::Floating, Opens::Maximized, Opens::Fullscreen]
+            .into_iter()
+            .find(|o| o.node().is_some_and(set))
+            .unwrap_or_default(),
+        column: child("default-column-width").and_then(|c| {
+            let width = children(c).find(|w| w.name().value() == "proportion")?;
+            number(width).and_then(Column::of)
+        }),
+        radius: child("geometry-corner-radius").and_then(pixels),
+        opacity: child("opacity")
+            .and_then(number)
+            .map(|o| (o * 100.0).round().clamp(0.0, 100.0) as u8),
+        blur: child("background-effect").is_some(),
+        hidden: child("block-out-from").is_some(),
     })
+}
+
+impl Rule {
+    fn render(&self) -> String {
+        let app = if self.app_id.is_empty() {
+            quoted(".*")
+        } else {
+            quoted(&pattern(&self.app_id))
+        };
+        let scope = match self.scope {
+            Scope::All => "",
+            Scope::Tiled => " is-floating=false",
+            Scope::Floating => " is-floating=true",
+        };
+        let mut out = format!("window-rule {{\n    match app-id={app}{scope}\n");
+        if let Some(node) = self.opens.node() {
+            out += &format!("    {node} true\n");
+        }
+        if let Some(p) = self.column.and_then(Column::proportion) {
+            out += &format!("    default-column-width {{ proportion {p}; }}\n");
+        }
+        if let Some(radius) = self.radius {
+            out += &format!(
+                "    geometry-corner-radius {radius}\n    clip-to-geometry {}\n",
+                radius > 0
+            );
+            // Square means square: ask applications not to round themselves.
+            if radius == 0 {
+                out += "    tiled-state true\n";
+            }
+        }
+        if let Some(percent) = self.opacity {
+            out += &format!("    opacity {:.2}\n", f32::from(percent) / 100.0);
+        }
+        if self.blur {
+            out += "    background-effect {\n        blur true\n    }\n";
+        }
+        if self.hidden {
+            out += "    block-out-from \"screen-capture\"\n";
+        }
+        out + "}\n"
+    }
 }
 
 impl Layout {
@@ -331,17 +427,7 @@ impl Layout {
             );
         }
         for rule in &self.rules {
-            out += &format!(
-                "window-rule {{\n    match app-id={}\n",
-                quoted(&pattern(&rule.app_id))
-            );
-            if rule.floating {
-                out += "    open-floating true\n";
-            }
-            if rule.maximized {
-                out += "    open-maximized true\n";
-            }
-            out += "}\n";
+            out += &rule.render();
         }
         out
     }
@@ -376,8 +462,17 @@ mod tests {
         };
         layout.rules.push(Rule {
             app_id: "org.gnome.Calculator".to_owned(),
-            floating: true,
-            maximized: false,
+            opens: Opens::Floating,
+            ..Rule::default()
+        });
+        layout.rules.push(Rule {
+            scope: Scope::Tiled,
+            radius: Some(0),
+            opacity: Some(95),
+            column: Some(Column::Half),
+            blur: true,
+            hidden: true,
+            ..Rule::default()
         });
         let text = layout.render("");
         let mut back = Layout::default();

@@ -622,6 +622,27 @@ fn output_has_fullscreen(state: &ShellState, output_name: &str) -> bool {
     }
 }
 
+/// The window an output's Bar names. While a panel holds the keyboard niri has
+/// no focused window, so it is the one the shown workspace would return to.
+fn titled_window(state: &ShellState, output_name: &str) -> Option<crate::state::FocusedWindow> {
+    if let Some(win) = focused_window_for_output(state, output_name) {
+        return Some(win.clone());
+    }
+    let active = state
+        .workspaces
+        .iter()
+        .find(|w| w.output == output_name && w.is_active)?
+        .active_window_id?;
+    let win = state.windows.iter().find(|w| w.id == active)?;
+    Some(crate::state::FocusedWindow {
+        id: win.id,
+        title: win.title.clone(),
+        app_id: win.app_id.clone(),
+        is_fullscreen: false,
+        output: Some(output_name.to_owned()),
+    })
+}
+
 fn focused_window_for_output<'a>(
     state: &'a ShellState,
     output_name: &str,
@@ -748,7 +769,7 @@ fn window_names(win: &crate::state::FocusedWindow, state: &ShellState) -> (Strin
 /// Divider, app icon, app name and document. The document fades out on the
 /// right, only when it does not fit.
 fn view_focused_title(output_name: &str, state: &ShellState) -> Option<Element<ShellMessage>> {
-    let win = focused_window_for_output(state, output_name)?;
+    let win = &titled_window(state, output_name)?;
     let (name, document) = window_names(win, state);
     if name.is_empty() {
         return None;

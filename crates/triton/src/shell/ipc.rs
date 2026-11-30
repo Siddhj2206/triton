@@ -10,6 +10,7 @@ use super::{SurfaceId, TritonShell};
 use crate::ipc::{
     BarCommand, DndCommand, IpcCommand, IpcResponse, LevelKey, MediaKey, PanelCommand, ThemeCommand,
 };
+use crate::niri_ipc::NiriAction;
 use crate::osd::OsdPayload;
 use crate::panel::PanelKind;
 use crate::settings::Page;
@@ -175,7 +176,12 @@ impl TritonShell {
         let Some(level) = self.state.system.brightness else {
             return (IpcResponse::error("no backlight"), Vec::new());
         };
-        // A key never turns the screen off altogether.
+        // One more step down from the dimmest turns the screens off; niri
+        // wakes them at the next input.
+        if key == LevelKey::Down && level <= 1 {
+            self.niri_action(NiriAction::PowerOffMonitors);
+            return (IpcResponse::ok("screens off"), Vec::new());
+        }
         let next = stepped(level, key).max(1);
         let mut cmds = Vec::new();
         if next != level {

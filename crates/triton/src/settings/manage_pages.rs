@@ -9,7 +9,7 @@ use triton_services::defaults::Kind;
 
 use super::pages::{Elements, Setting, choice, group, picker_or};
 use super::{Picking, SettingsMsg, State};
-use crate::niri_layout::{Center, Column, Layout, Rule, Values};
+use crate::niri_layout::{Center, Column, Layout, Opens, Rule, Scope, Values};
 use crate::prefs::LOCK_DELAYS;
 use crate::shell::{AppChoice, Privacy, ShellMessage};
 use crate::state::ShellState;
@@ -213,72 +213,116 @@ pub(super) fn windows(
         page.push(group("", rows, state));
     }
 
+    page.extend(window_rules(settings, state, width, ctx));
+    page
+}
+
+fn rule_title(rule: &Rule, state: &ShellState) -> String {
+    let app = if rule.app_id.is_empty() {
+        "All apps".to_owned()
+    } else {
+        app_name(&state.apps, &rule.app_id)
+    };
+    match rule.scope {
+        Scope::All => app,
+        Scope::Tiled => format!("{app}, tiled windows"),
+        Scope::Floating => format!("{app}, floating windows"),
+    }
+}
+
+/// What a rule changes, in a line.
+fn rule_summary(rule: &Rule) -> String {
+    let mut parts = Vec::new();
+    match rule.opens {
+        Opens::AsUsual => {}
+        Opens::Floating => parts.push("opens floating".to_owned()),
+        Opens::Maximized => parts.push("opens maximized".to_owned()),
+        Opens::Fullscreen => parts.push("opens fullscreen".to_owned()),
+    }
+    if rule.column.is_some() {
+        parts.push("own width".to_owned());
+    }
+    if let Some(radius) = rule.radius {
+        parts.push(format!("corner radius {radius}"));
+    }
+    if let Some(percent) = rule.opacity {
+        parts.push(format!("opacity {percent}%"));
+    }
+    if rule.blur {
+        parts.push("blur".to_owned());
+    }
+    if rule.hidden {
+        parts.push("hidden from sharing".to_owned());
+    }
+    if parts.is_empty() {
+        return "Changes nothing yet".to_owned();
+    }
+    parts.join(" · ")
+}
+
+fn window_rules(
+    settings: &State,
+    state: &ShellState,
+    width: f32,
+    ctx: &mut ViewContext<'_>,
+) -> Elements {
+    let layout = &state.window_layout;
+    let mut page = Elements::new();
+    let mut listed = Elements::new();
     for (at, rule) in layout.rules.iter().enumerate() {
-        let change = |edit: fn(&mut Rule)| {
-            let mut next = layout.clone();
-            edit(&mut next.rules[at]);
-            SettingsMsg::Layout(Box::new(next))
-        };
-        let mut without = layout.clone();
-        without.rules.remove(at);
-        let id = &rule.app_id;
-        let remove = small(
-            &format!("settings-rule-remove-{id}"),
-            "Remove",
-            SettingsMsg::Layout(Box::new(without)),
+        let open = settings.picking == Some(Picking::EditRule(at));
+        let edit = small(
+            &format!("settings-rule-edit-{at}"),
+            if open { "Done" } else { "Edit" },
+            SettingsMsg::Pick(Picking::EditRule(at)),
             state,
             ctx,
         );
-        let rows = [
-            Setting::new("Open floating")
-                .control(flip(
-                    &format!("settings-rule-floating-{id}"),
-                    rule.floating,
-                    change(|r| r.floating = !r.floating),
-                    state,
-                    ctx,
-                ))
-                .build(state),
-            Setting::new("Open maximized")
-                .control(flip(
-                    &format!("settings-rule-maximized-{id}"),
-                    rule.maximized,
-                    change(|r| r.maximized = !r.maximized),
-                    state,
-                    ctx,
-                ))
-                .build(state),
-            Setting::new(app_name(&state.apps, id))
-                .subtitle(id.clone())
-                .control(remove)
-                .build(state),
-        ];
-        page.push(group(&app_name(&state.apps, id), rows, state));
+        let header = Setting::new(rule_title(rule, state))
+            .subtitle(rule_summary(rule))
+            .control(edit)
+            .build(state);
+        if open {
+            let mut rows = vec![header];
+            rows.extend(rule_editor(at, rule, layout, state, width, ctx));
+            page.push(group("", rows, state));
+        } else {
+            listed.push(header);
+        }
     }
 
-    // A rule can be made for anything with a window open now.
+    // Every app, or any with a window open now.
     let mut open: Vec<&str> = state
         .windows
         .iter()
         .filter_map(|w| w.app_id.as_deref())
-        .filter(|id| !id.is_empty() && !layout.rules.iter().any(|r| r.app_id == *id))
+        .filter(|id| !id.is_empty())
         .collect();
     open.sort_unstable();
     open.dedup();
-    let options = open
-        .into_iter()
+    let options = std::iter::once("")
+        .chain(open)
         .map(|id| {
             let mut next = layout.clone();
             next.rules.push(Rule {
                 app_id: id.to_owned(),
-                floating: true,
-                maximized: false,
+                // "All apps" is most often meant for the tiled ones.
+                scope: if id.is_empty() {
+                    Scope::Tiled
+                } else {
+                    Scope::All
+                },
+                ..Rule::default()
             });
-            let label = app_name(&state.apps, id);
+            let label = if id.is_empty() {
+                "All apps".to_owned()
+            } else {
+                app_name(&state.apps, id)
+            };
             (label, false, SettingsMsg::Layout(Box::new(next)))
         })
         .collect();
-    let add = picker_row(
+    listed.push(picker_row(
         "Add window rule",
         "Choose",
         settings.picking == Some(Picking::Rule),
@@ -286,9 +330,137 @@ pub(super) fn windows(
         options,
         state,
         ctx,
-    );
-    page.push(group("Window rules", [add], state));
+    ));
+    // The one being edited comes after the list.
+    page.insert(0, group("Window rules", listed, state));
     page
+}
+
+fn rule_editor(
+    at: usize,
+    rule: &Rule,
+    layout: &Layout,
+    state: &ShellState,
+    width: f32,
+    ctx: &mut ViewContext<'_>,
+) -> Elements {
+    let change = |edit: &dyn Fn(&mut Rule)| {
+        let mut next = layout.clone();
+        edit(&mut next.rules[at]);
+        SettingsMsg::Layout(Box::new(next))
+    };
+    let scopes = [
+        ("All", Scope::All),
+        ("Tiled", Scope::Tiled),
+        ("Floating", Scope::Floating),
+    ]
+    .map(|(label, scope)| {
+        let to = change(&|r| r.scope = scope);
+        (label.to_owned(), rule.scope == scope, to)
+    });
+    let opens = [
+        ("As usual", Opens::AsUsual),
+        ("Floating", Opens::Floating),
+        ("Maximized", Opens::Maximized),
+        ("Fullscreen", Opens::Fullscreen),
+    ]
+    .map(|(label, opens)| {
+        let to = change(&|r| r.opens = opens);
+        (label.to_owned(), rule.opens == opens, to)
+    });
+    let columns = [
+        ("As usual", None),
+        ("⅓", Some(Column::Third)),
+        ("½", Some(Column::Half)),
+        ("⅔", Some(Column::TwoThirds)),
+        ("Full", Some(Column::Full)),
+    ]
+    .map(|(label, column)| {
+        let to = change(&|r| r.column = column);
+        (label.to_owned(), rule.column == column, to)
+    });
+    let opacities = [None, Some(100), Some(95), Some(90), Some(80)].map(|opacity| {
+        let label = opacity.map_or_else(|| "As usual".to_owned(), |p| format!("{p}%"));
+        let to = change(&|r| r.opacity = opacity);
+        (label, rule.opacity == opacity, to)
+    });
+
+    let own_radius = rule.radius.is_some();
+    let to = change(&|r| r.radius = (!own_radius).then_some(0));
+    let mut rows = vec![
+        Setting::new("Windows")
+            .below(choice(&format!("rule-{at}-scope"), scopes, state))
+            .build(state),
+        Setting::new("Open")
+            .below(choice(&format!("rule-{at}-opens"), opens, state))
+            .build(state),
+        Setting::new("Width")
+            .below(choice(&format!("rule-{at}-width"), columns, state))
+            .build(state),
+        Setting::new("Opacity")
+            .below(choice(&format!("rule-{at}-opacity"), opacities, state))
+            .build(state),
+        Setting::new("Own corner radius")
+            .control(flip(
+                &format!("rule-{at}-radius"),
+                own_radius,
+                to,
+                state,
+                ctx,
+            ))
+            .build(state),
+    ];
+    if let Some(radius) = rule.radius {
+        let held = layout.clone();
+        let control = slider(
+            NodeKey::named(&format!("rule-{at}-radius-px")),
+            f32::from(radius.min(32)) / 32.0,
+            width - 2.0 * m::ROW_PAD,
+            SliderOptions::default(),
+            &state.theme,
+            ctx.interaction,
+            ctx.anim,
+            move |v| {
+                let mut next = held.clone();
+                next.rules[at].radius = Some((v.clamp(0.0, 1.0) * 32.0).round() as u16);
+                ShellMessage::Settings(SettingsMsg::Layout(Box::new(next)))
+            },
+        );
+        rows.push(
+            Setting::new("Corner radius")
+                .subtitle(format!("{radius} px"))
+                .below(control)
+                .build(state),
+        );
+    }
+    let (blur, hidden) = (rule.blur, rule.hidden);
+    let to = change(&|r| r.blur = !blur);
+    rows.push(
+        Setting::new("Blur behind")
+            .control(flip(&format!("rule-{at}-blur"), blur, to, state, ctx))
+            .build(state),
+    );
+    let to = change(&|r| r.hidden = !hidden);
+    rows.push(
+        Setting::new("Hide from screen sharing")
+            .control(flip(&format!("rule-{at}-hidden"), hidden, to, state, ctx))
+            .build(state),
+    );
+    let mut without = layout.clone();
+    without.rules.remove(at);
+    let remove = small(
+        &format!("settings-rule-remove-{at}"),
+        "Remove",
+        SettingsMsg::Layout(Box::new(without)),
+        state,
+        ctx,
+    );
+    rows.push(
+        Setting::new("Remove this rule")
+            .control(remove)
+            .build(state),
+    );
+    rows
 }
 
 /// A row whose button opens a list of things to add.
