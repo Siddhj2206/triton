@@ -1,8 +1,9 @@
 //! The Settings window: opened by name, walked by keys, and obeyed.
 
+use triton::keyboard::{Change, Choice, Keyboard, Layout};
 use triton::panel::PanelKind;
 use triton::panel::quick_settings::QsMessage;
-use triton::settings::{Page, SettingsMsg};
+use triton::settings::{KeyboardMsg, KeyboardPart, Page, SettingsMsg};
 use triton::{
     BackendMode, BarMode, IpcCommand, KeyPress, PanelCommand, ShellEvent, ShellMessage, SurfaceId,
     SurfaceRole, TritonShell,
@@ -177,4 +178,27 @@ fn new_keys_are_recorded_with_niri_held_off() {
     let yours = &rig.shell.state().bind_changes.yours;
     assert_eq!(yours.len(), 1);
     assert_eq!(yours[0].key, "Super+P");
+}
+
+#[test]
+fn keyboard_changes_are_kept_and_a_pick_closes_its_list() {
+    let mut rig = Rig::new();
+    rig.open(Some("keyboard"));
+    let compose = KeyboardPart::Choice(Choice::Compose);
+    rig.msg(SettingsMsg::Keyboard(KeyboardMsg::Open(compose)));
+    for change in [
+        Change::Option(Choice::Compose, "compose:ralt"),
+        Change::Add(Layout::new("de", "")),
+        Change::RepeatDelay(300),
+        Change::NumLock(true),
+    ] {
+        rig.msg(SettingsMsg::Keyboard(KeyboardMsg::Change(change)));
+    }
+    let state = rig.shell.state();
+    assert_eq!(state.settings.as_ref().expect("open").keyboard.open, None);
+    let keyboard = Keyboard::of(&state.input, &state.system_layout);
+    assert_eq!(keyboard.layouts.len(), 2);
+    assert_eq!(keyboard.chosen(Choice::Compose), "compose:ralt");
+    assert_eq!((keyboard.repeat_delay, keyboard.numlock), (300, true));
+    assert!(rig.shows("settings-layout-remove-1", (920, 900)));
 }

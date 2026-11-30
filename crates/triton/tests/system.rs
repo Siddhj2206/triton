@@ -17,11 +17,11 @@ fn deliver(shell: &mut TritonShell, event: ShellEvent) {
 #[test]
 fn only_a_layout_switch_is_announced() {
     let mut shell = TritonShell::new(BackendMode::Fake);
-    deliver(&mut shell, ShellEvent::KeyboardLayout("English".to_owned()));
+    deliver(&mut shell, layout(0));
     assert!(shell.state().osd.is_none(), "the first one is the baseline");
-    deliver(&mut shell, ShellEvent::KeyboardLayout("English".to_owned()));
+    deliver(&mut shell, layout(0));
     assert!(shell.state().osd.is_none());
-    deliver(&mut shell, ShellEvent::KeyboardLayout("German".to_owned()));
+    deliver(&mut shell, layout(1));
     assert!(shell.state().osd.is_some());
 }
 
@@ -89,4 +89,9 @@ fn a_failure_is_said_on_screen() {
             .iter()
             .any(|(id, _)| id.role == triton::SurfaceRole::Toasts)
     );
+}
+
+fn layout(current: usize) -> ShellEvent {
+    let names = ["English", "German"].map(str::to_owned).to_vec();
+    ShellEvent::KeyboardLayout { names, current }
 }

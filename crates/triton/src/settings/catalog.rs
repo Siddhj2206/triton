@@ -11,6 +11,7 @@ pub enum Page {
     Displays,
     Sound,
     Power,
+    Keyboard,
     Shortcuts,
     Appearance,
     Bar,
@@ -19,12 +20,13 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Network,
         Self::Bluetooth,
         Self::Displays,
         Self::Sound,
         Self::Power,
+        Self::Keyboard,
         Self::Shortcuts,
         Self::Appearance,
         Self::Bar,
@@ -40,6 +42,7 @@ impl Page {
             Self::Displays => "displays",
             Self::Sound => "sound",
             Self::Power => "power",
+            Self::Keyboard => "keyboard",
             Self::Shortcuts => "shortcuts",
             Self::Appearance => "appearance",
             Self::Bar => "bar",
@@ -59,6 +62,7 @@ impl Page {
             Self::Displays => "Displays",
             Self::Sound => "Sound",
             Self::Power => "Power",
+            Self::Keyboard => "Keyboard",
             Self::Shortcuts => "Shortcuts",
             Self::Appearance => "Appearance",
             Self::Bar => "Bar & Shell",
@@ -79,7 +83,9 @@ impl Page {
     pub const fn group(self) -> &'static str {
         match self {
             Self::Network | Self::Bluetooth => "CONNECT",
-            Self::Displays | Self::Sound | Self::Power | Self::Shortcuts => "DEVICES",
+            Self::Displays | Self::Sound | Self::Power | Self::Keyboard | Self::Shortcuts => {
+                "DEVICES"
+            }
             Self::Appearance | Self::Bar | Self::Notifications => "TRITON",
             Self::About => "SYSTEM",
         }
@@ -92,6 +98,7 @@ impl Page {
             Self::Displays => Icon::Monitor,
             Self::Sound => Icon::VolumeUp,
             Self::Power => Icon::Bolt,
+            Self::Keyboard => Icon::Keyboard,
             Self::Shortcuts => Icon::Keyboard,
             Self::Appearance => Icon::Palette,
             Self::Bar => Icon::Toolbar,
@@ -147,6 +154,16 @@ const ENTRIES: &[Entry] = &[
         "battery saver performance profile",
         Page::Power,
     ),
+    entry("Keyboard layout", "language input source", Page::Keyboard),
+    entry(
+        "Switch layouts",
+        "keyboard language shortcut",
+        Page::Keyboard,
+    ),
+    entry("Compose key", "special characters accents", Page::Keyboard),
+    entry("Caps Lock", "ctrl escape remap key", Page::Keyboard),
+    entry("Key repeat", "keyboard delay rate speed", Page::Keyboard),
+    entry("Num Lock", "keyboard numpad start", Page::Keyboard),
     entry(
         "Keyboard shortcuts",
         "keys bindings hotkeys",

@@ -583,7 +583,7 @@ fn keyboard_layouts_and_overview_are_forwarded() {
     let layouts: Vec<&str> = events
         .iter()
         .filter_map(|e| match e {
-            ShellEvent::KeyboardLayout(name) => Some(name.as_str()),
+            ShellEvent::KeyboardLayout { names, current } => Some(names[*current].as_str()),
             _ => None,
         })
         .collect();

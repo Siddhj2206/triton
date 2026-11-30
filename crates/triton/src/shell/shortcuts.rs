@@ -17,7 +17,7 @@ type Commands = Vec<AppCommand<SurfaceId>>;
 
 impl TritonShell {
     /// Where the niri config is, when it is the shell's to read and write.
-    fn niri_dir(&self) -> Option<PathBuf> {
+    pub(super) fn niri_dir(&self) -> Option<PathBuf> {
         if self.state.backend != BackendMode::RealServices {
             return None;
         }

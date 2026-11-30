@@ -7,6 +7,7 @@
 
 mod displays;
 mod events;
+mod input;
 mod ipc;
 mod lock;
 mod media;
@@ -94,6 +95,8 @@ pub enum ShellMessage {
     TrayClicked,
     /// The stop button of the screen sharing chip.
     StopSharing,
+    /// The bar's keyboard layout, clicked.
+    NextLayout,
     /// Interaction with the password prompt.
     Auth(AuthMsg),
     Trial(TrialMsg),
@@ -148,7 +151,6 @@ pub struct TritonShell {
     /// What the fake backend was asked to do, for tests and scripts.
     sent_commands: Vec<Command>,
     sent_actions: Vec<NiriAction>,
-    keyboard_layout: Option<String>,
     /// Scroll left over from the Bar's wheel targets.
     workspace_wheel: wheel::Wheel,
     volume_wheel: wheel::Wheel,
@@ -197,7 +199,6 @@ impl TritonShell {
             lock: locker::Watch::default(),
             sent_commands: Vec::new(),
             sent_actions: Vec::new(),
-            keyboard_layout: None,
             workspace_wheel: wheel::Wheel::default(),
             volume_wheel: wheel::Wheel::default(),
             preview_hover: preview::Hover::default(),
@@ -611,6 +612,10 @@ impl ShellApp for TritonShell {
             ShellMessage::Screenshot(msg) => self.update_screenshot(msg),
             ShellMessage::Auth(msg) => self.update_auth(msg, now),
             ShellMessage::Trial(msg) => self.update_trial(msg, now),
+            ShellMessage::NextLayout => {
+                self.niri_action(NiriAction::NextLayout);
+                Vec::new()
+            }
             ShellMessage::StopSharing => {
                 let mut sessions: Vec<u64> = self
                     .state

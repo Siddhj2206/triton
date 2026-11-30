@@ -41,6 +41,7 @@ pub(super) fn body(
         Page::Displays => displays(settings, state, width, ctx),
         Page::Sound => sound(state, width, ctx),
         Page::Power => power(state),
+        Page::Keyboard => super::keyboard_page::body(settings, state, width, ctx),
         Page::Shortcuts => super::keys_page::body(settings, state, width, ctx),
         Page::Appearance => appearance(state, width, ctx),
         Page::Bar => bar(state),
@@ -422,18 +423,18 @@ fn arrangement(
 }
 
 /// A row whose value opens the list it is chosen from.
-fn picker(
+pub(super) fn picker(
     title: &str,
-    which: Picker,
-    open: Option<Picker>,
-    options: Vec<(String, bool, DisplayMsg)>,
+    open: bool,
+    toggle: SettingsMsg,
+    options: Vec<(String, bool, SettingsMsg)>,
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
     let held = options
         .iter()
         .find(|(_, held, _)| *held)
-        .map_or_else(String::new, |(label, ..)| label.clone());
+        .map_or_else(|| "Custom".to_owned(), |(label, ..)| label.clone());
     let value = button(
         &state.theme,
         ctx.interaction,
@@ -443,12 +444,12 @@ fn picker(
             label: held,
             tone: ButtonTone::Tonal,
             size: ButtonSize::S,
-            on_click: Some(Box::new(display_msg(DisplayMsg::Open(which)))),
+            on_click: Some(Box::new(send(toggle))),
             ..Button::default()
         },
     );
     let mut setting = Setting::new(title).control(value);
-    if open == Some(which) {
+    if open {
         let theme = &state.theme;
         let rows = options.into_iter().map(|(label, held, msg)| {
             list_row(
@@ -456,13 +457,29 @@ fn picker(
                 ListFill::Raised,
                 held,
                 theme,
-                Some(Box::new(display_msg(msg))),
+                Some(Box::new(send(msg))),
                 [list_row_text(&label, None, held, theme)],
             )
         });
         setting = setting.below(list_group(ListFill::Raised, theme, rows));
     }
     setting.build(state)
+}
+
+fn display_picker(
+    title: &str,
+    which: Picker,
+    open: Option<Picker>,
+    options: Vec<(String, bool, DisplayMsg)>,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
+    let options = options
+        .into_iter()
+        .map(|(label, held, msg)| (label, held, SettingsMsg::Display(msg)))
+        .collect();
+    let toggle = SettingsMsg::Display(DisplayMsg::Open(which));
+    picker(title, open == Some(which), toggle, options, state, ctx)
 }
 
 /// What can be chosen for the selected screen.
@@ -498,7 +515,7 @@ fn screen(
                 )
             })
             .collect();
-        rows.push(picker(
+        rows.push(display_picker(
             "Orientation",
             Picker::Orientation,
             open,
@@ -517,7 +534,7 @@ fn screen(
                 )
             })
             .collect();
-        rows.push(picker(
+        rows.push(display_picker(
             "Resolution",
             Picker::Resolution,
             open,
@@ -536,7 +553,7 @@ fn screen(
                 )
             })
             .collect();
-        rows.push(picker(
+        rows.push(display_picker(
             "Refresh rate",
             Picker::Refresh,
             open,
@@ -557,7 +574,14 @@ fn screen(
             .into_iter()
             .map(|s| (scale_label(s), s == setup.scale, DisplayMsg::Scale(s)))
             .collect();
-        rows.push(picker("Scale", Picker::Scale, open, scales, state, ctx));
+        rows.push(display_picker(
+            "Scale",
+            Picker::Scale,
+            open,
+            scales,
+            state,
+            ctx,
+        ));
     }
     group(&display.title(), rows, state)
 }

@@ -56,6 +56,9 @@ impl TritonShell {
         if page == Page::Shortcuts {
             self.read_shortcuts();
         }
+        if page == Page::Keyboard {
+            self.read_input();
+        }
         let system = &self.state.system;
         let Some(open) = self.state.settings.as_mut() else {
             return Vec::new();
@@ -110,6 +113,7 @@ impl TritonShell {
                 self.send(triton_services::Command::SetPowerProfile(profile), now)
             }
             SettingsMsg::Shortcut(msg) => self.update_shortcuts(msg, now),
+            SettingsMsg::Keyboard(msg) => self.update_keyboard(msg, now),
             SettingsMsg::Display(msg) => {
                 let wanted = self
                     .state

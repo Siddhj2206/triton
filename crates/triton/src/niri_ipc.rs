@@ -107,6 +107,8 @@ pub enum NiriAction {
     ConfigureOutput { output: String, setup: Setup },
     /// Ask which screens there are and how they are set up.
     ReadDisplays,
+    /// The next keyboard layout.
+    NextLayout,
 }
 
 impl NiriAction {
@@ -133,6 +135,7 @@ impl NiriAction {
                 session_id: *session_id,
             },
             Self::PowerOffMonitors => wire::Action::PowerOffMonitors {},
+            Self::NextLayout => wire::Action::SwitchLayout { layout: "Next" },
             Self::ConfigureOutput { output, setup } => return configure(output, *setup),
             Self::ReadDisplays => return vec![wire::Request::Outputs],
         };
@@ -513,6 +516,7 @@ struct StreamState {
     last_focused_output: Option<String>,
     last_windows: Vec<WindowInfo>,
     layouts: Vec<String>,
+    layout: usize,
     /// Screencasts by stream id.
     casts: BTreeMap<u64, ScreenCast>,
 }
@@ -529,6 +533,7 @@ impl StreamState {
             last_focused_output: None,
             last_windows: Vec::new(),
             layouts: Vec::new(),
+            layout: 0,
             casts: BTreeMap::new(),
         }
     }
@@ -589,20 +594,16 @@ impl StreamState {
                 true
             }
             wire::Event::KeyboardLayoutSwitched { idx } => {
-                match self.layouts.get(usize::from(idx)) {
-                    Some(name) => Self::push(events, ShellEvent::KeyboardLayout(name.clone())),
-                    None => true,
-                }
+                self.layout = usize::from(idx);
+                self.emit_layout(events)
             }
+            // The first announcement is the shell's baseline for noticing a
+            // switch.
             wire::Event::KeyboardLayoutsChanged { keyboard_layouts } => {
                 trace!(current = keyboard_layouts.current_idx, "keyboard layouts");
                 self.layouts = keyboard_layouts.names;
-                // The first announcement is the shell's baseline for noticing
-                // a switch.
-                match self.layouts.get(usize::from(keyboard_layouts.current_idx)) {
-                    Some(name) => Self::push(events, ShellEvent::KeyboardLayout(name.clone())),
-                    None => true,
-                }
+                self.layout = usize::from(keyboard_layouts.current_idx);
+                self.emit_layout(events)
             }
             wire::Event::OverviewOpenedOrClosed { is_open } => {
                 Self::push(events, ShellEvent::OverviewChanged(is_open))
@@ -623,6 +624,17 @@ impl StreamState {
                 Self::push(events, ShellEvent::ScreenshotTaken(path.map(PathBuf::from)))
             }
         }
+    }
+
+    fn emit_layout(&self, events: &EventSender<ShellEvent>) -> bool {
+        if self.layout >= self.layouts.len() {
+            return true;
+        }
+        let event = ShellEvent::KeyboardLayout {
+            names: self.layouts.clone(),
+            current: self.layout,
+        };
+        Self::push(events, event)
     }
 
     fn emit_casts(&self, events: &EventSender<ShellEvent>) -> bool {
@@ -913,16 +925,34 @@ mod wire {
     pub enum Action {
         FocusWorkspaceDown {},
         FocusWorkspaceUp {},
-        FocusWorkspace { reference: WorkspaceRef },
+        FocusWorkspace {
+            reference: WorkspaceRef,
+        },
         FocusWorkspacePrevious {},
-        FocusWindow { id: u64 },
-        ToggleWindowFloating { id: Option<u64> },
-        CloseWindow { id: Option<u64> },
-        Spawn { command: Vec<String> },
-        Quit { skip_confirmation: bool },
+        FocusWindow {
+            id: u64,
+        },
+        ToggleWindowFloating {
+            id: Option<u64>,
+        },
+        CloseWindow {
+            id: Option<u64>,
+        },
+        Spawn {
+            command: Vec<String>,
+        },
+        Quit {
+            skip_confirmation: bool,
+        },
         ToggleOverview {},
         PowerOffMonitors {},
-        StopCast { session_id: u64 },
+        StopCast {
+            session_id: u64,
+        },
+        /// `layout` is `niri_ipc::LayoutSwitchTarget`.
+        SwitchLayout {
+            layout: &'static str,
+        },
     }
 
     /// `niri_ipc::WorkspaceReferenceArg` (only `Id` is needed today).

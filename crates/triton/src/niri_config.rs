@@ -17,6 +17,7 @@
 //! `~/.config/niri`.
 
 use crate::displays::{self, Display};
+use crate::niri_input::Input;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -87,7 +88,8 @@ include optional=true \"layer-rules.kdl\"\n\
 include optional=true \"window-rules.kdl\"\n\
 include optional=true \"binds.kdl\"\n\
 include optional=true \"colors.kdl\"\n\
-include optional=true \"outputs.kdl\"\n"
+include optional=true \"outputs.kdl\"\n\
+include optional=true \"input.kdl\"\n"
     )
 }
 
@@ -283,7 +285,19 @@ pub fn write_owned_files(
     if !outputs.exists() {
         atomic_write(&outputs, GENERATED_HEADER)?;
     }
+    // As is this, with the first input setting changed.
+    let input = owned.join("input.kdl");
+    if !input.exists() {
+        atomic_write(&input, GENERATED_HEADER)?;
+    }
     Ok(owned)
+}
+
+/// Keep these input settings, if niri accepts them.
+pub fn write_input(config_dir: &Path, input: &Input) -> Result<(), NiriConfigError> {
+    let owned = ensure_owned_dir(config_dir)?;
+    write_checked(&owned.join("input.kdl"), &input.render(GENERATED_HEADER))?;
+    atomic_write(&owned.join("index.kdl"), &render_index())
 }
 
 /// Keep this display setup: rewrite `triton/outputs.kdl`, with the screens

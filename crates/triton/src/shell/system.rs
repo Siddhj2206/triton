@@ -367,17 +367,23 @@ impl TritonShell {
         Vec::new()
     }
 
-    pub(super) fn keyboard_layout_changed(&mut self, name: String) -> Commands {
-        let switched = self
-            .keyboard_layout
-            .as_ref()
-            .is_some_and(|old| *old != name);
-        self.keyboard_layout = Some(name.clone());
+    pub(super) fn keyboard_layout_changed(
+        &mut self,
+        names: Vec<String>,
+        current: usize,
+    ) -> Commands {
+        let Some(name) = names.get(current).cloned() else {
+            return Vec::new();
+        };
+        // A new set of layouts is a change of settings, not a switch.
+        let switched = self.state.layouts == names && self.state.layout != current;
+        self.state.layouts = names;
+        self.state.layout = current;
+        let mut cmds = vec![AppCommand::RedrawAll];
         if switched {
-            self.show_osd(OsdPayload::KeyboardLayout { name }, None)
-        } else {
-            Vec::new()
+            cmds.extend(self.show_osd(OsdPayload::KeyboardLayout { name }, None));
         }
+        cmds
     }
 
     /// Read the installed applications off the UI thread. The fake backend

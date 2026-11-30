@@ -1,0 +1,54 @@
+//! Changing how the keyboard behaves, kept in `triton/input.kdl`.
+
+use std::time::Instant;
+
+use tracing::warn;
+use triton_engine::AppCommand;
+
+use super::{SurfaceId, TritonShell};
+use crate::keyboard::{Change, Keyboard, System};
+use crate::niri_config;
+use crate::niri_input::Input;
+use crate::settings::KeyboardMsg;
+
+type Commands = Vec<AppCommand<SurfaceId>>;
+
+impl TritonShell {
+    pub(super) fn read_input(&mut self) {
+        if let Some(dir) = self.niri_dir() {
+            self.state.input = Input::read(&dir);
+            self.state.system_layout = System::read();
+        }
+    }
+
+    /// niri takes the new file up by itself.
+    fn keep_input(&mut self, input: Input, now: Instant) -> Commands {
+        if input == self.state.input {
+            return Vec::new();
+        }
+        if let Some(dir) = self.niri_dir()
+            && let Err(err) = niri_config::write_input(&dir, &input)
+        {
+            warn!(error = %err, "could not save the input settings");
+            return self.system_note("Could not save the input setting", now);
+        }
+        self.state.input = input;
+        Vec::new()
+    }
+
+    fn change_keyboard(&mut self, change: Change, now: Instant) -> Commands {
+        let mut input = self.state.input.clone();
+        Keyboard::of(&input, &self.state.system_layout).change(change, &mut input);
+        self.keep_input(input, now)
+    }
+
+    pub(super) fn update_keyboard(&mut self, msg: KeyboardMsg, now: Instant) -> Commands {
+        let Some(open) = self.state.settings.as_mut() else {
+            return Vec::new();
+        };
+        match open.keyboard.update(msg) {
+            Some(change) => self.change_keyboard(change, now),
+            None => Vec::new(),
+        }
+    }
+}

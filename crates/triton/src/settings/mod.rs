@@ -5,6 +5,8 @@
 
 mod catalog;
 mod displays;
+mod keyboard;
+mod keyboard_page;
 mod keys_page;
 mod pages;
 mod shortcuts;
@@ -19,6 +21,7 @@ use triton_services::PowerProfile;
 
 pub use catalog::{Page, search};
 pub use displays::{DisplayMsg, Draft, Fit, Picker};
+pub use keyboard::{Draft as KeyboardDraft, KeyboardMsg, Part as KeyboardPart};
 pub(crate) use pages::hero_key;
 pub use shortcuts::{Draft as ShortcutDraft, Field, Form, ShortcutMsg, Taken, Target};
 pub(crate) use view::{closes, nav_key, view};
@@ -62,6 +65,7 @@ pub enum SettingsMsg {
     PowerProfile(PowerProfile),
     Display(DisplayMsg),
     Shortcut(ShortcutMsg),
+    Keyboard(KeyboardMsg),
 }
 
 /// The open window.
@@ -76,6 +80,7 @@ pub struct State {
     /// Display choices not yet applied.
     pub displays: Draft,
     pub shortcuts: ShortcutDraft,
+    pub keyboard: KeyboardDraft,
 }
 
 impl State {
@@ -87,6 +92,7 @@ impl State {
             controls: quick_settings::State::default(),
             displays: Draft::default(),
             shortcuts: ShortcutDraft::default(),
+            keyboard: KeyboardDraft::default(),
         }
     }
 

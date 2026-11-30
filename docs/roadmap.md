@@ -36,9 +36,10 @@ dux-shell's `dms/*.kdl`.
   Saved to `triton/binds.kdl`, which comes last, so it overrides a bind with
   the same keys. Still to try with a real keyboard: recording keys niri
   already binds.
-- [ ] **Keyboard:** layouts (add, remove, order), switching shortcut, repeat
+- [x] **Keyboard:** layouts (add, remove, order), switching shortcut, repeat
   delay and rate, Num Lock at start, Compose and Caps Lock options; saved to
   `triton/input.kdl`. Layout indicator in the bar when there is more than one.
+  Still to try on the real session: switching with the keys.
 - [ ] **Mouse & touchpad:** speed, acceleration, natural scroll, tap to
   click, disable while typing, click method; `triton/input.kdl`.
 - [ ] **Network:** password prompt when NetworkManager asks (secret agent),

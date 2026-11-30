@@ -15,8 +15,10 @@ use triton_services::apps::{self, App};
 use crate::displays::{self, Display};
 use crate::history::LaunchHistory;
 use crate::ipc::{IpcCommand, IpcResponse, PanelCommand};
+use crate::keyboard;
 use crate::locker::LockerEvent;
 use crate::media::Media;
+use crate::niri_input;
 use crate::notifications::Inbox;
 use crate::osd::{OsdPayload, OsdState};
 use crate::panel::{Panel, PanelKind};
@@ -295,6 +297,12 @@ pub struct ShellState {
     pub niri_binds: shortcuts::Config,
     /// What the user changed about the shortcuts.
     pub bind_changes: shortcuts::Changes,
+    /// niri's input settings, and the system's layout behind them.
+    pub input: niri_input::Input,
+    pub system_layout: keyboard::System,
+    /// The layouts niri has loaded, by name, and the one in use.
+    pub layouts: Vec<String>,
+    pub layout: usize,
     /// The screens, as niri last reported them.
     pub displays: Vec<Display>,
     /// A display change waiting to be kept.
@@ -349,6 +357,10 @@ impl ShellState {
             display_trial: None,
             niri_binds: shortcuts::Config::default(),
             bind_changes: shortcuts::Changes::default(),
+            input: niri_input::Input::default(),
+            system_layout: keyboard::System::default(),
+            layouts: Vec::new(),
+            layout: 0,
             display_check: None,
         }
     }
@@ -559,8 +571,8 @@ pub enum ShellEvent {
     FocusedWindowChanged(Option<FocusedWindow>),
     /// Window list updated (from niri IPC).
     WindowsUpdated(Vec<WindowInfo>),
-    /// The active keyboard layout changed.
-    KeyboardLayout(String),
+    /// The keyboard layouts niri holds, and the one in use.
+    KeyboardLayout { names: Vec<String>, current: usize },
     /// The lock screen process reported in.
     Locker(LockerEvent),
     /// niri's overview opened or closed.

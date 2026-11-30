@@ -5,12 +5,13 @@
 //! the same keys. It has no way to unbind, so a shortcut from the user's own
 //! files is turned off by binding its keys to nothing.
 
-use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use kdl::{KdlDocument, KdlNode, KdlValue};
 use tracing::warn;
 use triton_engine::Chord;
+
+use crate::niri_files::{self, Found, literal, node_text, quoted};
 
 /// Marks a line of `binds.kdl` as the user's choice.
 const YOURS: &str = " // yours";
@@ -292,49 +293,6 @@ pub fn chord_key(chord: &Chord) -> Option<String> {
 
 // ── Reading KDL ──────────────────────────────────────────────────────────────
 
-fn quoted(text: &str) -> String {
-    let escaped = text
-        .replace('\\', "\\\\")
-        .replace('"', "\\\"")
-        .replace('\n', "\\n");
-    format!("\"{escaped}\"")
-}
-
-/// A value as KDL 1, niri's dialect, writes it.
-fn literal(value: &KdlValue) -> String {
-    match value {
-        KdlValue::String(text) => quoted(text),
-        KdlValue::Integer(number) => number.to_string(),
-        KdlValue::Float(number) => number.to_string(),
-        KdlValue::Bool(flag) => flag.to_string(),
-        KdlValue::Null => "null".to_owned(),
-    }
-}
-
-fn node_text(node: &KdlNode) -> String {
-    let mut out = node.name().value().to_owned();
-    for entry in node.entries() {
-        out.push(' ');
-        if let Some(name) = entry.name() {
-            out.push_str(name.value());
-            out.push('=');
-        }
-        out.push_str(&literal(entry.value()));
-    }
-    match node.children() {
-        Some(children) => {
-            out.push_str(" { ");
-            for child in children.nodes() {
-                out.push_str(&node_text(child));
-                out.push(' ');
-            }
-            out.push('}');
-        }
-        None => out.push(';'),
-    }
-    out
-}
-
 fn bind_from(node: &KdlNode) -> Bind {
     let mut title = None;
     let mut options = Vec::new();
@@ -527,58 +485,23 @@ impl Config {
         let mut config = Self::default();
         let ours = dir.join("triton").join("binds.kdl");
         let mut past = false;
-        let mut seen = HashSet::new();
-        config.walk(&dir.join("config.kdl"), &ours, &mut past, &mut seen);
+        let unread = niri_files::walk(dir, &ours, &mut |found| match found {
+            Found::Ours => past = true,
+            Found::Node(file, node) if node.name().value() == "binds" => {
+                let into = if past {
+                    &mut config.after
+                } else {
+                    &mut config.before
+                };
+                for bind in section_binds(node) {
+                    into.retain(|(b, _)| !b.at(&bind.key));
+                    into.push((bind, file.to_owned()));
+                }
+            }
+            Found::Node(..) => {}
+        });
+        config.unread = unread;
         config
-    }
-
-    fn walk(&mut self, path: &Path, ours: &Path, past: &mut bool, seen: &mut HashSet<PathBuf>) {
-        if path == ours {
-            *past = true;
-            return;
-        }
-        // A file that includes itself would never end.
-        if !seen.insert(path.to_path_buf()) {
-            return;
-        }
-        let name = path
-            .file_name()
-            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-        let Ok(text) = std::fs::read_to_string(path) else {
-            return;
-        };
-        let doc = match KdlDocument::parse_v1(&text) {
-            Ok(doc) => doc,
-            Err(err) => {
-                warn!(path = %path.display(), error = %err, "cannot read shortcuts from");
-                self.unread.push(name);
-                return;
-            }
-        };
-        for node in doc.nodes() {
-            match node.name().value() {
-                "binds" => {
-                    let into = if *past {
-                        &mut self.after
-                    } else {
-                        &mut self.before
-                    };
-                    for bind in section_binds(node) {
-                        into.retain(|(b, _)| !b.at(&bind.key));
-                        into.push((bind, name.clone()));
-                    }
-                }
-                "include" => {
-                    let target = node.entries().iter().find(|e| e.name().is_none());
-                    if let Some(target) = target.and_then(|e| e.value().as_string()) {
-                        let target = resolve(path, target);
-                        self.walk(&target, ours, past, seen);
-                    }
-                }
-                _ => {}
-            }
-        }
-        seen.remove(path);
     }
 
     /// Every shortcut in force, and those turned off.
@@ -623,16 +546,6 @@ impl Config {
         entries.retain(|e| !e.bind.is_off());
         (entries, off)
     }
-}
-
-fn resolve(from: &Path, target: &str) -> PathBuf {
-    if let Some(rest) = target.strip_prefix("~/")
-        && let Some(home) = std::env::var_os("HOME")
-    {
-        return Path::new(&home).join(rest);
-    }
-    from.parent()
-        .map_or_else(|| PathBuf::from(target), |dir| dir.join(target))
 }
 
 #[cfg(test)]

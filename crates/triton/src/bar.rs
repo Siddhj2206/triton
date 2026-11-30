@@ -11,6 +11,7 @@
 //! - **Hidden:** Cleanly unmounts bar surfaces.
 
 use crate::clock::Clock;
+use crate::keyboard::Rules;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
@@ -27,8 +28,8 @@ use triton_engine::{
     TextOverflow, Theme, ViewContext, box_, icon, image, row, text,
 };
 use triton_kit::{
-    Badge, ButtonSize, ButtonTone, DividerStyle, IconButton, Orientation, PillStatus, badged,
-    divider, icon_button, island, panel, pill, shadow_gutter, status_pill,
+    Badge, Button, ButtonSize, ButtonTone, DividerStyle, IconButton, Orientation, PillStatus,
+    badged, button, divider, icon_button, island, panel, pill, shadow_gutter, status_pill,
 };
 use triton_services::apps;
 
@@ -601,6 +602,7 @@ impl BarController {
             .child_opt(view_cast_chip(output_name, state, ctx))
             .child_opt(view_mic_chip(output_name, &status, theme, ctx))
             .child_opt(view_tray_button(output_name, state, ctx))
+            .child_opt(view_layout_button(output_name, state, ctx))
             .child(clock_el)
             .child(status_el)
             .child(bell_el)
@@ -1029,6 +1031,31 @@ fn view_tray_button(
             size: ButtonSize::S,
             disabled: false,
             on_click: Some(Box::new(|| ShellMessage::TrayClicked)),
+        },
+    ))
+}
+
+/// Which keyboard layout is in use, while there is more than one.
+fn view_layout_button(
+    output_name: &str,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Option<Element<ShellMessage>> {
+    if state.layouts.len() < 2 {
+        return None;
+    }
+    let name = state.layouts.get(state.layout)?;
+    Some(button(
+        &state.theme,
+        ctx.interaction,
+        ctx.anim,
+        Button {
+            key: NodeKey::named(&format!("bar-layout-{output_name}")),
+            label: Rules::system().short(name),
+            tone: ButtonTone::Text,
+            size: ButtonSize::S,
+            on_click: Some(Box::new(|| ShellMessage::NextLayout)),
+            ..Button::default()
         },
     ))
 }
