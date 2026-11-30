@@ -6,6 +6,7 @@ use tracing::{debug, warn};
 use zbus::Connection;
 use zbus::{OwnedVariant, Variant};
 
+use crate::charge::ChargeControl;
 use crate::dbus::{self, Changes, Props};
 use crate::model::{Battery, Command, Power, PowerProfile, Update};
 use crate::runtime::Sink;
@@ -59,8 +60,11 @@ fn profile_list(props: &Props) -> Vec<PowerProfile> {
     profiles
 }
 
-async fn read(conn: &Connection) -> Power {
-    let mut power = Power::default();
+async fn read(conn: &Connection, charge: &ChargeControl) -> Power {
+    let mut power = Power {
+        charge_limit: charge.read(),
+        ..Power::default()
+    };
     match dbus::get_all(conn, UPOWER, DISPLAY_DEVICE, UPOWER_DEVICE).await {
         Ok(props) => power.battery = battery(&props),
         Err(err) => debug!(%err, "UPower unavailable"),
@@ -76,7 +80,12 @@ async fn read(conn: &Connection) -> Power {
     power
 }
 
-pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>, sink: Sink) {
+pub(crate) async fn run(
+    conn: Connection,
+    charge: ChargeControl,
+    mut commands: mpsc::Receiver<Command>,
+    sink: Sink,
+) {
     let mut watched = Vec::new();
     for service in [UPOWER, PROFILES] {
         match Changes::watch(&conn, service).await {
@@ -88,12 +97,16 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
         }
     }
     let mut changes = stream::select_all(watched);
-    let mut state = read(&conn).await;
+    let mut state = read(&conn, &charge).await;
+    // The password prompt is answered while this waits.
+    let (written_tx, mut written) = mpsc::channel(1);
     sink.update(Update::Power(state.clone()));
 
     loop {
         tokio::select! {
             Some(()) = changes.next() => {}
+            // sysfs does not announce the write.
+            Some(()) = written.recv() => {}
             command = commands.recv() => {
                 match command {
                     None => return,
@@ -111,11 +124,19 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
                             warn!(%err, "setting the power profile failed");
                         }
                     }
+                    Some(Command::SetChargeLimit(percent)) => {
+                        let charge = charge.clone();
+                        let written = written_tx.clone();
+                        tokio::spawn(async move {
+                            charge.write(percent).await;
+                            let _ = written.send(()).await;
+                        });
+                    }
                     Some(_) => {}
                 }
             }
         }
-        let next = read(&conn).await;
+        let next = read(&conn, &charge).await;
         if next != state {
             state = next;
             sink.update(Update::Power(state.clone()));

@@ -48,9 +48,9 @@ dux-shell's `dms/*.kdl`.
   against the real NetworkManager.
 - [x] **Bluetooth pairing** with PIN or passkey. Still to try with a real
   device.
-- [ ] **Battery:** charge limit ("preserve battery health") on the Power page
+- [x] **Battery:** charge limit ("preserve battery health") on the Power page
   (Sid limits to 90%); percentage and time left in the status area and Quick
-  Settings.
+  Settings. The limit asks for a password; not yet written on real hardware.
 - [ ] **Power:** idle dim and blank times, lid closed and power button actions.
 - [ ] **Appearance:** light and dark on a schedule, cursor theme and size,
   icon theme.

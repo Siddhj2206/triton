@@ -163,6 +163,7 @@ const ENTRIES: &[Entry] = &[
     entry("Volume", "audio loudness sound", Page::Sound),
     entry("Output device", "speakers headphones audio", Page::Sound),
     entry("Input device", "microphone mic audio", Page::Sound),
+    entry("Charge limit", "battery health preserve", Page::Power),
     entry(
         "Power mode",
         "battery saver performance profile",

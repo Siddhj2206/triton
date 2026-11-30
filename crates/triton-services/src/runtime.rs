@@ -10,6 +10,7 @@ use tracing::{debug, warn};
 use zbus::Connection;
 use zbus::connection::Builder;
 
+use crate::charge::ChargeControl;
 use crate::idle::{self, Idle, IdleTimes};
 use crate::model::{BLUETOOTH_PROMPTS, NETWORK_PROMPTS};
 use crate::model::{Command, Notification, SessionAction, Update};
@@ -75,6 +76,7 @@ pub struct Config {
     pub session_bus: Option<String>,
     pub pactl: PathBuf,
     pub backlight_root: PathBuf,
+    pub charge: ChargeControl,
     /// A screen locker is installed to answer logind's lock signal.
     pub has_locker: bool,
     /// Claim `org.freedesktop.Notifications`.
@@ -95,6 +97,7 @@ impl Default for Config {
             session_bus: None,
             pactl: PathBuf::from("pactl"),
             backlight_root: PathBuf::from("/sys/class/backlight"),
+            charge: ChargeControl::default(),
             has_locker: false,
             serve_notifications: true,
             wayland_socket: None,
@@ -155,7 +158,7 @@ fn domain(command: &Command) -> Domain {
         | Command::SetMicMuted(_)
         | Command::SetOutput(_)
         | Command::SetInput(_) => Domain::Audio,
-        Command::SetPowerProfile(_) => Domain::Power,
+        Command::SetPowerProfile(_) | Command::SetChargeLimit(_) => Domain::Power,
         Command::SetBrightness(_) | Command::Session(_) | Command::Locked(_) | Command::Refresh => {
             Domain::Session
         }
@@ -271,7 +274,12 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
             route(Domain::Bluetooth),
             sink.clone(),
         ));
-        tokio::spawn(power::run(conn.clone(), route(Domain::Power), sink.clone()));
+        tokio::spawn(power::run(
+            conn.clone(),
+            config.charge,
+            route(Domain::Power),
+            sink.clone(),
+        ));
         tokio::spawn(session::run(
             conn,
             config.backlight_root,

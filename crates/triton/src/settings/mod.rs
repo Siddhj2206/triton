@@ -68,6 +68,7 @@ pub enum SettingsMsg {
     SuspendAfter(SuspendAfter),
     DoNotDisturb(bool),
     PowerProfile(PowerProfile),
+    ChargeLimit(u8),
     Display(DisplayMsg),
     Shortcut(ShortcutMsg),
     Keyboard(KeyboardMsg),

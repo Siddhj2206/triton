@@ -627,16 +627,28 @@ fn power(state: &ShellState) -> Elements {
     let power = &state.system.power;
     let mut page = Elements::new();
     if let Some(battery) = &power.battery {
-        let charge = if battery.charging {
-            format!("{}% · charging", battery.percent)
-        } else {
-            format!("{}%", battery.percent)
-        };
+        let mut charge = format!("{}%", battery.percent);
+        if battery.charging {
+            charge.push_str(" · charging");
+        }
+        if let Some(minutes) = battery.seconds_left.map(|s| s.div_ceil(60)) {
+            let (hours, minutes) = (minutes / 60, minutes % 60);
+            let until = if battery.charging {
+                "until full"
+            } else {
+                "left"
+            };
+            charge.push_str(&format!(" · {hours} h {minutes:02} min {until}"));
+        }
         let row = Setting::new("Battery")
             .glyph(Icon::BatteryFull)
             .subtitle(charge)
             .build(state);
-        page.push(group("", [row], state));
+        let mut rows = vec![row];
+        if let Some(held) = power.charge_limit {
+            rows.push(charge_limit(held, state));
+        }
+        page.push(group("", rows, state));
     }
     let rows: Elements = power
         .profiles
@@ -648,6 +660,23 @@ fn power(state: &ShellState) -> Elements {
     }
     page.push(suspend(state));
     page
+}
+
+/// Stopping short of full wears the battery less.
+fn charge_limit(held: u8, state: &ShellState) -> Element<ShellMessage> {
+    let options = [80, 90, 100].map(|percent| {
+        let label = if percent == 100 {
+            "Full".to_owned()
+        } else {
+            format!("{percent}%")
+        };
+        let msg = SettingsMsg::ChargeLimit(percent);
+        (label, percent == held, msg)
+    });
+    Setting::new("Charge limit")
+        .subtitle("Preserve battery health")
+        .below(choice("settings-charge-limit", options, state))
+        .build(state)
 }
 
 fn profile_row(profile: PowerProfile, active: bool, state: &ShellState) -> Element<ShellMessage> {

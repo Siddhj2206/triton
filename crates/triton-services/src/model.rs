@@ -246,6 +246,8 @@ pub struct Power {
     pub battery: Option<Battery>,
     pub profiles: Vec<PowerProfile>,
     pub active_profile: Option<PowerProfile>,
+    /// Charging stops at this percent; `None` where it cannot be set.
+    pub charge_limit: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -633,6 +635,8 @@ pub enum Command {
     SetInput(String),
     SetBrightness(u8),
     SetPowerProfile(PowerProfile),
+    /// Stop charging at this percent; 100 for no limit. Needs a password.
+    SetChargeLimit(u8),
     SetNightLight(bool),
     /// Put a history entry back on the clipboard.
     CopyClip(u64),

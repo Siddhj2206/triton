@@ -12,6 +12,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use triton_services::ChargeControl;
 use triton_services::{Config, Event, SystemState};
 
 pub const WAIT: Duration = Duration::from_secs(10);
@@ -92,6 +93,11 @@ impl Bus {
             session_bus: Some(self.address.clone()),
             pactl: self.dir.path().join("no-pactl"),
             backlight_root: self.dir.path().join("backlight"),
+            charge: ChargeControl {
+                supplies: self.dir.path().join("supplies"),
+                elevate: self.dir.path().join("no-pkexec"),
+                keep: self.dir.path().join("keep.conf"),
+            },
             has_locker: false,
             serve_notifications: true,
             wayland_socket: None,

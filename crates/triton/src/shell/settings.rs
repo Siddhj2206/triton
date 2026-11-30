@@ -109,6 +109,9 @@ impl TritonShell {
             SettingsMsg::RevealDelay(delay) => self.set_reveal(delay),
             SettingsMsg::SuspendAfter(suspend) => self.set_suspend(suspend),
             SettingsMsg::DoNotDisturb(on) => self.set_dnd(on, now),
+            SettingsMsg::ChargeLimit(percent) => {
+                self.send(triton_services::Command::SetChargeLimit(percent), now)
+            }
             SettingsMsg::PowerProfile(profile) => {
                 self.send(triton_services::Command::SetPowerProfile(profile), now)
             }

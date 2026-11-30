@@ -13,6 +13,7 @@ pub mod apps;
 mod audio;
 mod bluetooth;
 mod bluetooth_agent;
+mod charge;
 mod clipboard;
 mod dbus;
 pub mod fake;
@@ -35,6 +36,7 @@ mod tray;
 mod wire;
 pub mod xdg;
 
+pub use charge::ChargeControl;
 pub use history::{ClipContent, ClipEntry, History, SECRET_TTL};
 pub use idle::{Idle, IdleTimes};
 pub use model::{

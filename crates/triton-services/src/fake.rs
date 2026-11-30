@@ -395,6 +395,7 @@ fn initial_power() -> Power {
             PowerProfile::Performance,
         ],
         active_profile: Some(PowerProfile::Balanced),
+        charge_limit: Some(100),
     }
 }
 
@@ -458,6 +459,7 @@ pub fn apply(current: &SystemState, command: &Command) -> Vec<Update> {
             next.brightness = next.brightness.map(|_| (*percent).min(100));
         }
         Command::SetPowerProfile(profile) => next.power.active_profile = Some(*profile),
+        Command::SetChargeLimit(percent) => next.power.charge_limit = Some(*percent),
         Command::SetNightLight(on) => next.night_light = next.night_light.map(|_| *on),
         Command::CopyClip(_)
         | Command::CopyText(_)
