@@ -289,6 +289,9 @@ pub struct ShellState {
     /// How long the pointer rests at the top edge before the Bar shows.
     pub reveal_delay: Duration,
     pub suspend: SuspendAfter,
+    pub dim_after: u32,
+    pub blank_after: u32,
+    pub lid_suspends: bool,
     /// Whether night light was left on; the compositor forgets.
     pub night_light_wanted: bool,
     /// The Settings window, while it is open.
@@ -347,6 +350,9 @@ impl ShellState {
             accent: Accent::Wallpaper,
             reveal_delay: Prefs::default().reveal_delay,
             suspend: SuspendAfter::default(),
+            dim_after: 4,
+            blank_after: 5,
+            lid_suspends: true,
             night_light_wanted: false,
             settings: None,
             displays: if backend == BackendMode::Fake {

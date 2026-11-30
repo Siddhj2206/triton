@@ -15,28 +15,22 @@ use wayland_protocols::ext::idle_notify::v1::client::{
 use crate::runtime::{Event, Sink};
 use crate::wire::{Failure, Wire};
 
-/// How long without input before each step.
+/// How long without input before each wait is reported.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IdleTimes {
-    /// Lower the backlight.
-    pub dim: Duration,
-    /// Turn the screens off.
-    pub off: Duration,
-    /// Longer waits that are only reported, for the shell to act on as it is
-    /// set to.
+    /// One for each of [`IdleTimes::WAIT_MINUTES`], which the shell acts on as
+    /// it is set to.
     pub waits: [Duration; IdleTimes::WAIT_MINUTES.len()],
 }
 
 impl IdleTimes {
-    /// The longer waits on offer, in minutes.
-    pub const WAIT_MINUTES: [u32; 3] = [15, 30, 60];
+    /// The waits on offer, in minutes.
+    pub const WAIT_MINUTES: [u32; 8] = [1, 2, 4, 5, 10, 15, 30, 60];
 }
 
 impl Default for IdleTimes {
     fn default() -> Self {
         Self {
-            dim: Duration::from_mins(4),
-            off: Duration::from_mins(5),
             waits: Self::WAIT_MINUTES.map(|m| Duration::from_mins(m.into())),
         }
     }
@@ -45,8 +39,6 @@ impl Default for IdleTimes {
 /// Where the user has got to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Idle {
-    Dim,
-    Off,
     /// Idle for this many minutes, one of [`IdleTimes::WAIT_MINUTES`].
     Waited(u32),
     /// Back again.
@@ -68,13 +60,11 @@ impl State {
         else {
             return;
         };
-        let steps = [(self.times.dim, Idle::Dim), (self.times.off, Idle::Off)];
         let waits = IdleTimes::WAIT_MINUTES
             .map(Idle::Waited)
             .into_iter()
-            .zip(self.times.waits)
-            .map(|(step, after)| (after, step));
-        for (after, step) in steps.into_iter().chain(waits) {
+            .zip(self.times.waits);
+        for (step, after) in waits {
             let millis = u32::try_from(after.as_millis()).unwrap_or(u32::MAX);
             notifier.get_idle_notification(millis, seat, queue, step);
         }

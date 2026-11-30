@@ -155,11 +155,27 @@ impl Sections {
     }
 }
 
+/// What the power key does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PowerKey {
+    /// niri's own way.
+    #[default]
+    Suspend,
+    /// Open the power menu.
+    Menu,
+    Nothing,
+}
+
+const NO_POWER_KEY: &str = "disable-power-key-handling";
+const POWER_MENU: &str =
+    "binds {\n    XF86PowerOff { spawn \"triton\" \"msg\" \"panel\" \"power-menu\"; }\n}\n";
+
 /// The input settings: the user's own files, and Triton's on top.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Input {
     theirs: Sections,
     ours: Sections,
+    pub power_key: PowerKey,
 }
 
 impl Input {
@@ -178,6 +194,7 @@ impl Input {
         });
         if let Ok(text) = std::fs::read_to_string(&ours_path) {
             input.ours = Self::parse(&text);
+            input.power_key = power_key(&text);
         }
         input
     }
@@ -229,10 +246,14 @@ impl Input {
     /// `triton/input.kdl`, under `header`.
     pub fn render(&self, header: &str) -> String {
         let mut out = String::from(header);
-        if self.ours.0.iter().all(Option::is_none) {
+        let own_key = self.power_key != PowerKey::Suspend;
+        if self.ours.0.iter().all(Option::is_none) && !own_key {
             return out;
         }
         out.push_str("input {\n");
+        if own_key {
+            out.push_str(&format!("    {NO_POWER_KEY}\n"));
+        }
         for part in Part::ALL {
             if let Some(section) = &self.ours.0[part as usize] {
                 out.push_str(&format!("    {} {{\n", part.name()));
@@ -241,7 +262,26 @@ impl Input {
             }
         }
         out.push_str("}\n");
+        if self.power_key == PowerKey::Menu {
+            out.push_str(POWER_MENU);
+        }
         out
+    }
+}
+
+/// What `triton/input.kdl` says about the power key.
+fn power_key(text: &str) -> PowerKey {
+    let Ok(doc) = KdlDocument::parse_v1(text) else {
+        return PowerKey::Suspend;
+    };
+    let off = doc
+        .get("input")
+        .and_then(KdlNode::children)
+        .is_some_and(|c| c.get(NO_POWER_KEY).is_some());
+    match (off, doc.get("binds").is_some()) {
+        (false, _) => PowerKey::Suspend,
+        (true, true) => PowerKey::Menu,
+        (true, false) => PowerKey::Nothing,
     }
 }
 
@@ -258,6 +298,17 @@ mod tests {
         .expect("write");
         let input = Input::read(dir.path());
         (dir, input)
+    }
+
+    #[test]
+    fn the_power_key_choice_reads_back() {
+        for choice in [PowerKey::Menu, PowerKey::Nothing, PowerKey::Suspend] {
+            let input = Input {
+                power_key: choice,
+                ..Input::default()
+            };
+            assert_eq!(power_key(&input.render("")), choice);
+        }
     }
 
     #[test]

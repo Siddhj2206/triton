@@ -236,23 +236,22 @@ impl TritonShell {
         self.notified(note, now)
     }
 
-    /// Dim, then lock and screens off, and the light back on the first input.
-    /// Suspending, later still, is as Settings has it.
+    /// Dim, then lock and screens off, then suspend, each when Settings says;
+    /// the light comes back on the first input.
     fn idle(&mut self, step: Idle) {
         match step {
-            Idle::Dim => {
-                if let Some(level) = self.state.system.brightness
+            Idle::Waited(minutes) => {
+                if minutes == self.state.dim_after
+                    && let Some(level) = self.state.system.brightness
                     && self.dimmed_from.is_none()
                 {
                     self.dimmed_from = Some(level);
                     self.backlight((level * 3 / 10).max(1));
                 }
-            }
-            Idle::Off => {
-                self.lock_screen();
-                self.niri_action(NiriAction::PowerOffMonitors);
-            }
-            Idle::Waited(minutes) => {
+                if minutes == self.state.blank_after {
+                    self.lock_screen();
+                    self.niri_action(NiriAction::PowerOffMonitors);
+                }
                 let on_battery = (self.state.system.power.battery.as_ref())
                     .is_some_and(|battery| !battery.charging);
                 let after = self.state.suspend;

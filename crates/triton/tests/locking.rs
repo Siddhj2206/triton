@@ -106,7 +106,7 @@ fn sleep_and_idleness_lock_first() {
 
     // Already locked: nothing new starts, and logind hears at once.
     service(&mut shell, Event::SleepPending);
-    service(&mut shell, Event::Idle(Idle::Off));
+    service(&mut shell, Event::Idle(Idle::Waited(5)));
     assert_eq!(shell.lock_state(), LockState::Locked);
     assert_eq!(told(&shell), [true, true]);
 }

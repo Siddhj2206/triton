@@ -38,6 +38,10 @@ pub const REVEAL_DELAYS: [u64; 4] = [0, 120, 250, 500];
 /// The idle times before suspending on offer, in minutes; 0 is never.
 pub const SUSPEND_CHOICES: [u32; 4] = [0, 15, 30, 60];
 
+/// The idle times before dimming and blanking on offer, in minutes.
+pub const DIM_CHOICES: [u32; 4] = [0, 1, 2, 4];
+pub const BLANK_CHOICES: [u32; 5] = [0, 2, 5, 10, 15];
+
 /// How long idle before the machine suspends, in minutes; 0 is never.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SuspendAfter {
@@ -82,6 +86,10 @@ pub struct Prefs {
     pub bar_mode: BarMode,
     pub reveal_delay: Duration,
     pub suspend: SuspendAfter,
+    /// Minutes idle before dimming, and before locking with the screens off.
+    pub dim_after: u32,
+    pub blank_after: u32,
+    pub lid_suspends: bool,
     pub night_light: bool,
 }
 
@@ -94,6 +102,9 @@ impl Default for Prefs {
             bar_mode: BarMode::default(),
             reveal_delay: Duration::from_millis(REVEAL_DELAYS[1]),
             suspend: SuspendAfter::default(),
+            dim_after: 4,
+            blank_after: 5,
+            lid_suspends: true,
             night_light: false,
         }
     }
@@ -174,6 +185,23 @@ impl Prefs {
         if let Some(m) = minutes("suspend-plugged-in") {
             prefs.suspend.mains = m;
         }
+        let wait = |key, offered: &[u32]| {
+            value(&doc, "power", key)
+                .and_then(KdlValue::as_integer)
+                .and_then(|m| u32::try_from(m).ok())
+                .filter(|m| offered.contains(m))
+        };
+        if let Some(m) = wait("dim-after", &DIM_CHOICES) {
+            prefs.dim_after = m;
+        }
+        if let Some(m) = wait("blank-after", &BLANK_CHOICES) {
+            prefs.blank_after = m;
+        }
+        match text("power", "lid-close") {
+            Some("suspend") => prefs.lid_suspends = true,
+            Some("nothing") => prefs.lid_suspends = false,
+            _ => {}
+        }
         if let Some(on) = value(&doc, "display", "night-light").and_then(KdlValue::as_bool) {
             prefs.night_light = on;
         }
@@ -181,7 +209,7 @@ impl Prefs {
     }
 
     /// Each choice as the file spells it.
-    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 8] {
+    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 11] {
         let mode = match self.variant {
             Variant::Dark => "dark",
             Variant::Light => "light",
@@ -193,6 +221,11 @@ impl Prefs {
         };
         let delay = i128::try_from(self.reveal_delay.as_millis()).unwrap_or(120);
         let minutes = |m| KdlValue::from(i128::from(m));
+        let lid = if self.lid_suspends {
+            "suspend"
+        } else {
+            "nothing"
+        };
         [
             ("appearance", "mode", mode.into()),
             ("appearance", "accent", accent_text(self.accent).into()),
@@ -201,6 +234,9 @@ impl Prefs {
             ("bar", "reveal-delay", delay.into()),
             ("power", "suspend-on-battery", minutes(self.suspend.battery)),
             ("power", "suspend-plugged-in", minutes(self.suspend.mains)),
+            ("power", "dim-after", minutes(self.dim_after)),
+            ("power", "blank-after", minutes(self.blank_after)),
+            ("power", "lid-close", lid.into()),
             ("display", "night-light", self.night_light.into()),
         ]
     }
@@ -245,6 +281,9 @@ mod tests {
                 battery: 30,
                 mains: 60,
             },
+            dim_after: 2,
+            blank_after: 10,
+            lid_suspends: false,
             variant: Variant::Light,
             accent: Accent::Seed(0xC0552A),
             reduce_motion: true,

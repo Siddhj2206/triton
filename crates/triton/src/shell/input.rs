@@ -4,11 +4,12 @@ use std::time::Instant;
 
 use tracing::warn;
 use triton_engine::AppCommand;
+use triton_services::Command;
 
 use super::{SurfaceId, TritonShell};
 use crate::keyboard::{Change, Keyboard, System};
 use crate::niri_config;
-use crate::niri_input::Input;
+use crate::niri_input::{Input, PowerKey};
 use crate::pointer::{self, Device};
 use crate::settings::KeyboardMsg;
 
@@ -35,6 +36,22 @@ impl TritonShell {
         }
         self.state.input = input;
         Vec::new()
+    }
+
+    /// Keep logind from the keys Settings gives to someone else.
+    pub(super) fn hold_keys(&mut self) {
+        self.tell(Command::HoldKeys {
+            power: self.state.input.power_key != PowerKey::Suspend,
+            lid: !self.state.lid_suspends,
+        });
+    }
+
+    pub(super) fn set_power_key(&mut self, choice: PowerKey, now: Instant) -> Commands {
+        let mut input = self.state.input.clone();
+        input.power_key = choice;
+        let cmds = self.keep_input(input, now);
+        self.hold_keys();
+        cmds
     }
 
     fn change_keyboard(&mut self, change: Change, now: Instant) -> Commands {

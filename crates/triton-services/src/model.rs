@@ -637,6 +637,12 @@ pub enum Command {
     SetPowerProfile(PowerProfile),
     /// Stop charging at this percent; 100 for no limit. Needs a password.
     SetChargeLimit(u8),
+    /// Keep logind's hands off the power key and the lid, so the shell or
+    /// nothing answers them.
+    HoldKeys {
+        power: bool,
+        lid: bool,
+    },
     SetNightLight(bool),
     /// Put a history entry back on the clipboard.
     CopyClip(u64),

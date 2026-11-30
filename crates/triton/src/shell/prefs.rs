@@ -23,6 +23,9 @@ impl TritonShell {
             bar_mode: self.state.bar_mode,
             reveal_delay: self.state.reveal_delay,
             suspend: self.state.suspend,
+            dim_after: self.state.dim_after,
+            blank_after: self.state.blank_after,
+            lid_suspends: self.state.lid_suspends,
             night_light: self.state.night_light_wanted,
         }
     }
@@ -40,6 +43,9 @@ impl TritonShell {
         self.state.reveal_delay = prefs.reveal_delay;
         self.bar.set_reveal_delay(prefs.reveal_delay);
         self.state.suspend = prefs.suspend;
+        self.state.dim_after = prefs.dim_after;
+        self.state.blank_after = prefs.blank_after;
+        self.state.lid_suspends = prefs.lid_suspends;
         self.state.night_light_wanted = prefs.night_light;
         self.prefs_file = Some((file, prefs));
     }
@@ -83,6 +89,20 @@ impl TritonShell {
 
     pub(super) fn set_suspend(&mut self, suspend: SuspendAfter) -> Commands {
         self.state.suspend = suspend;
+        self.remember_prefs();
+        redraw()
+    }
+
+    pub(super) fn set_idle(&mut self, dim_after: u32, blank_after: u32) -> Commands {
+        self.state.dim_after = dim_after;
+        self.state.blank_after = blank_after;
+        self.remember_prefs();
+        redraw()
+    }
+
+    pub(super) fn set_lid(&mut self, suspends: bool) -> Commands {
+        self.state.lid_suspends = suspends;
+        self.hold_keys();
         self.remember_prefs();
         redraw()
     }

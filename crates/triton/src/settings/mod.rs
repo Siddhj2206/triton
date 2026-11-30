@@ -31,6 +31,7 @@ pub use shortcuts::{Draft as ShortcutDraft, Field, Form, ShortcutMsg, Taken, Tar
 pub(crate) use view::{closes, nav_key, view};
 
 use crate::keys::KeyPress;
+use crate::niri_input::PowerKey;
 use crate::panel::quick_settings;
 use crate::pointer::{Change, Device};
 use crate::prefs::{Accent, SuspendAfter};
@@ -69,6 +70,10 @@ pub enum SettingsMsg {
     DoNotDisturb(bool),
     PowerProfile(PowerProfile),
     ChargeLimit(u8),
+    /// Minutes before dimming and before blanking.
+    Idle(u32, u32),
+    LidSuspends(bool),
+    PowerKey(PowerKey),
     Display(DisplayMsg),
     Shortcut(ShortcutMsg),
     Keyboard(KeyboardMsg),

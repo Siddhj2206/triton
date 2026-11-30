@@ -61,7 +61,7 @@ fn idling_dims_then_blanks_and_input_restores() {
     use triton_services::{Event, Idle};
 
     let mut shell = TritonShell::new(BackendMode::Fake);
-    for step in [Idle::Dim, Idle::Off, Idle::Active, Idle::Active] {
+    for step in [Idle::Waited(4), Idle::Waited(5), Idle::Active, Idle::Active] {
         let event = ShellEvent::Service(Event::Idle(step));
         let _ = shell.handle_event(event, Instant::now());
     }

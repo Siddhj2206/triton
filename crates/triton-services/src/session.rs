@@ -134,6 +134,8 @@ pub(crate) async fn run(
         None
     };
 
+    // Each lasts as long as it is held.
+    let mut _held: Vec<OwnedFd> = Vec::new();
     loop {
         tokio::select! {
             first = commands.recv() => {
@@ -142,6 +144,9 @@ pub(crate) async fn run(
                     match (command, &mut locking) {
                         (Command::Locked(locked), Some(locking)) => {
                             locking.locked(&conn, locked).await;
+                        }
+                        (Command::HoldKeys { power, lid }, _) => {
+                            _held = hold(&conn, power, lid).await;
                         }
                         (command, _) => handle(&conn, backlight.as_ref(), command, &sink).await,
                     }
@@ -153,6 +158,22 @@ pub(crate) async fn run(
             },
         }
     }
+}
+
+/// Block logind's own answer to the power key and the lid.
+async fn hold(conn: &Connection, power: bool, lid: bool) -> Vec<OwnedFd> {
+    let wanted = [(power, "handle-power-key"), (lid, "handle-lid-switch")];
+    let mut held = Vec::new();
+    for (_, what) in wanted.into_iter().filter(|(on, _)| *on) {
+        let body = (what, "Triton", "As set in Settings", "block");
+        let fd: zbus::Result<OwnedFd> =
+            dbus::call(conn, SERVICE, PATH, MANAGER, "Inhibit", &body).await;
+        match fd {
+            Ok(fd) => held.push(fd),
+            Err(err) => warn!(%err, what, "cannot hold"),
+        }
+    }
+    held
 }
 
 /// logind's side of locking: its requests, and the delay it grants before

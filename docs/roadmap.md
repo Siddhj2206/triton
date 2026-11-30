@@ -51,7 +51,8 @@ dux-shell's `dms/*.kdl`.
 - [x] **Battery:** charge limit ("preserve battery health") on the Power page
   (Sid limits to 90%); percentage and time left in the status area and Quick
   Settings. The limit asks for a password; not yet written on real hardware.
-- [ ] **Power:** idle dim and blank times, lid closed and power button actions.
+- [x] **Power:** idle dim and blank times, lid closed and power button
+  actions. Lid and power button still to try on the real session.
 - [ ] **Appearance:** light and dark on a schedule, cursor theme and size,
   icon theme.
 - [ ] **Windows:** niri layout (gaps, focus ring, border, corner radius,

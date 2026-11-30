@@ -19,11 +19,15 @@ use triton_services::PowerProfile;
 
 use super::{DisplayMsg, Draft, Fit, Page, Picker, SettingsMsg, State};
 use crate::displays::{Display, Transform, refresh_label, resolution_label, scale_label};
+use crate::niri_input::PowerKey;
 use crate::panel::quick_settings::{
     Host, QsMessage, bluetooth_content, sound_content, wifi_content,
 };
 use crate::pictures::PictureKey;
-use crate::prefs::{ACCENTS, Accent, REVEAL_DELAYS, SUSPEND_CHOICES, SuspendAfter, seed_color};
+use crate::prefs::{
+    ACCENTS, Accent, BLANK_CHOICES, DIM_CHOICES, REVEAL_DELAYS, SUSPEND_CHOICES, SuspendAfter,
+    seed_color,
+};
 use crate::shell::ShellMessage;
 use crate::state::{BarMode, ShellState};
 
@@ -658,7 +662,9 @@ fn power(state: &ShellState) -> Elements {
     if !rows.is_empty() {
         page.push(group("Power mode", rows, state));
     }
+    page.push(screen_idle(state));
     page.push(suspend(state));
+    page.push(buttons(state));
     page
 }
 
@@ -980,6 +986,49 @@ pub(super) fn choice<const N: usize>(
             })
             .collect(),
     )
+}
+
+/// How long idle before the screen dims, and before it locks and goes off.
+fn screen_idle(state: &ShellState) -> Element<ShellMessage> {
+    let label = |minutes: u32| match minutes {
+        0 => "Never".to_owned(),
+        m => format!("{m} min"),
+    };
+    let (dim, blank) = (state.dim_after, state.blank_after);
+    let mut rows = Elements::new();
+    if state.system.brightness.is_some() {
+        let options = DIM_CHOICES.map(|m| (label(m), m == dim, SettingsMsg::Idle(m, blank)));
+        let row = Setting::new("Dim the screen").below(choice("settings-dim", options, state));
+        rows.push(row.build(state));
+    }
+    let options = BLANK_CHOICES.map(|m| (label(m), m == blank, SettingsMsg::Idle(dim, m)));
+    let row = Setting::new("Turn the screen off")
+        .subtitle("Locks as it goes dark")
+        .below(choice("settings-blank", options, state));
+    rows.push(row.build(state));
+    group("When idle", rows, state)
+}
+
+/// The lid, where there is a battery to speak of one, and the power key.
+fn buttons(state: &ShellState) -> Element<ShellMessage> {
+    let mut rows = Elements::new();
+    if state.system.power.battery.is_some() {
+        let held = state.lid_suspends;
+        let options = [(true, "Suspend"), (false, "Do nothing")]
+            .map(|(on, label)| (label.to_owned(), on == held, SettingsMsg::LidSuspends(on)));
+        let row = Setting::new("Closing the lid").below(choice("settings-lid", options, state));
+        rows.push(row.build(state));
+    }
+    let held = state.input.power_key;
+    let options = [
+        (PowerKey::Suspend, "Suspend"),
+        (PowerKey::Menu, "Power menu"),
+        (PowerKey::Nothing, "Do nothing"),
+    ]
+    .map(|(key, label)| (label.to_owned(), key == held, SettingsMsg::PowerKey(key)));
+    let row = Setting::new("Power button").below(choice("settings-power-key", options, state));
+    rows.push(row.build(state));
+    group("Buttons", rows, state)
 }
 
 /// How long idle before suspending, on battery and plugged in.

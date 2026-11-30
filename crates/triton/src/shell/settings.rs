@@ -56,7 +56,7 @@ impl TritonShell {
         if page == Page::Shortcuts {
             self.read_shortcuts();
         }
-        if matches!(page, Page::Keyboard | Page::Pointer) {
+        if matches!(page, Page::Keyboard | Page::Pointer | Page::Power) {
             self.read_input();
         }
         let system = &self.state.system;
@@ -109,6 +109,9 @@ impl TritonShell {
             SettingsMsg::RevealDelay(delay) => self.set_reveal(delay),
             SettingsMsg::SuspendAfter(suspend) => self.set_suspend(suspend),
             SettingsMsg::DoNotDisturb(on) => self.set_dnd(on, now),
+            SettingsMsg::Idle(dim, blank) => self.set_idle(dim, blank),
+            SettingsMsg::LidSuspends(on) => self.set_lid(on),
+            SettingsMsg::PowerKey(choice) => self.set_power_key(choice, now),
             SettingsMsg::ChargeLimit(percent) => {
                 self.send(triton_services::Command::SetChargeLimit(percent), now)
             }

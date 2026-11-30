@@ -79,14 +79,12 @@ fn idling_and_coming_back_are_reported() {
     let config = Config {
         wayland_socket: Some(socket),
         idle: Some(IdleTimes {
-            dim: Duration::from_secs(1),
-            off: Duration::from_secs(2),
-            ..IdleTimes::default()
+            waits: [1, 2, 3, 4, 5, 6, 7, 8].map(Duration::from_secs),
         }),
         ..bus.config()
     };
     let (_services, mut seen) = start(config);
     seen.until_event("coming back", |e| *e == Event::Idle(Idle::Active));
-    assert!(seen.others.contains(&Event::Idle(Idle::Dim)));
-    assert!(!seen.others.contains(&Event::Idle(Idle::Off)));
+    assert!(seen.others.contains(&Event::Idle(Idle::Waited(1))));
+    assert!(!seen.others.contains(&Event::Idle(Idle::Waited(2))));
 }

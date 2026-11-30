@@ -680,6 +680,8 @@ impl ShellApp for TritonShell {
     fn on_start(&mut self, now: Instant) -> Vec<AppCommand<Self::SurfaceId>> {
         self.scan_apps();
         self.refresh_pictures();
+        self.read_input();
+        self.hold_keys();
         self.bar.on_start(now)
     }
 
