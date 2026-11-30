@@ -21,8 +21,8 @@ use triton_engine::{
     place_surface, write_png,
 };
 
-use crate::bar::BarClock;
 use crate::cli;
+use crate::clock::Clock;
 use crate::greeter::{GreeterApp, GreeterMsg};
 use crate::ipc::PanelCommand;
 use crate::lock::{LockApp, LockMsg};
@@ -40,7 +40,7 @@ pub const DEFAULT_SCALE: f32 = 1.75;
 pub const DEFAULT_SETTLE_MS: u64 = 800;
 
 /// Deterministic wall clock for snapshots (Wed 15 Oct 2025, 09:41 UTC).
-const SNAPSHOT_UNIX_SECS: u64 = 1_760_521_260;
+const SNAPSHOT_UNIX_SECS: i64 = 1_760_521_260;
 
 /// Flat backdrops behind `--snap` PNGs.
 const BACKDROP_DARK: Rgba = Rgba::new(0.11, 0.12, 0.15, 1.0);
@@ -226,7 +226,7 @@ pub fn run(args: &HeadlessArgs) -> Result<HeadlessReport, HeadlessError> {
         session.set_reduce_motion(args.reduce_motion);
 
         let mut app = TritonShell::new(BackendMode::Fake);
-        app.set_bar_clock(BarClock::fixed(SNAPSHOT_UNIX_SECS, 0, 0, session.now()));
+        app.set_bar_clock(Clock::fixed(SNAPSHOT_UNIX_SECS, 0, 0, session.now()));
 
         let settle_until = session.now() + Duration::from_millis(args.settle_ms);
         let mut cmds = setup_events(&mut app, args, variant, &surfaces, session.now());
@@ -356,7 +356,7 @@ fn snap_lock(
     let target = &target;
     let mut session = HeadlessSession::<LockMsg>::new(session_size(args), args.scale);
     let now = session.now();
-    let clock = BarClock::fixed(SNAPSHOT_UNIX_SECS, 0, 0, now);
+    let clock = Clock::fixed(SNAPSHOT_UNIX_SECS, 0, 0, now);
     let mut app = LockApp::sample(clock, now);
     let sizing = SurfaceSize::Stretch;
     session.render_surface(&mut app, 0, sizing);
@@ -392,7 +392,7 @@ fn snap_greeter(
     };
     let target = &target;
     let mut session = HeadlessSession::<GreeterMsg>::new(session_size(args), args.scale);
-    let clock = BarClock::fixed(SNAPSHOT_UNIX_SECS, 0, 0, session.now());
+    let clock = Clock::fixed(SNAPSHOT_UNIX_SECS, 0, 0, session.now());
     let mut app = GreeterApp::sample(clock);
     let sizing = SurfaceSize::Stretch;
     session.render_surface(&mut app, 0, sizing);

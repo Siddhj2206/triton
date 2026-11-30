@@ -5,8 +5,8 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use triton::KeyPress;
-use triton::bar::BarClock;
 use triton::cli::{CliCommand, parse_args};
+use triton::clock::Clock;
 use triton::greeter::{GreeterApp, GreeterEvent, GreeterMsg, GreeterOptions, Person};
 use triton_engine::{AppCommand, Key, ShellApp};
 use triton_services::greetd::Session;
@@ -32,7 +32,7 @@ fn greeter() -> (GreeterApp, Asked) {
     let app = GreeterApp::new(
         people,
         sessions,
-        BarClock::fixed(0, 0, 0, Instant::now()),
+        Clock::fixed(0, 0, 0, Instant::now()),
         Box::new(move |attempt| {
             seen.borrow_mut().push((
                 attempt.login,

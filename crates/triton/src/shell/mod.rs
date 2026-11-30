@@ -31,7 +31,8 @@ use triton_engine::{
 };
 use triton_services::{Command, PowerProfile, ServiceHandle};
 
-use crate::bar::{BarClock, BarController};
+use crate::bar::BarController;
+use crate::clock::Clock;
 use crate::history::LaunchHistory;
 use crate::locker::{self, LockerCommand};
 use crate::media::MediaMsg;
@@ -218,7 +219,7 @@ impl TritonShell {
     }
 
     /// Override the Bar clock (useful for deterministic headless testing).
-    pub fn set_bar_clock(&mut self, clock: BarClock) {
+    pub fn set_bar_clock(&mut self, clock: Clock) {
         self.bar.set_clock(clock);
     }
 

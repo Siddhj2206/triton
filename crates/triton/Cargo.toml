@@ -15,6 +15,7 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+jiff.workspace = true
 clap.workspace = true
 kdl.workspace = true
 pam-client2.workspace = true

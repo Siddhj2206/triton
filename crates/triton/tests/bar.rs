@@ -5,9 +5,10 @@
 use std::time::Duration;
 
 use triton::bar::{
-    BAR_HIDE_DELAY, BAR_REVEAL_DELAY_DEFAULT, BAR_REVEAL_DELAY_FULLSCREEN, BarClock,
-    TIMER_BAR_CLOCK, bar_hide_timer_tag, bar_reveal_timer_tag,
+    BAR_HIDE_DELAY, BAR_REVEAL_DELAY_DEFAULT, BAR_REVEAL_DELAY_FULLSCREEN, TIMER_BAR_CLOCK,
+    bar_hide_timer_tag, bar_reveal_timer_tag,
 };
+use triton::clock::Clock;
 use triton::{
     BackendMode, BarMode, FocusedWindow, NiriAction, ScreenCast, ShellEvent, ShellMessage,
     SurfaceRole, TritonShell, WorkspaceInfo,
@@ -424,8 +425,8 @@ fn clock_status_pill_and_notification_bell_align_to_minutes_and_update_live() {
     let (tx, rx) = event_channel::<ShellEvent>();
 
     // Anchor clock to 2026-01-15 14:32:17.250 UTC so delay to next minute is exact 42.750s.
-    let anchor_unix = 1_768_487_537_u64;
-    shell.set_bar_clock(BarClock::fixed(anchor_unix, 250_000_000, 0, session.now()));
+    let anchor_unix = 1_768_487_537_i64;
+    shell.set_bar_clock(Clock::fixed(anchor_unix, 250_000_000, 0, session.now()));
 
     let start_cmds = shell.on_start(session.now());
     assert!(start_cmds.contains(&AppCommand::ScheduleTimer {

@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use triton::KeyPress;
-use triton::bar::BarClock;
+use triton::clock::Clock;
 use triton::lock::{LockApp, LockEvent, LockMsg, UNLOCK_GRACE, User, Verdict};
 use triton_engine::{
     AppCommand, HeadlessSession, Key, OutputInfo, SessionLockEvent, ShellApp, SurfaceKind,
@@ -26,7 +26,7 @@ fn lock() -> (LockApp, Asked) {
     let check = Box::new(move |secret: triton_services::Secret| {
         seen.borrow_mut().push(secret.expose().to_owned());
     });
-    let mut app = LockApp::new(user, BarClock::fixed(0, 0, 0, now), now, check);
+    let mut app = LockApp::new(user, Clock::fixed(0, 0, 0, now), now, check);
     let outputs = [
         OutputInfo::new("eDP-1".to_owned(), (1920, 1080)),
         OutputInfo::new("DP-1".to_owned(), (2560, 1440)),

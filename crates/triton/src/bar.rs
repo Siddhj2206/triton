@@ -10,10 +10,9 @@
 //!   adaptive bright-wallpaper alpha (`Material::fill_adaptive`).
 //! - **Hidden:** Cleanly unmounts bar surfaces.
 
+use crate::clock::Clock;
 use std::collections::{HashMap, HashSet};
-use std::fs;
-use std::path::Path;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
@@ -102,157 +101,6 @@ impl Default for BarConfig {
     }
 }
 
-/// The time since the Unix epoch.
-fn since_epoch() -> Duration {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-}
-
-/// The wall clock: the system's, or for tests one that starts at a given moment
-/// and advances with the [`Instant`] passed in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BarClock {
-    /// `None` reads the system clock each time, which keeps up with suspend
-    /// (an `Instant` does not count time asleep) and with clock changes.
-    fixed: Option<(Duration, Instant)>,
-    utc_offset_secs: i64,
-}
-
-impl BarClock {
-    /// The system's clock and timezone.
-    pub fn system() -> Self {
-        let mut clock = Self {
-            fixed: None,
-            utc_offset_secs: 0,
-        };
-        clock.refresh();
-        clock
-    }
-
-    /// Construct a deterministic clock anchored at a specific Unix timestamp
-    /// (plus `subsec_nanos` and signed `utc_offset_secs`) at `now`.
-    pub fn fixed(unix_secs: u64, subsec_nanos: u32, utc_offset_secs: i64, now: Instant) -> Self {
-        Self {
-            fixed: Some((Duration::new(unix_secs, subsec_nanos % 1_000_000_000), now)),
-            utc_offset_secs,
-        }
-    }
-
-    /// Look the timezone offset up again, from `$TZ` or `/etc/localtime`:
-    /// summer time and a change of zone move it. Does nothing to a fixed clock.
-    pub fn refresh(&mut self) {
-        if self.fixed.is_none() {
-            let secs = since_epoch().as_secs();
-            self.utc_offset_secs = local_utc_offset_secs(i64::try_from(secs).unwrap_or(i64::MAX));
-        }
-    }
-
-    /// Return `(local_unix_secs, subsec_nanos)` at `now`.
-    fn wall_parts(&self, now: Instant) -> (i64, u32) {
-        let utc = self.fixed.map_or_else(since_epoch, |(at_start, started)| {
-            at_start.saturating_add(now.saturating_duration_since(started))
-        });
-        let local_secs = i64::try_from(utc.as_secs())
-            .unwrap_or(i64::MAX)
-            .saturating_add(self.utc_offset_secs);
-        (local_secs, utc.subsec_nanos())
-    }
-
-    /// Exact duration until the next `:00.000` minute boundary.
-    pub fn delay_until_next_minute(&self, now: Instant) -> Duration {
-        const NANOS_PER_SEC: u64 = 1_000_000_000;
-        const NANOS_PER_MIN: u64 = 60 * NANOS_PER_SEC;
-
-        let (local_secs, subsec_nanos) = self.wall_parts(now);
-        let sec_in_min = local_secs.rem_euclid(60) as u64;
-        let elapsed_in_min = sec_in_min * NANOS_PER_SEC + u64::from(subsec_nanos);
-        let remaining = NANOS_PER_MIN.saturating_sub(elapsed_in_min);
-        if remaining == 0 {
-            Duration::from_secs(60)
-        } else {
-            Duration::from_nanos(remaining)
-        }
-    }
-
-    /// Hour of the local day, 0 to 23.
-    pub fn local_hour(&self, now: Instant) -> u8 {
-        (self.wall_parts(now).0.rem_euclid(86_400) / 3600) as u8
-    }
-
-    /// Format `HH:MM` (24-hour) at `now`.
-    pub fn format_time(&self, now: Instant) -> String {
-        let (local_secs, _) = self.wall_parts(now);
-        let secs_in_day = local_secs.rem_euclid(86_400);
-        let hour = secs_in_day / 3600;
-        let minute = (secs_in_day % 3600) / 60;
-        format!("{hour:02}:{minute:02}")
-    }
-
-    /// Format short weekday and date (e.g. `"Thu 01 Jan"`) at `now`.
-    pub fn format_date(&self, now: Instant) -> String {
-        const WEEKDAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
-        const MONTHS: [&str; 12] = [
-            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-        ];
-
-        let (local_secs, _) = self.wall_parts(now);
-        let days = local_secs.div_euclid(86_400);
-        let weekday = WEEKDAYS[days.rem_euclid(7) as usize];
-        let (_year, month, day) = civil_from_days(days);
-        let month_name = MONTHS[(month.saturating_sub(1) as usize).min(11)];
-        format!("{weekday} {day:02} {month_name}")
-    }
-
-    /// The date spelled out (e.g. `"Thursday, 1 January"`) at `now`.
-    pub fn format_long_date(&self, now: Instant) -> String {
-        const WEEKDAYS: [&str; 7] = [
-            "Thursday",
-            "Friday",
-            "Saturday",
-            "Sunday",
-            "Monday",
-            "Tuesday",
-            "Wednesday",
-        ];
-        const MONTHS: [&str; 12] = [
-            "January",
-            "February",
-            "March",
-            "April",
-            "May",
-            "June",
-            "July",
-            "August",
-            "September",
-            "October",
-            "November",
-            "December",
-        ];
-
-        let days = self.wall_parts(now).0.div_euclid(86_400);
-        let weekday = WEEKDAYS[days.rem_euclid(7) as usize];
-        let (_year, month, day) = civil_from_days(days);
-        let month_name = MONTHS[(month.saturating_sub(1) as usize).min(11)];
-        format!("{weekday}, {day} {month_name}")
-    }
-}
-
-/// Howard Hinnant's civil-from-days algorithm (UTC epoch `1970-01-01` = day 0).
-fn civil_from_days(days_since_epoch: i64) -> (i64, u32, u32) {
-    let z = days_since_epoch + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe.cast_signed() + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = y + i64::from(m <= 2);
-    (year, m as u32, d as u32)
-}
-
 #[derive(Debug, Clone)]
 struct OutputBarState {
     pointer_inside: bool,
@@ -282,7 +130,7 @@ impl OutputBarState {
 #[derive(Debug)]
 pub struct BarController {
     config: BarConfig,
-    clock: BarClock,
+    clock: Clock,
     outputs: HashMap<OutputKey, OutputBarState>,
 }
 
@@ -291,7 +139,7 @@ impl Default for BarController {
     fn default() -> Self {
         Self {
             config: BarConfig::default(),
-            clock: BarClock::system(),
+            clock: Clock::system(),
             outputs: HashMap::new(),
         }
     }
@@ -308,21 +156,20 @@ impl BarController {
         self.config.reveal_delay = delay;
     }
 
-    /// Borrow the active [`BarClock`].
-    pub fn clock(&self) -> &BarClock {
+    /// Borrow the active [`Clock`].
+    pub fn clock(&self) -> &Clock {
         &self.clock
     }
 
     /// After a sleep: the time has jumped, so draw it and re-aim the timer.
     pub(crate) fn woke(&mut self, now: Instant) -> Vec<AppCommand<SurfaceId>> {
-        self.clock.refresh();
         let mut cmds = self.on_start(now);
         cmds.push(AppCommand::RedrawAll);
         cmds
     }
 
-    /// Override the [`BarClock`] (for deterministic tests or timezone updates).
-    pub fn set_clock(&mut self, clock: BarClock) {
+    /// Override the [`Clock`] (for deterministic tests or timezone updates).
+    pub fn set_clock(&mut self, clock: Clock) {
         self.clock = clock;
     }
 
@@ -491,7 +338,6 @@ impl BarController {
     ) -> Option<Vec<AppCommand<SurfaceId>>> {
         match TimerTag::from_u32(tag)? {
             TimerTag::BarClock => {
-                self.clock.refresh();
                 let mut cmds = vec![AppCommand::ScheduleTimer {
                     tag: TimerTag::BarClock.to_u32(),
                     delay: self.clock.delay_until_next_minute(now),
@@ -943,7 +789,7 @@ fn view_focused_title(output_name: &str, state: &ShellState) -> Option<Element<S
 }
 
 fn view_clock(
-    clock: &BarClock,
+    clock: &Clock,
     output_name: &str,
     theme: &Theme,
     now: Instant,
@@ -1219,249 +1065,5 @@ fn view_notification_bell(
         badged(bell, Badge::Dot(ring), theme)
     } else {
         bell
-    }
-}
-
-/// Resolve the local timezone's UTC offset in seconds at `unix_secs` without
-/// `unsafe` FFI: honors `$TZ` (`TZif` path, IANA zone name under
-/// `/usr/share/zoneinfo`, or POSIX `STDoffset`) and falls back to
-/// `/etc/localtime`, then UTC (`0`).
-fn local_utc_offset_secs(unix_secs: i64) -> i64 {
-    if let Ok(tz) = std::env::var("TZ") {
-        let trimmed = tz.trim();
-        if trimmed.is_empty() {
-            return 0;
-        }
-        let spec = trimmed.strip_prefix(':').unwrap_or(trimmed);
-        if spec.starts_with('/') {
-            if let Some(off) = tzif_offset_from_file(Path::new(spec), unix_secs) {
-                return off;
-            }
-        } else {
-            let zoneinfo = Path::new("/usr/share/zoneinfo").join(spec);
-            if let Some(off) = tzif_offset_from_file(&zoneinfo, unix_secs) {
-                return off;
-            }
-            if let Some(off) = parse_posix_tz_offset(spec) {
-                return off;
-            }
-        }
-        return 0;
-    }
-    tzif_offset_from_file(Path::new("/etc/localtime"), unix_secs).unwrap_or(0)
-}
-
-fn tzif_offset_from_file(path: &Path, unix_secs: i64) -> Option<i64> {
-    let bytes = fs::read(path).ok()?;
-    parse_tzif_offset(&bytes, unix_secs)
-}
-
-/// Parse a `TZif` (RFC 8536) v1/v2/v3 binary buffer and return the UTC offset in
-/// seconds active at `unix_secs`.
-fn parse_tzif_offset(data: &[u8], unix_secs: i64) -> Option<i64> {
-    let (v1_version, v1_end, v1_offset) = parse_tzif_block(data, 0, false, unix_secs)?;
-    if matches!(v1_version, b'2' | b'3')
-        && let Some((_, _, v2_offset)) = parse_tzif_block(data, v1_end, true, unix_secs)
-    {
-        return Some(v2_offset);
-    }
-    Some(v1_offset)
-}
-
-fn read_be_u32(data: &[u8], offset: usize) -> Option<u32> {
-    let slice: [u8; 4] = data.get(offset..offset + 4)?.try_into().ok()?;
-    Some(u32::from_be_bytes(slice))
-}
-
-fn read_be_i32(data: &[u8], offset: usize) -> Option<i32> {
-    let slice: [u8; 4] = data.get(offset..offset + 4)?.try_into().ok()?;
-    Some(i32::from_be_bytes(slice))
-}
-
-fn read_be_i64(data: &[u8], offset: usize) -> Option<i64> {
-    let slice: [u8; 8] = data.get(offset..offset + 8)?.try_into().ok()?;
-    Some(i64::from_be_bytes(slice))
-}
-
-/// Parse one `TZif` header + data block starting at `start`.
-/// Returns `(version_byte, block_end_offset, utc_offset_secs)`.
-fn parse_tzif_block(
-    data: &[u8],
-    start: usize,
-    wide: bool,
-    unix_secs: i64,
-) -> Option<(u8, usize, i64)> {
-    const HEADER_LEN: usize = 44;
-    let header = data.get(start..start + HEADER_LEN)?;
-    if &header[0..4] != b"TZif" {
-        return None;
-    }
-    let version = header[4];
-    let isutcnt = read_be_u32(header, 20)? as usize;
-    let isstdcnt = read_be_u32(header, 24)? as usize;
-    let leapcnt = read_be_u32(header, 28)? as usize;
-    let timecnt = read_be_u32(header, 32)? as usize;
-    let typecnt = read_be_u32(header, 36)? as usize;
-    let charcnt = read_be_u32(header, 40)? as usize;
-    if typecnt == 0 {
-        return None;
-    }
-
-    let time_size = if wide { 8 } else { 4 };
-    let leap_size = if wide { 12 } else { 8 };
-
-    let times_start = start + HEADER_LEN;
-    let types_start = times_start.checked_add(timecnt.checked_mul(time_size)?)?;
-    let ttinfos_start = types_start.checked_add(timecnt)?;
-    let chars_start = ttinfos_start.checked_add(typecnt.checked_mul(6)?)?;
-    let leaps_start = chars_start.checked_add(charcnt)?;
-    let std_start = leaps_start.checked_add(leapcnt.checked_mul(leap_size)?)?;
-    let ut_start = std_start.checked_add(isstdcnt)?;
-    let block_end = ut_start.checked_add(isutcnt)?;
-    if block_end > data.len() {
-        return None;
-    }
-
-    let type_index = if timecnt == 0 {
-        0usize
-    } else {
-        // Binary search for the first transition strictly after `unix_secs`.
-        let mut lo = 0usize;
-        let mut hi = timecnt;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let pos = times_start + mid * time_size;
-            let transition = if wide {
-                read_be_i64(data, pos)?
-            } else {
-                i64::from(read_be_i32(data, pos)?)
-            };
-            if transition <= unix_secs {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        if lo == 0 {
-            0usize
-        } else {
-            usize::from(*data.get(types_start + lo - 1)?)
-        }
-    };
-
-    if type_index >= typecnt {
-        return None;
-    }
-    let utoff = read_be_i32(data, ttinfos_start + type_index * 6)?;
-    Some((version, block_end, i64::from(utoff)))
-}
-
-/// Parse the standard offset of a simple POSIX TZ string (e.g. `"UTC"`,
-/// `"EST5"`, `"IST-5:30"`). POSIX signs are inverted relative to ISO/UTC
-/// offsets (`+5` means 5 hours west of UTC = `-18000` seconds).
-fn parse_posix_tz_offset(spec: &str) -> Option<i64> {
-    let rest = if let Some(after_lt) = spec.strip_prefix('<') {
-        let (_, tail) = after_lt.split_once('>')?;
-        tail
-    } else {
-        let end = spec
-            .find(|c: char| !c.is_ascii_alphabetic())
-            .unwrap_or(spec.len());
-        if end == 0 {
-            return None;
-        }
-        &spec[end..]
-    };
-
-    if rest.is_empty() {
-        return Some(0);
-    }
-
-    let (sign, digits) = if let Some(tail) = rest.strip_prefix('+') {
-        (-1_i64, tail)
-    } else if let Some(tail) = rest.strip_prefix('-') {
-        (1_i64, tail)
-    } else {
-        (-1_i64, rest)
-    };
-
-    let end = digits
-        .find(|c: char| !c.is_ascii_digit() && c != ':')
-        .unwrap_or(digits.len());
-    let offset_part = &digits[..end];
-    let mut parts = offset_part.split(':');
-    let hours: i64 = parts.next()?.parse().ok()?;
-    let mins: i64 = match parts.next() {
-        Some(m) => m.parse().ok()?,
-        None => 0,
-    };
-    let secs: i64 = match parts.next() {
-        Some(s) => s.parse().ok()?,
-        None => 0,
-    };
-    if parts.next().is_some() {
-        return None;
-    }
-    Some(sign * (hours * 3600 + mins * 60 + secs))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn build_tzif_v2(transitions: &[(i64, u8)], offsets: &[i32]) -> Vec<u8> {
-        let mut buf = Vec::new();
-
-        // Empty v1 header + single ttinfo so v2 follows immediately.
-        buf.extend_from_slice(b"TZif2");
-        buf.extend_from_slice(&[0u8; 15]);
-        buf.extend_from_slice(&0u32.to_be_bytes()); // isutcnt
-        buf.extend_from_slice(&0u32.to_be_bytes()); // isstdcnt
-        buf.extend_from_slice(&0u32.to_be_bytes()); // leapcnt
-        buf.extend_from_slice(&0u32.to_be_bytes()); // timecnt
-        buf.extend_from_slice(&1u32.to_be_bytes()); // typecnt
-        buf.extend_from_slice(&1u32.to_be_bytes()); // charcnt
-        buf.extend_from_slice(&0i32.to_be_bytes()); // ttinfo[0].utoff
-        buf.extend_from_slice(&[0u8, 0u8]); // dst, idx
-        buf.push(0); // abbr
-
-        // v2 header + 64-bit transitions.
-        buf.extend_from_slice(b"TZif2");
-        buf.extend_from_slice(&[0u8; 15]);
-        buf.extend_from_slice(&0u32.to_be_bytes());
-        buf.extend_from_slice(&0u32.to_be_bytes());
-        buf.extend_from_slice(&0u32.to_be_bytes());
-        buf.extend_from_slice(&(transitions.len() as u32).to_be_bytes());
-        buf.extend_from_slice(&(offsets.len() as u32).to_be_bytes());
-        buf.extend_from_slice(&1u32.to_be_bytes());
-        for &(ts, _) in transitions {
-            buf.extend_from_slice(&ts.to_be_bytes());
-        }
-        for &(_, idx) in transitions {
-            buf.push(idx);
-        }
-        for &off in offsets {
-            buf.extend_from_slice(&off.to_be_bytes());
-            buf.extend_from_slice(&[0u8, 0u8]);
-        }
-        buf.push(0);
-        buf
-    }
-
-    #[test]
-    fn parses_tzif_v2_transitions_and_posix_tz_offsets() {
-        // Standard (-5h) and DST (-4h) transitions around 2026.
-        let data = build_tzif_v2(
-            &[(1_772_953_200, 1), (1_793_512_800, 0)],
-            &[-18_000, -14_400],
-        );
-        assert_eq!(parse_tzif_offset(&data, 1_770_000_000), Some(-18_000));
-        assert_eq!(parse_tzif_offset(&data, 1_780_000_000), Some(-14_400));
-        assert_eq!(parse_tzif_offset(&data, 1_800_000_000), Some(-18_000));
-
-        assert_eq!(parse_posix_tz_offset("UTC"), Some(0));
-        assert_eq!(parse_posix_tz_offset("EST5"), Some(-18_000));
-        assert_eq!(parse_posix_tz_offset("IST-5:30"), Some(19_800));
-        assert_eq!(parse_posix_tz_offset("<+09>-9"), Some(32_400));
     }
 }

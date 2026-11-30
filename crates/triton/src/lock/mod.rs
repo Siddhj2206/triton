@@ -27,7 +27,7 @@ use triton_services::Secret;
 pub use auth::{User, Verdict};
 
 use crate::backdrop::{self, Backdrop};
-use crate::bar::BarClock;
+use crate::clock::Clock;
 use crate::keys::KeyPress;
 use crate::locker::LOCKED_LINE;
 use crate::pictures;
@@ -83,7 +83,7 @@ pub struct LockApp {
     unlocked: bool,
     refused: Arc<AtomicBool>,
     locked_at: Instant,
-    clock: BarClock,
+    clock: Clock,
     theme: Theme,
     backdrop: Backdrop,
     check: Check,
@@ -107,7 +107,7 @@ pub(crate) fn field_key() -> NodeKey {
 impl LockApp {
     /// A lock for `user`. `check` is given each password and must later answer
     /// with [`LockEvent::Verdict`].
-    pub fn new(user: User, clock: BarClock, now: Instant, check: Check) -> Self {
+    pub fn new(user: User, clock: Clock, now: Instant, check: Check) -> Self {
         Self {
             user,
             outputs: Vec::new(),
@@ -135,7 +135,7 @@ impl LockApp {
 
     /// For headless snapshots: a made-up user, part of a password typed, over
     /// a drawn picture.
-    pub(crate) fn sample(clock: BarClock, now: Instant) -> Self {
+    pub(crate) fn sample(clock: Clock, now: Instant) -> Self {
         let user = User {
             login: "ada".to_owned(),
             name: "Ada Lovelace".to_owned(),
@@ -311,7 +311,6 @@ impl ShellApp for LockApp {
         match tag {
             TIMER_QUIT => vec![AppCommand::Quit],
             TIMER_CLOCK => {
-                self.clock.refresh();
                 let mut cmds = self.on_start(now);
                 cmds.push(AppCommand::RedrawAll);
                 cmds
@@ -365,7 +364,7 @@ pub fn run(fake_auth: bool) -> Result<(), LockError> {
         }
     });
     let now = Instant::now();
-    let mut app = LockApp::new(user, BarClock::system(), now, check);
+    let mut app = LockApp::new(user, Clock::system(), now, check);
     // Whoever started the lock is waiting to hear that it holds.
     app.on_locked(Box::new(|| {
         // Nobody listening is fine.

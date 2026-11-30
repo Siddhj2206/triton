@@ -27,7 +27,7 @@ use triton_services::greetd::{Greetd, LoginError, Session, sessions};
 pub use people::{Person, in_passwd};
 
 use crate::backdrop::{self, Backdrop};
-use crate::bar::BarClock;
+use crate::clock::Clock;
 use crate::fs_util;
 use crate::keys::KeyPress;
 use crate::pictures;
@@ -126,7 +126,7 @@ pub struct GreeterApp {
     /// Outputs by a number that stays theirs; the first takes the keyboard.
     outputs: Vec<(u32, String)>,
     next_output: u32,
-    clock: BarClock,
+    clock: Clock,
     theme: Theme,
     backdrop: Backdrop,
     sign_in: SignIn,
@@ -159,7 +159,7 @@ impl GreeterApp {
     pub fn new(
         people: Vec<Person>,
         sessions: Vec<Session>,
-        clock: BarClock,
+        clock: Clock,
         sign_in: SignIn,
         power: Power,
     ) -> Self {
@@ -201,7 +201,7 @@ impl GreeterApp {
     }
 
     /// For headless snapshots: made-up people over a drawn picture.
-    pub(crate) fn sample(clock: BarClock) -> Self {
+    pub(crate) fn sample(clock: Clock) -> Self {
         let mut app = Self::new(
             demo_people(),
             demo_sessions(),
@@ -468,7 +468,6 @@ impl ShellApp for GreeterApp {
         if tag != TIMER_CLOCK {
             return Vec::new();
         }
-        self.clock.refresh();
         let mut cmds = self.on_start(now);
         cmds.push(AppCommand::RedrawAll);
         cmds
@@ -576,7 +575,7 @@ pub fn run(options: &GreeterOptions) -> Result<(), GreeterError> {
         )
     };
 
-    let mut app = GreeterApp::new(people, found, BarClock::system(), sign_in, power);
+    let mut app = GreeterApp::new(people, found, Clock::system(), sign_in, power);
     if let Some(state) = triton_services::xdg::state_home() {
         app.remember_in(state.join("triton/greeter"));
     }

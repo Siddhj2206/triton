@@ -11,6 +11,7 @@
 
 mod backdrop;
 mod calc;
+pub mod clock;
 mod fs_util;
 mod fuzzy;
 mod history;
