@@ -56,7 +56,7 @@ impl TritonShell {
         if page == Page::Shortcuts {
             self.read_shortcuts();
         }
-        if page == Page::Keyboard {
+        if matches!(page, Page::Keyboard | Page::Pointer) {
             self.read_input();
         }
         let system = &self.state.system;
@@ -114,6 +114,7 @@ impl TritonShell {
             }
             SettingsMsg::Shortcut(msg) => self.update_shortcuts(msg, now),
             SettingsMsg::Keyboard(msg) => self.update_keyboard(msg, now),
+            SettingsMsg::Pointer(device, change) => self.change_pointer(device, change, now),
             SettingsMsg::Display(msg) => {
                 let wanted = self
                     .state

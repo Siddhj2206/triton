@@ -1,4 +1,4 @@
-//! Changing how the keyboard behaves, kept in `triton/input.kdl`.
+//! Changing how the keyboard, mouse and touchpad behave, kept in `triton/input.kdl`.
 
 use std::time::Instant;
 
@@ -9,6 +9,7 @@ use super::{SurfaceId, TritonShell};
 use crate::keyboard::{Change, Keyboard, System};
 use crate::niri_config;
 use crate::niri_input::Input;
+use crate::pointer::{self, Device};
 use crate::settings::KeyboardMsg;
 
 type Commands = Vec<AppCommand<SurfaceId>>;
@@ -39,6 +40,17 @@ impl TritonShell {
     fn change_keyboard(&mut self, change: Change, now: Instant) -> Commands {
         let mut input = self.state.input.clone();
         Keyboard::of(&input, &self.state.system_layout).change(change, &mut input);
+        self.keep_input(input, now)
+    }
+
+    pub(super) fn change_pointer(
+        &mut self,
+        device: Device,
+        change: pointer::Change,
+        now: Instant,
+    ) -> Commands {
+        let mut input = self.state.input.clone();
+        pointer::change(&mut input, device, change);
         self.keep_input(input, now)
     }
 

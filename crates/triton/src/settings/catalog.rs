@@ -12,6 +12,7 @@ pub enum Page {
     Sound,
     Power,
     Keyboard,
+    Pointer,
     Shortcuts,
     Appearance,
     Bar,
@@ -20,13 +21,14 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Network,
         Self::Bluetooth,
         Self::Displays,
         Self::Sound,
         Self::Power,
         Self::Keyboard,
+        Self::Pointer,
         Self::Shortcuts,
         Self::Appearance,
         Self::Bar,
@@ -43,6 +45,7 @@ impl Page {
             Self::Sound => "sound",
             Self::Power => "power",
             Self::Keyboard => "keyboard",
+            Self::Pointer => "mouse",
             Self::Shortcuts => "shortcuts",
             Self::Appearance => "appearance",
             Self::Bar => "bar",
@@ -63,6 +66,7 @@ impl Page {
             Self::Sound => "Sound",
             Self::Power => "Power",
             Self::Keyboard => "Keyboard",
+            Self::Pointer => "Mouse & Touchpad",
             Self::Shortcuts => "Shortcuts",
             Self::Appearance => "Appearance",
             Self::Bar => "Bar & Shell",
@@ -83,9 +87,12 @@ impl Page {
     pub const fn group(self) -> &'static str {
         match self {
             Self::Network | Self::Bluetooth => "CONNECT",
-            Self::Displays | Self::Sound | Self::Power | Self::Keyboard | Self::Shortcuts => {
-                "DEVICES"
-            }
+            Self::Displays
+            | Self::Sound
+            | Self::Power
+            | Self::Keyboard
+            | Self::Pointer
+            | Self::Shortcuts => "DEVICES",
             Self::Appearance | Self::Bar | Self::Notifications => "TRITON",
             Self::About => "SYSTEM",
         }
@@ -99,6 +106,7 @@ impl Page {
             Self::Sound => Icon::VolumeUp,
             Self::Power => Icon::Bolt,
             Self::Keyboard => Icon::Keyboard,
+            Self::Pointer => Icon::Mouse,
             Self::Shortcuts => Icon::Keyboard,
             Self::Appearance => Icon::Palette,
             Self::Bar => Icon::Toolbar,
@@ -164,6 +172,18 @@ const ENTRIES: &[Entry] = &[
     entry("Caps Lock", "ctrl escape remap key", Page::Keyboard),
     entry("Key repeat", "keyboard delay rate speed", Page::Keyboard),
     entry("Num Lock", "keyboard numpad start", Page::Keyboard),
+    entry(
+        "Pointer speed",
+        "mouse touchpad acceleration",
+        Page::Pointer,
+    ),
+    entry(
+        "Natural scrolling",
+        "mouse touchpad direction",
+        Page::Pointer,
+    ),
+    entry("Tap to click", "touchpad trackpad", Page::Pointer),
+    entry("Disable while typing", "touchpad palm", Page::Pointer),
     entry(
         "Keyboard shortcuts",
         "keys bindings hotkeys",

@@ -40,8 +40,9 @@ dux-shell's `dms/*.kdl`.
   delay and rate, Num Lock at start, Compose and Caps Lock options; saved to
   `triton/input.kdl`. Layout indicator in the bar when there is more than one.
   Still to try on the real session: switching with the keys.
-- [ ] **Mouse & touchpad:** speed, acceleration, natural scroll, tap to
-  click, disable while typing, click method; `triton/input.kdl`.
+- [x] **Mouse & touchpad:** speed, acceleration, natural scroll, tap to
+  click, disable while typing, click method; `triton/input.kdl`. Still to try
+  on the real session.
 - [ ] **Network:** password prompt when NetworkManager asks (secret agent),
   hidden and enterprise Wi-Fi, VPN connections on and off.
 - [ ] **Bluetooth pairing** with PIN or passkey.

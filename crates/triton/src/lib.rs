@@ -41,6 +41,7 @@ pub mod keyboard;
 pub mod niri_config;
 pub mod niri_input;
 pub mod panel;
+pub mod pointer;
 pub mod prefs;
 pub mod settings;
 pub mod shortcuts;

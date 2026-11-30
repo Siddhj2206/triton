@@ -9,6 +9,7 @@ mod keyboard;
 mod keyboard_page;
 mod keys_page;
 mod pages;
+mod pointer_page;
 mod shortcuts;
 mod view;
 
@@ -28,6 +29,7 @@ pub(crate) use view::{closes, nav_key, view};
 
 use crate::keys::KeyPress;
 use crate::panel::quick_settings;
+use crate::pointer::{Change, Device};
 use crate::prefs::{Accent, SuspendAfter};
 use crate::state::BarMode;
 
@@ -66,6 +68,7 @@ pub enum SettingsMsg {
     Display(DisplayMsg),
     Shortcut(ShortcutMsg),
     Keyboard(KeyboardMsg),
+    Pointer(Device, Change),
 }
 
 /// The open window.

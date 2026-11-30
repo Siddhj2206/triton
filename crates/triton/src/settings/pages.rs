@@ -42,6 +42,7 @@ pub(super) fn body(
         Page::Sound => sound(state, width, ctx),
         Page::Power => power(state),
         Page::Keyboard => super::keyboard_page::body(settings, state, width, ctx),
+        Page::Pointer => super::pointer_page::body(state, width, ctx),
         Page::Shortcuts => super::keys_page::body(settings, state, width, ctx),
         Page::Appearance => appearance(state, width, ctx),
         Page::Bar => bar(state),
@@ -926,7 +927,7 @@ fn reveal_delay(state: &ShellState) -> Element<ShellMessage> {
 }
 
 /// A row of options, each with whether it is the one held.
-fn choice<const N: usize>(
+pub(super) fn choice<const N: usize>(
     key: &str,
     options: [(String, bool, SettingsMsg); N],
     state: &ShellState,
