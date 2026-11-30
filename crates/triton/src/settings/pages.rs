@@ -17,7 +17,7 @@ use triton_kit::{
 };
 use triton_services::PowerProfile;
 
-use super::{DisplayMsg, Draft, Fit, Page, Picker, SettingsMsg, State};
+use super::{DisplayMsg, Draft, Fit, Page, Picker, SettingsMsg, State, ThemeList};
 use crate::displays::{Display, Transform, refresh_label, resolution_label, scale_label};
 use crate::niri_input::PowerKey;
 use crate::panel::quick_settings::{
@@ -28,8 +28,10 @@ use crate::prefs::{
     ACCENTS, Accent, BLANK_CHOICES, DIM_CHOICES, REVEAL_DELAYS, SUSPEND_CHOICES, SuspendAfter,
     seed_color,
 };
+use crate::schedule::Schedule;
 use crate::shell::ShellMessage;
 use crate::state::{BarMode, ShellState};
+use crate::themes::CURSOR_SIZES;
 
 pub(super) type Elements = Vec<Element<ShellMessage>>;
 
@@ -48,7 +50,7 @@ pub(super) fn body(
         Page::Keyboard => super::keyboard_page::body(settings, state, width, ctx),
         Page::Pointer => super::pointer_page::body(state, width, ctx),
         Page::Shortcuts => super::keys_page::body(settings, state, width, ctx),
-        Page::Appearance => appearance(state, width, ctx),
+        Page::Appearance => appearance(settings, state, width, ctx),
         Page::Bar => bar(state),
         Page::Notifications => notifications(state, ctx),
         Page::About => about(state),
@@ -718,7 +720,12 @@ fn profile_row(profile: PowerProfile, active: bool, state: &ShellState) -> Eleme
 
 // ── Triton ───────────────────────────────────────────────────────────────────
 
-fn appearance(state: &ShellState, width: f32, ctx: &mut ViewContext<'_>) -> Elements {
+fn appearance(
+    settings: &State,
+    state: &ShellState,
+    width: f32,
+    ctx: &mut ViewContext<'_>,
+) -> Elements {
     let theme = &state.theme;
     let dark = theme.variant == Variant::Dark;
     let modes = [
@@ -751,7 +758,9 @@ fn appearance(state: &ShellState, width: f32, ctx: &mut ViewContext<'_>) -> Elem
             .gap(m::HEADING_GAP)
             .child(hero(width, state, ctx))
             .child(mode),
+        schedule(state, width, ctx),
         accents(state),
+        themes(settings, state, ctx),
         group(
             "Motion",
             [Setting::new("Reduce motion")
@@ -762,6 +771,121 @@ fn appearance(state: &ShellState, width: f32, ctx: &mut ViewContext<'_>) -> Elem
             state,
         ),
     ]
+}
+
+/// Half-hour steps through the day, for the times of a schedule.
+fn time_of_day(
+    key: &'static str,
+    title: &str,
+    held: u16,
+    with: impl Fn(u16) -> Schedule + 'static,
+    width: f32,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
+    const STEPS: f32 = 47.0;
+    let control = slider(
+        NodeKey::named(key),
+        f32::from(held / 30) / STEPS,
+        width - 2.0 * m::ROW_PAD,
+        SliderOptions::default(),
+        &state.theme,
+        ctx.interaction,
+        ctx.anim,
+        move |v| {
+            let at = (v.clamp(0.0, 1.0) * STEPS).round() as u16 * 30;
+            ShellMessage::Settings(SettingsMsg::Schedule(with(at)))
+        },
+    );
+    Setting::new(title)
+        .subtitle(format!("{:02}:{:02}", held / 60, held % 60))
+        .below(control)
+        .build(state)
+}
+
+fn schedule(state: &ShellState, width: f32, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
+    let held = state.theme_schedule;
+    let (from, to) = match held {
+        Schedule::Times { from, to } => (from, to),
+        _ => (7 * 60, 19 * 60),
+    };
+    let options = [
+        (Schedule::Off, "By hand"),
+        (Schedule::Sun, "With the sun"),
+        (Schedule::Times { from, to }, "Set times"),
+    ]
+    .map(|(wanted, label)| {
+        let msg = SettingsMsg::Schedule(wanted);
+        (label.to_owned(), wanted == held, msg)
+    });
+    let mut rows = vec![
+        Setting::new("Switch")
+            .below(choice("settings-schedule", options, state))
+            .build(state),
+    ];
+    if matches!(held, Schedule::Times { .. }) {
+        rows.push(time_of_day(
+            "settings-light-at",
+            "Light from",
+            from,
+            move |from| Schedule::Times { from, to },
+            width,
+            state,
+            ctx,
+        ));
+        rows.push(time_of_day(
+            "settings-dark-at",
+            "Dark from",
+            to,
+            move |to| Schedule::Times { from, to },
+            width,
+            state,
+            ctx,
+        ));
+    }
+    group("Light and dark", rows, state)
+}
+
+/// The cursor and icon themes.
+fn themes(
+    settings: &State,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
+    let (cursor, size) = &state.cursor;
+    // What is in use is shown even if it is not among those found.
+    let unlisted = (!state.themes.cursors.contains(cursor)).then_some(cursor);
+    let cursors = unlisted
+        .into_iter()
+        .chain(&state.themes.cursors)
+        .map(|name| {
+            let msg = SettingsMsg::CursorTheme(name.clone());
+            (name.clone(), name == cursor, msg)
+        });
+    let icons = state.themes.icons.iter().map(|name| {
+        let msg = SettingsMsg::IconTheme(name.clone());
+        (name.clone(), Some(name) == state.icon_theme.as_ref(), msg)
+    });
+    let sizes = CURSOR_SIZES.map(|s| (s.to_string(), s == *size, SettingsMsg::CursorSize(s)));
+    let list = |which, title, options, ctx: &mut ViewContext<'_>| {
+        let toggle = SettingsMsg::OpenList(which);
+        picker(
+            title,
+            settings.list == Some(which),
+            toggle,
+            options,
+            state,
+            ctx,
+        )
+    };
+    let rows = [
+        list(ThemeList::Cursors, "Cursor", cursors.collect(), ctx),
+        Setting::new("Cursor size")
+            .below(choice("settings-cursor-size", sizes, state))
+            .build(state),
+        list(ThemeList::Icons, "Icons", icons.collect(), ctx),
+    ];
+    group("Pointer and icons", rows, state)
 }
 
 /// The wallpaper, and the way to another.

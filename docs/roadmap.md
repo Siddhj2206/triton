@@ -53,7 +53,7 @@ dux-shell's `dms/*.kdl`.
   Settings. The limit asks for a password; not yet written on real hardware.
 - [x] **Power:** idle dim and blank times, lid closed and power button
   actions. Lid and power button still to try on the real session.
-- [ ] **Appearance:** light and dark on a schedule, cursor theme and size,
+- [x] **Appearance:** light and dark on a schedule, cursor theme and size,
   icon theme.
 - [ ] **Windows:** niri layout (gaps, focus ring, border, corner radius,
   default column width) and simple window rules; `triton/layout.kdl`.

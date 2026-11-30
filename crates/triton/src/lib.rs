@@ -43,11 +43,13 @@ pub mod niri_input;
 pub mod panel;
 pub mod pointer;
 pub mod prefs;
+pub mod schedule;
 pub mod settings;
 pub mod shortcuts;
 pub mod state;
 pub mod switcher;
 pub mod theme_pipeline;
+mod themes;
 mod wallpaper_library;
 
 pub use cli::{CliCommand, DaemonArgs, MsgArgs, parse_args};

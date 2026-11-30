@@ -125,6 +125,18 @@ impl Pictures {
             .collect()
     }
 
+    /// Drop every icon, to be looked up again in another theme.
+    pub fn forget_icons(&mut self) {
+        let releases = &mut self.releases;
+        self.slots.retain(|key, slot| {
+            let icon = matches!(key, PictureKey::Icon(_));
+            if icon && let Slot::Ready(id) = slot {
+                releases.push(*id);
+            }
+            !icon
+        });
+    }
+
     /// Store a decode result, if that picture is still wanted.
     pub fn finish(&mut self, decoded: Decoded) {
         if let Some(slot) = self.slots.get_mut(&decoded.key) {

@@ -199,7 +199,11 @@ impl TritonShell {
                 self.sleep_pending();
                 Vec::new()
             }
-            Event::Woke => self.bar.woke(now),
+            Event::Woke => {
+                let mut cmds = self.bar.woke(now);
+                cmds.extend(self.follow_schedule(now));
+                cmds
+            }
             Event::Failed(failure) => self.failed(&failure, now),
         }
     }

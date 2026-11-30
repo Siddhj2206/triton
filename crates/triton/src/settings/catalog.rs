@@ -201,6 +201,13 @@ const ENTRIES: &[Entry] = &[
     entry("Dark and light", "theme mode style", Page::Appearance),
     entry("Accent color", "theme colour palette", Page::Appearance),
     entry("Wallpaper", "background picture", Page::Appearance),
+    entry(
+        "Dark style schedule",
+        "night light mode sunset automatic",
+        Page::Appearance,
+    ),
+    entry("Cursor", "pointer theme size", Page::Appearance),
+    entry("Icon theme", "icons", Page::Appearance),
     entry("Reduce motion", "animation accessibility", Page::Appearance),
     entry("Bar", "autohide pinned hidden top panel", Page::Bar),
     entry("Reveal delay", "bar edge hover", Page::Bar),

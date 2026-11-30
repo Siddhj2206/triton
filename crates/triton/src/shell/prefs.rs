@@ -26,6 +26,7 @@ impl TritonShell {
             dim_after: self.state.dim_after,
             blank_after: self.state.blank_after,
             lid_suspends: self.state.lid_suspends,
+            theme_schedule: self.state.theme_schedule,
             night_light: self.state.night_light_wanted,
         }
     }
@@ -46,6 +47,7 @@ impl TritonShell {
         self.state.dim_after = prefs.dim_after;
         self.state.blank_after = prefs.blank_after;
         self.state.lid_suspends = prefs.lid_suspends;
+        self.state.theme_schedule = prefs.theme_schedule;
         self.state.night_light_wanted = prefs.night_light;
         self.prefs_file = Some((file, prefs));
     }

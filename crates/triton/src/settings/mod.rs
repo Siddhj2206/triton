@@ -35,6 +35,7 @@ use crate::niri_input::PowerKey;
 use crate::panel::quick_settings;
 use crate::pointer::{Change, Device};
 use crate::prefs::{Accent, SuspendAfter};
+use crate::schedule::Schedule;
 use crate::state::BarMode;
 
 /// Desktop-file id of the window, for window rules.
@@ -53,6 +54,13 @@ pub(crate) fn surface_spec() -> SurfaceSpec {
     )
 }
 
+/// A list on the Appearance page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThemeList {
+    Cursors,
+    Icons,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum SettingsMsg {
     Show(Page),
@@ -63,6 +71,12 @@ pub enum SettingsMsg {
     Variant(Variant),
     Accent(Accent),
     ChooseWallpaper,
+    Schedule(Schedule),
+    /// Open one of the Appearance page's lists, or close it.
+    OpenList(ThemeList),
+    CursorTheme(String),
+    CursorSize(u8),
+    IconTheme(String),
     ReduceMotion(bool),
     BarMode(BarMode),
     RevealDelay(Duration),
@@ -94,6 +108,7 @@ pub struct State {
     pub displays: Draft,
     pub shortcuts: ShortcutDraft,
     pub keyboard: KeyboardDraft,
+    pub list: Option<ThemeList>,
     pub network: NetworkDraft,
 }
 
@@ -107,6 +122,7 @@ impl State {
             displays: Draft::default(),
             shortcuts: ShortcutDraft::default(),
             keyboard: KeyboardDraft::default(),
+            list: None,
             network: NetworkDraft::default(),
         }
     }

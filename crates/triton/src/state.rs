@@ -24,7 +24,9 @@ use crate::osd::{OsdPayload, OsdState};
 use crate::panel::{Panel, PanelKind};
 use crate::pictures::Pictures;
 use crate::prefs::{Accent, Prefs, SuspendAfter};
+use crate::schedule::Schedule;
 use crate::shortcuts;
+use crate::themes::Installed;
 use crate::wallpaper::{BRIGHT_BACKDROP_THRESHOLD, WallpaperImage};
 use crate::wallpaper_library::{self, Wallpaper};
 
@@ -292,6 +294,12 @@ pub struct ShellState {
     pub dim_after: u32,
     pub blank_after: u32,
     pub lid_suspends: bool,
+    pub theme_schedule: Schedule,
+    /// The cursor niri draws, theme and size.
+    pub cursor: (String, u8),
+    pub icon_theme: Option<String>,
+    /// The themes there are to choose from.
+    pub(crate) themes: Installed,
     /// Whether night light was left on; the compositor forgets.
     pub night_light_wanted: bool,
     /// The Settings window, while it is open.
@@ -353,6 +361,10 @@ impl ShellState {
             dim_after: 4,
             blank_after: 5,
             lid_suspends: true,
+            theme_schedule: Schedule::Off,
+            cursor: ("default".to_owned(), 24),
+            icon_theme: None,
+            themes: Installed::default(),
             night_light_wanted: false,
             settings: None,
             displays: if backend == BackendMode::Fake {

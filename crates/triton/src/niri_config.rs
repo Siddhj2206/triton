@@ -17,6 +17,7 @@
 //! `~/.config/niri`.
 
 use crate::displays::{self, Display};
+use crate::niri_files;
 use crate::niri_input::Input;
 use std::fmt::Write as _;
 use std::fs;
@@ -89,7 +90,8 @@ include optional=true \"window-rules.kdl\"\n\
 include optional=true \"binds.kdl\"\n\
 include optional=true \"colors.kdl\"\n\
 include optional=true \"outputs.kdl\"\n\
-include optional=true \"input.kdl\"\n"
+include optional=true \"input.kdl\"\n\
+include optional=true \"cursor.kdl\"\n"
     )
 }
 
@@ -285,12 +287,60 @@ pub fn write_owned_files(
     if !outputs.exists() {
         atomic_write(&outputs, GENERATED_HEADER)?;
     }
+    let cursor = owned.join("cursor.kdl");
+    if !cursor.exists() {
+        atomic_write(&cursor, GENERATED_HEADER)?;
+    }
     // As is this, with the first input setting changed.
     let input = owned.join("input.kdl");
     if !input.exists() {
         atomic_write(&input, GENERATED_HEADER)?;
     }
     Ok(owned)
+}
+
+/// The cursor theme and size niri is told, or its defaults.
+pub fn read_cursor(config_dir: &Path) -> (String, u8) {
+    let mut cursor = ("default".to_owned(), 24);
+    // The file Triton writes comes last, wherever it is included.
+    let ours = config_dir.join(OWNED_DIR).join("cursor.kdl");
+    let mut take = |node: &kdl::KdlNode| {
+        if node.name().value() != "cursor" {
+            return;
+        }
+        for child in node.children().into_iter().flat_map(|c| c.nodes()) {
+            let value = child.entries().first().map(kdl::KdlEntry::value);
+            match (child.name().value(), value) {
+                ("xcursor-theme", Some(kdl::KdlValue::String(name))) => cursor.0.clone_from(name),
+                ("xcursor-size", Some(kdl::KdlValue::Integer(size))) => {
+                    cursor.1 = u8::try_from(*size).unwrap_or(cursor.1);
+                }
+                _ => {}
+            }
+        }
+    };
+    niri_files::walk(config_dir, &ours, &mut |found| {
+        if let niri_files::Found::Node(_, node) = found {
+            take(node);
+        }
+    });
+    let text = fs::read_to_string(&ours).unwrap_or_default();
+    if let Ok(doc) = kdl::KdlDocument::parse_v1(&text) {
+        doc.nodes().iter().for_each(take);
+    }
+    cursor
+}
+
+fn render_cursor(theme: &str, size: u8) -> String {
+    let theme = niri_files::quoted(theme);
+    format!("{GENERATED_HEADER}cursor {{\n    xcursor-theme {theme}\n    xcursor-size {size}\n}}\n")
+}
+
+/// Keep this cursor, if niri accepts the file.
+pub fn write_cursor(config_dir: &Path, theme: &str, size: u8) -> Result<(), NiriConfigError> {
+    let owned = ensure_owned_dir(config_dir)?;
+    write_checked(&owned.join("cursor.kdl"), &render_cursor(theme, size))?;
+    atomic_write(&owned.join("index.kdl"), &render_index())
 }
 
 /// Keep these input settings, if niri accepts them.

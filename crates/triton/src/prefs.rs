@@ -12,6 +12,7 @@ use tracing::warn;
 use triton_design::color::{Color, Variant};
 
 use crate::fs_util;
+use crate::schedule::Schedule;
 use crate::state::BarMode;
 
 /// Where the theme's colours come from.
@@ -90,6 +91,8 @@ pub struct Prefs {
     pub dim_after: u32,
     pub blank_after: u32,
     pub lid_suspends: bool,
+    /// When light and dark swap by themselves.
+    pub theme_schedule: Schedule,
     pub night_light: bool,
 }
 
@@ -105,6 +108,7 @@ impl Default for Prefs {
             dim_after: 4,
             blank_after: 5,
             lid_suspends: true,
+            theme_schedule: Schedule::Off,
             night_light: false,
         }
     }
@@ -202,6 +206,21 @@ impl Prefs {
             Some("nothing") => prefs.lid_suspends = false,
             _ => {}
         }
+        let clock = |key, or: u16| {
+            value(&doc, "appearance", key)
+                .and_then(KdlValue::as_integer)
+                .and_then(|m| u16::try_from(m).ok())
+                .filter(|m| *m < 24 * 60)
+                .unwrap_or(or)
+        };
+        prefs.theme_schedule = match text("appearance", "schedule") {
+            Some("sun") => Schedule::Sun,
+            Some("times") => Schedule::Times {
+                from: clock("light-at", 7 * 60),
+                to: clock("dark-at", 19 * 60),
+            },
+            _ => Schedule::Off,
+        };
         if let Some(on) = value(&doc, "display", "night-light").and_then(KdlValue::as_bool) {
             prefs.night_light = on;
         }
@@ -209,7 +228,7 @@ impl Prefs {
     }
 
     /// Each choice as the file spells it.
-    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 11] {
+    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 14] {
         let mode = match self.variant {
             Variant::Dark => "dark",
             Variant::Light => "light",
@@ -221,6 +240,11 @@ impl Prefs {
         };
         let delay = i128::try_from(self.reveal_delay.as_millis()).unwrap_or(120);
         let minutes = |m| KdlValue::from(i128::from(m));
+        let (schedule, from, to) = match self.theme_schedule {
+            Schedule::Off => ("off", 7 * 60, 19 * 60),
+            Schedule::Sun => ("sun", 7 * 60, 19 * 60),
+            Schedule::Times { from, to } => ("times", from, to),
+        };
         let lid = if self.lid_suspends {
             "suspend"
         } else {
@@ -230,6 +254,9 @@ impl Prefs {
             ("appearance", "mode", mode.into()),
             ("appearance", "accent", accent_text(self.accent).into()),
             ("appearance", "reduce-motion", self.reduce_motion.into()),
+            ("appearance", "schedule", schedule.into()),
+            ("appearance", "light-at", minutes(u32::from(from))),
+            ("appearance", "dark-at", minutes(u32::from(to))),
             ("bar", "mode", bar.into()),
             ("bar", "reveal-delay", delay.into()),
             ("power", "suspend-on-battery", minutes(self.suspend.battery)),
@@ -284,6 +311,10 @@ mod tests {
             dim_after: 2,
             blank_after: 10,
             lid_suspends: false,
+            theme_schedule: Schedule::Times {
+                from: 360,
+                to: 1200,
+            },
             variant: Variant::Light,
             accent: Accent::Seed(0xC0552A),
             reduce_motion: true,

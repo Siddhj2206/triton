@@ -5,6 +5,7 @@
 //! beside it: `events` intake, `ipc` commands, `panels`, the `system`
 //! services seam and `wallpaper`.
 
+mod appearance;
 mod displays;
 mod events;
 mod input;
@@ -148,6 +149,8 @@ pub struct TritonShell {
     /// How to start the lock screen, if this shell may.
     locker: Option<LockerCommand>,
     lock: locker::Watch,
+    /// What the light and dark schedule last said.
+    was_day: Option<bool>,
     /// What the fake backend was asked to do, for tests and scripts.
     sent_commands: Vec<Command>,
     sent_actions: Vec<NiriAction>,
@@ -197,6 +200,7 @@ impl TritonShell {
             simulated_services: backend == BackendMode::Fake,
             locker: None,
             lock: locker::Watch::default(),
+            was_day: None,
             sent_commands: Vec::new(),
             sent_actions: Vec::new(),
             workspace_wheel: wheel::Wheel::default(),
@@ -682,7 +686,9 @@ impl ShellApp for TritonShell {
         self.refresh_pictures();
         self.read_input();
         self.hold_keys();
-        self.bar.on_start(now)
+        let mut cmds = self.bar.on_start(now);
+        cmds.extend(self.follow_schedule(now));
+        cmds
     }
 
     fn on_outputs_changed(
@@ -797,7 +803,12 @@ impl ShellApp for TritonShell {
                 self.check_displays();
                 Vec::new()
             }
-            TimerTag::BarClock | TimerTag::BarReveal(_) | TimerTag::BarHide(_) => {
+            TimerTag::BarClock => {
+                let mut cmds = self.bar.on_timer(tag, &self.state, now).unwrap_or_default();
+                cmds.extend(self.follow_schedule(now));
+                cmds
+            }
+            TimerTag::BarReveal(_) | TimerTag::BarHide(_) => {
                 self.bar.on_timer(tag, &self.state, now).unwrap_or_default()
             }
         }

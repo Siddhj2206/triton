@@ -53,6 +53,9 @@ impl TritonShell {
 
     fn show_page(&mut self, page: Page, now: Instant) -> Commands {
         let stop = self.stop_recording();
+        if page == Page::Appearance {
+            self.read_themes();
+        }
         if page == Page::Shortcuts {
             self.read_shortcuts();
         }
@@ -83,6 +86,12 @@ impl TritonShell {
         cmds
     }
 
+    fn close_list(&mut self) {
+        if let Some(open) = &mut self.state.settings {
+            open.list = None;
+        }
+    }
+
     pub(super) fn update_settings(&mut self, msg: SettingsMsg, now: Instant) -> Commands {
         let mut cmds = match msg {
             SettingsMsg::Show(page) => self.show_page(page, now),
@@ -103,6 +112,24 @@ impl TritonShell {
                 now,
             ),
             SettingsMsg::Accent(accent) => self.set_accent(accent),
+            SettingsMsg::Schedule(schedule) => self.set_schedule(schedule, now),
+            SettingsMsg::OpenList(list) => {
+                if let Some(open) = &mut self.state.settings {
+                    open.list = (open.list != Some(list)).then_some(list);
+                }
+                Vec::new()
+            }
+            SettingsMsg::CursorTheme(theme) => {
+                self.close_list();
+                self.set_cursor(theme, self.state.cursor.1, now)
+            }
+            SettingsMsg::CursorSize(size) => {
+                self.set_cursor(self.state.cursor.0.clone(), size, now)
+            }
+            SettingsMsg::IconTheme(name) => {
+                self.close_list();
+                self.set_icon_theme(name)
+            }
             SettingsMsg::ChooseWallpaper => self.open_panel(PanelKind::Wallpapers, None, now),
             SettingsMsg::ReduceMotion(on) => self.set_reduce_motion(on, now),
             SettingsMsg::BarMode(mode) => self.set_bar_mode(mode, now),
