@@ -116,10 +116,13 @@ impl WallpaperImage {
     /// [`spawn_decode`]).
     pub fn decode(path: &Path) -> Result<Self, WallpaperError> {
         let path = path.to_path_buf();
-        let mut reader = image::ImageReader::open(&path).map_err(|source| WallpaperError::Io {
-            path: path.clone(),
-            source,
-        })?;
+        // By what is in the file: the login screen's copy has no extension.
+        let mut reader = image::ImageReader::open(&path)
+            .and_then(image::ImageReader::with_guessed_format)
+            .map_err(|source| WallpaperError::Io {
+                path: path.clone(),
+                source,
+            })?;
         let mut limits = image::Limits::default();
         limits.max_alloc = Some(MAX_DECODE_BYTES);
         reader.limits(limits);
@@ -579,5 +582,21 @@ pub fn view_background<M>(
         triton_engine::image(id, style).w_full().h_full()
     } else {
         panel(Material::Solid, RADII.tiled, theme).w_full().h_full()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_without_an_extension_is_known_by_its_content() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let named = dir.path().join("picture.png");
+        image::RgbaImage::new(4, 2).save(&named).expect("save");
+        let bare = dir.path().join("wallpaper");
+        std::fs::rename(&named, &bare).expect("rename");
+        let loaded = WallpaperImage::decode(&bare).expect("decode");
+        assert_eq!((loaded.data.width, loaded.data.height), (4, 2));
     }
 }
