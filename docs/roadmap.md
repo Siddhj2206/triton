@@ -151,10 +151,9 @@ session will find bugs no nested session can.
   - [x] Settings is an app: a window, listed in the launcher.
   - [x] Power menu arrives abruptly: the app was swapped for blurred wallpaper
     at once. Not yet seen.
-  - [ ] The power key acts only after being held a few seconds, whatever it is
-    set to. On the Zenbook UM3402YA the Power Button device says nothing for a
-    tap, and after a hold sends press and release at once: the delay is below
-    the shell. Still to see whether another device reports a tap.
+  - [x] The power key acts only after being held a few seconds: nothing to do
+    here. On the Zenbook UM3402YA no input device reports a tap, and a hold
+    arrives as press and release at once, so the firmware holds it back.
   - [x] Settings ignores the window rules: Triton's own radius beat the
     floating one. It only floats it at a size now, and the user's rules win.
     Not yet seen.
