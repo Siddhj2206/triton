@@ -8,10 +8,12 @@ use triton_design::color::{Scheme, Variant};
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::Material;
 use triton_design::metric::{self, power as m};
+use triton_design::motion::Easing;
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{
-    Edges, Element, Key, NodeKey, Rgba, Theme, ViewContext, box_, col, icon, row, text,
+    Edges, Element, Key, NodeKey, Rgba, SubtreeTransform, Theme, Transition, ViewContext, box_,
+    col, icon, row, text,
 };
 use triton_kit::{
     Button, ButtonSize, ButtonTone, PowerCellTone, PowerItem, button, key_hint, power_menu,
@@ -21,11 +23,16 @@ use triton_services::{Command, Inhibitor, SessionAction, SessionCaps, SystemStat
 
 use super::{Card, Effect, Placement};
 use crate::keys::KeyPress;
+use crate::presence;
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
 
 /// How long a session-ending action waits to be cancelled.
 pub const COUNTDOWN: Duration = Duration::from_secs(5);
+
+/// The screen dimming as the menu arrives, and its parts coming in over it.
+pub(super) const DIM_IN: Transition = Transition::tween(Duration::from_millis(240), Easing::EASE);
+const PARTS_IN: Transition = Transition::tween(Duration::from_millis(300), Easing::Linear);
 
 const ORDER: [SessionAction; 5] = [
     SessionAction::Lock,
@@ -223,12 +230,47 @@ pub(crate) fn scrim() -> Rgba {
     Rgba::new(m::SCRIM_RED, m::SCRIM_GREEN, m::SCRIM_BLUE, m::SCRIM_ALPHA)
 }
 
-pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Card {
+/// One part's entrance: from `offset` below and `scale`, over its own slice
+/// (`from..to`) of the arrival `clock`.
+fn arrive(
+    part: Element<ShellMessage>,
+    clock: f32,
+    (from, to): (f32, f32),
+    offset: f32,
+    scale: f32,
+) -> Element<ShellMessage> {
+    let t = ((clock - from) / (to - from)).clamp(0.0, 1.0);
+    let eased = Easing::OUT_STRONG.eval(t);
+    if eased >= 1.0 {
+        return part;
+    }
+    part.transform(
+        SubtreeTransform::scaling(scale + (1.0 - scale) * eased)
+            .translated(0.0, offset * (1.0 - eased))
+            .with_opacity(eased),
+    )
+}
+
+pub(crate) fn card(
+    view: &State,
+    open: bool,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Card {
     let theme = dark(&state.theme);
     let (width, height) = ctx.logical_size;
     let body = match view.pending {
         Some((action, since)) => countdown(action, since, &theme, ctx),
-        None => menu(view, &state.system, &theme, ctx),
+        None => {
+            // Leaving is a plain fade of the whole menu, so the clock stays in.
+            let clock = if state.reduce_motion {
+                1.0
+            } else {
+                presence::surface_with(ctx, "power-parts", true, PARTS_IN, PARTS_IN)
+            };
+            let clock = if open { clock } else { 1.0 };
+            menu(view, clock, &state.system, &theme, ctx)
+        }
     };
     let element = col()
         .id(NodeKey::named("power-menu"))
@@ -289,6 +331,7 @@ fn blocker_note(line: String, theme: &Theme) -> Element<ShellMessage> {
 
 fn menu(
     view: &State,
+    clock: f32,
     system: &SystemState,
     theme: &Theme,
     ctx: &mut ViewContext<'_>,
@@ -323,34 +366,32 @@ fn menu(
         items,
     );
     let quiet = Rgba::from_color(theme.scheme.on_surface_variant);
+    let heading = col()
+        .items_center()
+        .gap(m::TEXT_GAP)
+        .child(text(
+            view.greeting.headline.clone(),
+            TypeStyle::DISPLAY,
+            Rgba::from_color(theme.scheme.on_surface),
+        ))
+        .child(text(
+            view.greeting.uptime.clone(),
+            TypeStyle::TITLE_L,
+            quiet,
+        ));
+    let hints = row()
+        .gap(m::HINT_GAP)
+        .child(key_hint(&["←", "→"], "move", theme))
+        .child(key_hint(&["Enter"], "confirm", theme))
+        .child(key_hint(&["1–5"], "jump", theme))
+        .child(key_hint(&["Esc"], "cancel", theme));
     col()
         .items_center()
         .gap(m::SECTION)
-        .child(
-            col()
-                .items_center()
-                .gap(m::TEXT_GAP)
-                .child(text(
-                    view.greeting.headline.clone(),
-                    TypeStyle::DISPLAY,
-                    Rgba::from_color(theme.scheme.on_surface),
-                ))
-                .child(text(
-                    view.greeting.uptime.clone(),
-                    TypeStyle::TITLE_L,
-                    quiet,
-                )),
-        )
-        .child(group)
+        .child(arrive(heading, clock, (0.1, 0.75), -40.0, 1.0))
+        .child(arrive(group, clock, (0.2, 0.9), 56.0, 0.82))
         .child_opt(note.map(|line| blocker_note(line, theme)))
-        .child(
-            row()
-                .gap(m::HINT_GAP)
-                .child(key_hint(&["←", "→"], "move", theme))
-                .child(key_hint(&["Enter"], "confirm", theme))
-                .child(key_hint(&["1–5"], "jump", theme))
-                .child(key_hint(&["Esc"], "cancel", theme)),
-        )
+        .child(arrive(hints, clock, (0.45, 1.0), 24.0, 1.0))
 }
 
 fn countdown(

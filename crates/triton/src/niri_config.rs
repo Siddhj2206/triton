@@ -569,9 +569,14 @@ enum Action {
 fn render_layer_rule(out: &mut String, namespace: &str, material: Material, variant: Variant) {
     out.push_str("layer-rule {\n");
     let _ = writeln!(out, "    match namespace=\"^{namespace}$\"");
-    if let Some(spec) = material.spec(variant)
-        && let Some(xray) = spec.xray
-    {
+    // The power menu covers the screen: what blurs behind it is what was
+    // there, not niri's default of the wallpaper alone.
+    let xray = if namespace == PanelKind::PowerMenu.namespace() {
+        Some(false)
+    } else {
+        material.spec(variant).and_then(|spec| spec.xray)
+    };
+    if let Some(xray) = xray {
         out.push_str("    background-effect {\n");
         let _ = writeln!(out, "        xray {xray}");
         out.push_str("    }\n");

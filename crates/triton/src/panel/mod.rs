@@ -332,7 +332,7 @@ pub(crate) fn view(
     let card = match &panel.view {
         PanelView::QuickSettings(view) => quick_settings::card(view, state, ctx),
         PanelView::Launcher(view) => launcher::card(view, state, ctx),
-        PanelView::PowerMenu(view) => power::card(view, state, ctx),
+        PanelView::PowerMenu(view) => power::card(view, panel.open, state, ctx),
         PanelView::Notifications(view) => notifications::card(view, state, ctx),
         PanelView::Media => media::card(state, ctx),
         PanelView::Clipboard(view) => clipboard::card(view, state, ctx),
@@ -344,6 +344,9 @@ pub(crate) fn view(
     frame(panel, card, state, ctx)
 }
 
+/// How far in a full-screen panel is when the blur behind it switches on.
+const BLUR_FROM: f32 = 0.85;
+
 /// Backdrop, placement and the enter/exit motion around a card.
 fn frame(
     panel: &Panel,
@@ -353,7 +356,11 @@ fn frame(
 ) -> Element<ShellMessage> {
     // What a key brings up, and search and history, are quicker still.
     let quick = panel.by_key || matches!(panel.kind(), PanelKind::Launcher | PanelKind::Clipboard);
-    let (enter, exit) = if quick {
+    // The power menu is full screen and rare: it takes its time to arrive.
+    let full = panel.kind() == PanelKind::PowerMenu;
+    let (enter, exit) = if full {
+        (power::DIM_IN, Motion::EXIT.into())
+    } else if quick {
         (Motion::KEY_ENTER.into(), Motion::KEY_EXIT.into())
     } else {
         (Motion::ENTER.into(), Motion::EXIT.into())
@@ -367,7 +374,8 @@ fn frame(
         on_key,
     } = card;
     // Enter grows from what opened it; exit and reduced motion only fade.
-    let transform = if state.reduce_motion || !panel.is_open() {
+    // The power menu moves its parts itself.
+    let transform = if state.reduce_motion || !panel.is_open() || full {
         SubtreeTransform::IDENTITY.with_opacity(opacity)
     } else {
         let from = metric::popover::ENTER_SCALE;
@@ -408,11 +416,14 @@ fn frame(
         Placement::Center => root.items_center().justify_center(),
         Placement::Screen => root,
         // `material` asks for blur behind the whole output.
-        Placement::Fill => root
+        // niri cannot fade its blur in, so it starts once the dim all but
+        // covers the change.
+        Placement::Fill if opacity >= BLUR_FROM => root
             .material(Material::Thick, &state.theme)
             .border(0.0, Rgba::TRANSPARENT)
             .top_highlight(Rgba::TRANSPARENT)
             .bg(power::scrim().with_alpha(power::scrim().a * opacity)),
+        Placement::Fill => root.bg(power::scrim().with_alpha(power::scrim().a * opacity)),
     };
     root.on_click(move || backdrop.clone())
         .on_surface_key(move |event: &InputEvent| {

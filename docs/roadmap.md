@@ -149,6 +149,11 @@ session will find bugs no nested session can.
     window's name in the bar.
   - [x] Brightness down at the lowest step turns the display off.
   - [x] Settings is an app: a window, listed in the launcher.
+  - [x] Power menu arrives abruptly: the app was swapped for blurred wallpaper
+    at once. Not yet seen.
+  - [ ] The power key acts only after being held a few seconds, whatever it is
+    set to. niri acts on the press, so see when the press arrives
+    (`libinput debug-events`).
   - [x] Settings ignores the window rules: Triton's own radius beat the
     floating one. It only floats it at a size now, and the user's rules win.
     Not yet seen.
