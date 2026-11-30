@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use common::{Bus, eventually};
 use triton_services::{
-    Command, DeviceKind, Event, Inhibitor, LinkState, PowerProfile, SessionAction,
+    Command, DeviceKind, Event, Failure, Inhibitor, LinkState, PowerProfile, SessionAction,
 };
 use zbus::connection::Builder;
 use zbus::object_server::SignalEmitter;
@@ -403,7 +403,7 @@ fn bluetooth_power_and_session() {
     });
     assert!(
         seen.others
-            .contains(&Event::SessionActionFailed(SessionAction::Restart))
+            .contains(&Event::Failed(Failure::Session(SessionAction::Restart)))
     );
     assert!(seen.others.contains(&Event::LogOut));
 }

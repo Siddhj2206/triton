@@ -11,7 +11,7 @@ use zbus::{Connection, MatchRule, Message, MessageStream, OwnedFd, OwnedObjectPa
 
 use crate::dbus;
 use crate::model::{Command, Inhibitor, SessionAction, SessionCaps, Update};
-use crate::runtime::{Event, Sink, drain_latest};
+use crate::runtime::{Event, Failure, Sink, drain_latest};
 
 const SERVICE: &str = "org.freedesktop.login1";
 const PATH: &str = "/org/freedesktop/login1";
@@ -303,7 +303,7 @@ async fn handle(conn: &Connection, backlight: Option<&Backlight>, command: Comma
         Command::Session(action) => {
             if let Err(err) = session_action(conn, action).await {
                 warn!(%err, ?action, "session action failed");
-                sink.event(Event::SessionActionFailed(action));
+                sink.event(Event::Failed(Failure::Session(action)));
             }
         }
         other => debug!(?other, "not a session command"),

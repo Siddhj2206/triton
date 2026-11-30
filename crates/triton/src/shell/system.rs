@@ -12,8 +12,8 @@ use std::time::Instant;
 use tracing::warn;
 use triton_engine::AppCommand;
 use triton_services::{
-    Battery, ClipContent, ClipEntry, Command, Event, Idle, NotificationImage, SessionAction,
-    SystemState, TrayIcon, Update, apps, fake, xdg,
+    Battery, ClipContent, ClipEntry, Command, Event, Failure, Idle, Notification,
+    NotificationImage, SessionAction, SystemState, TrayIcon, Update, apps, fake, xdg,
 };
 
 use super::events::redraw;
@@ -194,11 +194,35 @@ impl TritonShell {
                 Vec::new()
             }
             Event::Woke => self.bar.woke(now),
-            Event::SessionActionFailed(action) => {
-                warn!(?action, "session action failed");
-                Vec::new()
-            }
+            Event::Failed(failure) => self.failed(&failure, now),
         }
+    }
+
+    /// Say what did not happen, as a notification of the shell's own.
+    fn failed(&mut self, failure: &Failure, now: Instant) -> Commands {
+        let summary = match failure {
+            Failure::Session(action) => {
+                let what = match action {
+                    SessionAction::Lock => "lock",
+                    SessionAction::Suspend => "suspend",
+                    SessionAction::LogOut => "log out",
+                    SessionAction::Restart => "restart",
+                    SessionAction::PowerOff => "shut down",
+                };
+                format!("Could not {what}")
+            }
+            Failure::Bluetooth(name) => format!("Could not connect {name}"),
+        };
+        // Counted down from the top, clear of the ids the server hands out.
+        self.own_notes = self.own_notes.wrapping_sub(1);
+        let note = Notification {
+            id: self.own_notes,
+            app_name: "System".to_owned(),
+            summary,
+            transient: true,
+            ..Notification::default()
+        };
+        self.notified(note, now)
     }
 
     /// Dim, then lock and screens off, and the light back on the first input.

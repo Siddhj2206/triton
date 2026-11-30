@@ -20,6 +20,14 @@ use crate::{
 /// Commands queued per domain before new ones are dropped.
 const QUEUE: usize = 64;
 
+/// What did not happen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Failure {
+    Session(SessionAction),
+    /// Connecting the Bluetooth device of this name.
+    Bluetooth(String),
+}
+
 /// Something the services tell the shell.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
@@ -30,7 +38,8 @@ pub enum Event {
     NotificationWithdrawn(u32),
     /// The user asked to end the session; the compositor does that.
     LogOut,
-    SessionActionFailed(SessionAction),
+    /// Something the user asked for did not happen.
+    Failed(Failure),
     /// logind asked for the session to be locked.
     LockRequested,
     /// The machine is about to sleep, and waits (briefly) for

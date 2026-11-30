@@ -43,4 +43,4 @@ pub use model::{
 };
 pub use night_light::wayland_socket_from_env;
 pub use polkit::Helper as PolkitHelper;
-pub use runtime::{Config, Event, ServiceHandle, spawn};
+pub use runtime::{Config, Event, Failure, ServiceHandle, spawn};

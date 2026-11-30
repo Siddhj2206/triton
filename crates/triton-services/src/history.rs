@@ -7,6 +7,8 @@ use std::time::{Duration, SystemTime};
 
 /// Unpinned entries kept.
 const KEPT: usize = 100;
+/// And at most this much of them together.
+const KEPT_BYTES: usize = 64 * 1024 * 1024;
 /// A secret is forgotten this long after it was copied.
 pub const SECRET_TTL: Duration = Duration::from_secs(30);
 
@@ -21,6 +23,17 @@ pub enum ClipContent {
     },
     /// `file://` URIs, as a file manager copies them.
     Files(Arc<[String]>),
+}
+
+impl ClipContent {
+    /// Bytes held.
+    fn len(&self) -> usize {
+        match self {
+            Self::Text(text) => text.len(),
+            Self::Image { png, .. } => png.len(),
+            Self::Files(files) => files.iter().map(String::len).sum(),
+        }
+    }
 }
 
 // Copied things are private, so they never reach a log.
@@ -133,10 +146,11 @@ impl History {
                 copied_at: now,
             },
         );
-        let mut unpinned = 0;
+        let (mut unpinned, mut bytes) = (0, 0);
         self.entries.retain(|e| {
             unpinned += usize::from(!e.pinned);
-            e.pinned || unpinned <= KEPT
+            bytes += usize::from(!e.pinned) * e.content.len();
+            e.pinned || (unpinned <= KEPT && bytes <= KEPT_BYTES)
         });
     }
 

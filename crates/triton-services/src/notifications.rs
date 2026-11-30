@@ -27,6 +27,8 @@ const MAX_BODY: usize = 4096;
 const MAX_ACTIONS: usize = 8;
 /// Larger raw images are dropped rather than kept in memory.
 const MAX_IMAGE_SIDE: i32 = 1024;
+/// What is kept of it: twice the largest size one is shown at.
+const KEPT_IMAGE_SIDE: usize = 128;
 
 /// Hint names, newest spelling first.
 const IMAGE_DATA: [&str; 3] = ["image-data", "image_data", "icon_data"];
@@ -102,17 +104,20 @@ fn raw_image(value: &OwnedVariant) -> Option<NotificationImage> {
     if data.len() < stride * (height - 1) + width * channels {
         return None;
     }
-    let mut rgba = Vec::with_capacity(width * height * 4);
-    for row in 0..height {
+    // Every `step`th pixel: a history of full images would be hundreds of MB.
+    let step = width.max(height).div_ceil(KEPT_IMAGE_SIDE);
+    let (kept_width, kept_height) = (width.div_ceil(step), height.div_ceil(step));
+    let mut rgba = Vec::with_capacity(kept_width * kept_height * 4);
+    for row in (0..height).step_by(step) {
         let line = &data[row * stride..row * stride + width * channels];
-        for pixel in line.chunks_exact(channels) {
+        for pixel in line.chunks_exact(channels).step_by(step) {
             rgba.extend_from_slice(&pixel[..3]);
             rgba.push(if channels == 4 { pixel[3] } else { 255 });
         }
     }
     Some(NotificationImage::Pixels {
-        width: width as u32,
-        height: height as u32,
+        width: kept_width as u32,
+        height: kept_height as u32,
         rgba: Arc::from(rgba),
     })
 }

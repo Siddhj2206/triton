@@ -150,6 +150,8 @@ pub struct TritonShell {
     preview_hover: preview::Hover,
     /// The brightness to go back to after idle dimming.
     dimmed_from: Option<u8>,
+    /// The id of the last notification the shell raised itself.
+    own_notes: u32,
     /// The lowest battery level warned about this discharge.
     battery_warned: Option<u8>,
     /// Where the toast stack is, while there is one.
@@ -195,6 +197,7 @@ impl TritonShell {
             preview_hover: preview::Hover::default(),
             dimmed_from: None,
             battery_warned: None,
+            own_notes: 0,
             toasts_output: None,
             dnd_file: None,
             prefs_file: None,

@@ -9,7 +9,7 @@ use zbus::{Connection, interface};
 
 use crate::dbus::{self, Changes, Objects};
 use crate::model::{Bluetooth, BluetoothDevice, Command, DeviceKind, LinkState, Update};
-use crate::runtime::Sink;
+use crate::runtime::{Event, Failure, Sink};
 
 const SERVICE: &str = "org.bluez";
 const ADAPTER: &str = "org.bluez.Adapter1";
@@ -190,11 +190,18 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
                     Some(Command::ConnectDevice(id)) => {
                         let paired = state.devices.iter().any(|d| d.id == id && d.paired);
                         connecting.insert(id.clone());
+                        let name = state
+                            .devices
+                            .iter()
+                            .find(|d| d.id == id)
+                            .map_or_else(|| "the device".to_owned(), |d| d.name.clone());
                         let conn = conn.clone();
                         let done = done_tx.clone();
+                        let failed = sink.clone();
                         tokio::spawn(async move {
                             if let Err(err) = connect(&conn, &id, paired).await {
                                 warn!(%err, "Bluetooth connect failed");
+                                failed.event(Event::Failed(Failure::Bluetooth(name)));
                             }
                             let _ = done.send(id).await;
                         });

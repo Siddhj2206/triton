@@ -76,3 +76,17 @@ fn simulated_services_answer_on_the_live_backend() {
     assert!(!shell.state().system.network.wifi_enabled);
     assert!(shell.sent_commands().contains(&Command::SetWifi(false)));
 }
+
+#[test]
+fn a_failure_is_said_on_screen() {
+    let mut shell = TritonShell::new(BackendMode::Fake);
+    let failure = triton_services::Failure::Session(triton_services::SessionAction::Suspend);
+    let event = ShellEvent::Service(triton_services::Event::Failed(failure));
+    let _ = shell.handle_event(event, std::time::Instant::now());
+    assert!(
+        shell
+            .surfaces()
+            .iter()
+            .any(|(id, _)| id.role == triton::SurfaceRole::Toasts)
+    );
+}
