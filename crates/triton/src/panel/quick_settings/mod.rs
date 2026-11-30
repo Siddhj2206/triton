@@ -1,4 +1,4 @@
-//! Quick Settings: toggles, levels and media, with sub-pages for Wi-Fi,
+//! Quick Settings: toggles and levels, with sub-pages for Wi-Fi,
 //! Bluetooth and sound.
 //!
 //! Only controls that do something are shown (`docs/design-spec.md`): a tile or
@@ -11,23 +11,17 @@ pub(crate) use pages::{Host, bluetooth_content, sound_content, wifi_content};
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::Material;
 use triton_design::metric::quick_settings as m;
-use triton_design::shape::{RADII, SIZE, SPACE};
+use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
-use triton_engine::{
-    Edges, Element, ImageStyle, Key, NodeKey, Rgba, Theme, ViewContext, box_, col, icon, image,
-    row, text,
-};
+use triton_engine::{Edges, Element, Key, NodeKey, Theme, ViewContext, box_, col, icon, row, text};
 use triton_kit::{
     ButtonSize, ButtonTone, IconButton, SliderOptions, SliderSurface, TextInputAction,
     TextInputState, ToggleTile, icon_button, panel, slider, toggle_tile,
 };
-use triton_services::{
-    Command, LinkState, MediaAction, MediaPlayer, PowerProfile, Secret, SystemState, WifiSecurity,
-};
+use triton_services::{Command, LinkState, PowerProfile, Secret, SystemState, WifiSecurity};
 
 use super::{Card, Effect, Placement};
 use crate::keys::KeyPress;
-use crate::media;
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
 
@@ -95,8 +89,6 @@ pub enum QsMessage {
     ToggleDevice(String),
     SelectOutput(String),
     SelectInput(String),
-    /// For the player the row shows.
-    Media(String, MediaAction),
 }
 
 /// Focus and hit-test key of the Wi-Fi password field.
@@ -182,7 +174,6 @@ impl State {
             QsMessage::ToggleDevice(id) => Self::toggle_device(id, system),
             QsMessage::SelectOutput(id) => vec![service(Command::SetOutput(id))],
             QsMessage::SelectInput(id) => vec![service(Command::SetInput(id))],
-            QsMessage::Media(player, action) => vec![service(Command::Media(player, action))],
         }
     }
 
@@ -403,9 +394,6 @@ fn main_page(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMess
     }
     if system.brightness.is_some() || system.audio.available {
         page = page.child(sliders);
-    }
-    if let Some(player) = state.media.current(&system.media) {
-        page = page.child(media_row(player, state, ctx));
     }
     page
 }
@@ -661,123 +649,4 @@ fn level_row(
                 ShellMessage::QuickSettings(msg(percent))
             },
         ))
-}
-
-fn media_cover(player: &MediaPlayer, state: &ShellState) -> Element<ShellMessage> {
-    let theme = &state.theme;
-    let art = media::art_key(player).and_then(|key| state.pictures.get(&key));
-    match art {
-        Some(id) => image(id, ImageStyle::default())
-            .size(m::ART, m::ART)
-            .flex_shrink(0.0)
-            .rounded(m::ART * 0.5),
-        None => box_()
-            .size(m::ART, m::ART)
-            .flex_shrink(0.0)
-            .items_center()
-            .justify_center()
-            .rounded(m::ART * 0.5)
-            .bg(theme.veil())
-            .child(icon(
-                Icon::MusicNote,
-                IconStyle::Outlined,
-                SIZE.icon_m,
-                theme.scheme.on_surface_variant,
-            )),
-    }
-}
-
-/// Cover art, what is playing and transport controls.
-fn media_row(
-    player: &MediaPlayer,
-    state: &ShellState,
-    ctx: &mut ViewContext<'_>,
-) -> Element<ShellMessage> {
-    let theme = &state.theme;
-    let cover = media_cover(player, state);
-    let subtitle = if player.artist.is_empty() {
-        &player.app
-    } else {
-        &player.artist
-    };
-    let texts = col()
-        .flex_1()
-        .min_w(0.0)
-        .child(
-            text(
-                player.title.clone(),
-                TypeStyle::LABEL_L,
-                Rgba::from_color(theme.scheme.on_surface),
-            )
-            .truncate(),
-        )
-        .child(
-            text(
-                subtitle.clone(),
-                TypeStyle::BODY_S,
-                Rgba::from_color(theme.scheme.on_surface_variant),
-            )
-            .truncate(),
-        );
-
-    let mut button = |key: &'static str, glyph, tone, enabled: bool, action| {
-        icon_button(
-            theme,
-            ctx.interaction,
-            ctx.anim,
-            IconButton {
-                key: NodeKey::named(key),
-                icon: glyph,
-                toggled: false,
-                tone,
-                size: ButtonSize::S,
-                disabled: !enabled,
-                on_click: Some(Box::new(message(QsMessage::Media(
-                    player.id.clone(),
-                    action,
-                )))),
-            },
-        )
-    };
-    let play = if player.playing {
-        Icon::Pause
-    } else {
-        Icon::PlayArrow
-    };
-    let controls = row()
-        .gap(SPACE[0])
-        .items_center()
-        .flex_shrink(0.0)
-        .child(button(
-            "qs-media-previous",
-            Icon::SkipPrevious,
-            ButtonTone::Veil,
-            player.can_previous,
-            MediaAction::Previous,
-        ))
-        .child(button(
-            "qs-media-play",
-            play,
-            ButtonTone::Filled,
-            true,
-            MediaAction::PlayPause,
-        ))
-        .child(button(
-            "qs-media-next",
-            Icon::SkipNext,
-            ButtonTone::Veil,
-            player.can_next,
-            MediaAction::Next,
-        ));
-
-    row()
-        .gap(m::GAP)
-        .p(Edges::all(m::MEDIA_PAD))
-        .items_center()
-        .rounded(RADII.full)
-        .smoothing(0.0)
-        .bg(theme.veil())
-        .child(cover)
-        .child(texts)
-        .child(controls)
 }

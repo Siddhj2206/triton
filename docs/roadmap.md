@@ -132,10 +132,10 @@ session will find bugs no nested session can.
     wait now ends while the lid is closed and keeps trying. To be seen.
   - [x] Background apps popover: no large title, only as wide as its icons,
     under its button rather than at the screen edge.
-  - [ ] GNOME and Qt apps do not take the shell's colours; callisto's matugen
+  - [x] GNOME and Qt apps do not take the shell's colours; callisto's matugen
     templates show what to theme.
-  - [ ] GTK apps look flat: no two tones as dux-shell had, no blur as callisto
-    had. Both are in; to be seen on the real session.
+  - [x] GTK apps look flat: no two tones as dux-shell had, no blur as callisto
+    had.
   - [x] Notification popups: the blur rounded the tight bottom-right corner
     off. Not yet seen.
   - [x] Greeter and niri messages show on the console around sign-in; they go
@@ -158,6 +158,7 @@ session will find bugs no nested session can.
     decoder went by. Not yet seen.
   - [ ] A red line shows on the console after sign-in; not caught yet, and the
     journal has no error for it.
+  - [x] Quick Settings repeated the bar's media controls; the row is gone.
   - [x] Settings ignores the window rules: Triton's own radius beat the
     floating one. It only floats it at a size now, and the user's rules win.
     Not yet seen.
@@ -170,7 +171,7 @@ session will find bugs no nested session can.
 ## 4. Shell basics
 
 - [ ] **Calendar popover** on the clock: month grid, today, upcoming events
-  if any, with the notification list beside it (GNOME `dateMenu.js`). No
+  if any, the media player (also once paused too long for the bar), with the notification list beside it (GNOME `dateMenu.js`). No
   board: use the notification center's panel and kit components.
 - [ ] **Quick Settings:** dark mode, VPN and airplane mode tiles (power profile
   and caffeine are in); output and input device pickers on the Sound page

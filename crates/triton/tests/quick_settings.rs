@@ -10,9 +10,7 @@ use triton::{
 use triton_engine::{
     HeadlessSession, InputEvent, Key, ShellApp, SurfaceKeyboard, SurfaceSize, SurfaceSpec,
 };
-use triton_services::{
-    Command, Event, Idle, LinkState, MediaAction, PowerProfile, Secret, Update, fake,
-};
+use triton_services::{Command, Event, Idle, LinkState, PowerProfile, Secret, Update, fake};
 
 type Session = HeadlessSession<ShellMessage>;
 
@@ -284,7 +282,6 @@ fn controls_without_hardware_are_not_shown() {
     rig.update(Update::Audio(system.audio));
     rig.update(Update::Brightness(None));
     rig.update(Update::NightLight(None));
-    rig.update(Update::Media(Vec::new()));
     rig.render();
     for key in [
         "qs-bluetooth",
@@ -292,22 +289,10 @@ fn controls_without_hardware_are_not_shown() {
         "qs-night",
         "qs-brightness",
         "qs-volume",
-        "qs-media-play",
     ] {
         assert!(rig.session.hit_rect(key).is_none(), "{key}");
     }
     assert!(rig.session.hit_rect("qs-wifi").is_some());
-}
-
-#[test]
-fn media_controls_drive_the_player() {
-    let mut rig = Rig::open();
-    let player = fake::state().media.remove(0);
-    rig.tap("qs-media-play");
-    assert!(
-        rig.sent()
-            .contains(&Command::Media(player.id, MediaAction::PlayPause))
-    );
 }
 
 #[test]
