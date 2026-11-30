@@ -39,6 +39,9 @@ enum Sub {
         #[arg(long)]
         fake_auth: bool,
     },
+    /// What the lock screen runs to wait for a finger.
+    #[command(hide = true)]
+    FingerWait { service: String },
     /// The login screen greetd runs.
     Greeter(GreeterOptions),
 }
@@ -74,6 +77,9 @@ pub enum CliCommand {
     Lock {
         fake_auth: bool,
     },
+    FingerWait {
+        service: String,
+    },
 }
 
 /// Parse the arguments after the program name. `--help` and `--version` come
@@ -88,6 +94,7 @@ where
     Ok(match cli.command {
         Some(Sub::Msg(args)) => CliCommand::Msg(args),
         Some(Sub::Lock { fake_auth }) => CliCommand::Lock { fake_auth },
+        Some(Sub::FingerWait { service }) => CliCommand::FingerWait { service },
         Some(Sub::Greeter(options)) => CliCommand::Greeter(options),
         None if cli.headless.has_target() => CliCommand::Headless(Box::new(cli.headless)),
         None => CliCommand::Daemon(DaemonArgs {

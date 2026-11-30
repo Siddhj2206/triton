@@ -46,6 +46,10 @@ fn run_cli() -> Result<()> {
             install_panic_hook();
             triton::greeter::run(&options).context("login screen")
         }
+        CliCommand::FingerWait { service } => {
+            triton::lock::finger_wait(&service);
+            Ok(())
+        }
         CliCommand::Lock { fake_auth } => {
             init_logging();
             install_panic_hook();

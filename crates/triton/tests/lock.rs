@@ -153,6 +153,8 @@ fn a_finger_unlocks_beside_the_password_only_while_one_is_waited_for() {
     let waits = Rc::new(std::cell::Cell::new(0));
     let started = Rc::clone(&waits);
     app.watch_finger(Box::new(move || started.set(started.get() + 1)));
+    assert_eq!(waits.get(), 0, "not before the screen is locked");
+    let _ = app.on_session_lock(SessionLockEvent::Locked, now);
     let says = Finger::Says("Place your finger on the reader".to_owned());
     let _ = app.handle_event(LockEvent::Finger(says), now);
     let _ = app.handle_event(LockEvent::Finger(Finger::Accepted), now);

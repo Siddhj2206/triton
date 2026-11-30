@@ -2,8 +2,10 @@
 
 use std::ffi::{CStr, CString};
 use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::MetadataExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -17,6 +19,9 @@ use super::LockEvent;
 /// A fingerprint wait that ends sooner than this has no reader or no finger
 /// to wait for, and is not started again.
 const GAVE_UP_AT_ONCE: Duration = Duration::from_secs(5);
+/// Readers on USB drop off the bus now and then; give one time to come back.
+const AWAY_FOR: Duration = Duration::from_secs(1);
+const QUICK_FAILURES: u32 = 3;
 
 /// What the fingerprint reader reports while the password stays open.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -192,12 +197,18 @@ pub(super) fn verify(login: String, password: Secret, events: EventSender<LockEv
     }
 }
 
+/// A line the waiting process prints, and what it means.
+const SAYS: &str = "says ";
+const ACCEPTED: &str = "accepted";
+
+fn tell(line: &str) {
+    // Nobody listening means the lock is gone.
+    let _ = writeln!(std::io::stdout(), "{line}");
+}
+
 /// One wait for a finger.
-fn scan(service: &str, login: &str, events: &EventSender<LockEvent>) -> Result<(), ErrorCode> {
-    let says = events.clone();
-    let say = Box::new(move |words: &str| {
-        let _ = says.send(LockEvent::Finger(Finger::Says(words.trim().to_owned())));
-    });
+fn scan(service: &str, login: &str) -> Result<(), ErrorCode> {
+    let say = Box::new(|words: &str| tell(&format!("{SAYS}{}", words.trim())));
     let conversation = Typed {
         login: CString::new(login).map_err(|_| ErrorCode::ABORT)?,
         password: CString::default(),
@@ -207,27 +218,81 @@ fn scan(service: &str, login: &str, events: &EventSender<LockEvent>) -> Result<(
     context.authenticate(Flag::NONE).map_err(|err| err.code())
 }
 
-/// Wait for a finger on a worker thread, beside the password. The thread ends
-/// with the process once the screen is unlocked.
-pub(super) fn watch_finger(service: &'static str, login: String, events: EventSender<LockEvent>) {
+#[expect(clippy::disallowed_methods, reason = "this process only waits")]
+fn pause() {
+    thread::sleep(AWAY_FOR);
+}
+
+/// `triton finger-wait`: wait for this user's finger and print what happens.
+/// A process of its own, because the PAM module can hold up whatever else its
+/// process is doing. Ends when stdin closes, which is when the lock goes.
+pub fn finger_wait(service: &str) {
+    let Some(user) = User::current() else {
+        return;
+    };
+    thread::spawn(|| {
+        let _ = std::io::stdin().read_to_end(&mut Vec::new());
+        std::process::exit(0);
+    });
+    let mut quick = 0;
+    loop {
+        let began = Instant::now();
+        match scan(service, &user.login) {
+            Ok(()) => return tell(ACCEPTED),
+            Err(ErrorCode::AUTH_ERR | ErrorCode::MAXTRIES) => {
+                return tell(&format!(
+                    "{SAYS}Fingerprint not recognized. Use your password."
+                ));
+            }
+            // It timed out with nobody there, or the reader went away.
+            Err(_) if began.elapsed() > GAVE_UP_AT_ONCE => quick = 0,
+            Err(_) if quick < QUICK_FAILURES => {
+                quick += 1;
+                pause();
+            }
+            Err(_) => return,
+        }
+    }
+}
+
+/// Run [`finger_wait`] and pass on what it prints.
+fn follow(program: &Path, service: &str, events: &EventSender<LockEvent>) -> std::io::Result<()> {
+    let mut child = Command::new(program)
+        .args(["finger-wait", service])
+        // Held open for as long as the wait is wanted.
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    if let Some(out) = child.stdout.take() {
+        for line in BufReader::new(out).lines() {
+            let line = line?;
+            let finger = if line == ACCEPTED {
+                Finger::Accepted
+            } else if let Some(words) = line.strip_prefix(SAYS) {
+                Finger::Says(words.to_owned())
+            } else {
+                continue;
+            };
+            let _ = events.send(LockEvent::Finger(finger));
+        }
+    }
+    child.wait().map(drop)
+}
+
+/// Wait for a finger beside the password, in a process of its own: `program`
+/// is this binary.
+pub(super) fn watch_finger(
+    program: PathBuf,
+    service: &'static str,
+    events: EventSender<LockEvent>,
+) {
     let spawned = thread::Builder::new()
         .name("triton-lock-finger".to_owned())
         .spawn(move || {
-            let end = loop {
-                let began = Instant::now();
-                match scan(service, &login, &events) {
-                    Ok(()) => break Finger::Accepted,
-                    Err(ErrorCode::AUTH_ERR | ErrorCode::MAXTRIES) => {
-                        let why = "Fingerprint not recognized. Use your password.";
-                        let _ = events.send(LockEvent::Finger(Finger::Says(why.to_owned())));
-                        break Finger::Over;
-                    }
-                    // It timed out with nobody there: wait again.
-                    Err(_) if began.elapsed() > GAVE_UP_AT_ONCE => {}
-                    Err(_) => break Finger::Over,
-                }
-            };
-            let _ = events.send(LockEvent::Finger(end));
+            if let Err(err) = follow(&program, service, &events) {
+                error!(%err, "cannot wait for a finger");
+            }
+            let _ = events.send(LockEvent::Finger(Finger::Over));
         });
     if let Err(err) = spawned {
         error!(%err, "cannot wait for a finger");
