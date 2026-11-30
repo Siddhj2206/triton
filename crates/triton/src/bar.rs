@@ -382,7 +382,10 @@ impl BarController {
             | TimerTag::PreviewShow
             | TimerTag::SwitcherShow
             | TimerTag::PreviewHide
-            | TimerTag::Paste => None,
+            | TimerTag::Paste
+            | TimerTag::DisplayRevert
+            | TimerTag::DisplayRead
+            | TimerTag::DisplayCheck => None,
         }
     }
 

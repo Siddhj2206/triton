@@ -26,10 +26,10 @@ Every page in the table in `docs/references.md`, really configuring niri and
 the system. Niri settings are written to `~/.config/niri/triton/*.kdl`, like
 dux-shell's `dms/*.kdl`.
 
-- [ ] **Displays:** arrangement (drag), resolution, refresh rate, scale,
+- [x] **Displays:** arrangement (drag), resolution, refresh rate, scale,
   rotation, VRR, on/off; applied live, reverted after 20 s unless kept
-  (GNOME); saved to `triton/outputs.kdl`. Today the page has only brightness
-  and night light.
+  (GNOME); saved to `triton/outputs.kdl`. Still to try on the real session:
+  the laptop screen, and a second monitor for the arrangement.
 - [ ] **Keyboard shortcuts:** every bind, from the user's config and Triton's,
   grouped and searchable; add a custom one (command or niri action), change
   one by pressing the new keys, remove, reset to default; warn on a conflict.

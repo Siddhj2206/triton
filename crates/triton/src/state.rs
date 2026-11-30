@@ -12,6 +12,7 @@ use triton_engine::{OutputInfo, Theme};
 use triton_services::SystemState;
 use triton_services::apps::{self, App};
 
+use crate::displays::{self, Display};
 use crate::history::LaunchHistory;
 use crate::ipc::{IpcCommand, IpcResponse, PanelCommand};
 use crate::locker::LockerEvent;
@@ -224,6 +225,21 @@ impl WallpaperState {
     }
 }
 
+/// Screens set up one way, to go back to `before` unless kept.
+#[derive(Debug, Clone)]
+pub struct DisplayTrial {
+    pub before: Vec<Display>,
+    pub wanted: Vec<Display>,
+    pub since: Instant,
+}
+
+#[derive(Debug, Clone)]
+pub struct DisplayCheck {
+    pub wanted: Vec<Display>,
+    /// The config has had time to load; the next report is the answer.
+    pub due: bool,
+}
+
 /// Complete domain state owned by [`crate::TritonShell`].
 #[derive(Debug, Clone)]
 pub struct ShellState {
@@ -274,6 +290,12 @@ pub struct ShellState {
     pub night_light_wanted: bool,
     /// The Settings window, while it is open.
     pub settings: Option<crate::settings::State>,
+    /// The screens, as niri last reported them.
+    pub displays: Vec<Display>,
+    /// A display change waiting to be kept.
+    pub display_trial: Option<DisplayTrial>,
+    /// A kept change still to be compared with what niri does.
+    pub display_check: Option<DisplayCheck>,
 }
 
 impl ShellState {
@@ -314,6 +336,13 @@ impl ShellState {
             suspend: SuspendAfter::default(),
             night_light_wanted: false,
             settings: None,
+            displays: if backend == BackendMode::Fake {
+                displays::fake()
+            } else {
+                Vec::new()
+            },
+            display_trial: None,
+            display_check: None,
         }
     }
 
@@ -511,6 +540,8 @@ pub enum ShellEvent {
     },
     /// Toggle or set reduced-motion accessibility mode.
     SetReduceMotion(bool),
+    /// niri reported how the screens are set up.
+    Displays(Vec<Display>),
     /// Output inventory changed (e.g. from a background watcher or test harness).
     OutputsChanged(Vec<OutputInfo>),
     /// Focused output changed (from niri IPC #15).

@@ -4,6 +4,7 @@
 //! A setting is shown only if something obeys it.
 
 mod catalog;
+mod displays;
 mod pages;
 mod view;
 
@@ -15,6 +16,7 @@ use triton_kit::TextInputState;
 use triton_services::PowerProfile;
 
 pub use catalog::{Page, search};
+pub use displays::{DisplayMsg, Draft, Fit, Picker};
 pub(crate) use pages::hero_key;
 pub(crate) use view::{closes, nav_key, view};
 
@@ -55,6 +57,7 @@ pub enum SettingsMsg {
     SuspendAfter(SuspendAfter),
     DoNotDisturb(bool),
     PowerProfile(PowerProfile),
+    Display(DisplayMsg),
 }
 
 /// The open window.
@@ -66,6 +69,8 @@ pub struct State {
     pub browsing: bool,
     /// Wi-Fi, Bluetooth and sound behave as they do in Quick Settings.
     pub(crate) controls: quick_settings::State,
+    /// Display choices not yet applied.
+    pub displays: Draft,
 }
 
 impl State {
@@ -75,6 +80,7 @@ impl State {
             query: TextInputState::new(""),
             browsing: false,
             controls: quick_settings::State::default(),
+            displays: Draft::default(),
         }
     }
 

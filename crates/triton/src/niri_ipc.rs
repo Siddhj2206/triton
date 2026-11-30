@@ -35,6 +35,7 @@ use thiserror::Error;
 use tracing::{debug, error, trace, warn};
 use triton_engine::EventSender;
 
+use crate::displays::{Display, SCALE_UNIT, Setup};
 use crate::state::{FocusedWindow, ScreenCast, ShellEvent, WindowInfo, WorkspaceInfo};
 
 /// Environment variable holding the niri IPC socket path.
@@ -102,11 +103,16 @@ pub enum NiriAction {
     StopCast(u64),
     /// Turn the screens off until the next input.
     PowerOffMonitors,
+    /// Set up one screen, until niri next loads its config.
+    ConfigureOutput { output: String, setup: Setup },
+    /// Ask which screens there are and how they are set up.
+    ReadDisplays,
 }
 
 impl NiriAction {
-    fn to_wire(&self) -> wire::Action {
-        match self {
+    /// The requests that carry this out.
+    fn requests(&self) -> Vec<wire::Request> {
+        let action = match self {
             Self::FocusWorkspace(id) => wire::Action::FocusWorkspace {
                 reference: wire::WorkspaceRef::Id(*id),
             },
@@ -127,8 +133,53 @@ impl NiriAction {
                 session_id: *session_id,
             },
             Self::PowerOffMonitors => wire::Action::PowerOffMonitors {},
-        }
+            Self::ConfigureOutput { output, setup } => return configure(output, *setup),
+            Self::ReadDisplays => return vec![wire::Request::Outputs],
+        };
+        vec![wire::Request::Action(action)]
     }
+}
+
+fn configure(output: &str, setup: Setup) -> Vec<wire::Request> {
+    let actions = if setup.on {
+        vec![
+            wire::OutputAction::On,
+            wire::OutputAction::Mode {
+                mode: wire::ModeToSet::Specific(wire::ConfiguredMode {
+                    width: setup.mode.width as u16,
+                    height: setup.mode.height as u16,
+                    refresh: Some(f64::from(setup.mode.refresh) / 1000.0),
+                }),
+            },
+            wire::OutputAction::Scale {
+                scale: wire::ScaleToSet::Specific(f64::from(setup.scale) / f64::from(SCALE_UNIT)),
+            },
+            wire::OutputAction::Transform {
+                transform: setup.transform.ipc(),
+            },
+            wire::OutputAction::Position {
+                position: wire::PositionToSet::Specific(wire::ConfiguredPosition {
+                    x: setup.x,
+                    y: setup.y,
+                }),
+            },
+            wire::OutputAction::Vrr {
+                vrr: wire::VrrToSet {
+                    vrr: setup.vrr,
+                    on_demand: false,
+                },
+            },
+        ]
+    } else {
+        vec![wire::OutputAction::Off]
+    };
+    actions
+        .into_iter()
+        .map(|action| wire::Request::Output {
+            output: output.to_owned(),
+            action,
+        })
+        .collect()
 }
 
 /// Internal queue payload for the action worker (the `Stop` sentinel stays
@@ -199,6 +250,7 @@ impl NiriIpc {
         let (action_tx, action_rx) = mpsc::sync_channel::<ActionMsg>(ACTION_QUEUE_CAP);
 
         let event_shutdown = Arc::clone(&shutdown);
+        let action_events = events.clone();
         let event_path = socket_path.clone();
         let event_thread = thread::Builder::new()
             .name("triton-niri-events".to_owned())
@@ -211,7 +263,9 @@ impl NiriIpc {
         let action_shutdown = Arc::clone(&shutdown);
         let action_thread = thread::Builder::new()
             .name("triton-niri-actions".to_owned())
-            .spawn(move || action_loop(&action_path, &action_rx, &action_shutdown))
+            .spawn(move || {
+                action_loop(&action_path, &action_rx, &action_events, &action_shutdown);
+            })
             .map_err(NiriIpcError::Io)?;
 
         Ok(Self {
@@ -342,6 +396,29 @@ fn query_outputs(socket_path: &Path) -> Result<OutputSizes, NiriIpcError> {
     Ok(outputs)
 }
 
+fn query_displays(socket_path: &Path) -> Result<Vec<Display>, NiriIpcError> {
+    let stream = connect_stream(socket_path)?;
+    let mut stream = BufReader::new(stream);
+    let reply = send_request(&mut stream, &wire::Request::Outputs)?
+        .map_err(NiriIpcError::RequestRejected)?;
+    parse_displays(&reply)
+}
+
+/// The screens in a reply to `Outputs`, built-in first, then by connector.
+fn parse_displays(reply: &serde_json::Value) -> Result<Vec<Display>, NiriIpcError> {
+    let map = reply
+        .get("Outputs")
+        .ok_or_else(|| NiriIpcError::Protocol("no Outputs in the reply".to_owned()))?;
+    let parsed: BTreeMap<String, wire::Output> =
+        serde_json::from_value(map.clone()).map_err(|e| NiriIpcError::Protocol(e.to_string()))?;
+    let mut displays: Vec<Display> = parsed
+        .into_values()
+        .map(wire::Output::into_display)
+        .collect();
+    displays.sort_by_key(|d| (!d.is_built_in(), d.name.clone()));
+    Ok(displays)
+}
+
 /// Blocking read loop translating niri [`wire::Event`]s into [`ShellEvent`]s.
 /// Runs on the dedicated `triton-niri-events` thread; exits on stream EOF,
 /// read error, or shutdown.
@@ -385,12 +462,23 @@ fn event_loop(
 
 /// Blocking worker draining queued [`NiriAction`]s onto short-lived niri
 /// connections so the UI thread never waits on the compositor.
-fn action_loop(socket_path: &Path, rx: &mpsc::Receiver<ActionMsg>, shutdown: &AtomicBool) {
+fn action_loop(
+    socket_path: &Path,
+    rx: &mpsc::Receiver<ActionMsg>,
+    events: &EventSender<ShellEvent>,
+    shutdown: &AtomicBool,
+) {
     loop {
         if shutdown.load(Ordering::Acquire) {
             break;
         }
         match rx.recv() {
+            Ok(ActionMsg::Run(NiriAction::ReadDisplays)) => match query_displays(socket_path) {
+                Ok(displays) => {
+                    let _ = events.send(ShellEvent::Displays(displays));
+                }
+                Err(err) => warn!(error = %err, "could not read niri outputs"),
+            },
             Ok(ActionMsg::Run(action)) => {
                 if let Err(err) = dispatch_action(socket_path, &action) {
                     warn!(action = ?action, error = %err, "niri action dispatch failed");
@@ -404,8 +492,10 @@ fn action_loop(socket_path: &Path, rx: &mpsc::Receiver<ActionMsg>, shutdown: &At
 fn dispatch_action(socket_path: &Path, action: &NiriAction) -> Result<(), NiriIpcError> {
     let stream = connect_stream(socket_path)?;
     let mut stream = BufReader::new(stream);
-    let reply = send_request(&mut stream, &wire::Request::Action(action.to_wire()))?;
-    reply.map_err(NiriIpcError::RequestRejected)?;
+    for request in action.requests() {
+        let reply = send_request(&mut stream, &request)?;
+        reply.map_err(NiriIpcError::RequestRejected)?;
+    }
     debug!(action = ?action, "dispatched niri action");
     Ok(())
 }
@@ -757,12 +847,65 @@ fn tile_covers_output(layout: &wire::WindowLayout, out_w: f64, out_h: f64) -> bo
 mod wire {
     use serde::{Deserialize, Serialize};
 
+    use crate::displays::{Display, SCALE_UNIT, Setup, Transform};
+
     /// Request sent to niri, one JSON line per request.
     #[derive(Debug, Serialize)]
     pub enum Request {
         Outputs,
         EventStream,
         Action(Action),
+        /// Change a screen's setup until the config is next loaded.
+        Output {
+            output: String,
+            action: OutputAction,
+        },
+    }
+
+    /// `niri_ipc::OutputAction`, as far as Settings goes.
+    #[derive(Debug, Serialize)]
+    pub enum OutputAction {
+        Off,
+        On,
+        Mode { mode: ModeToSet },
+        Scale { scale: ScaleToSet },
+        Transform { transform: &'static str },
+        Position { position: PositionToSet },
+        Vrr { vrr: VrrToSet },
+    }
+
+    #[derive(Debug, Serialize)]
+    pub enum ModeToSet {
+        Specific(ConfiguredMode),
+    }
+
+    #[derive(Debug, Serialize)]
+    pub struct ConfiguredMode {
+        pub width: u16,
+        pub height: u16,
+        pub refresh: Option<f64>,
+    }
+
+    #[derive(Debug, Serialize)]
+    pub enum ScaleToSet {
+        Specific(f64),
+    }
+
+    #[derive(Debug, Serialize)]
+    pub enum PositionToSet {
+        Specific(ConfiguredPosition),
+    }
+
+    #[derive(Debug, Serialize)]
+    pub struct ConfiguredPosition {
+        pub x: i32,
+        pub y: i32,
+    }
+
+    #[derive(Debug, Serialize)]
+    pub struct VrrToSet {
+        pub vrr: bool,
+        pub on_demand: bool,
     }
 
     /// Compositor action subset triton dispatches.
@@ -792,14 +935,89 @@ mod wire {
     #[derive(Debug, Deserialize)]
     pub struct Output {
         #[serde(default)]
+        pub name: String,
+        #[serde(default)]
+        pub make: String,
+        #[serde(default)]
+        pub model: String,
+        #[serde(default)]
+        pub serial: Option<String>,
+        #[serde(default)]
+        pub modes: Vec<Mode>,
+        #[serde(default)]
+        pub current_mode: Option<usize>,
+        #[serde(default)]
+        pub vrr_supported: bool,
+        #[serde(default)]
+        pub vrr_enabled: bool,
+        #[serde(default)]
         pub logical: Option<LogicalOutput>,
     }
 
-    /// `niri_ipc::LogicalOutput` (geometry fields only).
+    /// `niri_ipc::Mode`.
     #[derive(Debug, Deserialize)]
-    pub struct LogicalOutput {
+    pub struct Mode {
         pub width: u32,
         pub height: u32,
+        pub refresh_rate: u32,
+        #[serde(default)]
+        pub is_preferred: bool,
+    }
+
+    /// `niri_ipc::LogicalOutput`.
+    #[derive(Debug, Deserialize)]
+    pub struct LogicalOutput {
+        #[serde(default)]
+        pub x: i32,
+        #[serde(default)]
+        pub y: i32,
+        pub width: u32,
+        pub height: u32,
+        #[serde(default)]
+        pub scale: Option<f64>,
+        #[serde(default)]
+        pub transform: Option<String>,
+    }
+
+    impl Output {
+        /// A screen that is off is offered at its preferred mode, unscaled.
+        pub fn into_display(self) -> Display {
+            let mode = |m: &Mode| crate::displays::Mode {
+                width: m.width,
+                height: m.height,
+                refresh: m.refresh_rate,
+            };
+            let current = self
+                .current_mode
+                .and_then(|i| self.modes.get(i))
+                .or_else(|| self.modes.iter().find(|m| m.is_preferred))
+                .or_else(|| self.modes.first())
+                .map(mode)
+                .unwrap_or_default();
+            let logical = self.logical.as_ref();
+            let setup = Setup {
+                on: logical.is_some(),
+                mode: current,
+                scale: logical
+                    .and_then(|l| l.scale)
+                    .map_or(SCALE_UNIT, |s| (s * f64::from(SCALE_UNIT)).round() as u32),
+                transform: logical
+                    .and_then(|l| l.transform.as_deref())
+                    .map_or_else(Default::default, Transform::from_ipc),
+                x: logical.map_or(0, |l| l.x),
+                y: logical.map_or(0, |l| l.y),
+                vrr: self.vrr_enabled,
+            };
+            Display {
+                modes: self.modes.iter().map(mode).collect(),
+                name: self.name,
+                make: self.make,
+                model: self.model,
+                serial: self.serial,
+                vrr_supported: self.vrr_supported,
+                setup,
+            }
+        }
     }
 
     /// `niri_ipc::Workspace`.

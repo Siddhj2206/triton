@@ -33,6 +33,7 @@ mod wallpaper;
 
 pub mod bar;
 pub mod cli;
+pub mod displays;
 pub mod greeter;
 pub mod headless;
 pub mod niri_config;
@@ -58,6 +59,7 @@ pub use notifications::{Inbox, TOAST_TIMEOUT, VISIBLE_TOASTS};
 pub use osd::{OsdPayload, TIMER_OSD_HIDE};
 pub use panel::auth::AuthMsg;
 pub use panel::clipboard::{ClipFilter, ClipMsg};
+pub use panel::keep_display::TrialMsg;
 pub use panel::launcher::{LauncherMsg, Scope};
 pub use panel::power::{COUNTDOWN as POWER_COUNTDOWN, Greeting, PowerMsg};
 pub use panel::quick_settings::{Page, QsMessage};
@@ -67,6 +69,7 @@ pub use panel::{Panel, PanelKind, PanelView};
 pub use pictures::{Decoded, PictureKey};
 pub use preview::{PREVIEW_DWELL, PREVIEW_LINGER, Preview, PreviewMsg};
 pub use screenshot::{SCREENSHOT_HOLD, Shot, ShotDetails, ShotMsg};
+pub use shell::REVERT_AFTER as DISPLAY_REVERT_AFTER;
 pub use shell::{ShellMessage, SurfaceId, TIMER_WALLPAPER_SETTLE, TritonShell};
 pub use state::{
     BackendMode, BarMode, FocusedWindow, NetworkGlyph, OutputKey, ScreenCast, ShellEvent,

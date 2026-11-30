@@ -8,16 +8,18 @@ use triton_design::metric::settings as m;
 use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
 use triton_engine::{
-    Edges, Element, ImageStyle, NodeKey, Rgba, ViewContext, box_, col, icon, image, row, text,
+    DragEvent, DragPhase, Edges, Element, ImageStyle, NodeKey, Rgba, ViewContext, box_, col, icon,
+    image, row, text,
 };
 use triton_kit::{
     Button, ButtonSize, ButtonTone, KeycapStyle, ListFill, SegmentedItem, SegmentedStyle,
-    SliderOptions, button, empty_state, keycap, list_group, list_row_text, segmented, slider,
-    switch,
+    SliderOptions, button, empty_state, keycap, list_group, list_row, list_row_text, segmented,
+    slider, switch,
 };
 use triton_services::PowerProfile;
 
-use super::{Page, SettingsMsg, State};
+use super::{DisplayMsg, Draft, Fit, Page, Picker, SettingsMsg, State};
+use crate::displays::{Display, Transform, refresh_label, resolution_label, scale_label};
 use crate::niri_config;
 use crate::panel::quick_settings::{
     Host, QsMessage, bluetooth_content, sound_content, wifi_content,
@@ -38,7 +40,7 @@ pub(super) fn body(
     match settings.page {
         Page::Network => network(settings, state, width, ctx),
         Page::Bluetooth => bluetooth(state, width, ctx),
-        Page::Displays => displays(state, width, ctx),
+        Page::Displays => displays(settings, state, width, ctx),
         Page::Sound => sound(state, width, ctx),
         Page::Power => power(state),
         Page::Shortcuts => shortcuts(state),
@@ -239,7 +241,25 @@ fn bluetooth(state: &ShellState, width: f32, ctx: &mut ViewContext<'_>) -> Eleme
 
 // ── Devices ──────────────────────────────────────────────────────────────────
 
-fn displays(state: &ShellState, width: f32, ctx: &mut ViewContext<'_>) -> Elements {
+fn displays(
+    settings: &State,
+    state: &ShellState,
+    width: f32,
+    ctx: &mut ViewContext<'_>,
+) -> Elements {
+    let draft = &settings.displays;
+    let shown = draft.shown(&state.displays);
+    let mut groups = Elements::new();
+    if draft.changed() {
+        groups.push(apply_bar(state, ctx));
+    }
+    if let Some(display) = shown.get(draft.selected(&state.displays)) {
+        if shown.len() > 1 {
+            groups.push(arrangement(draft, shown, display, width, state));
+        }
+        groups.push(screen(draft, shown, display, state, ctx));
+    }
+
     let mut rows = Elements::new();
     if let Some(percent) = state.system.brightness {
         let slider = level(
@@ -268,10 +288,280 @@ fn displays(state: &ShellState, width: f32, ctx: &mut ViewContext<'_>) -> Elemen
                 .build(state),
         );
     }
-    if rows.is_empty() {
+    if !rows.is_empty() {
+        groups.push(group("", rows, state));
+    }
+    if groups.is_empty() {
         return placeholder(Icon::Monitor, "Nothing to adjust on this display", state);
     }
-    vec![group("", rows, state)]
+    groups
+}
+
+fn display_msg(msg: DisplayMsg) -> impl Fn() -> ShellMessage + 'static {
+    send(SettingsMsg::Display(msg))
+}
+
+/// Staged changes wait here to be applied.
+fn apply_bar(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
+    let mut answer = |key: &str, label: &str, tone, msg| {
+        button(
+            &state.theme,
+            ctx.interaction,
+            ctx.anim,
+            Button {
+                key: NodeKey::named(key),
+                label: label.to_owned(),
+                tone,
+                on_click: Some(Box::new(display_msg(msg))),
+                ..Button::default()
+            },
+        )
+    };
+    row()
+        .w_full()
+        .justify_end()
+        .gap(m::ROW_GAP)
+        .child(answer(
+            "settings-display-cancel",
+            "Cancel",
+            ButtonTone::Tonal,
+            DisplayMsg::Cancel,
+        ))
+        .child(answer(
+            "settings-display-apply",
+            "Apply",
+            ButtonTone::Filled,
+            DisplayMsg::Apply,
+        ))
+}
+
+fn screen_key(name: &str) -> NodeKey {
+    NodeKey::named(&format!("settings-screen-{name}"))
+}
+
+/// The screens as they sit beside each other, to be dragged into place.
+fn arrangement(
+    draft: &Draft,
+    shown: &[Display],
+    selected: &Display,
+    width: f32,
+    state: &ShellState,
+) -> Element<ShellMessage> {
+    let s = &state.theme.scheme;
+    let fit = draft
+        .fit()
+        .unwrap_or_else(|| Fit::new(shown, width, m::ARRANGE));
+    let mut stage = box_()
+        .w(width)
+        .h(m::ARRANGE)
+        .flex_shrink(0.0)
+        .rounded(m::HERO_RADIUS)
+        .bg(Rgba::from_color(s.surface_container_low));
+    for display in shown.iter().filter(|d| d.setup.on) {
+        let (x, y, w, h) = display.area();
+        let held = display.name == selected.name;
+        let (fill, ink) = if held {
+            (s.primary_container, s.on_primary_container)
+        } else {
+            (s.surface_container_highest, s.on_surface)
+        };
+        let name = display.name.clone();
+        // A hairline of the stage between neighbours.
+        let tile = col()
+            .id(screen_key(&display.name))
+            .absolute()
+            .inset_xy(
+                fit.left + x as f32 * fit.scale + 1.0,
+                fit.top + y as f32 * fit.scale + 1.0,
+            )
+            .size(
+                (w as f32 * fit.scale - 2.0).max(0.0),
+                (h as f32 * fit.scale - 2.0).max(0.0),
+            )
+            .items_center()
+            .justify_center()
+            .px(m::HEADING_GAP)
+            .rounded(m::ARRANGE_RADIUS)
+            .bg(Rgba::from_color(fill))
+            .child(
+                row()
+                    .max_w((w as f32 * fit.scale - 2.0 * m::ROW_PAD).max(0.0))
+                    .child(text(display.title(), TypeStyle::LABEL_L, ink).truncate()),
+            )
+            .child(text(display.name.clone(), TypeStyle::BODY_S, ink))
+            .on_drag_gesture(move |event: DragEvent| {
+                let msg = match event.phase {
+                    DragPhase::Start => DisplayMsg::Grab(name.clone(), fit),
+                    DragPhase::Move => {
+                        let (dx, dy) = event.delta();
+                        DisplayMsg::Drag(dx, dy)
+                    }
+                    DragPhase::End => DisplayMsg::Drop,
+                };
+                Some(ShellMessage::Settings(SettingsMsg::Display(msg)))
+            });
+        stage = stage.child(tile);
+    }
+    // Screens that are off are not in the arrangement, so name them all here.
+    let names = segmented(
+        NodeKey::named("settings-screens"),
+        SegmentedStyle::Standard,
+        shown.iter().position(|d| d.name == selected.name),
+        &state.theme,
+        shown
+            .iter()
+            .map(|d| SegmentedItem {
+                icon: None,
+                label: Some(d.name.clone()),
+                on_click: Some(Box::new(display_msg(DisplayMsg::Select(d.name.clone())))),
+            })
+            .collect(),
+    );
+    col()
+        .gap(m::HEADING_GAP)
+        .child(stage)
+        .child(row().w_full().justify_center().child(names))
+}
+
+/// A row whose value opens the list it is chosen from.
+fn picker(
+    title: &str,
+    which: Picker,
+    open: Option<Picker>,
+    options: Vec<(String, bool, DisplayMsg)>,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
+    let held = options
+        .iter()
+        .find(|(_, held, _)| *held)
+        .map_or_else(String::new, |(label, ..)| label.clone());
+    let value = button(
+        &state.theme,
+        ctx.interaction,
+        ctx.anim,
+        Button {
+            key: NodeKey::named(&format!("settings-pick-{title}")),
+            label: held,
+            tone: ButtonTone::Tonal,
+            size: ButtonSize::S,
+            on_click: Some(Box::new(display_msg(DisplayMsg::Open(which)))),
+            ..Button::default()
+        },
+    );
+    let mut setting = Setting::new(title).control(value);
+    if open == Some(which) {
+        let theme = &state.theme;
+        let rows = options.into_iter().map(|(label, held, msg)| {
+            list_row(
+                NodeKey::named(&format!("settings-option-{label}")),
+                ListFill::Raised,
+                held,
+                theme,
+                Some(Box::new(display_msg(msg))),
+                [list_row_text(&label, None, held, theme)],
+            )
+        });
+        setting = setting.below(list_group(ListFill::Raised, theme, rows));
+    }
+    setting.build(state)
+}
+
+/// What can be chosen for the selected screen.
+fn screen(
+    draft: &Draft,
+    shown: &[Display],
+    display: &Display,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
+    let setup = display.setup;
+    let open = draft.open;
+    let mut rows = Elements::new();
+    let only = setup.on && shown.iter().filter(|d| d.setup.on).count() == 1;
+    if shown.len() > 1 && !only {
+        let on = setup.on;
+        let msg = display_msg(DisplayMsg::Enable(!on));
+        rows.push(
+            Setting::new("Use this display")
+                .control(toggle("settings-screen-on", on, msg, state, ctx))
+                .build(state),
+        );
+    }
+    if setup.on {
+        let turns = Transform::OFFERED
+            .into_iter()
+            .chain((!Transform::OFFERED.contains(&setup.transform)).then_some(setup.transform))
+            .map(|t| {
+                (
+                    t.label().to_owned(),
+                    t == setup.transform,
+                    DisplayMsg::Rotate(t),
+                )
+            })
+            .collect();
+        rows.push(picker(
+            "Orientation",
+            Picker::Orientation,
+            open,
+            turns,
+            state,
+            ctx,
+        ));
+        let sizes = display
+            .resolutions()
+            .into_iter()
+            .map(|(w, h)| {
+                (
+                    resolution_label((w, h)),
+                    (w, h) == setup.mode.size(),
+                    DisplayMsg::Resolution(w, h),
+                )
+            })
+            .collect();
+        rows.push(picker(
+            "Resolution",
+            Picker::Resolution,
+            open,
+            sizes,
+            state,
+            ctx,
+        ));
+        let rates = display.refresh_rates();
+        let speeds = rates
+            .iter()
+            .map(|&r| {
+                (
+                    refresh_label(r, &rates),
+                    r == setup.mode.refresh,
+                    DisplayMsg::Refresh(r),
+                )
+            })
+            .collect();
+        rows.push(picker(
+            "Refresh rate",
+            Picker::Refresh,
+            open,
+            speeds,
+            state,
+            ctx,
+        ));
+        if display.vrr_supported {
+            let msg = display_msg(DisplayMsg::Vrr(!setup.vrr));
+            rows.push(
+                Setting::new("Variable refresh rate")
+                    .control(toggle("settings-vrr", setup.vrr, msg, state, ctx))
+                    .build(state),
+            );
+        }
+        let scales = display
+            .scales()
+            .into_iter()
+            .map(|s| (scale_label(s), s == setup.scale, DisplayMsg::Scale(s)))
+            .collect();
+        rows.push(picker("Scale", Picker::Scale, open, scales, state, ctx));
+    }
+    group(&display.title(), rows, state)
 }
 
 fn sound(state: &ShellState, width: f32, ctx: &mut ViewContext<'_>) -> Elements {

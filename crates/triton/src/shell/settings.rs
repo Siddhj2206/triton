@@ -67,6 +67,9 @@ impl TritonShell {
         let mut cmds = self.run_effects(effects, now);
         self.refresh_pictures();
         cmds.push(AppCommand::ScrollIntoView(WINDOW, nav_key(page)));
+        if page == Page::Displays {
+            self.read_displays();
+        }
         cmds
     }
 
@@ -98,6 +101,17 @@ impl TritonShell {
             SettingsMsg::DoNotDisturb(on) => self.set_dnd(on, now),
             SettingsMsg::PowerProfile(profile) => {
                 self.send(triton_services::Command::SetPowerProfile(profile), now)
+            }
+            SettingsMsg::Display(msg) => {
+                let wanted = self
+                    .state
+                    .settings
+                    .as_mut()
+                    .and_then(|open| open.displays.update(msg, &self.state.displays));
+                match wanted {
+                    Some(wanted) => self.apply_displays(wanted, now),
+                    None => Vec::new(),
+                }
             }
         };
         cmds.push(AppCommand::RedrawAll);

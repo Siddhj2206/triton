@@ -129,6 +129,12 @@ impl TritonShell {
         if let Some(sink) = &self.niri_sink {
             sink.send(action);
         } else if self.state.backend == BackendMode::Fake {
+            // The pretend screens do as they are told.
+            if let NiriAction::ConfigureOutput { output, setup } = &action
+                && let Some(display) = self.state.displays.iter_mut().find(|d| d.name == *output)
+            {
+                display.setup = *setup;
+            }
             self.sent_actions.push(action);
         }
     }
@@ -213,12 +219,17 @@ impl TritonShell {
             }
             Failure::Bluetooth(name) => format!("Could not connect {name}"),
         };
+        self.system_note(summary, now)
+    }
+
+    /// Something the shell itself has to say, as a notification.
+    pub(super) fn system_note(&mut self, summary: impl Into<String>, now: Instant) -> Commands {
         // Counted down from the top, clear of the ids the server hands out.
         self.own_notes = self.own_notes.wrapping_sub(1);
         let note = Notification {
             id: self.own_notes,
             app_name: "System".to_owned(),
-            summary,
+            summary: summary.into(),
             transient: true,
             ..Notification::default()
         };

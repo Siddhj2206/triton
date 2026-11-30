@@ -23,6 +23,7 @@ use triton_engine::{
 
 use crate::cli;
 use crate::clock::Clock;
+use crate::displays;
 use crate::greeter::{GreeterApp, GreeterMsg};
 use crate::ipc::PanelCommand;
 use crate::lock::{LockApp, LockMsg};
@@ -138,7 +139,7 @@ impl Default for HeadlessArgs {
 }
 
 /// Everything `--all` renders.
-const EVERY_SURFACE: [SurfaceRole; 19] = [
+const EVERY_SURFACE: [SurfaceRole; 20] = [
     SurfaceRole::Background,
     SurfaceRole::Bar,
     SurfaceRole::Osd,
@@ -153,6 +154,7 @@ const EVERY_SURFACE: [SurfaceRole; 19] = [
     SurfaceRole::Panel(PanelKind::Tray),
     SurfaceRole::Panel(PanelKind::Wallpapers),
     SurfaceRole::Panel(PanelKind::Auth),
+    SurfaceRole::Panel(PanelKind::KeepDisplay),
     SurfaceRole::Preview,
     SurfaceRole::Switcher,
     SurfaceRole::Lock,
@@ -250,6 +252,9 @@ pub fn run(args: &HeadlessArgs) -> Result<HeadlessReport, HeadlessError> {
             if role == SurfaceRole::Panel(PanelKind::Auth) {
                 ask_password(&mut app, session.now());
             }
+            if role == SurfaceRole::Panel(PanelKind::KeepDisplay) {
+                try_displays(&mut app, session.now());
+            }
             // One panel at a time: open each as its turn comes.
             if let SurfaceRole::Panel(kind) = role {
                 let until = session.now() + Duration::from_millis(args.settle_ms);
@@ -311,6 +316,15 @@ pub fn run(args: &HeadlessArgs) -> Result<HeadlessReport, HeadlessError> {
     }
 
     Ok(report)
+}
+
+/// There is nothing to keep until a change is tried.
+fn try_displays(app: &mut TritonShell, now: Instant) {
+    app.state_mut().display_trial = Some(crate::state::DisplayTrial {
+        before: displays::fake(),
+        wanted: displays::fake(),
+        since: now,
+    });
 }
 
 /// How an app other than the shell is snapshotted.

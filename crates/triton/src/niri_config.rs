@@ -16,6 +16,7 @@
 //! nested session run against scratch roots and never touch the host's
 //! `~/.config/niri`.
 
+use crate::displays::{self, Display};
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -53,6 +54,9 @@ pub enum NiriConfigError {
         /// The underlying IO error.
         source: std::io::Error,
     },
+    /// What was about to be written does not pass `niri validate`.
+    #[error("niri does not accept the new {}", .0.display())]
+    Rejected(PathBuf),
 }
 
 impl NiriConfigError {
@@ -81,7 +85,8 @@ pub fn render_index() -> String {
 include optional=true \"layer-rules.kdl\"\n\
 include optional=true \"window-rules.kdl\"\n\
 include optional=true \"binds.kdl\"\n\
-include optional=true \"colors.kdl\"\n"
+include optional=true \"colors.kdl\"\n\
+include optional=true \"outputs.kdl\"\n"
     )
 }
 
@@ -235,7 +240,31 @@ pub fn write_owned_files(
         &owned.join("layer-rules.kdl"),
         &render_layer_rules(variant, bar_mode),
     )?;
+    // Written when a display setup is kept; nothing to say until then.
+    let outputs = owned.join("outputs.kdl");
+    if !outputs.exists() {
+        atomic_write(&outputs, GENERATED_HEADER)?;
+    }
     Ok(owned)
+}
+
+/// Keep this display setup: rewrite `triton/outputs.kdl`, with the screens
+/// that are away left as they were.
+pub fn write_outputs(config_dir: &Path, displays: &[Display]) -> Result<(), NiriConfigError> {
+    let owned = ensure_owned_dir(config_dir)?;
+    let path = owned.join("outputs.kdl");
+    let before = fs::read_to_string(&path).unwrap_or_default();
+    let after = displays::render(GENERATED_HEADER, displays, &before);
+    // A file niri refuses would take the whole config with it.
+    let trial = owned.join(".outputs.kdl.check");
+    atomic_write(&trial, &after)?;
+    let accepted = niri_accepts(&trial);
+    let _ = fs::remove_file(&trial);
+    if !accepted {
+        return Err(NiriConfigError::Rejected(path));
+    }
+    atomic_write(&path, &after)?;
+    atomic_write(&owned.join("index.kdl"), &render_index())
 }
 
 /// Regenerate only `triton/colors.kdl` — the live-theming seam used when a new

@@ -128,6 +128,15 @@ const fn entry(title: &'static str, keywords: &'static str, page: Page) -> Entry
 const ENTRIES: &[Entry] = &[
     entry("Wi-Fi", "network wireless internet password", Page::Network),
     entry("Bluetooth", "pair devices headphones", Page::Bluetooth),
+    entry("Resolution", "screen monitor size display", Page::Displays),
+    entry("Scale", "scaling size hidpi display", Page::Displays),
+    entry("Refresh rate", "hz vrr variable display", Page::Displays),
+    entry("Orientation", "rotate portrait display", Page::Displays),
+    entry(
+        "Arrange displays",
+        "monitor position multiple",
+        Page::Displays,
+    ),
     entry("Brightness", "screen backlight display", Page::Displays),
     entry("Night light", "blue warm display", Page::Displays),
     entry("Volume", "audio loudness sound", Page::Sound),

@@ -51,7 +51,12 @@ impl TritonShell {
                 mean_luminance,
             } => self.apply_theme(scheme, variant, mean_luminance),
             ShellEvent::SetReduceMotion(enabled) => self.set_reduce_motion(enabled, now),
-            ShellEvent::OutputsChanged(outputs) => self.reconcile_outputs(&outputs, now),
+            ShellEvent::OutputsChanged(outputs) => {
+                let mut cmds = self.reconcile_outputs(&outputs, now);
+                cmds.extend(self.outputs_changed(now));
+                cmds
+            }
+            ShellEvent::Displays(displays) => self.displays_read(displays, now),
             ShellEvent::FocusedOutputChanged(output) => {
                 self.state.focused_output = output;
                 self.refresh_active_wallpaper();

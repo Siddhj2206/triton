@@ -5,6 +5,7 @@
 //! beside it: `events` intake, `ipc` commands, `panels`, the `system`
 //! services seam and `wallpaper`.
 
+mod displays;
 mod events;
 mod ipc;
 mod lock;
@@ -19,6 +20,8 @@ mod switcher;
 mod system;
 mod wallpaper;
 mod wheel;
+
+pub use displays::REVERT_AFTER;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -40,6 +43,7 @@ use crate::niri_ipc::{NiriAction, NiriActionSender};
 use crate::notifications::card::NotifyMsg;
 use crate::notifications::toasts;
 use crate::osd;
+use crate::panel::keep_display::TrialMsg;
 use crate::panel::{
     self, PanelKind, auth::AuthMsg, clipboard::ClipMsg, launcher::LauncherMsg, power::PowerMsg,
     quick_settings::QsMessage, tray::TrayMsg, wallpapers::WallpaperMsg,
@@ -91,6 +95,7 @@ pub enum ShellMessage {
     StopSharing,
     /// Interaction with the password prompt.
     Auth(AuthMsg),
+    Trial(TrialMsg),
     /// Interaction with the screenshot card.
     Screenshot(ShotMsg),
     /// Click outside the open panel, or `Esc`.
@@ -604,6 +609,7 @@ impl ShellApp for TritonShell {
             ShellMessage::Wallpapers(msg) => self.update_wallpapers(msg, now),
             ShellMessage::Screenshot(msg) => self.update_screenshot(msg),
             ShellMessage::Auth(msg) => self.update_auth(msg, now),
+            ShellMessage::Trial(msg) => self.update_trial(msg, now),
             ShellMessage::StopSharing => {
                 let mut sessions: Vec<u64> = self
                     .state
@@ -762,6 +768,15 @@ impl ShellApp for TritonShell {
             TimerTag::PreviewShow => self.open_preview(now),
             TimerTag::PreviewHide => self.close_preview(now),
             TimerTag::SwitcherShow => self.show_switcher(),
+            TimerTag::DisplayRevert => self.revert_displays(now),
+            TimerTag::DisplayRead => {
+                self.read_displays();
+                Vec::new()
+            }
+            TimerTag::DisplayCheck => {
+                self.check_displays();
+                Vec::new()
+            }
             TimerTag::BarClock | TimerTag::BarReveal(_) | TimerTag::BarHide(_) => {
                 self.bar.on_timer(tag, &self.state, now).unwrap_or_default()
             }
