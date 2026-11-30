@@ -13,7 +13,7 @@ systemctl --user daemon-reload
 systemctl --user enable triton.service
 ```
 
-To switch from another shell and back, see step 0 of `docs/roadmap.md`.
+To switch from another shell and back, see "Run it for real" in `docs/roadmap.md`.
 
 The PAM file in `dist/` is written for Fedora. For the login screen, see `dist/greetd/`.
 

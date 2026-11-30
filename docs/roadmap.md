@@ -20,27 +20,11 @@ greeter` (greetd), and a Settings window whose pages are mostly thin.
 
 None of it has run as a real session yet.
 
-## 0. Run it for real
+## 1. Settings
 
-Nothing else matters as much: every day on the real session will find bugs no
-nested session can.
-
-- [ ] `mise run install`. Switch over: `systemctl --user mask dms.service` (DMS
-  starts through `niri.service.wants`), `systemctl --user enable
-  triton.service`, log out and back in. Switch back: unmask `dms`, disable
-  `triton`, and delete the `include optional=true "triton/index.kdl"` line at
-  the end of `~/.config/niri/config.kdl`. Triton's binds come after `dms/*.kdl`,
-  so they win while both are included.
-- [ ] Real PAM in `triton lock`; suspend and resume; a shell restart while
-  locked; `triton greeter` under the real greetd (keep another way in).
-- [ ] Fix what breaks, before anything below. Log each bug here as an item.
-
-## P1. Missing basics: needed before switching for good
-
-Things Sid uses every day in DMS, or that any GNOME user would expect.
-
-**Settings that really configure niri** (written to `~/.config/niri/triton/*.kdl`,
-like dux-shell's `dms/*.kdl`)
+Every page in the table in `docs/references.md`, really configuring niri and
+the system. Niri settings are written to `~/.config/niri/triton/*.kdl`, like
+dux-shell's `dms/*.kdl`.
 
 - [ ] **Displays:** arrangement (drag), resolution, refresh rate, scale,
   rotation, VRR, on/off; applied live, reverted after 20 s unless kept
@@ -56,46 +40,12 @@ like dux-shell's `dms/*.kdl`)
   `triton/input.kdl`. Layout indicator in the bar when there is more than one.
 - [ ] **Mouse & touchpad:** speed, acceleration, natural scroll, tap to
   click, disable while typing, click method; `triton/input.kdl`.
-
-**Sign-in**
-
-- [ ] **Fingerprint** on the lock screen, the polkit prompt and the greeter,
-  running beside the password as GNOME does (`js/gdm/util.js`,
-  `fingerprintManager.js`); enrollment on the Users page
-  (`cc-fingerprint-dialog.c`). Sid has fingerprint and security-key sign-in on
-  in DMS.
-- [ ] **Security key (U2F)** where PAM offers it: show the "touch your key"
-  prompt PAM sends.
-
-**Shell**
-
-- [ ] **Calendar popover** on the clock: month grid, today, upcoming events
-  if any, with the notification list beside it (GNOME `dateMenu.js`). No
-  board: use the notification center's panel and kit components.
-- [ ] **Quick Settings:** dark mode, power profile, caffeine (keep awake), VPN
-  and airplane mode tiles; output and input device pickers on the Sound page
-  (check what the drill-down has now).
-- [ ] **Battery:** percentage and time left in the status area and Quick
-  Settings; charge limit ("preserve battery health") on the Power page. Sid
-  limits to 90%.
 - [ ] **Network:** password prompt when NetworkManager asks (secret agent),
   hidden and enterprise Wi-Fi, VPN connections on and off.
 - [ ] **Bluetooth pairing** with PIN or passkey.
-- [ ] **Notification clicks raise the app** (`ActivationToken` through
-  xdg-activation); honour `DBusActivatable` and `Path=` when launching.
-- [ ] **Failures show on screen** everywhere a user action can fail (partly
-  done: failed actions; check every Settings write).
-
-**Engine follow-ups** (`docs/engine-requests.md` says what to change)
-
-- [ ] Use `Presence::value` in `presence::surface`; centre the wallpaper
-  shelf with `ScrollAlign::Center`; drop the switcher's 30 ms Alt debounce;
-  check the lock appears without the 1 s wait.
-
-## P2. Settings parity with GNOME
-
-Pages and options from the table in `docs/references.md` not covered above.
-
+- [ ] **Battery:** charge limit ("preserve battery health") on the Power page
+  (Sid limits to 90%); percentage and time left in the status area and Quick
+  Settings.
 - [ ] **Power:** idle dim and blank times, lid closed and power button actions.
 - [ ] **Appearance:** light and dark on a schedule, cursor theme and size,
   icon theme.
@@ -114,7 +64,53 @@ Pages and options from the table in `docs/references.md` not covered above.
 - [ ] **Settings search** finds every option, not only page names.
 - [ ] Removable drives: a notification on insert with Open and Eject.
 
-## P3. Sturdiness
+## 2. Sign-in and the greeter
+
+- [ ] **Fingerprint** on the lock screen, the polkit prompt and the greeter,
+  running beside the password as GNOME does (`js/gdm/util.js`,
+  `fingerprintManager.js`); enrollment on the Users page
+  (`cc-fingerprint-dialog.c`). Sid has fingerprint and security-key sign-in on
+  in DMS.
+- [ ] **Security key (U2F)** where PAM offers it: show the "touch your key"
+  prompt PAM sends.
+- [ ] **Greeter** works under the real greetd (keep another way in), with
+  fingerprint and the user's keyboard layout.
+
+## 3. Run it for real
+
+Once Settings, sign-in and the greeter are done. Every day on the real
+session will find bugs no nested session can.
+
+- [ ] `mise run install`. Switch over: `systemctl --user mask dms.service` (DMS
+  starts through `niri.service.wants`), `systemctl --user enable
+  triton.service`, log out and back in. Switch back: unmask `dms`, disable
+  `triton`, and delete the `include optional=true "triton/index.kdl"` line at
+  the end of `~/.config/niri/config.kdl`. Triton's binds come after `dms/*.kdl`,
+  so they win while both are included.
+- [ ] Real PAM in `triton lock`; suspend and resume; a shell restart while
+  locked; and the greeter as the real login screen.
+- [ ] Fix what breaks, before anything below. Log each bug here as an item.
+
+## 4. Shell basics
+
+- [ ] **Calendar popover** on the clock: month grid, today, upcoming events
+  if any, with the notification list beside it (GNOME `dateMenu.js`). No
+  board: use the notification center's panel and kit components.
+- [ ] **Quick Settings:** dark mode, power profile, caffeine (keep awake), VPN
+  and airplane mode tiles; output and input device pickers on the Sound page
+  (check what the drill-down has now).
+- [ ] **Notification clicks raise the app** (`ActivationToken` through
+  xdg-activation); honour `DBusActivatable` and `Path=` when launching.
+- [ ] **Failures show on screen** everywhere a user action can fail (partly
+  done: failed actions; check every Settings write).
+
+**Engine follow-ups** (`docs/engine-requests.md` says what to change)
+
+- [ ] Use `Presence::value` in `presence::surface`; centre the wallpaper
+  shelf with `ScrollAlign::Center`; drop the switcher's 30 ms Alt debounce;
+  check the lock appears without the 1 s wait.
+
+## 5. Sturdiness
 
 - [ ] Unit readiness (`Type=notify`); `triton doctor` that checks niri
   version, includes, PAM files, portals.
@@ -123,18 +119,15 @@ Pages and options from the table in `docs/references.md` not covered above.
 - [ ] Input methods (`text-input-v3`), accessibility baseline, translations.
 - [ ] CI running `mise run check`; a LICENSE.
 
-## Undecided: Sid chooses
-
-Sid's DMS bar and dashboard have these. They are not in GNOME, so they are
-out of scope until Sid says otherwise: a dock, weather, CPU and memory in the
-bar, a notepad, a Tailscale widget.
-
 ## Later
 
-Lock screen media and notifications, unlock animation; greeter keyboard
-layout, status and the user's own wallpaper; switcher type-to-find and live
+Lock screen media and notifications, unlock animation; greeter status and
+the user's own wallpaper; switcher type-to-find and live
 previews (when niri offers toplevel capture); dynamic and per-display
 wallpapers; overview chrome; screen recording; screenshot markup.
+
+Future, maybe: a dock, weather, CPU and memory in the bar, a notepad, a
+Tailscale widget (Sid has these in DMS; not GNOME features).
 
 ## Known risks
 

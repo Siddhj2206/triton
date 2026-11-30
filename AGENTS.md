@@ -35,7 +35,7 @@ Rules:
 - **Work on `master`.** No branches, worktrees or PRs. One commit per finished
   item, message `area: what changed` in lowercase.
 - **Basics before polish.** No animation tuning, pixel matching or refactors
-  while a P1 item is open, unless the item needs it.
+  while an item in sections 1 to 4 of the roadmap is open, unless the item needs it.
 - **The engine and kit change only when an item needs them**, in the same
   commit. Engine gaps you can't fix right away go in `docs/engine-requests.md`.
 - **Don't re-plan.** Don't add phases, audits or new planning documents.
@@ -73,7 +73,7 @@ Everything runs through mise (`mise tasks` lists it).
 
 Don't run a dev build against Sid's real session: it would fight the running
 shell and write to the real `~/.config/niri`. The real session runs the
-installed build (roadmap step 0). `cargo run -p triton-services --example
+installed build ("Run it for real" in `docs/roadmap.md`). `cargo run -p triton-services --example
 probe` reads the real hardware without changing anything.
 
 Native libraries: `nx add <pkg>`. nx gives no pkg-config files, so add a
