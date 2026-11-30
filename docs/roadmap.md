@@ -138,8 +138,5 @@ wallpapers; overview chrome; screen recording; screenshot markup.
 
 ## Known risks
 
-- **Blur:** never set `blur true` in a Triton `layer-rule`; niri would blur the
-  whole rectangle, shadows included. Use `xray false` and let the engine send
-  shaped regions through `ext-background-effect-v1`.
 - **Window previews** wait for a niri release with toplevel capture; cards
   show app icons until then.

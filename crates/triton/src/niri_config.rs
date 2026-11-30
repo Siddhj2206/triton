@@ -175,8 +175,9 @@ overview {{
 /// Each Triton layer-shell namespace gets `xray` from its material's spec
 /// (Mica `true`, Glass/Thick `false`) and nothing else. Rule-side
 /// `blur` is never emitted: blur regions are submitted per-surface via
-/// `ext-background-effect-v1`, and rule blur would smear across transparent
-/// shadow gutters and quantize interior alpha (see "Known Risks" in docs/roadmap.md).
+/// `ext-background-effect-v1`, which niri follows exactly. A rule's blur would
+/// follow the layer surface's rectangle instead, shadow margins included
+/// (niri's `docs/wiki/Window-Effects.md`).
 ///
 /// `bar_mode` selects the bar's material: `Pinned` is a Mica strip while
 /// `Autohide` is floating Glass islands; `Hidden` leaves the (unmounted) Glass
