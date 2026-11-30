@@ -17,7 +17,7 @@ use material_colors::scheme::variant::SchemeTonalSpot;
 use thiserror::Error;
 use tracing::warn;
 use triton_design::color::{Color, STATE_LAYER, Scheme, Variant, with_alpha};
-use triton_design::material::ShadowToken;
+use triton_design::material::{Material, ShadowToken};
 use triton_engine::ImageData;
 
 use crate::fs_util;
@@ -221,11 +221,10 @@ pub fn extract_scheme(image: &ImageData, variant: Variant) -> Scheme {
     scheme_from_seed(seed, variant)
 }
 
-/// Render pure `@define-color` GTK4 / libadwaita overrides from a [`Scheme`].
+/// Render the GTK4 / libadwaita overrides from a [`Scheme`].
 ///
-/// Emits only color variable definitions (never layout or spacing rules) so
-/// stock GNOME / libadwaita apps harmonize with Triton's live palette without
-/// re-laying them out.
+/// Colours and backgrounds only (never layout or spacing rules), so stock
+/// GNOME / libadwaita apps take Triton's palette without being re-laid out.
 pub fn render_gtk4_css(scheme: &Scheme, variant: Variant) -> String {
     let accent_bg = hex6(scheme.primary);
     let accent_fg = hex6(scheme.on_primary);
@@ -242,25 +241,33 @@ pub fn render_gtk4_css(scheme: &Scheme, variant: Variant) -> String {
     });
     let success_bg = hex6(scheme.tertiary);
     let success_fg = hex6(scheme.on_tertiary);
-    let window_bg = hex6(scheme.surface_container_low);
+    // dux-shell's tones: the view, then the window, then the sidebar. The bare
+    // surface is near black in dark schemes, so containers carry the order.
+    let window_bg = hex6(scheme.surface_container);
     let window_fg = hex6(scheme.on_surface);
     let view_bg = hex6(scheme.surface_container_low);
-    let view_fg = hex6(scheme.on_surface);
-    let headerbar_bg = hex6(scheme.surface_container_low);
-    let headerbar_fg = hex6(scheme.on_surface);
+    let view_fg = window_fg.clone();
+    let headerbar_bg = window_bg.clone();
+    let headerbar_fg = window_fg.clone();
     let headerbar_border = hex6(scheme.outline_variant);
-    let headerbar_backdrop = hex6(scheme.surface_container_low);
+    let headerbar_backdrop = window_bg.clone();
     let card_bg = hex6(scheme.surface_container_high);
-    let card_fg = hex6(scheme.on_surface);
-    let dialog_bg = hex6(scheme.surface_container_high);
-    let dialog_fg = hex6(scheme.on_surface);
-    let popover_bg = hex6(scheme.surface_container_high);
-    let popover_fg = hex6(scheme.on_surface);
-    let sidebar_bg = hex6(scheme.surface_container_low);
-    let sidebar_fg = hex6(scheme.on_surface);
-    let sidebar_backdrop = hex6(scheme.surface_container_low);
-    let secondary_sidebar_bg = hex6(scheme.surface_container_low);
-    let secondary_sidebar_fg = hex6(scheme.on_surface);
+    let card_fg = window_fg.clone();
+    let dialog_bg = window_bg.clone();
+    let dialog_fg = window_fg.clone();
+    let popover_bg = card_bg.clone();
+    let popover_fg = window_fg.clone();
+    let sidebar_bg = card_bg.clone();
+    let sidebar_fg = window_fg.clone();
+    let sidebar_backdrop = card_bg.clone();
+    let secondary_sidebar_bg = window_bg.clone();
+    let secondary_sidebar_fg = window_fg.clone();
+    let selected_bg = hex6(scheme.secondary_container);
+    let selected_fg = hex6(scheme.on_secondary_container);
+    // callisto's glass: the window and its sidebar let niri's blur through,
+    // the content stays solid.
+    let alpha = Material::Mica.spec(variant).map_or(1.0, |spec| spec.alpha);
+    let glass = rgba_css(with_alpha(scheme.surface_container, alpha));
     let shade = rgba_css(match variant {
         Variant::Dark => ShadowToken::FLOATING.color,
         Variant::Light => with_alpha(Color::BLACK, STATE_LAYER.disabled_container),
@@ -305,7 +312,12 @@ pub fn render_gtk4_css(scheme: &Scheme, variant: Variant) -> String {
 @define-color secondary_sidebar_bg_color {secondary_sidebar_bg};\n\
 @define-color secondary_sidebar_fg_color {secondary_sidebar_fg};\n\
 @define-color shade_color {shade};\n\
-@define-color scrollbar_outline_color {scrollbar_outline};\n"
+@define-color scrollbar_outline_color {scrollbar_outline};\n\
+window.background {{ background-color: {glass}; }}\n\
+.sidebar-pane {{ background-color: transparent; }}\n\
+.content-pane {{ background-color: {view_bg}; }}\n\
+.navigation-sidebar row:selected, \
+.navigation-sidebar child:selected {{ background-color: {selected_bg}; color: {selected_fg}; }}\n"
     )
 }
 
@@ -320,13 +332,13 @@ pub fn render_gtk3_css(scheme: &Scheme, variant: Variant) -> String {
         Variant::Dark => hex6(scheme.primary),
         Variant::Light => hex6(scheme.on_primary_container),
     };
-    let bg = hex6(scheme.surface_container_low);
+    let bg = hex6(scheme.surface_container);
     let fg = hex6(scheme.on_surface);
     let base = hex6(scheme.surface_container_low);
-    let insensitive_bg = hex6(scheme.surface_container_low);
+    let insensitive_bg = hex6(scheme.surface_container);
     let insensitive_fg = hex6(scheme.on_surface_variant);
     let border = hex6(scheme.outline_variant);
-    let headerbar_bg = hex6(scheme.surface_container_low);
+    let headerbar_bg = hex6(scheme.surface_container);
     let card_bg = hex6(scheme.surface_container_high);
     let popover_bg = hex6(scheme.surface_container_high);
     let warning = hex6(scheme.signal_warn);

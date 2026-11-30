@@ -90,11 +90,10 @@ dux-shell's `dms/*.kdl`.
 - [x] **Security key (U2F)** where PAM offers it: the lock screen and greeter
   show the "touch your key" message PAM sends, as polkit already did. Still to
   try with a key.
-- [ ] **Greeter** works under the real greetd (keep another way in). It takes
+- [x] **Greeter** works under the real greetd (keep another way in). It takes
   the keyboard layout from systemd-localed, as niri does with an empty `xkb`
   section. `dist/greetd/enable.sh` switches it on, with the previous login
-  screen as the fallback. It looks as the lock screen does. Not yet seen
-  under greetd.
+  screen as the fallback. It looks as the lock screen does.
 
 ## 3. Run it for real
 
@@ -108,7 +107,8 @@ session will find bugs no nested session can.
   the end of `~/.config/niri/config.kdl`. Triton's binds come after `dms/*.kdl`,
   so they win while both are included.
 - [ ] Real PAM in `triton lock`; suspend and resume; a shell restart while
-  locked; and the greeter as the real login screen.
+  locked; and the greeter as the real login screen. The password unlocks and
+  the greeter signs in; suspend and the restart are still to try.
 - [ ] Fix what breaks, before anything below. Log each bug here as an item.
   - [x] Super shortcuts do nothing: niri keeps a `Mod+` bind from the user's
     files over Triton's `Super+` one.
@@ -134,6 +134,10 @@ session will find bugs no nested session can.
     under its button rather than at the screen edge.
   - [ ] GNOME and Qt apps do not take the shell's colours; callisto's matugen
     templates show what to theme.
+  - [ ] GTK apps look flat: no two tones as dux-shell had, no blur as callisto
+    had. Both are in; to be seen on the real session.
+  - [x] Greeter and niri messages show on the console around sign-in; they go
+    to `journalctl -t triton-greeter` now. Not yet seen.
   - [x] Quick Settings: a long device name runs out of the Sound tile and
     pushes its arrow away.
   - [x] Motion feels floaty: ease-out and short, nothing on keyboard actions,

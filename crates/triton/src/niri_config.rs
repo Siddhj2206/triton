@@ -262,11 +262,14 @@ pub fn render_layer_rules(variant: Variant, bar_mode: BarMode) -> String {
     out
 }
 
-/// Render `triton/window-rules.kdl`: Settings floats at its own size.
+/// Render `triton/window-rules.kdl`: blur behind whatever a window leaves
+/// see-through (GTK apps' glass), and Settings floating at its own size.
 pub fn render_window_rules() -> String {
     let (width, height) = crate::settings::SIZE;
     format!(
-        "{GENERATED_HEADER}window-rule {{\n    match app-id=\"^{}$\"\n    \
+        "{GENERATED_HEADER}window-rule {{\n    draw-border-with-background false\n    \
+         background-effect {{\n        blur true\n    }}\n}}\n\
+         window-rule {{\n    match app-id=\"^{}$\"\n    \
          open-floating true\n    default-column-width {{ fixed {width}; }}\n    \
          default-window-height {{ fixed {height}; }}\n    \
          geometry-corner-radius {}\n    clip-to-geometry true\n}}\n",

@@ -243,6 +243,7 @@ fn settings_floats_at_its_own_size() {
         "{rules}"
     );
     assert!(rules.contains("open-floating true"), "{rules}");
+    assert!(rules.contains("blur true"), "{rules}");
 }
 
 #[test]
