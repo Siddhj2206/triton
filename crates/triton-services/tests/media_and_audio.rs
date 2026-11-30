@@ -145,7 +145,8 @@ fn fake_pactl(dir: &std::path::Path) -> std::path::PathBuf {
     let body = r#"#!/bin/sh
 d=$(dirname "$0")
 case "$*" in
-  subscribe) exec tail -n +1 -F "$d/events" ;;
+  subscribe) rm "$d/server-restarts" 2>/dev/null && exit 1
+             exec tail -n +1 -F "$d/events" ;;
   "-f json list sinks") cat "$d/sinks" ;;
   "-f json list sources") echo '[{"index":2,"name":"mic","mute":false,"volume":{}}]' ;;
   "-f json list source-outputs") echo '[]' ;;
@@ -198,4 +199,25 @@ fn audio_follows_events_and_writes_commands() {
         writes.contains("set-sink-mute @DEFAULT_SINK@ 1"),
         "{writes}"
     );
+}
+
+#[test]
+fn audio_comes_back_after_the_sound_server_restarts() {
+    let Some(bus) = Bus::start() else { return };
+    let dir = bus.dir.path();
+    std::fs::write(dir.join("sinks"), sinks(40)).unwrap();
+    std::fs::write(dir.join("events"), "").unwrap();
+    // The first subscription ends at once.
+    std::fs::write(dir.join("server-restarts"), "").unwrap();
+    let mut config = bus.config();
+    config.pactl = fake_pactl(dir);
+    let (_services, mut seen) = common::start(config);
+    seen.until("volume", |s| s.audio.volume == 40);
+    eventually("the first subscription", || {
+        !dir.join("server-restarts").exists()
+    });
+
+    std::fs::write(dir.join("sinks"), sinks(70)).unwrap();
+    std::fs::write(dir.join("events"), "Event 'change' on sink #1\n").unwrap();
+    seen.until("the new subscription", |s| s.audio.volume == 70);
 }

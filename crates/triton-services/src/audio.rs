@@ -241,24 +241,44 @@ async fn next_event(subscription: &mut Option<Subscription>) -> Option<()> {
     }
 }
 
+/// Waits before subscribing again, doubling while the sound server stays away.
+const RETRY_FIRST: Duration = Duration::from_secs(1);
+const RETRY_MAX: Duration = Duration::from_secs(30);
+
 pub(crate) async fn run(pactl: PathBuf, mut commands: mpsc::Receiver<Command>, sink: Sink) {
-    let mut subscription = match subscribe(&pactl) {
-        Ok(sub) => Some(sub),
-        Err(err) => {
-            warn!(%err, "pactl unavailable; audio will not update");
-            None
-        }
-    };
-    let mut state = read(&pactl).await;
-    sink.update(Update::Audio(state.clone()));
+    let mut subscription = None;
+    let mut retry = RETRY_FIRST;
+    let mut retry_at = Some(tokio::time::Instant::now());
+    let mut state = None;
 
     loop {
         tokio::select! {
+            () = tokio::time::sleep_until(retry_at.unwrap_or_else(tokio::time::Instant::now)),
+                if retry_at.is_some() =>
+            {
+                retry_at = None;
+                match subscribe(&pactl) {
+                    Ok(sub) => subscription = Some(sub),
+                    // Not installed: asking again will not help.
+                    Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                        warn!(%err, "pactl is not installed; no audio");
+                    }
+                    Err(err) => {
+                        warn!(%err, "cannot watch audio");
+                        retry_at = Some(tokio::time::Instant::now() + retry);
+                        retry = (retry * 2).min(RETRY_MAX);
+                    }
+                }
+            }
             event = next_event(&mut subscription) => {
                 if event.is_none() {
-                    warn!("pactl subscribe ended; audio will not update");
+                    // The sound server went away or restarted.
+                    warn!(?retry, "pactl subscribe ended; trying again");
                     subscription = None;
+                    retry_at = Some(tokio::time::Instant::now() + retry);
+                    retry = (retry * 2).min(RETRY_MAX);
                 } else {
+                    retry = RETRY_FIRST;
                     let deadline = tokio::time::Instant::now() + SETTLE;
                     while let Ok(Some(())) =
                         tokio::time::timeout_at(deadline, next_event(&mut subscription)).await
@@ -275,9 +295,9 @@ pub(crate) async fn run(pactl: PathBuf, mut commands: mpsc::Receiver<Command>, s
             }
         }
         let next = read(&pactl).await;
-        if next != state {
-            state = next;
-            sink.update(Update::Audio(state.clone()));
+        if state.as_ref() != Some(&next) {
+            state = Some(next.clone());
+            sink.update(Update::Audio(next));
         }
     }
 }
