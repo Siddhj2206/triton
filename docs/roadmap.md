@@ -97,7 +97,7 @@ The engine rewrite and several changes of direction left things behind. Inventor
 
 - **Two sets of design boards.** `references/Triton Shell-project/` (41 files, 1.7 MB) differs from `../callisto/references/`, which `AGENTS.md` says to build from. Kit doc comments still cite the old copy. Keep one, preferably inside this repository, since the build instructions now depend on a sibling checkout.
 - **Pre-engine research.** `docs/research/` holds about 1,100 lines on Vulkan, software rendering and other stacks. `niri-layer-blur-alpha.md` mixes iced-era spikes (examples that no longer exist) with rules that still apply; keep the rules.
-- **Old audit.** `docs/audits/dux-shell-and-noctalia.md` describes the iced build.
+- **Old audit.** `docs/audits/dux-shell-and-noctalia.md` describes the iced build; `dux-shell-2026-11.md` supersedes it and lists which of its items were lost in the rewrite.
 - **iced wording in code.** `triton-design` (`material.rs`, `shape.rs`, `fonts.rs`, `tests/fonts.rs`) still talks about iced.
 - **Stale rules.** `docs/rust-conventions.md` lists the tokio services runtime as planned; it exists.
 - **Unused tooling.** Check whether the `dev/boards` Chromium container and its `boards:*` mise tasks are still used.
@@ -106,17 +106,38 @@ The engine rewrite and several changes of direction left things behind. Inventor
 
 ### Next: make it a daily driver
 
-Nothing here has run as someone's real session yet.
+Nothing here has run as someone's real session yet. `docs/audits/dux-shell-2026-11.md` has the evidence and fixes; its item numbers are in brackets.
 
+Fix before the first real session:
+- Stop overwriting the user's GTK 3 and 4 `gtk.css`: write our own file and import it (W1).
+- Bar, lock and greeter clocks follow wall time across suspend, DST and timezone changes (W2).
+- A shell restart or crash must not strand a locked session (W3).
+- Audio resubscribes after PipeWire restarts (W4).
+- Atomic writes follow symlinks and keep file modes (W5).
+- Suspend on idle, with battery and mains timeouts (F1).
+- An install path: binary, `triton.service`, PAM service, greetd files (F2).
+
+W2 and W3 are inferred from how Linux clocks and systemd cgroups behave: confirm them first.
+
+Then:
 - Log into `niri-session` on a real machine and daily-drive it.
 - Try real PAM authentication in `triton lock`, and `triton greeter` under a real greetd.
-- An install path: binary, `triton.service`, greetd files, PAM service.
 - Fix the engine gaps in `docs/engine-requests.md` that show on screen: lock is 1 s late, glyphs misplaced under scale, stale modifiers on keyboard enter.
+
+### Then: robustness and daily-driver gaps (should have for 1.0)
+
+- **Recovery:** re-register and reconnect after polkit, BlueZ or a name owner restarts; show failed actions on screen; bound notification image and clipboard memory (W6, W7, W13).
+- **Integration:** `ActivationToken` on notification clicks, unit readiness and compositor binding, config reload that keeps hand edits, CLI cleanups (W9–W12).
+- **Network and devices:** NetworkManager secret agent, hidden and enterprise Wi-Fi, VPN, Bluetooth passkey pairing, removable drives (F5, W8, F6).
+- **Settings:** display configuration with confirm-or-revert, keyboard layouts, mouse and touchpad (F3, F4).
+- **Shell:** clock calendar popover, external and keyboard brightness (F7, F8).
+- **Reach:** input method support (`text-input-v3`), accessibility baseline (F10, F11).
+- **Project:** `triton doctor`, CI, README and LICENSE (F12, F13).
 
 ### Then: gaps in what exists
 
-- **Idle:** automatic suspend; configurable times.
-- **Night light:** schedule and temperature.
+- **Idle:** configurable times beyond suspend.
+- **Night light:** schedule, temperature, and remembering it across restarts.
 - **Lock:** sender-only notifications, media, status icons, fingerprint, unlock animation.
 - **Greeter:** keyboard layout, fingerprint, machine status, the user's wallpaper and scheme, accessibility menu, second-factor prompts.
 - **Settings:** Windows, Mouse & touchpad, Apps and Users pages; keyboard layouts; shortcut editing with conflict detection; display arrangement; auto light/dark, custom accent, contrast, materials.
@@ -126,7 +147,7 @@ Nothing here has run as someone's real session yet.
 ### Then: 1.0
 
 - **Overview chrome:** workspace labels, window pills, type-to-launch over niri's overview.
-- Accessibility pass (announcements for OSD and toasts, `reduce_motion` sweep).
+- Localisation mechanism; accessibility pass (announcements for OSD and toasts, `reduce_motion` sweep).
 - Memory and idle-CPU soak.
 
 ### After 1.0

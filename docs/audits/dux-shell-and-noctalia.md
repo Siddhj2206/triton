@@ -1,5 +1,7 @@
 # Architecture audit: Dux Modular Shell (DMS) + Noctalia
 
+> **Superseded** by `dux-shell-2026-11.md`. This describes the retired iced implementation; several items marked done below are not in the current code.
+
 Subagent audits of `/tmp/shell-audit/{dux-shell,noctalia}` (Nov 2026). DMS =
 QML UI + Go core monorepo; `noctalia` = the new native C++23 shell (the legacy
 QML `noctalia-shell` repo was replaced upstream by the same codebase — only
