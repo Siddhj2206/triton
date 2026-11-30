@@ -60,8 +60,7 @@ pub(crate) fn surface(ctx: &mut ViewContext<'_>, key: &'static str, shown: bool)
     surface_with(ctx, key, shown, Motion::ENTER.into(), Motion::EXIT.into())
 }
 
-/// [`surface`] with its own way in and out: [`Transition::INSTANT`] for what a
-/// key opens, which should not be waited for.
+/// [`surface`] with its own way in and out.
 pub(crate) fn surface_with(
     ctx: &mut ViewContext<'_>,
     key: &'static str,

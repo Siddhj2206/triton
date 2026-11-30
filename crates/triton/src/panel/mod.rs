@@ -25,7 +25,7 @@ use triton_design::metric;
 use triton_design::motion::Motion;
 use triton_engine::{
     Edges, Element, InputEvent, NodeKey, Rgba, SubtreeTransform, SurfaceAnchor, SurfaceKeyboard,
-    SurfaceLayer, SurfaceSize, SurfaceSpec, Transition, ViewContext, col,
+    SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, col,
 };
 use triton_services::{Command, SessionAction};
 
@@ -154,7 +154,7 @@ pub struct Panel {
     pub view: PanelView,
     /// `false` once dismissed: the surface lingers while the card leaves.
     pub(crate) open: bool,
-    /// A shortcut or `triton msg` did this: no motion.
+    /// A shortcut or `triton msg` did this: quicker motion.
     pub(crate) by_key: bool,
 }
 
@@ -177,7 +177,7 @@ pub(crate) enum Effect {
     CommitWallpaper(PathBuf),
     /// Put back what was set before a preview.
     RestoreWallpaper(Choice),
-    OpenWallpaperFolder,
+    BrowseWallpapers(std::path::PathBuf),
     /// Type the paste keys once the focus is back where it was.
     Paste,
     /// Open the power menu on this action.
@@ -351,11 +351,10 @@ fn frame(
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
-    // Nothing a key does is waited for, nor is search or history ever.
-    let instant =
-        panel.by_key || matches!(panel.kind(), PanelKind::Launcher | PanelKind::Clipboard);
-    let (enter, exit) = if instant {
-        (Transition::INSTANT, Transition::INSTANT)
+    // What a key brings up, and search and history, are quicker still.
+    let quick = panel.by_key || matches!(panel.kind(), PanelKind::Launcher | PanelKind::Clipboard);
+    let (enter, exit) = if quick {
+        (Motion::KEY_ENTER.into(), Motion::KEY_EXIT.into())
     } else {
         (Motion::ENTER.into(), Motion::EXIT.into())
     };

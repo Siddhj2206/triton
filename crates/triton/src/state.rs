@@ -32,7 +32,7 @@ use crate::schedule::Schedule;
 use crate::shortcuts;
 use crate::themes::Installed;
 use crate::wallpaper::{BRIGHT_BACKDROP_THRESHOLD, WallpaperImage};
-use crate::wallpaper_library::{self, Wallpaper};
+use crate::wallpaper_library::{self, Folder};
 
 /// Name of the fake dev backend's one output.
 pub(crate) const FAKE_OUTPUT: &str = "eDP-1";
@@ -273,7 +273,7 @@ pub struct ShellState {
     pub switcher: Option<crate::switcher::Switcher>,
     pub screenshot: Option<crate::screenshot::Shot>,
     /// What the wallpaper picker offers.
-    pub wallpapers: Vec<Wallpaper>,
+    pub wallpapers: Folder,
     /// Installed applications, sorted by name.
     pub apps: Arc<Vec<App>>,
     /// Command prefix that runs a program in a terminal.
@@ -370,7 +370,7 @@ impl ShellState {
             screenshot: None,
             wallpapers: match backend {
                 BackendMode::Fake => wallpaper_library::samples(),
-                BackendMode::RealServices => Vec::new(),
+                BackendMode::RealServices => Folder::default(),
             },
             apps: Arc::new(Vec::new()),
             terminal: None,
@@ -642,8 +642,8 @@ pub enum ShellEvent {
     Locker(LockerEvent),
     /// niri's overview opened or closed.
     OverviewChanged(bool),
-    /// The installed wallpapers and the user's pictures were listed.
-    WallpapersScanned(Vec<Wallpaper>),
+    /// A folder was listed for the wallpaper picker.
+    WallpapersScanned(Folder),
     /// The screen captures in progress changed.
     CastsChanged(Vec<ScreenCast>),
     /// niri captured a screenshot; `None` when it was only copied.

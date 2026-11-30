@@ -68,7 +68,7 @@ impl Rig {
     }
 
     fn sample(&self, at: usize) -> PathBuf {
-        self.shell.state().wallpapers[at].path.clone()
+        self.shell.state().wallpapers.images[at].path.clone()
     }
 }
 
@@ -91,7 +91,7 @@ fn enter_keeps_the_previewed_one_and_the_next_opening_starts_on_it() {
     rig.open();
     rig.press(Key::Left);
     rig.press(Key::Enter);
-    let last = rig.sample(rig.shell.state().wallpapers.len() - 1);
+    let last = rig.sample(rig.shell.state().wallpapers.images.len() - 1);
     assert_eq!(rig.set(), Some(last.as_path()));
 
     rig.open();
@@ -142,4 +142,23 @@ fn the_shelf_opens_on_the_wallpaper_in_use() {
         .hit_rect("wallpaper-6")
         .expect("the last tile");
     assert!(tile.x + tile.w <= 800.0, "{tile:?}");
+}
+
+#[test]
+fn a_folder_is_walked_into_without_trying_it_on() {
+    let mut rig = Rig::new();
+    let before = rig.set().map(Path::to_path_buf);
+    rig.open();
+    let mut listed = rig.shell.state().wallpapers.clone();
+    listed.path = PathBuf::from("/elsewhere");
+    listed.folders = vec![PathBuf::from("/elsewhere/trip")];
+    let now = rig.session.now();
+    let _ = rig
+        .shell
+        .handle_event(ShellEvent::WallpapersScanned(listed), now);
+    // The first picture is selected, past the folder; left of it is the folder.
+    rig.press(Key::Left);
+    assert_eq!(rig.set(), before.as_deref());
+    rig.press(Key::Right);
+    assert_eq!(rig.set(), Some(rig.sample(0).as_path()));
 }

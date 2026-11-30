@@ -8,7 +8,6 @@ use tracing::warn;
 use crate::fs_util;
 use crate::pictures::PictureKey;
 
-const SYSTEM_DIR: &str = "triton/wallpapers";
 const EXTENSIONS: [&str; 4] = ["jpg", "jpeg", "png", "webp"];
 /// Enough for a large collection without keeping an unbounded list.
 const MAX_LISTED: usize = 500;
@@ -16,29 +15,10 @@ const MAX_LISTED: usize = 500;
 const SAMPLE_DIR: &str = "/triton-samples";
 const SAMPLES: [&str; 7] = ["Orbit", "Nebula", "Dune", "Ice", "Dusk", "Planet", "Paper"];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Source {
-    /// Installed with the system for triton.
-    #[default]
-    Triton,
-    /// The user's own.
-    Pictures,
-}
-
-impl Source {
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Triton => "Triton",
-            Self::Pictures => "Pictures",
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Wallpaper {
     pub path: PathBuf,
     pub name: String,
-    pub source: Source,
 }
 
 impl Wallpaper {
@@ -55,16 +35,29 @@ impl Wallpaper {
     }
 }
 
+/// One folder as the picker shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Folder {
+    pub path: PathBuf,
+    /// The folders inside it, by name.
+    pub folders: Vec<PathBuf>,
+    /// The pictures directly in it, by name.
+    pub images: Vec<Wallpaper>,
+}
+
 /// What the fake backend offers instead of reading the host.
-pub(crate) fn samples() -> Vec<Wallpaper> {
-    SAMPLES
-        .iter()
-        .map(|name| Wallpaper {
-            path: Path::new(SAMPLE_DIR).join(name),
-            name: (*name).to_owned(),
-            source: Source::Triton,
-        })
-        .collect()
+pub(crate) fn samples() -> Folder {
+    Folder {
+        path: PathBuf::from(SAMPLE_DIR),
+        folders: Vec::new(),
+        images: SAMPLES
+            .iter()
+            .map(|name| Wallpaper {
+                path: Path::new(SAMPLE_DIR).join(name),
+                name: (*name).to_owned(),
+            })
+            .collect(),
+    }
 }
 
 /// What is set: one wallpaper for every output, and any that differ.
@@ -82,20 +75,27 @@ impl Choice {
     }
 }
 
-/// The images directly in `dir`, by name, then those one folder down.
-fn images(dir: &Path, depth: u8, source: Source, found: &mut Vec<Wallpaper>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
+/// Read what is directly in `dir`, hidden entries aside. Blocking.
+pub(crate) fn list(dir: &Path) -> Folder {
+    let mut listed = Folder {
+        path: dir.to_path_buf(),
+        ..Folder::default()
     };
-    let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
-    paths.sort();
-    let mut folders = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return listed;
+    };
+    let mut paths: Vec<PathBuf> = entries
+        .flatten()
+        .filter(|e| !e.file_name().as_encoded_bytes().starts_with(b"."))
+        .map(|e| e.path())
+        .collect();
+    paths.sort_by_cached_key(|path| path.as_os_str().to_ascii_lowercase());
     for path in paths {
-        if found.len() >= MAX_LISTED {
-            return;
+        if listed.folders.len() + listed.images.len() >= MAX_LISTED {
+            break;
         }
         if path.is_dir() {
-            folders.push(path);
+            listed.folders.push(path);
             continue;
         }
         let image = path
@@ -103,17 +103,26 @@ fn images(dir: &Path, depth: u8, source: Source, found: &mut Vec<Wallpaper>) {
             .and_then(|e| e.to_str())
             .is_some_and(|e| EXTENSIONS.iter().any(|known| e.eq_ignore_ascii_case(known)));
         if let (true, Some(name)) = (image, path.file_stem().and_then(|s| s.to_str())) {
-            found.push(Wallpaper {
+            listed.images.push(Wallpaper {
                 name: name.to_owned(),
                 path,
-                source,
             });
         }
     }
-    if depth > 0 {
-        for folder in folders {
-            images(&folder, depth - 1, source, found);
-        }
+    listed
+}
+
+/// Where the picker opens: beside the wallpaper in use, else the Wallpapers
+/// folder among the pictures, else the pictures.
+pub(crate) fn start_dir(in_use: Option<&Path>, pictures: &Path) -> PathBuf {
+    if let Some(folder) = in_use.filter(|p| p.is_file()).and_then(Path::parent) {
+        return folder.to_path_buf();
+    }
+    let wallpapers = pictures.join("Wallpapers");
+    if wallpapers.is_dir() {
+        wallpapers
+    } else {
+        pictures.to_path_buf()
     }
 }
 
@@ -134,18 +143,6 @@ pub(crate) fn pictures_dir(home: &Path, config_home: &Path) -> PathBuf {
             })
         })
         .unwrap_or_else(|| home.join("Pictures"))
-}
-
-/// Read the installed wallpapers and the user's pictures. Blocking.
-pub(crate) fn scan(data_dirs: &[PathBuf], pictures: Option<&Path>) -> Vec<Wallpaper> {
-    let mut found = Vec::new();
-    for dir in data_dirs {
-        images(&dir.join(SYSTEM_DIR), 0, Source::Triton, &mut found);
-    }
-    if let Some(pictures) = pictures {
-        images(pictures, 1, Source::Pictures, &mut found);
-    }
-    found
 }
 
 /// The wallpaper chosen last time, if it is still there.
@@ -172,16 +169,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn scans_both_sources_and_remembers_a_choice() {
+    fn opens_beside_the_wallpaper_in_use_and_remembers_a_choice() {
         let dir = tempfile::tempdir().expect("tempdir");
         let home = dir.path().join("home");
-        let system = dir.path().join("share");
         let config = home.join(".config");
-        for folder in [
-            "share/triton/wallpapers",
-            "home/Bilder/trip",
-            "home/.config",
-        ] {
+        for folder in ["home/Bilder/Wallpapers/trip", "home/.config"] {
             std::fs::create_dir_all(dir.path().join(folder)).expect("folder");
         }
         std::fs::write(
@@ -189,31 +181,23 @@ mod tests {
             "XDG_PICTURES_DIR=\"$HOME/Bilder\"\n",
         )
         .expect("dirs");
-        for file in [
-            "share/triton/wallpapers/orbit.png",
-            "home/Bilder/b.JPG",
-            "home/Bilder/notes.txt",
-            "home/Bilder/trip/a.png",
-        ] {
-            std::fs::write(dir.path().join(file), b"x").expect("file");
+        for file in ["b.JPG", "A.png", ".hidden.png", "notes.txt", "trip/c.png"] {
+            std::fs::write(home.join("Bilder/Wallpapers").join(file), b"x").expect("file");
         }
         let pictures = pictures_dir(&home, &config);
-        let found = scan(&[system], Some(&pictures));
-        let names: Vec<(&str, Source)> =
-            found.iter().map(|w| (w.name.as_str(), w.source)).collect();
-        assert_eq!(
-            names,
-            [
-                ("orbit", Source::Triton),
-                ("b", Source::Pictures),
-                ("a", Source::Pictures)
-            ]
-        );
+        let first = start_dir(None, &pictures);
+        assert_eq!(first, pictures.join("Wallpapers"));
+        let listed = list(&first);
+        let names: Vec<&str> = listed.images.iter().map(|w| w.name.as_str()).collect();
+        assert_eq!(names, ["A", "b"]);
+        assert_eq!(listed.folders, [first.join("trip")]);
+        let inside = first.join("trip/c.png");
+        assert_eq!(start_dir(Some(&inside), &pictures), first.join("trip"));
 
         let state = dir.path().join("state/wallpaper");
-        save_choice(&state, &found[0].path);
-        assert_eq!(load_choice(&state), Some(found[0].path.clone()));
-        std::fs::remove_file(&found[0].path).expect("remove");
+        save_choice(&state, &inside);
+        assert_eq!(load_choice(&state), Some(inside.clone()));
+        std::fs::remove_file(&inside).expect("remove");
         assert_eq!(load_choice(&state), None);
     }
 }

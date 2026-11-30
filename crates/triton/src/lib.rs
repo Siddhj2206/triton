@@ -94,4 +94,4 @@ pub use theme_pipeline::{
 };
 pub use timer::TimerTag;
 pub use wallpaper::{BRIGHT_BACKDROP_THRESHOLD, WallpaperImage, mean_relative_luminance};
-pub use wallpaper_library::{Choice as WallpaperChoice, Source as WallpaperSource, Wallpaper};
+pub use wallpaper_library::{Choice as WallpaperChoice, Folder as WallpaperFolder, Wallpaper};

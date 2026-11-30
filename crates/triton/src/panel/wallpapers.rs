@@ -1,6 +1,7 @@
 //! The wallpaper picker: a shelf along the bottom, with the desktop itself as
 //! the preview and the colours it would give in the corner.
 
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use triton_design::icon::{Icon, IconStyle};
@@ -12,127 +13,174 @@ use triton_engine::{
     Edges, Element, ImageStyle, Key, NodeKey, Rgba, ScrollbarStyle, ViewContext, box_, col, icon,
     image, row, text,
 };
-use triton_kit::{Button, ButtonSize, ButtonTone, Chip, ChipKind, button, chip, key_hint, panel};
+use triton_kit::{ButtonSize, ButtonTone, IconButton, icon_button, key_hint, panel};
 
 use super::{Card, Effect, Placement};
 use crate::keys::KeyPress;
 use crate::pictures::PictureKey;
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
-use crate::wallpaper_library::{Choice, Source, Wallpaper};
+use crate::wallpaper_library::{Choice, Wallpaper};
 
 #[derive(Debug, Clone, Default)]
 pub struct State {
-    pub source: Source,
-    /// Place on the current source's shelf.
+    /// Place on the shelf: the folders first, then the pictures.
     pub selected: usize,
     /// What was set when the picker opened, to go back to.
     pub before: Choice,
-    /// A wallpaper is being tried on the desktop.
-    pub previewing: bool,
+    /// The wallpaper being tried on the desktop.
+    pub tried: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WallpaperMsg {
     Key(KeyPress),
-    /// Try this one on; a second time keeps it.
+    /// A picture is tried on, and kept the second time; a folder is opened.
     Pick(usize),
-    Show(Source),
-    OpenFolder,
+    /// Go to the folder this one is in.
+    Up,
 }
 
-pub(crate) fn shelf<'a>(view: &State, state: &'a ShellState) -> Vec<&'a Wallpaper> {
-    state
-        .wallpapers
-        .iter()
-        .filter(|w| w.source == view.source)
-        .collect()
+/// One tile of the shelf.
+#[derive(Debug, Clone, Copy)]
+enum Entry<'a> {
+    Folder(&'a Path),
+    Picture(&'a Wallpaper),
+}
+
+fn entry(state: &ShellState, at: usize) -> Option<Entry<'_>> {
+    let listed = &state.wallpapers;
+    match listed.folders.get(at) {
+        Some(folder) => Some(Entry::Folder(folder)),
+        None => listed
+            .images
+            .get(at - listed.folders.len())
+            .map(Entry::Picture),
+    }
+}
+
+fn count(state: &ShellState) -> usize {
+    state.wallpapers.folders.len() + state.wallpapers.images.len()
+}
+
+fn name_of(path: &Path) -> String {
+    path.file_name()
+        .map_or_else(|| "/".to_owned(), |n| n.to_string_lossy().into_owned())
 }
 
 impl State {
-    /// Start on the wallpaper in use.
+    /// Start on the wallpaper in use, or else the first picture.
     pub(crate) fn reveal(&mut self, state: &ShellState) {
-        let in_use = self.before.on(state.target_output_name());
-        let found = state.wallpapers.iter().find(|w| Some(&w.path) == in_use);
-        self.source = found.map_or_else(Source::default, |w| w.source);
-        self.selected = shelf(self, state)
+        let in_use = self
+            .tried
+            .as_ref()
+            .or_else(|| self.before.on(state.target_output_name()));
+        let folders = state.wallpapers.folders.len();
+        let found = state
+            .wallpapers
+            .images
             .iter()
-            .position(|w| Some(&w.path) == in_use)
-            .unwrap_or(0);
+            .position(|w| Some(&w.path) == in_use);
+        self.selected = match found {
+            Some(at) => folders + at,
+            None if state.wallpapers.images.is_empty() => 0,
+            None => folders,
+        };
     }
 
     fn select(&mut self, at: usize, state: &ShellState) -> Vec<Effect> {
-        let Some(path) = shelf(self, state).get(at).map(|w| w.path.clone()) else {
-            return Vec::new();
-        };
-        self.selected = at;
-        self.previewing = true;
-        vec![Effect::PreviewWallpaper(path)]
-    }
-
-    fn keep(&mut self, state: &ShellState) -> Vec<Effect> {
-        let Some(path) = shelf(self, state)
-            .get(self.selected)
-            .map(|w| w.path.clone())
-        else {
-            return Vec::new();
-        };
-        // Nothing to put back any more.
-        self.previewing = false;
-        vec![Effect::CommitWallpaper(path), Effect::Close]
-    }
-
-    fn show(&mut self, source: Source, state: &ShellState) -> Vec<Effect> {
-        if source == self.source {
-            return Vec::new();
+        match entry(state, at) {
+            Some(Entry::Folder(_)) => {
+                self.selected = at;
+                Vec::new()
+            }
+            Some(Entry::Picture(wallpaper)) => {
+                self.selected = at;
+                self.tried = Some(wallpaper.path.clone());
+                vec![Effect::PreviewWallpaper(wallpaper.path.clone())]
+            }
+            None => Vec::new(),
         }
-        self.source = source;
-        self.selected = 0;
-        self.select(0, state)
+    }
+
+    /// Open the selected folder, or keep the selected picture.
+    fn accept(&mut self, state: &ShellState) -> Vec<Effect> {
+        match entry(state, self.selected) {
+            Some(Entry::Folder(folder)) => vec![Effect::BrowseWallpapers(folder.to_path_buf())],
+            Some(Entry::Picture(wallpaper)) => {
+                // Nothing to put back any more.
+                self.tried = None;
+                vec![
+                    Effect::CommitWallpaper(wallpaper.path.clone()),
+                    Effect::Close,
+                ]
+            }
+            None => Vec::new(),
+        }
+    }
+
+    fn up(state: &ShellState) -> Vec<Effect> {
+        state
+            .wallpapers
+            .path
+            .parent()
+            .map(|parent| Effect::BrowseWallpapers(parent.to_path_buf()))
+            .into_iter()
+            .collect()
     }
 
     /// Closing without choosing puts the old wallpaper back.
     pub(crate) fn leave(&mut self) -> Vec<Effect> {
-        if !std::mem::take(&mut self.previewing) {
+        if self.tried.take().is_none() {
             return Vec::new();
         }
         vec![Effect::RestoreWallpaper(self.before.clone())]
     }
 
     pub(crate) fn update(&mut self, message: WallpaperMsg, state: &ShellState) -> Vec<Effect> {
-        let count = shelf(self, state).len();
+        let count = count(state);
         match message {
             WallpaperMsg::Key(press) => match press.key {
                 Key::Escape => return vec![Effect::Close],
-                Key::Enter | Key::Space => return self.keep(state),
+                Key::Enter | Key::Space => return self.accept(state),
+                Key::BackSpace => return Self::up(state),
                 Key::Left if count > 0 => {
                     return self.select((self.selected + count - 1) % count, state);
                 }
                 Key::Right if count > 0 => {
                     return self.select((self.selected + 1) % count, state);
                 }
-                Key::Char('r') if count > 1 => {
-                    return self.select(another(self.selected, count), state);
+                Key::Char('r') if state.wallpapers.images.len() > 1 => {
+                    let folders = state.wallpapers.folders.len();
+                    let at = self.selected.saturating_sub(folders);
+                    let next = another(at, state.wallpapers.images.len());
+                    return self.select(folders + next, state);
                 }
-                Key::Char('1') => return self.show(Source::Triton, state),
-                Key::Char('2') => return self.show(Source::Pictures, state),
                 _ => {}
             },
-            WallpaperMsg::Pick(at) if at == self.selected && self.previewing => {
-                return self.keep(state);
+            WallpaperMsg::Pick(at) => {
+                let again = match entry(state, at) {
+                    Some(Entry::Folder(_)) => true,
+                    Some(Entry::Picture(w)) => self.tried.as_ref() == Some(&w.path),
+                    None => false,
+                };
+                if again {
+                    self.selected = at;
+                    return self.accept(state);
+                }
+                return self.select(at, state);
             }
-            WallpaperMsg::Pick(at) => return self.select(at, state),
-            WallpaperMsg::Show(source) => return self.show(source, state),
-            WallpaperMsg::OpenFolder => return vec![Effect::OpenWallpaperFolder, Effect::Close],
+            WallpaperMsg::Up => return Self::up(state),
         }
         Vec::new()
     }
 
-    /// Every thumbnail of the shelf, the ones nearest the selection first, which
+    /// Every thumbnail of the folder, the ones nearest the selection first, which
     /// is the order to decode them in.
     pub(crate) fn pictures(&self, state: &ShellState) -> Vec<PictureKey> {
-        let mut all: Vec<_> = shelf(self, state).into_iter().enumerate().collect();
-        all.sort_by_key(|(at, _)| at.abs_diff(self.selected));
+        let folders = state.wallpapers.folders.len();
+        let mut all: Vec<_> = state.wallpapers.images.iter().enumerate().collect();
+        all.sort_by_key(|(at, _)| (folders + at).abs_diff(self.selected));
         all.into_iter().map(|(_, w)| w.thumbnail()).collect()
     }
 
@@ -159,14 +207,22 @@ fn send(message: WallpaperMsg) -> ShellMessage {
 }
 
 fn thumbnail(
-    wallpaper: &Wallpaper,
+    shown: Entry<'_>,
     at: usize,
     selected: bool,
     in_use: bool,
     state: &ShellState,
 ) -> Element<ShellMessage> {
     let s = &state.theme.scheme;
-    let face = match state.pictures.get(&wallpaper.thumbnail()) {
+    let picture = match shown {
+        Entry::Picture(wallpaper) => state.pictures.get(&wallpaper.thumbnail()),
+        Entry::Folder(_) => None,
+    };
+    let (glyph, name) = match shown {
+        Entry::Folder(folder) => (Icon::Folder, name_of(folder)),
+        Entry::Picture(wallpaper) => (Icon::Image, wallpaper.name.clone()),
+    };
+    let face = match picture {
         Some(id) => image(id, ImageStyle::default())
             .size(m::THUMB_WIDTH, m::THUMB_HEIGHT)
             .rounded(m::THUMB_RADIUS),
@@ -177,7 +233,7 @@ fn thumbnail(
             .items_center()
             .justify_center()
             .child(icon(
-                Icon::Image,
+                glyph,
                 IconStyle::Outlined,
                 SIZE.icon_l,
                 Rgba::from_color(s.on_surface_variant),
@@ -231,28 +287,8 @@ fn thumbnail(
                 .h(m::CAPTION)
                 .justify_center()
                 .items_center()
-                .child(text(wallpaper.name.clone(), TypeStyle::BODY_S, ink).truncate()),
+                .child(text(name, TypeStyle::BODY_S, ink).truncate()),
         )
-}
-
-fn source_chip(
-    view: &State,
-    source: Source,
-    glyph: Icon,
-    state: &ShellState,
-) -> Element<ShellMessage> {
-    chip(
-        &state.theme,
-        Chip {
-            key: NodeKey::named(&format!("wallpapers-{}", source.label())),
-            label: source.label().to_owned(),
-            icon: Some(glyph),
-            kind: ChipKind::Filter,
-            selected: view.source == source,
-            on_click: Some(Box::new(move || send(WallpaperMsg::Show(source)))),
-            ..Chip::default()
-        },
-    )
 }
 
 fn dock(
@@ -263,46 +299,48 @@ fn dock(
 ) -> Element<ShellMessage> {
     let theme = &state.theme;
     let inner = width - 2.0 * m::PAD;
+    let listed = &state.wallpapers;
+    let up = icon_button(
+        theme,
+        ctx.interaction,
+        ctx.anim,
+        IconButton {
+            key: NodeKey::named("wallpapers-up"),
+            icon: Icon::ArrowBack,
+            toggled: false,
+            tone: ButtonTone::Veil,
+            size: ButtonSize::S,
+            disabled: listed.path.parent().is_none(),
+            on_click: Some(Box::new(|| send(WallpaperMsg::Up))),
+        },
+    );
     let header = row()
         .w_full()
         .items_center()
-        .justify_between()
+        .gap(m::SWATCH_GAP)
+        .child(up)
         .child(
-            row()
-                .gap(m::SWATCH_GAP)
-                .child(source_chip(view, Source::Triton, Icon::Wallpaper, state))
-                .child(source_chip(view, Source::Pictures, Icon::Image, state)),
-        )
-        .child(button(
-            theme,
-            ctx.interaction,
-            ctx.anim,
-            Button {
-                key: NodeKey::named("wallpapers-folder"),
-                label: "Wallpapers folder".to_owned(),
-                lead_icon: Some(Icon::Folder),
-                tone: ButtonTone::Veil,
-                size: ButtonSize::S,
-                on_click: Some(Box::new(|| send(WallpaperMsg::OpenFolder))),
-                ..Button::default()
-            },
-        ));
+            row().flex_grow(1.0).min_w(0.0).child(
+                text(
+                    name_of(&listed.path),
+                    TypeStyle::TITLE_M,
+                    Rgba::from_color(theme.scheme.on_surface),
+                )
+                .truncate(),
+            ),
+        );
 
-    let all = shelf(view, state);
     let in_use = view.before.on(state.target_output_name());
     let height = m::THUMB_HEIGHT + m::CAPTION_GAP + m::CAPTION;
-    let shelf_row = if all.is_empty() {
-        let message = match view.source {
-            Source::Pictures => "No pictures yet. Put images in the Wallpapers folder.",
-            Source::Triton => "No wallpapers installed.",
-        };
+    let count = count(state);
+    let shelf_row = if count == 0 {
         row()
             .w_full()
             .h(height)
             .items_center()
             .justify_center()
             .child(text(
-                message,
+                "No pictures here.",
                 TypeStyle::BODY_M,
                 Rgba::from_color(theme.scheme.on_surface_variant),
             ))
@@ -314,11 +352,12 @@ fn dock(
             .h(height)
             .px(m::FADE)
             .gap(m::GAP)
-            .children(all.iter().enumerate().map(|(at, w)| {
-                let used = Some(&w.path) == in_use;
-                thumbnail(w, at, at == view.selected, used, state)
+            .children((0..count).filter_map(|at| {
+                let shown = entry(state, at)?;
+                let used = matches!(shown, Entry::Picture(w) if Some(&w.path) == in_use);
+                Some(thumbnail(shown, at, at == view.selected, used, state))
             }));
-        let length = all.len() as f32 * (m::THUMB_WIDTH + m::GAP) - m::GAP + 2.0 * m::FADE;
+        let length = count as f32 * (m::THUMB_WIDTH + m::GAP) - m::GAP + 2.0 * m::FADE;
         // A short shelf sits in the middle.
         if length <= inner {
             tiles.justify_center()
@@ -339,7 +378,8 @@ fn dock(
         .justify_center()
         .gap(m::PAD)
         .child(key_hint(&["←", "→"], "browse", theme))
-        .child(key_hint(&["Enter"], "set", theme))
+        .child(key_hint(&["Enter"], "set or open", theme))
+        .child(key_hint(&["Backspace"], "up", theme))
         .child(key_hint(&["R"], "random", theme))
         .child(key_hint(&["Esc"], "put it back", theme));
 
@@ -358,9 +398,16 @@ fn dock(
 fn palette(view: &State, state: &ShellState) -> Element<ShellMessage> {
     let theme = &state.theme;
     let s = &theme.scheme;
-    let name = shelf(view, state)
-        .get(view.selected)
-        .map_or_else(String::new, |w| w.name.clone());
+    let name = view
+        .tried
+        .as_deref()
+        .or_else(|| {
+            view.before
+                .on(state.target_output_name())
+                .map(PathBuf::as_path)
+        })
+        .and_then(Path::file_stem)
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
     let swatches = [
         s.primary,
         s.secondary,
@@ -368,7 +415,7 @@ fn palette(view: &State, state: &ShellState) -> Element<ShellMessage> {
         s.primary_container,
         s.secondary_container,
     ];
-    let note = if view.previewing {
+    let note = if view.tried.is_some() {
         "The desktop keeps these when you set it."
     } else {
         "Browse to try another on your desktop."
@@ -382,7 +429,11 @@ fn palette(view: &State, state: &ShellState) -> Element<ShellMessage> {
         .child(
             row().w_full().child(
                 text(
-                    format!("Colors from {name}"),
+                    if name.is_empty() {
+                        "Colors".to_owned()
+                    } else {
+                        format!("Colors from {name}")
+                    },
                     TypeStyle::TITLE_M,
                     Rgba::from_color(s.on_surface),
                 )

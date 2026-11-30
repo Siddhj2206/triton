@@ -40,6 +40,12 @@ pub const fn crossfade_duration(reduce_motion: bool) -> Duration {
     }
 }
 
+/// What decoding one picture may take; a 16K one needs most of this.
+const MAX_DECODE_BYTES: u64 = 1536 * 1024 * 1024;
+/// A wallpaper is not kept any larger than covers this.
+const COVER_WIDTH: u32 = 3840;
+const COVER_HEIGHT: u32 = 2160;
+
 /// Failures decoding a wallpaper file into GPU-ready RGBA8 pixels.
 #[derive(Debug, Error)]
 pub enum WallpaperError {
@@ -110,14 +116,27 @@ impl WallpaperImage {
     /// [`spawn_decode`]).
     pub fn decode(path: &Path) -> Result<Self, WallpaperError> {
         let path = path.to_path_buf();
-        let reader = image::ImageReader::open(&path).map_err(|source| WallpaperError::Io {
+        let mut reader = image::ImageReader::open(&path).map_err(|source| WallpaperError::Io {
             path: path.clone(),
             source,
         })?;
-        let decoded = reader.decode().map_err(|source| WallpaperError::Decode {
+        let mut limits = image::Limits::default();
+        limits.max_alloc = Some(MAX_DECODE_BYTES);
+        reader.limits(limits);
+        let mut decoded = reader.decode().map_err(|source| WallpaperError::Decode {
             path: path.clone(),
             source,
         })?;
+        // Keep only what still covers a 4K output.
+        let (width, height) = (decoded.width(), decoded.height());
+        let scale = f64::max(
+            f64::from(COVER_WIDTH) / f64::from(width),
+            f64::from(COVER_HEIGHT) / f64::from(height),
+        );
+        if scale < 1.0 {
+            let fit = |side: u32| (f64::from(side) * scale).round() as u32;
+            decoded = decoded.thumbnail_exact(fit(width), fit(height));
+        }
         let rgba = decoded.to_rgba8();
         let (width, height) = rgba.dimensions();
         let data = ImageData::from_rgba(width, height, rgba.into_raw())

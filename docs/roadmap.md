@@ -112,10 +112,10 @@ session will find bugs no nested session can.
     files over Triton's `Super+` one.
   - [ ] The overview has no wallpaper. The layer rule is in; not yet seen.
   - [x] Panels and Alt+Tab wait and then move too slowly.
-  - [ ] Wallpaper picker: an always empty Triton tab, every picture on the
+  - [x] Wallpaper picker: an always empty Triton tab, every picture on the
     other, and a folder button that only opens Files. Do it as dux-shell does:
     the folder of the current wallpaper, and browsing to another.
-  - [ ] Very large pictures fail to decode as wallpapers.
+  - [x] Very large pictures fail to decode as wallpapers.
   - [ ] Bar: intelligent autohide (stays unless a window takes its place), and
     reveal as dux-shell does it.
   - [ ] Lock screen takes many seconds to appear, and the finger does nothing.
@@ -129,6 +129,13 @@ session will find bugs no nested session can.
     pushes its arrow away.
   - [x] Motion feels floaty: ease-out and short, nothing on keyboard actions,
     no overshoot, popovers from their button, press feedback.
+  - [ ] Workspace preview: the second window's card spills out of the panel.
+  - [ ] Opening the player, Quick Settings or notifications hides the focused
+    window's name in the bar.
+  - [ ] Brightness down at the lowest step turns the display off.
+  - [ ] Settings is an app: a window, listed in the launcher.
+  - [ ] Window rules: a better page and more of niri's options, such as no
+    corner radius for tiled windows.
 
 ## 4. Shell basics
 

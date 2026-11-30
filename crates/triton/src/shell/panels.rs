@@ -236,7 +236,7 @@ impl TritonShell {
                 Effect::RestoreWallpaper(choice) => {
                     cmds.extend(self.restore_wallpaper(choice, now));
                 }
-                Effect::OpenWallpaperFolder => self.open_wallpaper_folder(),
+                Effect::BrowseWallpapers(folder) => self.browse_wallpapers(Some(folder)),
                 Effect::Paste => cmds.push(AppCommand::ScheduleTimer {
                     tag: TimerTag::Paste.to_u32(),
                     delay: PASTE_AFTER,
@@ -444,9 +444,9 @@ impl TritonShell {
         let mut moved = false;
         let effects = match &mut panel.view {
             PanelView::Wallpapers(view) if panel.open => {
-                let before = (view.source, view.selected);
+                let before = view.selected;
                 let effects = view.update(msg, &self.state);
-                moved = before != (view.source, view.selected);
+                moved = before != view.selected;
                 effects
             }
             _ => Vec::new(),

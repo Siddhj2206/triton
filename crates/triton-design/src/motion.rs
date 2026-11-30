@@ -206,6 +206,16 @@ impl Motion {
         easing: Easing::OUT_STRONG,
     };
 
+    /// A surface a key brought up: still seen to arrive, never waited for.
+    pub const KEY_ENTER: Motion = Motion::Tween {
+        duration: Duration::from_millis(110),
+        easing: Easing::OUT_STRONG,
+    };
+    pub const KEY_EXIT: Motion = Motion::Tween {
+        duration: Duration::from_millis(80),
+        easing: Easing::OUT_STRONG,
+    };
+
     /// `spring`, or the 120 ms fade when the user asked for reduced motion.
     pub const fn pick(spring: Spring, reduce_motion: bool) -> Motion {
         if reduce_motion {

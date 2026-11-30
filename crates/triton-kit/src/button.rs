@@ -188,12 +188,17 @@ impl<M> std::fmt::Debug for Button<M> {
     }
 }
 
-/// `.t-btn` pill button: hover/press state layers, a slight shrink while
-/// pressed, optional leading icon, and M3 disabled alphas.
+/// Animator channel salts — XOR keeps each widget's channel keys unique per
+/// `NodeKey` without the caller managing extra ids.
+const CORNER_SALT: u64 = 0xb770_c0de_0000_0001;
+
+/// `.t-btn` pill button: hover/press state layers, a slight shrink and a
+/// spring corner-tightening to a squircle while pressed, optional leading icon,
+/// and M3 disabled alphas.
 pub fn button<M: 'static>(
     theme: &Theme,
-    _interaction: &InteractionState,
-    _anim: &mut Animator,
+    interaction: &InteractionState,
+    anim: &mut Animator,
     spec: Button<M>,
 ) -> Element<M> {
     let h = spec.size.height();
@@ -209,8 +214,18 @@ pub fn button<M: 'static>(
         (bg, fg, outline)
     };
 
+    // Press morphs the pill into a squircle; release springs back.
     let rest = h * 0.5;
-    let corners = Corners::all(rest);
+    let target_r = if interaction.is_pressed(spec.key) {
+        metric::button::PRESS_RADIUS
+    } else {
+        rest
+    };
+    let corners = anim.corners(
+        NodeKey(spec.key.0 ^ CORNER_SALT),
+        Corners::all(target_r),
+        Spring::SPATIAL_FAST,
+    );
 
     let pad = if spec.tone == ButtonTone::Text {
         metric::button::PAD_TEXT // `.t-btn.text` is tight at every size
@@ -294,6 +309,7 @@ impl<M> std::fmt::Debug for IconButton<M> {
 }
 
 const TOGGLE_SALT: u64 = 0xb770_c0de_0000_0002;
+const PRESS_SALT: u64 = 0xb770_c0de_0000_000d;
 
 /// `.t-ibtn` icon button: a circle at rest that morphs into a squircle when
 /// `toggled` (radius `diameter * 0.3`), flips
@@ -303,7 +319,7 @@ const TOGGLE_SALT: u64 = 0xb770_c0de_0000_0002;
 /// `Spring::SPATIAL_FAST` (the `.t-btn` press affordance).
 pub fn icon_button<M: 'static>(
     theme: &Theme,
-    _interaction: &InteractionState,
+    interaction: &InteractionState,
     anim: &mut Animator,
     spec: IconButton<M>,
 ) -> Element<M> {
@@ -313,7 +329,12 @@ pub fn icon_button<M: 'static>(
         f32::from(u8::from(spec.toggled)),
         Spring::SPATIAL,
     );
-    let morph = p;
+    let press = anim.spring(
+        NodeKey(spec.key.0 ^ PRESS_SALT),
+        f32::from(u8::from(interaction.is_pressed(spec.key))),
+        Spring::SPATIAL_FAST,
+    );
+    let morph = p.max(press);
 
     let (bg, fg, border) = if spec.disabled {
         let (container, content, outline) = disabled_colors(spec.tone, theme);

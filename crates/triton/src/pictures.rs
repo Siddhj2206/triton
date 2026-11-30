@@ -22,6 +22,8 @@ const HERO_SIDE: u32 = 1440;
 const SHOT_SIDE: u32 = 640;
 /// Refuse to decode absurd inputs.
 const MAX_SOURCE_SIDE: u32 = 8192;
+/// Wallpapers come larger than anything else.
+const MAX_WALLPAPER_SIDE: u32 = 20_000;
 const MAX_SVG_BYTES: u64 = 2 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -174,15 +176,22 @@ fn load(path: &Path, max_side: u32) -> Option<ImageData> {
         .with_guessed_format()
         .ok()?;
     let (width, height) = reader.into_dimensions().ok()?;
-    if width > MAX_SOURCE_SIDE || height > MAX_SOURCE_SIDE {
+    let most = if max_side >= THUMB_SIDE {
+        MAX_WALLPAPER_SIDE
+    } else {
+        MAX_SOURCE_SIDE
+    };
+    if width > most || height > most {
         return None;
     }
-    let mut image = image::ImageReader::open(path)
+    let mut reader = image::ImageReader::open(path)
         .ok()?
         .with_guessed_format()
-        .ok()?
-        .decode()
         .ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(1536 * 1024 * 1024);
+    reader.limits(limits);
+    let mut image = reader.decode().ok()?;
     if width > max_side || height > max_side {
         image = image.thumbnail(max_side, max_side);
     }
