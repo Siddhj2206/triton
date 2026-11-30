@@ -126,7 +126,7 @@ pub(crate) async fn run(
 
     // Without a locker, logind's requests are somebody else's to answer.
     let mut locking = if has_locker {
-        Locking::watch(&conn)
+        Locking::watch(&conn, &sink)
             .await
             .inspect_err(|err| warn!(%err, "cannot follow logind's lock requests"))
             .ok()
@@ -204,8 +204,16 @@ async fn sleep_delay(conn: &Connection) -> Option<OwnedFd> {
 }
 
 impl Locking {
-    async fn watch(conn: &Connection) -> zbus::Result<Self> {
+    async fn watch(conn: &Connection, sink: &Sink) -> zbus::Result<Self> {
         let path = session_path(conn).await;
+        // A shell that starts into a locked session (it, or the lock screen,
+        // died) puts the lock screen back.
+        let locked = dbus::get_all(conn, SERVICE, &path, SESSION)
+            .await
+            .is_ok_and(|props| dbus::boolean(&props, "LockedHint"));
+        if locked {
+            sink.event(Event::LockRequested);
+        }
         let signals = select_all([
             signals_from(conn, &path, SESSION, "Lock").await?,
             signals_from(conn, PATH, MANAGER, "PrepareForSleep").await?,

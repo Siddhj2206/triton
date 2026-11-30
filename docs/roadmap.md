@@ -110,14 +110,14 @@ Nothing here has run as someone's real session yet. `docs/audits/dux-shell-2026-
 
 Fix before the first real session:
 - ✅ GTK colours go in `triton.css`, which the user's `gtk.css` imports (W1).
-- Bar, lock and greeter clocks follow wall time across suspend, DST and timezone changes (W2).
-- A shell restart or crash must not strand a locked session (W3).
-- Audio resubscribes after PipeWire restarts (W4).
+- ✅ Bar, lock and greeter clocks follow wall time across suspend, DST and timezone changes (W2).
+- ✅ A shell restart or crash does not strand a locked session (W3).
+- ✅ Audio resubscribes after PipeWire restarts (W4).
 - ✅ Atomic writes follow symlinks and keep file modes (W5).
 - Suspend on idle, with battery and mains timeouts (F1).
 - An install path: binary, `triton.service`, PAM service, greetd files (F2).
 
-W2 and W3 are inferred from how Linux clocks and systemd cgroups behave: confirm them first.
+W2 and W3 were fixed from how Linux clocks and systemd cgroups behave, not from seeing them fail: try a suspend, and a shell restart while locked, on the first real session.
 
 Then:
 - Log into `niri-session` on a real machine and daily-drive it.

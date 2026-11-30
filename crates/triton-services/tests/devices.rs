@@ -239,6 +239,11 @@ struct Session {
 impl Session {
     #[zbus(signal)]
     async fn lock(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
+    #[zbus(property)]
+    fn locked_hint(&self) -> bool {
+        // A shell starting into a locked session.
+        true
+    }
     fn set_locked_hint(&self, locked: bool) {
         push(&self.log, format!("locked-hint {locked}"));
     }
@@ -446,6 +451,7 @@ fn logind_can_lock_and_waits_for_the_lock_before_sleeping() {
     let count = |entry: &str| log.lock().unwrap().iter().filter(|e| *e == entry).count();
 
     seen.until("a locker", |s| s.session.lock);
+    seen.until_event("the lock put back", |e| *e == Event::LockRequested);
     eventually("delay held", || logged("inhibit sleep Triton delay"));
 
     let session = runtime

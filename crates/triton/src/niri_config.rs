@@ -96,8 +96,9 @@ pub fn render_binds() -> String {
     for bind in BINDS {
         out.push_str("    ");
         out.push_str(bind.key);
-        // Hardware keys work behind a lock screen too.
-        if bind.key.starts_with("XF86") {
+        // Hardware keys work behind a lock screen too, and so does asking for
+        // the lock again, the way back if the lock screen has died.
+        if bind.key.starts_with("XF86") || bind.key == "Super+Alt+L" {
             out.push_str(" allow-when-locked=true");
         }
         if let Some(title) = bind.overlay_title {
