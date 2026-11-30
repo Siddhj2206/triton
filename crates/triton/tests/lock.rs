@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use triton::KeyPress;
 use triton::clock::Clock;
-use triton::lock::{LockApp, LockEvent, LockMsg, User, Verdict};
+use triton::lock::{Finger, LockApp, LockEvent, LockMsg, User, Verdict};
 use triton_engine::{
     AppCommand, HeadlessSession, Key, OutputInfo, SessionLockEvent, ShellApp, SurfaceKind,
     SurfaceSize,
@@ -141,4 +141,21 @@ fn typing_reaches_it_without_clicking_the_field() {
         let _ = app.update(0, message, session.now());
     }
     assert_eq!(asked.borrow().as_slice(), ["p"]);
+}
+
+#[test]
+fn a_finger_unlocks_beside_the_password_only_while_one_is_waited_for() {
+    let (mut app, _asked) = lock();
+    let now = Instant::now();
+    let _ = app.handle_event(LockEvent::Finger(Finger::Accepted), now);
+    assert!(!app.is_unlocked(), "nobody was waiting for a finger");
+
+    let waits = Rc::new(std::cell::Cell::new(0));
+    let started = Rc::clone(&waits);
+    app.watch_finger(Box::new(move || started.set(started.get() + 1)));
+    let says = Finger::Says("Place your finger on the reader".to_owned());
+    let _ = app.handle_event(LockEvent::Finger(says), now);
+    let _ = app.handle_event(LockEvent::Finger(Finger::Accepted), now);
+    assert!(app.is_unlocked());
+    assert_eq!(waits.get(), 1);
 }

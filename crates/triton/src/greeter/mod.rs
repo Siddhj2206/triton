@@ -59,6 +59,8 @@ pub enum GreeterMsg {
 pub enum GreeterEvent {
     /// How an attempt ended; the error says why it failed.
     Outcome(Result<(), String>),
+    /// What the sign-in checks say while they run.
+    Says(String),
     Wallpaper(Box<(ImageData, Theme)>),
 }
 
@@ -120,6 +122,7 @@ pub struct GreeterApp {
     failures: u32,
     busy: bool,
     error: Option<String>,
+    says: Option<String>,
     sessions: Vec<Session>,
     session: usize,
     session_menu: bool,
@@ -172,6 +175,7 @@ impl GreeterApp {
             failures: 0,
             busy: false,
             error: None,
+            says: None,
             sessions,
             session: 0,
             session_menu: false,
@@ -258,6 +262,11 @@ impl GreeterApp {
                 }
             },
             GreeterEvent::Outcome(_) => {}
+            GreeterEvent::Says(words) => {
+                if self.busy {
+                    self.says = Some(words.trim().to_owned());
+                }
+            }
             GreeterEvent::Wallpaper(loaded) => {
                 let (image, theme) = *loaded;
                 self.backdrop = Backdrop::Pending(image);
@@ -298,6 +307,7 @@ impl GreeterApp {
         };
         self.busy = true;
         self.error = None;
+        self.says = None;
         self.revealed = false;
         self.session_menu = false;
         let typed = std::mem::take(&mut self.input);
@@ -504,7 +514,10 @@ fn ask_greetd(socket: PathBuf, attempt: Attempt, events: &EventSender<GreeterEve
         .spawn({
             let events = events.clone();
             move || {
-                let outcome = start(&socket, &attempt).map_err(|err| match err {
+                let mut say = |words: &str| {
+                    let _ = events.send(GreeterEvent::Says(words.to_owned()));
+                };
+                let outcome = start(&socket, &attempt, &mut say).map_err(|err| match err {
                     LoginError::Refused => "Wrong password".to_owned(),
                     LoginError::Unanswerable(question) => question.trim().to_owned(),
                     other => {
@@ -521,7 +534,7 @@ fn ask_greetd(socket: PathBuf, attempt: Attempt, events: &EventSender<GreeterEve
     }
 }
 
-fn start(socket: &Path, attempt: &Attempt) -> Result<(), LoginError> {
+fn start(socket: &Path, attempt: &Attempt, say: &mut dyn FnMut(&str)) -> Result<(), LoginError> {
     let environment = [
         "XDG_SESSION_TYPE=wayland".to_owned(),
         format!("XDG_SESSION_DESKTOP={}", attempt.session.id),
@@ -531,6 +544,7 @@ fn start(socket: &Path, attempt: &Attempt) -> Result<(), LoginError> {
         &attempt.password,
         &attempt.session.command,
         &environment,
+        say,
     )
 }
 

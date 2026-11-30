@@ -264,7 +264,8 @@ fn note(app: &GreeterApp) -> Element<GreeterMsg> {
     let (words, ink) = if let Some(error) = &app.error {
         (error.as_str(), s.error)
     } else if app.busy {
-        ("Signing in…", s.on_surface_variant)
+        let words = app.says.as_deref().unwrap_or("Signing in…");
+        (words, s.on_surface_variant)
     } else {
         ("", s.on_surface_variant)
     };

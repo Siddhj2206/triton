@@ -5,6 +5,7 @@ use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::thread;
+use std::time::{Duration, Instant};
 
 use pam_client2::{Context, ConversationHandler, ErrorCode, Flag};
 use tracing::error;
@@ -13,6 +14,19 @@ use triton_services::Secret;
 
 use super::LockEvent;
 
+/// A fingerprint wait that ends sooner than this has no reader or no finger
+/// to wait for, and is not started again.
+const GAVE_UP_AT_ONCE: Duration = Duration::from_secs(5);
+
+/// What the fingerprint reader reports while the password stays open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Finger {
+    /// What PAM says to do, or what went wrong.
+    Says(String),
+    Accepted,
+    /// No longer waiting.
+    Over,
+}
 /// What became of one attempt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
@@ -75,20 +89,37 @@ impl User {
     }
 }
 
-/// The PAM stack to ask: the locker's own where one is installed, else
-/// `login`. A missing file must never leave no way back in.
-pub(super) fn service() -> &'static str {
-    if Path::new("/etc/pam.d/triton-lock").exists() {
-        "triton-lock"
-    } else {
-        "login"
-    }
+fn installed(name: &str) -> bool {
+    ["/etc/pam.d", "/usr/lib/pam.d"]
+        .iter()
+        .any(|dir| Path::new(dir).join(name).exists())
 }
+
+/// The PAM stack that checks the password: the locker's own where one is
+/// installed, else Fedora's password-only stack, so that a fingerprint wait
+/// never holds up what was typed. A missing file must never leave no way
+/// back in.
+pub(super) fn service() -> &'static str {
+    ["triton-lock", "password-auth"]
+        .into_iter()
+        .find(|name| installed(name))
+        .unwrap_or("login")
+}
+
+/// The PAM stack that waits for a finger, if there is one.
+pub(super) fn finger_service() -> Option<&'static str> {
+    ["triton-fingerprint", "fingerprint-auth"]
+        .into_iter()
+        .find(|name| installed(name))
+}
+
+type Say = Box<dyn Fn(&str)>;
 
 /// Answers PAM's questions with what was typed.
 struct Typed {
     login: CString,
     password: CString,
+    say: Say,
 }
 
 impl ConversationHandler for Typed {
@@ -100,18 +131,24 @@ impl ConversationHandler for Typed {
         Ok(self.password.clone())
     }
 
-    fn text_info(&mut self, _msg: &CStr) {}
+    // "Touch your security key" and the like.
+    fn text_info(&mut self, msg: &CStr) {
+        (self.say)(&msg.to_string_lossy());
+    }
 
-    fn error_msg(&mut self, _msg: &CStr) {}
+    fn error_msg(&mut self, msg: &CStr) {
+        (self.say)(&msg.to_string_lossy());
+    }
 }
 
-fn check(service: &str, login: &str, password: &Secret) -> Verdict {
+fn check(service: &str, login: &str, password: &Secret, say: Say) -> Verdict {
     let (Ok(name), Ok(typed)) = (CString::new(login), CString::new(password.expose())) else {
         return Verdict::Refused;
     };
     let conversation = Typed {
         login: name,
         password: typed,
+        say,
     };
     let mut context = match Context::new(service, Some(login), conversation) {
         Ok(context) => context,
@@ -141,13 +178,59 @@ pub(super) fn verify(login: String, password: Secret, events: EventSender<LockEv
     let spawned = thread::Builder::new()
         .name("triton-lock-auth".to_owned())
         .spawn(move || {
-            let verdict = check(service(), &login, &password);
+            let says = events.clone();
+            let say = Box::new(move |words: &str| {
+                let _ = says.send(LockEvent::Says(words.trim().to_owned()));
+            });
+            let verdict = check(service(), &login, &password, say);
             if events.send(LockEvent::Verdict(verdict)).is_err() {
                 error!("the lock screen is gone");
             }
         });
     if let Err(err) = spawned {
         error!(%err, "cannot start the password check");
+    }
+}
+
+/// One wait for a finger.
+fn scan(service: &str, login: &str, events: &EventSender<LockEvent>) -> Result<(), ErrorCode> {
+    let says = events.clone();
+    let say = Box::new(move |words: &str| {
+        let _ = says.send(LockEvent::Finger(Finger::Says(words.trim().to_owned())));
+    });
+    let conversation = Typed {
+        login: CString::new(login).map_err(|_| ErrorCode::ABORT)?,
+        password: CString::default(),
+        say,
+    };
+    let mut context = Context::new(service, Some(login), conversation).map_err(|err| err.code())?;
+    context.authenticate(Flag::NONE).map_err(|err| err.code())
+}
+
+/// Wait for a finger on a worker thread, beside the password. The thread ends
+/// with the process once the screen is unlocked.
+pub(super) fn watch_finger(service: &'static str, login: String, events: EventSender<LockEvent>) {
+    let spawned = thread::Builder::new()
+        .name("triton-lock-finger".to_owned())
+        .spawn(move || {
+            let end = loop {
+                let began = Instant::now();
+                match scan(service, &login, &events) {
+                    Ok(()) => break Finger::Accepted,
+                    Err(ErrorCode::AUTH_ERR | ErrorCode::MAXTRIES) => {
+                        let why = "Fingerprint not recognized. Use your password.";
+                        let _ = events.send(LockEvent::Finger(Finger::Says(why.to_owned())));
+                        break Finger::Over;
+                    }
+                    // It timed out with nobody there: wait again.
+                    Err(_) if began.elapsed() > GAVE_UP_AT_ONCE => {}
+                    Err(_) => break Finger::Over,
+                }
+            };
+            let _ = events.send(LockEvent::Finger(end));
+        });
+    if let Err(err) = spawned {
+        error!(%err, "cannot wait for a finger");
     }
 }
 

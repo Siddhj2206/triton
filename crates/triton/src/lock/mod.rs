@@ -25,7 +25,7 @@ use triton_engine::{
 use triton_kit::{TextInputAction, TextInputState};
 use triton_services::Secret;
 
-pub use auth::{User, Verdict};
+pub use auth::{Finger, User, Verdict};
 
 use crate::backdrop::{self, Backdrop};
 use crate::clock::Clock;
@@ -54,6 +54,9 @@ pub enum LockMsg {
 #[derive(Debug)]
 pub enum LockEvent {
     Verdict(Verdict),
+    /// What the password check says while it runs.
+    Says(String),
+    Finger(Finger),
     Wallpaper(Box<(ImageData, Theme)>),
 }
 
@@ -68,6 +71,7 @@ pub enum LockError {
 }
 
 type Check = Box<dyn FnMut(Secret)>;
+type Watch = Box<dyn FnMut()>;
 type Commands = Vec<AppCommand<u32>>;
 
 /// The lock screen's state, one surface of it on every output.
@@ -82,6 +86,12 @@ pub struct LockApp {
     /// A password is being checked.
     busy: bool,
     error: Option<String>,
+    says: Option<String>,
+    /// Starts a wait for a finger, where there is a reader.
+    watch_finger: Option<Watch>,
+    waiting_finger: bool,
+    /// What the reader last said.
+    finger: Option<String>,
     unlocked: bool,
     refused: Arc<AtomicBool>,
     locked_at: Instant,
@@ -122,6 +132,10 @@ impl LockApp {
             failures: 0,
             busy: false,
             error: None,
+            says: None,
+            watch_finger: None,
+            waiting_finger: false,
+            finger: None,
             unlocked: false,
             refused: Arc::default(),
             locked_at: now,
@@ -139,6 +153,22 @@ impl LockApp {
         AppCommand::ScheduleTimer {
             tag: TIMER_CLOCK,
             delay: self.clock.delay_until_next_minute(now),
+        }
+    }
+
+    /// Wait for a finger as well. `watch` starts a wait that must later
+    /// report [`Finger`] events.
+    pub fn watch_finger(&mut self, watch: Box<dyn FnMut()>) {
+        self.watch_finger = Some(watch);
+        self.wait_for_finger();
+    }
+
+    fn wait_for_finger(&mut self) {
+        if let Some(watch) = &mut self.watch_finger
+            && !self.waiting_finger
+        {
+            self.waiting_finger = true;
+            watch();
         }
     }
 
@@ -216,6 +246,26 @@ impl LockApp {
                 }
             }
             LockEvent::Verdict(_) => {}
+            LockEvent::Says(words) => {
+                if self.busy {
+                    self.says = Some(words);
+                }
+            }
+            LockEvent::Finger(Finger::Says(words)) => self.finger = Some(words),
+            // As good as the password.
+            LockEvent::Finger(Finger::Accepted) => {
+                if self.waiting_finger {
+                    self.unlocked = true;
+                }
+            }
+            LockEvent::Finger(Finger::Over) => {
+                self.waiting_finger = false;
+                // A reader that never asked for anything is not there to
+                // be asked again.
+                if self.finger.is_none() {
+                    self.watch_finger = None;
+                }
+            }
             LockEvent::Wallpaper(loaded) => {
                 let (image, theme) = *loaded;
                 self.backdrop = Backdrop::Pending(image);
@@ -231,12 +281,17 @@ impl LockApp {
         }
         self.busy = true;
         self.error = None;
+        self.says = None;
         self.revealed = false;
         let typed = std::mem::take(&mut self.input);
         (self.check)(Secret::new(typed.value));
     }
 
     fn key(&mut self, press: &KeyPress) {
+        // Escape asks the reader to try again after it has given up.
+        if press.key == Key::Escape {
+            self.wait_for_finger();
+        }
         if self.busy {
             return;
         }
@@ -405,11 +460,18 @@ pub fn run(fake_auth: bool) -> Result<(), LockError> {
             auth::verify(login.clone(), password, verdicts.clone());
         }
     });
+    let finger = (!fake_auth).then(auth::finger_service).flatten();
+    let (reader, whose) = (events.clone(), user.login.clone());
     let now = Instant::now();
     let mut clock = Clock::system();
     clock.twelve_hour = triton_services::xdg::config_home()
         .is_some_and(|dir| Prefs::load(&dir.join("triton/config.kdl")).twelve_hour);
     let mut app = LockApp::new(user, clock, now, check);
+    if let Some(service) = finger {
+        app.watch_finger(Box::new(move || {
+            auth::watch_finger(service, whose.clone(), reader.clone());
+        }));
+    }
     if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR") {
         app.watch_notes(crate::notice_apps::lock_file(runtime.as_ref()));
     }

@@ -84,8 +84,9 @@ impl<S: Read + Write> Greetd<S> {
         password: &Secret,
         command: &[String],
         env: &[String],
+        say: &mut dyn FnMut(&str),
     ) -> Result<(), LoginError> {
-        let outcome = self.authenticate(username, password).and_then(|()| {
+        let outcome = self.authenticate(username, password, say).and_then(|()| {
             match self.exchange(&Request::StartSession { cmd: command, env })? {
                 Response::Success => Ok(()),
                 Response::Error { description, .. } => Err(LoginError::Failed(description)),
@@ -102,7 +103,12 @@ impl<S: Read + Write> Greetd<S> {
         outcome
     }
 
-    fn authenticate(&mut self, username: &str, password: &Secret) -> Result<(), LoginError> {
+    fn authenticate(
+        &mut self,
+        username: &str,
+        password: &Secret,
+        say: &mut dyn FnMut(&str),
+    ) -> Result<(), LoginError> {
         let mut reply = self.exchange(&Request::CreateSession { username })?;
         let mut password = Some(password);
         // PAM may say any number of things before it is done.
@@ -124,7 +130,11 @@ impl<S: Read + Write> Greetd<S> {
                     auth_message,
                 } => {
                     let response = match auth_message_type.as_str() {
-                        "info" | "error" => None,
+                        // "Touch your key" and the like: pass it on and wait.
+                        "info" | "error" => {
+                            say(&auth_message);
+                            None
+                        }
                         // The one password is all there is to answer with.
                         _ => match password.take() {
                             Some(password) => Some(password.expose()),
@@ -257,7 +267,13 @@ mod tests {
         let (client, asked) = serve(replies);
         let mut greetd = Greetd::new(client);
         let command = ["niri-session".to_owned()];
-        let outcome = greetd.login("ada", &Secret::new("pw".to_owned()), &command, &[]);
+        let outcome = greetd.login(
+            "ada",
+            &Secret::new("pw".to_owned()),
+            &command,
+            &[],
+            &mut |_| {},
+        );
         drop(greetd);
         (outcome, asked.join().expect("server"))
     }

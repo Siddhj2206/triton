@@ -82,15 +82,17 @@ dux-shell's `dms/*.kdl`.
 
 ## 2. Sign-in and the greeter
 
-- [ ] **Fingerprint** on the lock screen, the polkit prompt and the greeter,
-  running beside the password as GNOME does (`js/gdm/util.js`,
-  `fingerprintManager.js`); enrollment on the Users page
-  (`cc-fingerprint-dialog.c`). Sid has fingerprint and security-key sign-in on
-  in DMS.
-- [ ] **Security key (U2F)** where PAM offers it: show the "touch your key"
-  prompt PAM sends.
-- [ ] **Greeter** works under the real greetd (keep another way in), with
-  fingerprint and the user's keyboard layout.
+- [x] **Fingerprint** on the lock screen (beside the password) and the polkit
+  prompt (as its PAM stack asks for it); enrollment on the Users page. The
+  greeter shows what PAM says, but this system's `greetd` stack leaves
+  fingerprint out so that the login keyring unlocks. Still to try with a
+  finger on the real session.
+- [x] **Security key (U2F)** where PAM offers it: the lock screen and greeter
+  show the "touch your key" message PAM sends, as polkit already did. Still to
+  try with a key.
+- [ ] **Greeter** works under the real greetd (keep another way in). It takes
+  the keyboard layout from systemd-localed, as niri does with an empty `xkb`
+  section. Not yet tried under greetd.
 
 ## 3. Run it for real
 

@@ -60,7 +60,10 @@ fn caption(app: &LockApp, ctx: &ViewContext<'_>) -> String {
         return error.clone();
     }
     if app.busy {
-        return "Checking…".to_owned();
+        return app.says.clone().unwrap_or_else(|| "Checking…".to_owned());
+    }
+    if let Some(words) = &app.finger {
+        return words.clone();
     }
     match ctx.now.saturating_duration_since(app.locked_at).as_secs() / 60 {
         0 => "Locked".to_owned(),

@@ -1,5 +1,6 @@
 #%PAM-1.0
-# The lock screen: the same check as logging in, fingerprint included where the
-# system has it. Installed as /etc/pam.d/triton-lock (Fedora's stack names).
-auth       include      system-auth
-account    include      system-auth
+# The lock screen's password check (Fedora's stack names). password-auth has no
+# fingerprint step, which would hold up the typed password; the lock screen
+# waits for a finger beside it, through fingerprint-auth.
+auth       include      password-auth
+account    include      password-auth
