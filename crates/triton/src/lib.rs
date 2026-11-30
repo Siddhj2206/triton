@@ -31,6 +31,7 @@ mod presence;
 mod preview;
 mod screenshot;
 mod shell;
+mod signin;
 mod timer;
 mod wallpaper;
 

@@ -93,7 +93,8 @@ dux-shell's `dms/*.kdl`.
 - [ ] **Greeter** works under the real greetd (keep another way in). It takes
   the keyboard layout from systemd-localed, as niri does with an empty `xkb`
   section. `dist/greetd/enable.sh` switches it on, with the previous login
-  screen as the fallback. Not yet seen under greetd.
+  screen as the fallback. It looks as the lock screen does. Not yet seen
+  under greetd.
 
 ## 3. Run it for real
 
