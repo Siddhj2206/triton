@@ -486,8 +486,10 @@ pub(super) fn paint_node<M>(
             content,
             font,
             max_w,
-            placed.x + dx * tf.scale,
-            placed.y + dy * tf.scale,
+            // The origin is already transformed; undo the scale the text
+            // engine applies to it with the glyphs.
+            (placed.x + dx * tf.scale) / tf.scale.max(f32::EPSILON),
+            (placed.y + dy * tf.scale) / tf.scale.max(f32::EPSILON),
             eff_scale,
             *color,
             tf.opacity,

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use triton::KeyPress;
 use triton::clock::Clock;
-use triton::lock::{LockApp, LockEvent, LockMsg, UNLOCK_GRACE, User, Verdict};
+use triton::lock::{LockApp, LockEvent, LockMsg, User, Verdict};
 use triton_engine::{
     AppCommand, HeadlessSession, Key, OutputInfo, SessionLockEvent, ShellApp, SurfaceKind,
     SurfaceSize,
@@ -115,17 +115,6 @@ fn escape_and_ctrl_u_clear_what_was_typed() {
     type_in(&mut app, "three");
     enter(&mut app);
     assert_eq!(asked.borrow().as_slice(), ["three"]);
-}
-
-#[test]
-fn it_waits_before_quitting_so_the_unlock_is_sent() {
-    let (mut app, _) = lock();
-    let cmds = app.on_session_lock(SessionLockEvent::Unlocked, Instant::now());
-    assert!(!cmds.contains(&AppCommand::Quit));
-    assert!(matches!(
-        cmds.as_slice(),
-        [AppCommand::ScheduleTimer { delay, .. }] if *delay == UNLOCK_GRACE
-    ));
 }
 
 #[test]

@@ -696,6 +696,11 @@ where
     let metrics = runtime.collect_metrics();
     runtime.app.on_exit(&metrics);
     runtime.destroy_all_surfaces();
+    // `Quit` stops the loop mid-dispatch: what was asked for last, an unlock
+    // above all, must still reach the compositor.
+    if let Err(err) = conn.roundtrip() {
+        tracing::warn!(%err, "could not flush on exit");
+    }
     Ok(())
 }
 

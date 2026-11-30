@@ -12,7 +12,7 @@ use std::io::Write as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use thiserror::Error;
 use tracing::{error, warn};
@@ -35,9 +35,6 @@ use crate::theme_pipeline::extract_scheme;
 use crate::wallpaper_library;
 
 const TIMER_CLOCK: u32 = 1;
-const TIMER_QUIT: u32 = 2;
-/// Long enough for the unlock to reach the compositor before the process ends.
-pub const UNLOCK_GRACE: Duration = Duration::from_millis(200);
 /// The password `--fake-auth` accepts.
 const FAKE_PASSWORD: &str = "triton";
 
@@ -292,11 +289,7 @@ impl ShellApp for LockApp {
                 }
                 self.focus_fields()
             }
-            // Quitting at once could drop the unlock before it is sent.
-            SessionLockEvent::Unlocked => vec![AppCommand::ScheduleTimer {
-                tag: TIMER_QUIT,
-                delay: UNLOCK_GRACE,
-            }],
+            SessionLockEvent::Unlocked => vec![AppCommand::Quit],
             SessionLockEvent::Denied => {
                 if !self.unlocked {
                     error!("the compositor would not lock the session");
@@ -309,7 +302,6 @@ impl ShellApp for LockApp {
 
     fn on_timer(&mut self, tag: u32, now: Instant) -> Commands {
         match tag {
-            TIMER_QUIT => vec![AppCommand::Quit],
             TIMER_CLOCK => {
                 let mut cmds = self.on_start(now);
                 cmds.push(AppCommand::RedrawAll);
