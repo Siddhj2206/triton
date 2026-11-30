@@ -5,7 +5,7 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -16,12 +16,16 @@ use triton_services::Secret;
 
 use super::LockEvent;
 
-/// A fingerprint wait that ends sooner than this has no reader or no finger
-/// to wait for, and is not started again.
+/// A fingerprint wait that ends sooner than this failed rather than timed out.
 const GAVE_UP_AT_ONCE: Duration = Duration::from_secs(5);
-/// Readers on USB drop off the bus now and then; give one time to come back.
-const AWAY_FOR: Duration = Duration::from_secs(1);
-const QUICK_FAILURES: u32 = 3;
+/// Readers on USB drop off the bus now and then. Each failure in a row waits
+/// this much longer before the next try, up to [`LONGEST_PAUSE`].
+const PAUSE_STEP: u32 = 1;
+const LONGEST_PAUSE: u32 = 10;
+/// How often the lid is looked at.
+const LID_POLL: Duration = Duration::from_millis(500);
+/// A wait ends with this status when the lid closes on it.
+const LID_CLOSED: i32 = 3;
 
 /// What the fingerprint reader reports while the password stays open.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -218,14 +222,26 @@ fn scan(service: &str, login: &str) -> Result<(), ErrorCode> {
     context.authenticate(Flag::NONE).map_err(|err| err.code())
 }
 
-#[expect(clippy::disallowed_methods, reason = "this process only waits")]
-fn pause() {
-    thread::sleep(AWAY_FOR);
+#[expect(clippy::disallowed_methods, reason = "these threads only wait")]
+fn pause(time: Duration) {
+    thread::sleep(time);
+}
+
+fn lid_closed() -> bool {
+    let Ok(lids) = std::fs::read_dir("/proc/acpi/button/lid") else {
+        return false;
+    };
+    lids.flatten().any(|lid| {
+        std::fs::read_to_string(lid.path().join("state"))
+            .is_ok_and(|state| state.contains("closed"))
+    })
 }
 
 /// `triton finger-wait`: wait for this user's finger and print what happens.
 /// A process of its own, because the PAM module can hold up whatever else its
-/// process is doing. Ends when stdin closes, which is when the lock goes.
+/// process is doing. Ends when stdin closes, which is when the lock goes, and
+/// when the lid closes: a reader in use as the machine suspends can be left
+/// open for good, which nothing but restarting fprintd clears.
 pub fn finger_wait(service: &str) {
     let Some(user) = User::current() else {
         return;
@@ -234,7 +250,13 @@ pub fn finger_wait(service: &str) {
         let _ = std::io::stdin().read_to_end(&mut Vec::new());
         std::process::exit(0);
     });
-    let mut quick = 0;
+    thread::spawn(|| {
+        while !lid_closed() {
+            pause(LID_POLL);
+        }
+        std::process::exit(LID_CLOSED);
+    });
+    let mut failures = 0;
     loop {
         let began = Instant::now();
         match scan(service, &user.login) {
@@ -245,18 +267,33 @@ pub fn finger_wait(service: &str) {
                 ));
             }
             // It timed out with nobody there, or the reader went away.
-            Err(_) if began.elapsed() > GAVE_UP_AT_ONCE => quick = 0,
-            Err(_) if quick < QUICK_FAILURES => {
-                quick += 1;
-                pause();
+            Err(_) if began.elapsed() > GAVE_UP_AT_ONCE => failures = 0,
+            // Not back yet, say after a suspend.
+            Err(_) => {
+                failures = (failures + PAUSE_STEP).min(LONGEST_PAUSE);
+                pause(Duration::from_secs(failures.into()));
             }
-            Err(_) => return,
         }
     }
 }
 
 /// Run [`finger_wait`] and pass on what it prints.
 fn follow(program: &Path, service: &str, events: &EventSender<LockEvent>) -> std::io::Result<()> {
+    loop {
+        while lid_closed() {
+            pause(LID_POLL);
+        }
+        if wait_once(program, service, events)?.code() != Some(LID_CLOSED) {
+            return Ok(());
+        }
+    }
+}
+
+fn wait_once(
+    program: &Path,
+    service: &str,
+    events: &EventSender<LockEvent>,
+) -> std::io::Result<ExitStatus> {
     let mut child = Command::new(program)
         .args(["finger-wait", service])
         // Held open for as long as the wait is wanted.
@@ -276,7 +313,7 @@ fn follow(program: &Path, service: &str, events: &EventSender<LockEvent>) -> std
             let _ = events.send(LockEvent::Finger(finger));
         }
     }
-    child.wait().map(drop)
+    child.wait()
 }
 
 /// Wait for a finger beside the password, in a process of its own: `program`
