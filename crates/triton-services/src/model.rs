@@ -583,6 +583,10 @@ impl Command {
         matches!(
             (self, older),
             (Self::SetVolume(_), Self::SetVolume(_))
+                | (
+                    Self::SetNightLightTemperature(_),
+                    Self::SetNightLightTemperature(_)
+                )
                 | (Self::SetMicVolume(_), Self::SetMicVolume(_))
                 | (Self::SetBrightness(_), Self::SetBrightness(_))
                 | (Self::SeekMedia(..), Self::SeekMedia(..))
@@ -644,6 +648,10 @@ pub enum Command {
         lid: bool,
     },
     SetNightLight(bool),
+    /// How warm night light is, in kelvin.
+    SetNightLightTemperature(u32),
+    /// Let logind sleep without waiting for a lock.
+    ReleaseSleep,
     /// Put a history entry back on the clipboard.
     CopyClip(u64),
     CopyText(Secret),

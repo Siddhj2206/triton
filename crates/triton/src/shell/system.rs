@@ -26,6 +26,8 @@ use crate::panel::{PanelKind, PanelView};
 use crate::pictures::{self, PictureKey};
 use crate::settings::{self, Page};
 use crate::state::{BackendMode, ShellEvent};
+use crate::timer::TimerTag;
+use std::time::Duration;
 
 type Commands = Vec<AppCommand<SurfaceId>>;
 
@@ -42,7 +44,6 @@ fn is_optimistic(command: &Command) -> bool {
             | Command::SetMicVolume(_)
             | Command::SetMicMuted(_)
             | Command::SetBrightness(_)
-            | Command::SetNightLight(_)
             | Command::SetPowerProfile(_)
             | Command::SetOutput(_)
             | Command::SetInput(_)
@@ -99,9 +100,9 @@ fn battery_warning(warned: &mut Option<u8>, battery: Option<Battery>) -> Option<
 impl TritonShell {
     /// Ask the system to do something.
     pub(super) fn send(&mut self, command: Command, now: Instant) -> Commands {
+        // Night light has hours; the switch is only part of it.
         if let Command::SetNightLight(on) = command {
-            self.state.night_light_wanted = on;
-            self.remember_prefs();
+            return self.switch_night(on);
         }
         // The lock screen is the shell's own; no service stands in between.
         if command == Command::Session(SessionAction::Lock) && self.lock_screen() {
@@ -169,18 +170,21 @@ impl TritonShell {
 
     pub(super) fn service_event(&mut self, event: Event, now: Instant) -> Commands {
         match event {
-            Event::Update(update) => {
-                let unknown = self.state.system.night_light.is_none();
-                let mut cmds = self.apply_updates(vec![update], now);
-                // Put night light back as it was once it can be had.
-                if unknown
-                    && self.state.system.night_light == Some(false)
-                    && self.state.night_light_wanted
-                {
-                    cmds.extend(self.send(Command::SetNightLight(true), now));
+            Event::Update(Update::NightLight(ramp)) => {
+                // The screen refused what it was just asked for.
+                if ramp == Some(false) && self.night_applied {
+                    self.night_applied = false;
+                    self.state.night_light_wanted = false;
+                    self.remember_prefs();
                 }
+                // What shows is the user's switch, warm now or not.
+                let shown = ramp.map(|_| self.state.night_light_wanted);
+                let cmds = self.apply_updates(vec![Update::NightLight(shown)], now);
+                // Put night light back as it was once it can be had.
+                self.follow_night();
                 cmds
             }
+            Event::Update(update) => self.apply_updates(vec![update], now),
             Event::LogOut => {
                 self.niri_action(NiriAction::Quit);
                 Vec::new()
@@ -188,8 +192,9 @@ impl TritonShell {
             Event::Notified(note) => self.notified(*note, now),
             Event::NotificationWithdrawn(id) => self.withdrawn(id, now),
             Event::Idle(step) => {
-                self.idle(step);
-                redraw()
+                let mut cmds = self.idle(step);
+                cmds.extend(redraw());
+                cmds
             }
             Event::LockRequested => {
                 self.lock_screen();
@@ -202,6 +207,7 @@ impl TritonShell {
             Event::Woke => {
                 let mut cmds = self.bar.woke(now);
                 cmds.extend(self.follow_schedule(now));
+                self.follow_night();
                 cmds
             }
             Event::Failed(failure) => self.failed(&failure, now),
@@ -242,7 +248,9 @@ impl TritonShell {
 
     /// Dim, then lock and screens off, then suspend, each when Settings says;
     /// the light comes back on the first input.
-    fn idle(&mut self, step: Idle) {
+    fn idle(&mut self, step: Idle) -> Commands {
+        let mut cmds = Vec::new();
+        let lock_later = TimerTag::AutoLock.to_u32();
         match step {
             Idle::Waited(minutes) => {
                 if minutes == self.state.dim_after
@@ -253,7 +261,14 @@ impl TritonShell {
                     self.backlight((level * 3 / 10).max(1));
                 }
                 if minutes == self.state.blank_after {
-                    self.lock_screen();
+                    if self.state.auto_lock && self.state.lock_delay == 0 {
+                        self.lock_screen();
+                    } else if self.state.auto_lock {
+                        cmds.push(AppCommand::ScheduleTimer {
+                            tag: lock_later,
+                            delay: Duration::from_secs(u64::from(self.state.lock_delay)),
+                        });
+                    }
                     self.niri_action(NiriAction::PowerOffMonitors);
                 }
                 let on_battery = (self.state.system.power.battery.as_ref())
@@ -271,11 +286,13 @@ impl TritonShell {
             }
             // niri turns the screens back on by itself.
             Idle::Active => {
+                cmds.push(AppCommand::CancelTimer(lock_later));
                 if let Some(level) = self.dimmed_from.take() {
                     self.backlight(level);
                 }
             }
         }
+        cmds
     }
 
     /// Set the brightness without the OSD that a user's change gets.

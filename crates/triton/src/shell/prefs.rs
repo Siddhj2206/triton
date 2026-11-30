@@ -9,6 +9,7 @@ use triton_engine::AppCommand;
 
 use super::events::redraw;
 use super::{SurfaceId, TritonShell};
+use crate::notice_apps::NoticeApps;
 use crate::prefs::{Accent, Prefs, SuspendAfter, seed_color};
 use crate::theme_pipeline;
 
@@ -28,6 +29,12 @@ impl TritonShell {
             lid_suspends: self.state.lid_suspends,
             theme_schedule: self.state.theme_schedule,
             night_light: self.state.night_light_wanted,
+            night_schedule: self.state.night_schedule,
+            night_temperature: self.state.night_temperature,
+            auto_lock: self.state.auto_lock,
+            lock_delay: self.state.lock_delay,
+            lock_on_suspend: self.state.lock_on_suspend,
+            lock_notifications: self.state.lock_notifications,
         }
     }
 
@@ -49,6 +56,15 @@ impl TritonShell {
         self.state.lid_suspends = prefs.lid_suspends;
         self.state.theme_schedule = prefs.theme_schedule;
         self.state.night_light_wanted = prefs.night_light;
+        self.state.night_schedule = prefs.night_schedule;
+        self.state.night_temperature = prefs.night_temperature;
+        self.state.auto_lock = prefs.auto_lock;
+        self.state.lock_delay = prefs.lock_delay;
+        self.state.lock_on_suspend = prefs.lock_on_suspend;
+        self.state.lock_notifications = prefs.lock_notifications;
+        if let Some(dir) = file.parent() {
+            self.state.notice_apps = NoticeApps::load(dir.join("notifications.kdl"));
+        }
         self.prefs_file = Some((file, prefs));
     }
 

@@ -126,6 +126,20 @@ pub(super) fn screen(app: &LockApp, ctx: &mut ViewContext<'_>) -> Element<LockMs
             FontSpec::display(clock_size).weight(600),
             ink,
         ));
+    let mut top = top;
+    // Which applications, and how many; never what they say.
+    for (name, count) in app.notes.iter().take(4) {
+        let what = if *count == 1 {
+            "notification"
+        } else {
+            "notifications"
+        };
+        top = top.child(text(
+            format!("{name} · {count} {what}"),
+            TypeStyle::BODY_M,
+            ink,
+        ));
+    }
     let card = card(app, ctx);
     root.child(
         col()

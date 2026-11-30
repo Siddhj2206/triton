@@ -461,6 +461,7 @@ pub fn apply(current: &SystemState, command: &Command) -> Vec<Update> {
         Command::SetPowerProfile(profile) => next.power.active_profile = Some(*profile),
         Command::SetChargeLimit(percent) => next.power.charge_limit = Some(*percent),
         Command::SetNightLight(on) => next.night_light = next.night_light.map(|_| *on),
+        Command::SetNightLightTemperature(_) | Command::ReleaseSleep => {}
         Command::CopyClip(_)
         | Command::CopyText(_)
         | Command::PinClip(..)

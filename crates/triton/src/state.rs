@@ -6,11 +6,14 @@ use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
+use crate::niri_layout;
+use crate::notice_apps::NoticeApps;
 use serde::{Deserialize, Serialize};
 use triton_design::color::{Scheme, Variant};
 use triton_engine::{OutputInfo, Theme};
 use triton_services::SystemState;
 use triton_services::apps::{self, App};
+use triton_services::defaults::{Autostart, Kind};
 
 use crate::displays::{self, Display};
 use crate::history::LaunchHistory;
@@ -302,6 +305,19 @@ pub struct ShellState {
     pub(crate) themes: Installed,
     /// Whether night light was left on; the compositor forgets.
     pub night_light_wanted: bool,
+    pub night_schedule: Schedule,
+    pub night_temperature: u32,
+    pub auto_lock: bool,
+    pub lock_delay: u32,
+    pub lock_on_suspend: bool,
+    pub lock_notifications: bool,
+    /// Who has notified, and what they may do.
+    pub notice_apps: NoticeApps,
+    /// niri's layout and Triton's window rules.
+    pub window_layout: niri_layout::Layout,
+    /// The application chosen for each kind, by desktop id.
+    pub default_apps: Vec<(Kind, Option<String>)>,
+    pub autostart: Vec<Autostart>,
     /// The Settings window, while it is open.
     pub settings: Option<crate::settings::State>,
     /// The binds of the user's own niri files.
@@ -366,6 +382,16 @@ impl ShellState {
             icon_theme: None,
             themes: Installed::default(),
             night_light_wanted: false,
+            night_schedule: Schedule::Off,
+            night_temperature: 2700,
+            auto_lock: true,
+            lock_delay: 0,
+            lock_on_suspend: true,
+            lock_notifications: true,
+            notice_apps: NoticeApps::default(),
+            window_layout: niri_layout::Layout::default(),
+            default_apps: Vec::new(),
+            autostart: Vec::new(),
             settings: None,
             displays: if backend == BackendMode::Fake {
                 displays::fake()

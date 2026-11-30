@@ -55,14 +55,19 @@ dux-shell's `dms/*.kdl`.
   actions. Lid and power button still to try on the real session.
 - [x] **Appearance:** light and dark on a schedule, cursor theme and size,
   icon theme.
-- [ ] **Windows:** niri layout (gaps, focus ring, border, corner radius,
-  default column width) and simple window rules; `triton/layout.kdl`.
-- [ ] **Night light:** schedule (sunset to sunrise or set times) and
-  temperature.
-- [ ] **Notifications:** per-app on and off and banners; lock screen
-  notifications on or off.
-- [ ] **Apps:** default apps, autostart.
-- [ ] **Privacy & security:** screen lock delay, lock on suspend.
+- [x] **Windows:** niri layout (gaps, focus ring, border, corner radius,
+  default column width, centring) and window rules (open floating or
+  maximized); `triton/layout.kdl`. Still to try on the real session, over
+  DMS's `layout.kdl`.
+- [x] **Night light:** schedule (sunset to sunrise or set times) and
+  temperature. Still to see on a real screen.
+- [x] **Notifications:** per-app on and off and banners; lock screen
+  notifications (app names and counts) on or off. Still to see with real
+  applications and on the real lock screen.
+- [x] **Apps:** default apps (`mimeapps.list`), autostart
+  (`~/.config/autostart`). Still to try on the real session.
+- [x] **Privacy & security:** screen lock delay, lock on suspend. Still to
+  try with a real suspend.
 - [ ] **Users:** name, avatar, password, fingerprint enrollment.
 - [ ] **Date & time, Region:** time zone (automatic), 12 or 24 hour,
   language and formats.

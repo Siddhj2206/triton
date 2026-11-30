@@ -62,6 +62,12 @@ impl TritonShell {
         if matches!(page, Page::Keyboard | Page::Pointer | Page::Power) {
             self.read_input();
         }
+        if page == Page::Windows {
+            self.read_layout();
+        }
+        if page == Page::Apps {
+            self.read_default_apps();
+        }
         let system = &self.state.system;
         let Some(open) = self.state.settings.as_mut() else {
             return Vec::new();
@@ -84,6 +90,12 @@ impl TritonShell {
             self.read_displays();
         }
         cmds
+    }
+
+    fn close_pickers(&mut self) {
+        if let Some(open) = &mut self.state.settings {
+            open.picking = None;
+        }
     }
 
     fn close_list(&mut self) {
@@ -157,6 +169,26 @@ impl TritonShell {
                     Some(command) => self.send(command, now),
                     None => Vec::new(),
                 }
+            }
+            SettingsMsg::NightSchedule(schedule) => self.set_night_schedule(schedule),
+            SettingsMsg::NightTemperature(kelvin) => self.set_night_temperature(kelvin),
+            SettingsMsg::NoticeApp(name, enabled, banners) => {
+                self.set_notice_app(&name, enabled, banners)
+            }
+            SettingsMsg::Privacy(choice) => self.set_privacy(choice),
+            SettingsMsg::Layout(layout) => {
+                self.close_pickers();
+                self.keep_layout(*layout, now)
+            }
+            SettingsMsg::Apps(choice) => {
+                self.close_pickers();
+                self.choose_app(choice, now)
+            }
+            SettingsMsg::Pick(picking) => {
+                if let Some(open) = &mut self.state.settings {
+                    open.picking = (open.picking != Some(picking)).then_some(picking);
+                }
+                Vec::new()
             }
             SettingsMsg::Pointer(device, change) => self.change_pointer(device, change, now),
             SettingsMsg::Display(msg) => {

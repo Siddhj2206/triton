@@ -16,6 +16,7 @@ mod bluetooth_agent;
 mod charge;
 mod clipboard;
 mod dbus;
+pub mod defaults;
 pub mod fake;
 pub mod greetd;
 mod history;

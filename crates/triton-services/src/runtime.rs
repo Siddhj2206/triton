@@ -163,13 +163,14 @@ fn domain(command: &Command) -> Domain {
         | Command::Session(_)
         | Command::Locked(_)
         | Command::HoldKeys { .. }
+        | Command::ReleaseSleep
         | Command::Refresh => Domain::Session,
         Command::Media(..)
         | Command::SeekMedia(..)
         | Command::SetShuffle(..)
         | Command::SetRepeat(..)
         | Command::SetMediaVolume(..) => Domain::Media,
-        Command::SetNightLight(_) => Domain::NightLight,
+        Command::SetNightLight(_) | Command::SetNightLightTemperature(_) => Domain::NightLight,
         Command::CopyClip(_)
         | Command::CopyText(_)
         | Command::PinClip(..)

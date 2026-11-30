@@ -8,6 +8,7 @@ mod displays;
 mod keyboard;
 mod keyboard_page;
 mod keys_page;
+mod manage_pages;
 mod network;
 mod network_page;
 mod pages;
@@ -21,6 +22,7 @@ use triton_design::color::Variant;
 use triton_engine::{Key, NodeKey, SurfaceSpec, WindowSpec};
 use triton_kit::TextInputState;
 use triton_services::PowerProfile;
+use triton_services::defaults::Kind;
 
 pub use catalog::{Page, search};
 pub use displays::{DisplayMsg, Draft, Fit, Picker};
@@ -32,10 +34,12 @@ pub(crate) use view::{closes, nav_key, view};
 
 use crate::keys::KeyPress;
 use crate::niri_input::PowerKey;
+use crate::niri_layout::Layout;
 use crate::panel::quick_settings;
 use crate::pointer::{Change, Device};
 use crate::prefs::{Accent, SuspendAfter};
 use crate::schedule::Schedule;
+pub use crate::shell::{AppChoice, Privacy};
 use crate::state::BarMode;
 
 /// Desktop-file id of the window, for window rules.
@@ -93,6 +97,26 @@ pub enum SettingsMsg {
     Keyboard(KeyboardMsg),
     Pointer(Device, Change),
     Network(NetworkMsg),
+    /// When night light is warm; `Off` is around the clock.
+    NightSchedule(Schedule),
+    NightTemperature(u32),
+    /// An application's name, whether it may notify, and pop up.
+    NoticeApp(String, bool, bool),
+    Privacy(Privacy),
+    /// The layout and window rules as they should now be.
+    Layout(Box<Layout>),
+    Apps(AppChoice),
+    /// Open one of a page's pickers, or close it.
+    Pick(Picking),
+}
+
+/// A picker on the Windows or Apps page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Picking {
+    /// A new window rule's application.
+    Rule,
+    Default(Kind),
+    Autostart,
 }
 
 /// The open window.
@@ -110,6 +134,7 @@ pub struct State {
     pub keyboard: KeyboardDraft,
     pub list: Option<ThemeList>,
     pub network: NetworkDraft,
+    pub picking: Option<Picking>,
 }
 
 impl State {
@@ -124,6 +149,7 @@ impl State {
             keyboard: KeyboardDraft::default(),
             list: None,
             network: NetworkDraft::default(),
+            picking: None,
         }
     }
 

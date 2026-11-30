@@ -43,6 +43,12 @@ pub const SUSPEND_CHOICES: [u32; 4] = [0, 15, 30, 60];
 pub const DIM_CHOICES: [u32; 4] = [0, 1, 2, 4];
 pub const BLANK_CHOICES: [u32; 5] = [0, 2, 5, 10, 15];
 
+/// How long after the screen turns off it locks, in seconds, on offer.
+pub const LOCK_DELAYS: [u32; 5] = [0, 30, 60, 120, 300];
+
+/// The warmest and coolest night light, in kelvin.
+pub const NIGHT_KELVIN: (u32, u32) = (1700, 4700);
+
 /// How long idle before the machine suspends, in minutes; 0 is never.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SuspendAfter {
@@ -94,6 +100,15 @@ pub struct Prefs {
     /// When light and dark swap by themselves.
     pub theme_schedule: Schedule,
     pub night_light: bool,
+    /// When night light is warm while it is on; `Times` is day between `from`
+    /// and `to`. `Off` is warm around the clock.
+    pub night_schedule: Schedule,
+    pub night_temperature: u32,
+    /// Lock after the screen turns off, and how long after, in seconds.
+    pub auto_lock: bool,
+    pub lock_delay: u32,
+    pub lock_on_suspend: bool,
+    pub lock_notifications: bool,
 }
 
 impl Default for Prefs {
@@ -110,6 +125,12 @@ impl Default for Prefs {
             lid_suspends: true,
             theme_schedule: Schedule::Off,
             night_light: false,
+            night_schedule: Schedule::Sun,
+            night_temperature: 2700,
+            auto_lock: true,
+            lock_delay: 0,
+            lock_on_suspend: true,
+            lock_notifications: true,
         }
     }
 }
@@ -206,8 +227,8 @@ impl Prefs {
             Some("nothing") => prefs.lid_suspends = false,
             _ => {}
         }
-        let clock = |key, or: u16| {
-            value(&doc, "appearance", key)
+        let clock = |section, key, or: u16| {
+            value(&doc, section, key)
                 .and_then(KdlValue::as_integer)
                 .and_then(|m| u16::try_from(m).ok())
                 .filter(|m| *m < 24 * 60)
@@ -216,19 +237,47 @@ impl Prefs {
         prefs.theme_schedule = match text("appearance", "schedule") {
             Some("sun") => Schedule::Sun,
             Some("times") => Schedule::Times {
-                from: clock("light-at", 7 * 60),
-                to: clock("dark-at", 19 * 60),
+                from: clock("appearance", "light-at", 7 * 60),
+                to: clock("appearance", "dark-at", 19 * 60),
             },
             _ => Schedule::Off,
         };
         if let Some(on) = value(&doc, "display", "night-light").and_then(KdlValue::as_bool) {
             prefs.night_light = on;
         }
+        prefs.night_schedule = match text("display", "night-light-schedule") {
+            Some("always") => Schedule::Off,
+            Some("times") => Schedule::Times {
+                from: clock("display", "night-light-to", 6 * 60),
+                to: clock("display", "night-light-from", 20 * 60),
+            },
+            _ => Schedule::Sun,
+        };
+        let number = |section, key| {
+            value(&doc, section, key)
+                .and_then(KdlValue::as_integer)
+                .and_then(|n| u32::try_from(n).ok())
+        };
+        if let Some(kelvin) = number("display", "night-light-temperature") {
+            prefs.night_temperature = kelvin.clamp(NIGHT_KELVIN.0, NIGHT_KELVIN.1);
+        }
+        if let Some(delay) = number("privacy", "lock-delay").filter(|d| LOCK_DELAYS.contains(d)) {
+            prefs.lock_delay = delay;
+        }
+        for (key, held) in [
+            ("auto-lock", &mut prefs.auto_lock),
+            ("lock-on-suspend", &mut prefs.lock_on_suspend),
+            ("lock-notifications", &mut prefs.lock_notifications),
+        ] {
+            if let Some(on) = value(&doc, "privacy", key).and_then(KdlValue::as_bool) {
+                *held = on;
+            }
+        }
         prefs
     }
 
     /// Each choice as the file spells it.
-    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 14] {
+    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 22] {
         let mode = match self.variant {
             Variant::Dark => "dark",
             Variant::Light => "light",
@@ -244,6 +293,11 @@ impl Prefs {
             Schedule::Off => ("off", 7 * 60, 19 * 60),
             Schedule::Sun => ("sun", 7 * 60, 19 * 60),
             Schedule::Times { from, to } => ("times", from, to),
+        };
+        let (night, night_from, night_to) = match self.night_schedule {
+            Schedule::Off => ("always", 20 * 60, 6 * 60),
+            Schedule::Sun => ("sun", 20 * 60, 6 * 60),
+            Schedule::Times { from, to } => ("times", to, from),
         };
         let lid = if self.lid_suspends {
             "suspend"
@@ -265,6 +319,26 @@ impl Prefs {
             ("power", "blank-after", minutes(self.blank_after)),
             ("power", "lid-close", lid.into()),
             ("display", "night-light", self.night_light.into()),
+            ("display", "night-light-schedule", night.into()),
+            (
+                "display",
+                "night-light-from",
+                minutes(u32::from(night_from)),
+            ),
+            ("display", "night-light-to", minutes(u32::from(night_to))),
+            (
+                "display",
+                "night-light-temperature",
+                minutes(self.night_temperature),
+            ),
+            ("privacy", "auto-lock", self.auto_lock.into()),
+            ("privacy", "lock-delay", minutes(self.lock_delay)),
+            ("privacy", "lock-on-suspend", self.lock_on_suspend.into()),
+            (
+                "privacy",
+                "lock-notifications",
+                self.lock_notifications.into(),
+            ),
         ]
     }
 
@@ -321,6 +395,15 @@ mod tests {
             bar_mode: BarMode::Pinned,
             reveal_delay: Duration::from_millis(250),
             night_light: true,
+            night_schedule: Schedule::Times {
+                from: 300,
+                to: 1300,
+            },
+            night_temperature: 3500,
+            auto_lock: false,
+            lock_delay: 60,
+            lock_on_suspend: false,
+            lock_notifications: false,
         };
         prefs.save(&Prefs::default(), &path).expect("save");
         assert_eq!(Prefs::load(&path), prefs);

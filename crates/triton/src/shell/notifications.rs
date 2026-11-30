@@ -34,6 +34,24 @@ impl TritonShell {
             let close = Command::CloseNotification(note.id, CloseReason::Dismissed);
             return self.send(close, now);
         }
+        // The shell's own notes are not an application's to switch off.
+        if note.app_name != "System" {
+            let name = if note.app_name.is_empty() {
+                "App"
+            } else {
+                &note.app_name
+            };
+            let (enabled, banners) = self.state.notice_apps.seen(name);
+            if !enabled {
+                let close = Command::CloseNotification(note.id, CloseReason::Dismissed);
+                return self.send(close, now);
+            }
+            if banners {
+                self.state.inbox.quiet.remove(name);
+            } else {
+                self.state.inbox.quiet.insert(name.to_owned());
+            }
+        }
         let watched = self.center_open();
         let commands = self.state.inbox.receive(note, watched, now);
         self.after_inbox(commands, now)
@@ -85,6 +103,7 @@ impl TritonShell {
     /// Answer the services, place the toasts and re-arm their timer.
     fn after_inbox(&mut self, commands: Vec<Command>, now: Instant) -> Commands {
         self.remember_dnd();
+        self.tell_lock_screen();
         let mut cmds = Vec::new();
         for command in commands {
             cmds.extend(self.send(command, now));

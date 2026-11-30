@@ -35,6 +35,8 @@ pub struct App {
     pub exec: Vec<String>,
     pub terminal: bool,
     pub wm_class: Option<String>,
+    /// The content types it says it opens.
+    pub mime_types: Vec<String>,
     /// Extra ways to launch it, such as a new private window.
     pub actions: Vec<AppAction>,
 }
@@ -117,6 +119,19 @@ fn unescape(value: &str) -> String {
         }
     }
     out
+}
+
+/// One argument as an `Exec` line spells it.
+pub(crate) fn quote_exec(arg: &str) -> String {
+    let escaped = arg
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('%', "%%");
+    if arg.contains(char::is_whitespace) || arg.contains('"') {
+        format!("\"{escaped}\"")
+    } else {
+        escaped
+    }
 }
 
 /// Split an `Exec` value into arguments, honouring its quoting, and drop the
@@ -298,6 +313,7 @@ pub fn parse(id: &str, text: &str, env: &Environment) -> Option<App> {
         exec,
         terminal: flag("Terminal"),
         wm_class: get("StartupWMClass"),
+        mime_types: get("MimeType").map_or_else(Vec::new, list),
         actions: get("Actions")
             .map_or_else(Vec::new, list)
             .into_iter()
@@ -413,6 +429,16 @@ pub fn fake() -> Vec<App> {
         exec: exec.iter().map(|&a| a.to_owned()).collect(),
     };
     for app in &mut apps {
+        app.mime_types = match app.id.as_str() {
+            "firefox" => &["x-scheme-handler/http", "image/png"][..],
+            "org.gnome.Geary" => &["x-scheme-handler/mailto"],
+            "org.gnome.TextEditor" => &["text/plain"],
+            "org.gnome.Nautilus" => &["inode/directory"],
+            _ => &[],
+        }
+        .iter()
+        .map(|&m| m.to_owned())
+        .collect();
         app.actions = match app.id.as_str() {
             "firefox" => vec![
                 action("new-window", "New Window", &["firefox", "--new-window"]),

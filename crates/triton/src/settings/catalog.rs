@@ -16,12 +16,15 @@ pub enum Page {
     Shortcuts,
     Appearance,
     Bar,
+    Windows,
     Notifications,
+    Apps,
+    Privacy,
     About,
 }
 
 impl Page {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 15] = [
         Self::Network,
         Self::Bluetooth,
         Self::Displays,
@@ -32,7 +35,10 @@ impl Page {
         Self::Shortcuts,
         Self::Appearance,
         Self::Bar,
+        Self::Windows,
         Self::Notifications,
+        Self::Apps,
+        Self::Privacy,
         Self::About,
     ];
 
@@ -50,6 +56,9 @@ impl Page {
             Self::Appearance => "appearance",
             Self::Bar => "bar",
             Self::Notifications => "notifications",
+            Self::Windows => "windows",
+            Self::Apps => "apps",
+            Self::Privacy => "privacy",
             Self::About => "about",
         }
     }
@@ -71,6 +80,9 @@ impl Page {
             Self::Appearance => "Appearance",
             Self::Bar => "Bar & Shell",
             Self::Notifications => "Notifications",
+            Self::Windows => "Windows",
+            Self::Apps => "Apps",
+            Self::Privacy => "Privacy & Security",
             Self::About => "About",
         }
     }
@@ -85,8 +97,8 @@ impl Page {
             | Self::Keyboard
             | Self::Pointer
             | Self::Shortcuts => "DEVICES",
-            Self::Appearance | Self::Bar | Self::Notifications => "TRITON",
-            Self::About => "SYSTEM",
+            Self::Appearance | Self::Bar | Self::Windows | Self::Notifications => "TRITON",
+            Self::Apps | Self::Privacy | Self::About => "SYSTEM",
         }
     }
 
@@ -103,6 +115,9 @@ impl Page {
             Self::Appearance => Icon::Palette,
             Self::Bar => Icon::Toolbar,
             Self::Notifications => Icon::Notifications,
+            Self::Windows => Icon::WebAsset,
+            Self::Apps => Icon::Apps,
+            Self::Privacy => Icon::Lock,
             Self::About => Icon::Info,
         }
     }
@@ -208,6 +223,32 @@ const ENTRIES: &[Entry] = &[
         "notifications quiet silence",
         Page::Notifications,
     ),
+    entry("Gaps", "window layout spacing niri", Page::Windows),
+    entry(
+        "Focus ring and border",
+        "window outline width",
+        Page::Windows,
+    ),
+    entry("Corner radius", "window rounded corners", Page::Windows),
+    entry("Column width", "window size default center", Page::Windows),
+    entry("Window rules", "floating maximized app", Page::Windows),
+    entry(
+        "App notifications",
+        "banners per app mute",
+        Page::Notifications,
+    ),
+    entry(
+        "Default apps",
+        "browser mail music video photos",
+        Page::Apps,
+    ),
+    entry("Autostart", "startup login launch", Page::Apps),
+    entry(
+        "Screen lock",
+        "automatic delay suspend security",
+        Page::Privacy,
+    ),
+    entry("Lock screen notifications", "privacy hide", Page::Privacy),
     entry("About Triton", "version configuration file", Page::About),
 ];
 

@@ -40,6 +40,8 @@ pub mod headless;
 pub mod keyboard;
 pub mod niri_config;
 pub mod niri_input;
+pub mod niri_layout;
+pub mod notice_apps;
 pub mod panel;
 pub mod pointer;
 pub mod prefs;

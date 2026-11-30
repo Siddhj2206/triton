@@ -43,6 +43,8 @@ pub enum TimerTag {
     DisplayRead,
     /// See whether a kept display change is what niri does.
     DisplayCheck,
+    /// The screen has been off long enough to lock.
+    AutoLock,
     /// Autohide Bar hover-reveal timer for `output`.
     BarReveal(OutputKey),
     /// Autohide Bar pointer-leave hide timer for `output`.
@@ -69,6 +71,7 @@ impl TimerTag {
             Self::DisplayRevert => 18,
             Self::DisplayRead => 19,
             Self::DisplayCheck => 20,
+            Self::AutoLock => 21,
             Self::BarReveal(output) => BAR_OUTPUT_BASE + output.0 * 2,
             Self::BarHide(output) => BAR_OUTPUT_BASE + output.0 * 2 + 1,
         }
@@ -93,6 +96,7 @@ impl TimerTag {
             18 => Some(Self::DisplayRevert),
             19 => Some(Self::DisplayRead),
             20 => Some(Self::DisplayCheck),
+            21 => Some(Self::AutoLock),
             t if t >= BAR_OUTPUT_BASE => {
                 let offset = t - BAR_OUTPUT_BASE;
                 let key = OutputKey(offset / 2);

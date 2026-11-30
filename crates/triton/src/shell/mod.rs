@@ -14,6 +14,7 @@ mod lock;
 mod media;
 mod notifications;
 mod panels;
+mod policy;
 mod prefs;
 mod preview;
 mod screenshot;
@@ -25,6 +26,7 @@ mod wallpaper;
 mod wheel;
 
 pub use displays::REVERT_AFTER;
+pub use policy::{AppChoice, Privacy};
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -161,6 +163,10 @@ pub struct TritonShell {
     preview_hover: preview::Hover,
     /// The brightness to go back to after idle dimming.
     dimmed_from: Option<u8>,
+    /// Whether night light was last told to warm the screen.
+    night_applied: bool,
+    /// What the lock screen reads about waiting notifications.
+    lock_notes: Option<PathBuf>,
     /// The id of the last notification the shell raised itself.
     own_notes: u32,
     /// The lowest battery level warned about this discharge.
@@ -207,6 +213,8 @@ impl TritonShell {
             volume_wheel: wheel::Wheel::default(),
             preview_hover: preview::Hover::default(),
             dimmed_from: None,
+            night_applied: false,
+            lock_notes: None,
             battery_warned: None,
             own_notes: 0,
             toasts_output: None,
@@ -806,7 +814,12 @@ impl ShellApp for TritonShell {
             TimerTag::BarClock => {
                 let mut cmds = self.bar.on_timer(tag, &self.state, now).unwrap_or_default();
                 cmds.extend(self.follow_schedule(now));
+                self.follow_night();
                 cmds
+            }
+            TimerTag::AutoLock => {
+                self.lock_screen();
+                Vec::new()
             }
             TimerTag::BarReveal(_) | TimerTag::BarHide(_) => {
                 self.bar.on_timer(tag, &self.state, now).unwrap_or_default()

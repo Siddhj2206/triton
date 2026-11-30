@@ -143,6 +143,11 @@ fn run_daemon(args: &DaemonArgs) -> Result<()> {
         app.set_wallpaper_file(state_home.join("triton/wallpaper"));
         app.set_dnd_file(state_home.join("triton/dnd"));
     }
+    if args.backend == BackendMode::RealServices
+        && let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR")
+    {
+        app.set_lock_notes(triton::notice_apps::lock_file(runtime.as_ref()));
+    }
     // After the wallpaper, whose colours the choices may build on.
     if args.backend == BackendMode::RealServices
         && let Some(config_home) = triton_services::xdg::config_home()

@@ -9,10 +9,11 @@ mod auth;
 mod view;
 
 use std::io::Write as _;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use thiserror::Error;
 use tracing::{error, warn};
@@ -35,6 +36,9 @@ use crate::theme_pipeline::extract_scheme;
 use crate::wallpaper_library;
 
 const TIMER_CLOCK: u32 = 1;
+/// Look for what is waiting.
+const TIMER_NOTES: u32 = 2;
+const NOTES_EVERY: Duration = Duration::from_secs(2);
 /// The password `--fake-auth` accepts.
 const FAKE_PASSWORD: &str = "triton";
 
@@ -85,6 +89,9 @@ pub struct LockApp {
     backdrop: Backdrop,
     check: Check,
     announce: Option<Box<dyn FnMut()>>,
+    /// Where the shell says what is waiting, and what it last said.
+    notes_file: Option<PathBuf>,
+    notes: Vec<(String, usize)>,
 }
 
 // The typed password stays out of logs.
@@ -122,7 +129,39 @@ impl LockApp {
             backdrop: Backdrop::None,
             check,
             announce: None,
+            notes_file: None,
+            notes: Vec::new(),
         }
+    }
+
+    fn next_minute(&self, now: Instant) -> AppCommand<u32> {
+        AppCommand::ScheduleTimer {
+            tag: TIMER_CLOCK,
+            delay: self.clock.delay_until_next_minute(now),
+        }
+    }
+
+    /// Show what `file` says is waiting, as it changes.
+    pub fn watch_notes(&mut self, file: PathBuf) {
+        self.notes_file = Some(file);
+    }
+
+    /// Whether anything changed.
+    fn read_notes(&mut self) -> bool {
+        let Some(file) = &self.notes_file else {
+            return false;
+        };
+        let notes: Vec<(String, usize)> = std::fs::read_to_string(file)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| {
+                let (count, app) = line.split_once('\t')?;
+                Some((app.to_owned(), count.parse().ok()?))
+            })
+            .collect();
+        let changed = notes != self.notes;
+        self.notes = notes;
+        changed
     }
 
     /// Call `announce` once the compositor has locked the session.
@@ -261,10 +300,14 @@ impl ShellApp for LockApp {
     }
 
     fn on_start(&mut self, now: Instant) -> Commands {
-        vec![AppCommand::ScheduleTimer {
-            tag: TIMER_CLOCK,
-            delay: self.clock.delay_until_next_minute(now),
-        }]
+        self.read_notes();
+        vec![
+            self.next_minute(now),
+            AppCommand::ScheduleTimer {
+                tag: TIMER_NOTES,
+                delay: NOTES_EVERY,
+            },
+        ]
     }
 
     fn on_outputs_changed(&mut self, outputs: &[OutputInfo], _now: Instant) -> Commands {
@@ -302,9 +345,15 @@ impl ShellApp for LockApp {
 
     fn on_timer(&mut self, tag: u32, now: Instant) -> Commands {
         match tag {
-            TIMER_CLOCK => {
-                let mut cmds = self.on_start(now);
-                cmds.push(AppCommand::RedrawAll);
+            TIMER_CLOCK => vec![self.next_minute(now), AppCommand::RedrawAll],
+            TIMER_NOTES => {
+                let mut cmds = vec![AppCommand::ScheduleTimer {
+                    tag: TIMER_NOTES,
+                    delay: NOTES_EVERY,
+                }];
+                if self.read_notes() {
+                    cmds.push(AppCommand::RedrawAll);
+                }
                 cmds
             }
             _ => Vec::new(),
@@ -357,6 +406,9 @@ pub fn run(fake_auth: bool) -> Result<(), LockError> {
     });
     let now = Instant::now();
     let mut app = LockApp::new(user, Clock::system(), now, check);
+    if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR") {
+        app.watch_notes(crate::notice_apps::lock_file(runtime.as_ref()));
+    }
     // Whoever started the lock is waiting to hear that it holds.
     app.on_locked(Box::new(|| {
         // Nobody listening is fine.

@@ -4,11 +4,11 @@ use std::time::{Duration, Instant};
 
 use triton::locker::{LockState, LockerCommand, LockerEvent};
 use triton::prefs::SuspendAfter;
-use triton::settings::SettingsMsg;
+use triton::settings::{Privacy, SettingsMsg};
 use triton::{BackendMode, ShellEvent, ShellMessage, TritonShell};
 use triton_engine::ShellApp as _;
 use triton_engine::{EventReceiver, event_channel};
-use triton_services::{Command, Event, Idle, SessionAction};
+use triton_services::{Command, Event, Idle, Notification, SessionAction};
 
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -162,4 +162,70 @@ fn a_long_idle_suspends_only_when_set_to() {
     assert_eq!(suspends(&shell), 1);
     service(&mut shell, Event::Idle(Idle::Waited(30)));
     assert_eq!(suspends(&shell), 2);
+}
+
+fn choose(shell: &mut TritonShell, msg: SettingsMsg) {
+    let id = triton::SurfaceId {
+        role: triton::state::SurfaceRole::Settings,
+        output: triton::state::OutputKey(0),
+    };
+    let _ = shell.update(id, ShellMessage::Settings(msg), Instant::now());
+}
+
+#[test]
+fn locking_by_itself_follows_the_privacy_settings() {
+    let (mut shell, _received) = shell("sleep 2");
+    choose(&mut shell, SettingsMsg::Privacy(Privacy::AutoLock(false)));
+    choose(
+        &mut shell,
+        SettingsMsg::Privacy(Privacy::LockOnSuspend(false)),
+    );
+
+    service(&mut shell, Event::Idle(Idle::Waited(5)));
+    service(&mut shell, Event::SleepPending);
+    assert_eq!(shell.lock_state(), LockState::Unlocked);
+    assert!(shell.sent_commands().contains(&Command::ReleaseSleep));
+
+    // With a delay, the screen going off does not lock yet.
+    choose(&mut shell, SettingsMsg::Privacy(Privacy::AutoLock(true)));
+    choose(&mut shell, SettingsMsg::Privacy(Privacy::LockDelay(60)));
+    service(&mut shell, Event::Idle(Idle::Waited(5)));
+    assert_eq!(shell.lock_state(), LockState::Unlocked);
+}
+
+#[test]
+fn a_silenced_application_is_dropped_and_the_lock_screen_gets_counts() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let notes = dir.path().join("notes");
+    let (mut shell, received) = shell("echo locked; sleep 2");
+    shell.set_lock_notes(notes.clone());
+    let notify = |shell: &mut TritonShell, id: u32, app: &str| {
+        let note = Notification {
+            id,
+            app_name: app.to_owned(),
+            summary: "secret".to_owned(),
+            ..Notification::default()
+        };
+        service(shell, Event::Notified(Box::new(note)));
+    };
+    notify(&mut shell, 1, "Mail");
+    notify(&mut shell, 2, "Chat");
+    choose(
+        &mut shell,
+        SettingsMsg::NoticeApp("Chat".to_owned(), false, true),
+    );
+    notify(&mut shell, 3, "Chat");
+    notify(&mut shell, 4, "Mail");
+    assert!(
+        shell
+            .sent_commands()
+            .iter()
+            .any(|c| matches!(c, Command::CloseNotification(3, _)))
+    );
+    assert!(!notes.exists(), "nothing is told while unlocked");
+
+    service(&mut shell, Event::LockRequested);
+    pump(&mut shell, &received, |s| s.contains(&LockerEvent::Locked));
+    let told = std::fs::read_to_string(&notes).expect("notes");
+    assert_eq!(told, "1\tChat\n2\tMail\n");
 }

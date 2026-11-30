@@ -55,11 +55,13 @@ impl TritonShell {
                 // Nothing to switch to behind a lock.
                 self.close_switcher(now);
                 self.tell(Command::Locked(true));
+                self.tell_lock_screen();
             }
             LockerEvent::Exited(code) => match self.lock.exited(code, now) {
                 After::Unlocked => {
                     info!("unlocked");
                     self.tell(Command::Locked(false));
+                    self.tell_lock_screen();
                 }
                 After::Restart => {
                     warn!(?code, "the lock screen died; starting it again");
@@ -72,7 +74,9 @@ impl TritonShell {
 
     /// The machine is about to sleep and logind is waiting for the lock.
     pub(super) fn sleep_pending(&mut self) {
-        if self.lock.state() == LockState::Locked {
+        if !self.state.lock_on_suspend && self.lock.state() == LockState::Unlocked {
+            self.tell(Command::ReleaseSleep);
+        } else if self.lock.state() == LockState::Locked {
             self.tell(Command::Locked(true));
         } else {
             self.lock_screen();

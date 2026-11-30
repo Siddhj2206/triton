@@ -2,7 +2,7 @@
 //!
 //! Triton configures niri exclusively through generated files it owns under
 //! `<niri config dir>/triton/`: `index.kdl` (the entry point the user's
-//! `config.kdl` includes), `binds.kdl`, `colors.kdl`, `layer-rules.kdl` and `window-rules.kdl`.
+//! `config.kdl` includes), `binds.kdl`, `colors.kdl`, `layer-rules.kdl`, `window-rules.kdl`, `layout.kdl` and others.
 //! The user's hand-written `config.kdl` is touched once at most — `install`
 //! appends a single `include optional=true "triton/index.kdl"` line — and every
 //! later mutation only regenerates owned files, which niri watches and
@@ -19,6 +19,7 @@
 use crate::displays::{self, Display};
 use crate::niri_files;
 use crate::niri_input::Input;
+use crate::niri_layout::Layout;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -86,6 +87,7 @@ pub fn render_index() -> String {
     format!(
         "{GENERATED_HEADER}\
 include optional=true \"layer-rules.kdl\"\n\
+include optional=true \"layout.kdl\"\n\
 include optional=true \"window-rules.kdl\"\n\
 include optional=true \"binds.kdl\"\n\
 include optional=true \"colors.kdl\"\n\
@@ -292,9 +294,11 @@ pub fn write_owned_files(
         atomic_write(&cursor, GENERATED_HEADER)?;
     }
     // As is this, with the first input setting changed.
-    let input = owned.join("input.kdl");
-    if !input.exists() {
-        atomic_write(&input, GENERATED_HEADER)?;
+    for later in ["input.kdl", "layout.kdl"] {
+        let path = owned.join(later);
+        if !path.exists() {
+            atomic_write(&path, GENERATED_HEADER)?;
+        }
     }
     Ok(owned)
 }
@@ -347,6 +351,12 @@ pub fn write_cursor(config_dir: &Path, theme: &str, size: u8) -> Result<(), Niri
 pub fn write_input(config_dir: &Path, input: &Input) -> Result<(), NiriConfigError> {
     let owned = ensure_owned_dir(config_dir)?;
     write_checked(&owned.join("input.kdl"), &input.render(GENERATED_HEADER))?;
+    atomic_write(&owned.join("index.kdl"), &render_index())
+}
+
+pub fn write_layout(config_dir: &Path, layout: &Layout) -> Result<(), NiriConfigError> {
+    let owned = ensure_owned_dir(config_dir)?;
+    write_checked(&owned.join("layout.kdl"), &layout.render(GENERATED_HEADER))?;
     atomic_write(&owned.join("index.kdl"), &render_index())
 }
 

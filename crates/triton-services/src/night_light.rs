@@ -21,8 +21,22 @@ use crate::model::{Command, Update};
 use crate::runtime::Sink;
 use crate::wire::{Failure, Wire};
 
-/// Red, green and blue of a 4000 K white against daylight.
-const WARM: [f64; 3] = [1.0, 0.807, 0.651];
+/// The warmth until told otherwise, in kelvin.
+const DEFAULT_KELVIN: u32 = 4000;
+
+/// Red, green and blue of a black body at `kelvin`, up to daylight (Tanner
+/// Helland's fit).
+fn white(kelvin: u32) -> [f64; 3] {
+    let hundreds = f64::from(kelvin.clamp(1000, 6500)) / 100.0;
+    let share = |value: f64| (value / 255.0).clamp(0.0, 1.0);
+    let green = 99.470_802_586_1 * hundreds.ln() - 161.119_568_166_1;
+    let blue = if hundreds <= 19.0 {
+        0.0
+    } else {
+        138.517_731_223_1 * (hundreds - 10.0).ln() - 305.044_792_730_7
+    };
+    [1.0, share(green), share(blue)]
+}
 
 /// Where the compositor listens, by the usual environment variables.
 #[must_use]
@@ -48,9 +62,9 @@ fn ramp(size: u32, white: [f64; 3]) -> Vec<u8> {
         .collect()
 }
 
-fn table(size: u32) -> io::Result<std::fs::File> {
+fn table(size: u32, kelvin: u32) -> io::Result<std::fs::File> {
     let mut file = tempfile::tempfile()?;
-    file.write_all(&ramp(size, WARM))?;
+    file.write_all(&ramp(size, white(kelvin)))?;
     // The compositor reads from where the file stands.
     file.seek(SeekFrom::Start(0))?;
     Ok(file)
@@ -61,6 +75,8 @@ struct Output {
     name: u32,
     proxy: wl_output::WlOutput,
     control: Option<ZwlrGammaControlV1>,
+    /// The table size the control asked for.
+    size: u32,
 }
 
 impl Output {
@@ -71,14 +87,42 @@ impl Output {
     }
 }
 
-#[derive(Default)]
+impl Output {
+    fn apply(&self, kelvin: u32) {
+        let (Some(control), true) = (&self.control, self.size > 0) else {
+            return;
+        };
+        match table(self.size, kelvin) {
+            Ok(file) => control.set_gamma(file.as_fd()),
+            Err(err) => warn!(%err, "no room for a gamma table"),
+        }
+    }
+}
+
 struct State {
     manager: Option<ZwlrGammaControlManagerV1>,
     outputs: Vec<Output>,
     on: bool,
+    kelvin: u32,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            manager: None,
+            outputs: Vec::new(),
+            on: false,
+            kelvin: DEFAULT_KELVIN,
+        }
+    }
 }
 
 impl State {
+    fn set_temperature(&mut self, kelvin: u32) {
+        self.kelvin = kelvin;
+        self.outputs.iter().for_each(|o| o.apply(kelvin));
+    }
+
     /// Take a control for every output that lacks one.
     fn warm(&mut self, queue: &QueueHandle<Self>) {
         let (true, Some(manager)) = (self.on, &self.manager) else {
@@ -123,6 +167,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
                         name,
                         proxy,
                         control: None,
+                        size: 0,
                     });
                 } else if interface == ZwlrGammaControlManagerV1::interface().name {
                     state.manager = Some(registry.bind(name, 1, queue, ()));
@@ -150,10 +195,14 @@ impl Dispatch<ZwlrGammaControlV1, u32> for State {
         _: &QueueHandle<Self>,
     ) {
         match event {
-            zwlr_gamma_control_v1::Event::GammaSize { size } => match table(size) {
-                Ok(file) => control.set_gamma(file.as_fd()),
-                Err(err) => warn!(%err, "no room for a gamma table"),
-            },
+            zwlr_gamma_control_v1::Event::GammaSize { size } => {
+                let kelvin = state.kelvin;
+                let mine = state.outputs.iter_mut().find(|o| o.name == *name);
+                if let Some(output) = mine.filter(|o| o.control.as_ref() == Some(control)) {
+                    output.size = size;
+                    output.apply(kelvin);
+                }
+            }
             // Another client holds it, or the output cannot do it.
             zwlr_gamma_control_v1::Event::Failed => {
                 warn!("gamma control refused");
@@ -199,6 +248,7 @@ async fn serve(
             read = wire.read() => read?,
             command = commands.recv() => match command {
                 Some(Command::SetNightLight(on)) => state.set(on, &handle),
+                Some(Command::SetNightLightTemperature(kelvin)) => state.set_temperature(kelvin),
                 Some(_) => {}
                 None => return Ok(()),
             },
@@ -212,7 +262,7 @@ mod tests {
 
     #[test]
     fn the_ramp_runs_from_black_to_the_warm_white() {
-        let bytes = ramp(4, WARM);
+        let bytes = ramp(4, white(DEFAULT_KELVIN));
         let steps: Vec<u16> = bytes
             .as_chunks::<2>()
             .0
@@ -221,6 +271,6 @@ mod tests {
             .collect();
         assert_eq!(steps.len(), 12);
         assert_eq!([steps[0], steps[4], steps[8]], [0, 0, 0]);
-        assert_eq!([steps[3], steps[7], steps[11]], [65535, 52887, 42663]);
+        assert_eq!([steps[3], steps[7], steps[11]], [65535, 52895, 42683]);
     }
 }

@@ -145,6 +145,7 @@ pub(crate) async fn run(
                         (Command::Locked(locked), Some(locking)) => {
                             locking.locked(&conn, locked).await;
                         }
+                        (Command::ReleaseSleep, Some(locking)) => locking.delay = None,
                         (Command::HoldKeys { power, lid }, _) => {
                             _held = hold(&conn, power, lid).await;
                         }

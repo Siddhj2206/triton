@@ -5,7 +5,7 @@
 pub mod card;
 pub mod toasts;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use triton_kit::TextInputState;
@@ -93,6 +93,8 @@ impl Entry {
 pub struct Inbox {
     entries: Vec<Entry>,
     pub dnd: bool,
+    /// Applications whose notifications are only listed.
+    pub quiet: HashSet<String>,
     /// Half-typed replies, by notification id.
     pub replies: HashMap<u32, TextInputState>,
     arrivals: u64,
@@ -182,7 +184,8 @@ impl Inbox {
             toast: None,
         };
         // A ringing call gets through, like anything critical.
-        let pops = entry.critical() || entry.call() || (!self.dnd && !watched);
+        let quiet = self.quiet.contains(entry.app());
+        let pops = !quiet && (entry.critical() || entry.call() || (!self.dnd && !watched));
         if pops {
             // An update keeps its place on screen and restarts the clock.
             let mut shown = old.and_then(|o| o.toast).and_then(|t| t.shown);

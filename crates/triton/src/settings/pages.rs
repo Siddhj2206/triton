@@ -25,11 +25,11 @@ use crate::panel::quick_settings::{
 };
 use crate::pictures::PictureKey;
 use crate::prefs::{
-    ACCENTS, Accent, BLANK_CHOICES, DIM_CHOICES, REVEAL_DELAYS, SUSPEND_CHOICES, SuspendAfter,
-    seed_color,
+    ACCENTS, Accent, BLANK_CHOICES, DIM_CHOICES, NIGHT_KELVIN, REVEAL_DELAYS, SUSPEND_CHOICES,
+    SuspendAfter, seed_color,
 };
 use crate::schedule::Schedule;
-use crate::shell::ShellMessage;
+use crate::shell::{Privacy, ShellMessage};
 use crate::state::{BarMode, ShellState};
 use crate::themes::CURSOR_SIZES;
 
@@ -53,6 +53,9 @@ pub(super) fn body(
         Page::Appearance => appearance(settings, state, width, ctx),
         Page::Bar => bar(state),
         Page::Notifications => notifications(state, ctx),
+        Page::Windows => super::manage_pages::windows(settings, state, width, ctx),
+        Page::Apps => super::manage_pages::apps(settings, state, ctx),
+        Page::Privacy => super::manage_pages::privacy(state, ctx),
         Page::About => about(state),
     }
 }
@@ -289,23 +292,105 @@ fn displays(
                 .build(state),
         );
     }
-    if let Some(on) = state.system.night_light {
-        let msg = || ShellMessage::QuickSettings(QsMessage::ToggleNightLight);
-        rows.push(
-            Setting::new("Night light")
-                .glyph(Icon::Nightlight)
-                .subtitle("Warmer screen colors")
-                .control(toggle("settings-night", on, msg, state, ctx))
-                .build(state),
-        );
-    }
     if !rows.is_empty() {
         groups.push(group("", rows, state));
+    }
+    if let Some(on) = state.system.night_light {
+        groups.push(night_light(on, state, width, ctx));
     }
     if groups.is_empty() {
         return placeholder(Icon::Monitor, "Nothing to adjust on this display", state);
     }
     groups
+}
+
+fn night_light(
+    on: bool,
+    state: &ShellState,
+    width: f32,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
+    let msg = || ShellMessage::QuickSettings(QsMessage::ToggleNightLight);
+    let mut rows = vec![
+        Setting::new("Night light")
+            .glyph(Icon::Nightlight)
+            .subtitle("Warmer screen colors")
+            .control(toggle("settings-night", on, msg, state, ctx))
+            .build(state),
+    ];
+    if !on {
+        return group("", rows, state);
+    }
+    let held = state.night_schedule;
+    // `Times` is day between `from` and `to`; night light is the rest.
+    let (day_from, day_to) = match held {
+        Schedule::Times { from, to } => (from, to),
+        _ => (6 * 60, 20 * 60),
+    };
+    let hours = [
+        (Schedule::Sun, "Sunset to sunrise"),
+        (
+            Schedule::Times {
+                from: day_from,
+                to: day_to,
+            },
+            "Set times",
+        ),
+        (Schedule::Off, "Always"),
+    ]
+    .map(|(wanted, label)| {
+        let msg = SettingsMsg::NightSchedule(wanted);
+        (label.to_owned(), wanted == held, msg)
+    });
+    rows.push(
+        Setting::new("Schedule")
+            .below(choice("settings-night-schedule", hours, state))
+            .build(state),
+    );
+    if matches!(held, Schedule::Times { .. }) {
+        rows.push(time_of_day(
+            "settings-night-from",
+            "Starts",
+            day_to,
+            move |to| SettingsMsg::NightSchedule(Schedule::Times { from: day_from, to }),
+            width,
+            state,
+            ctx,
+        ));
+        rows.push(time_of_day(
+            "settings-night-to",
+            "Ends",
+            day_from,
+            move |from| SettingsMsg::NightSchedule(Schedule::Times { from, to: day_to }),
+            width,
+            state,
+            ctx,
+        ));
+    }
+    let (low, high) = NIGHT_KELVIN;
+    let span = (high - low) as f32;
+    let kelvin = state.night_temperature.clamp(low, high);
+    let warmth = slider(
+        NodeKey::named("settings-night-temperature"),
+        // Further right is warmer.
+        (high - kelvin) as f32 / span,
+        width - 2.0 * m::ROW_PAD,
+        SliderOptions::default(),
+        &state.theme,
+        ctx.interaction,
+        ctx.anim,
+        move |v| {
+            let steps = (v.clamp(0.0, 1.0) * span / 100.0).round() as u32;
+            ShellMessage::Settings(SettingsMsg::NightTemperature(high - steps * 100))
+        },
+    );
+    rows.push(
+        Setting::new("Color temperature")
+            .subtitle(format!("{kelvin} K"))
+            .below(warmth)
+            .build(state),
+    );
+    group("", rows, state)
 }
 
 fn display_msg(msg: DisplayMsg) -> impl Fn() -> ShellMessage + 'static {
@@ -443,10 +528,23 @@ pub(super) fn picker(
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
+    picker_or("Custom", title, open, toggle, options, state, ctx)
+}
+
+/// A [`picker`] whose button says `unset` when none of the options is held.
+pub(super) fn picker_or(
+    unset: &str,
+    title: &str,
+    open: bool,
+    toggle: SettingsMsg,
+    options: Vec<(String, bool, SettingsMsg)>,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
     let held = options
         .iter()
         .find(|(_, held, _)| *held)
-        .map_or_else(|| "Custom".to_owned(), |(label, ..)| label.clone());
+        .map_or_else(|| unset.to_owned(), |(label, ..)| label.clone());
     let value = button(
         &state.theme,
         ctx.interaction,
@@ -462,20 +560,28 @@ pub(super) fn picker(
     );
     let mut setting = Setting::new(title).control(value);
     if open {
-        let theme = &state.theme;
-        let rows = options.into_iter().map(|(label, held, msg)| {
-            list_row(
-                NodeKey::named(&format!("settings-option-{label}")),
-                ListFill::Raised,
-                held,
-                theme,
-                Some(Box::new(send(msg))),
-                [list_row_text(&label, None, held, theme)],
-            )
-        });
-        setting = setting.below(list_group(ListFill::Raised, theme, rows));
+        setting = setting.below(self::options(options, state));
     }
     setting.build(state)
+}
+
+/// The list a picker opens.
+pub(super) fn options(
+    options: Vec<(String, bool, SettingsMsg)>,
+    state: &ShellState,
+) -> Element<ShellMessage> {
+    let theme = &state.theme;
+    let rows = options.into_iter().map(|(label, held, msg)| {
+        list_row(
+            NodeKey::named(&format!("settings-option-{label}")),
+            ListFill::Raised,
+            held,
+            theme,
+            Some(Box::new(send(msg))),
+            [list_row_text(&label, None, held, theme)],
+        )
+    });
+    list_group(ListFill::Raised, theme, rows)
 }
 
 fn display_picker(
@@ -778,7 +884,7 @@ fn time_of_day(
     key: &'static str,
     title: &str,
     held: u16,
-    with: impl Fn(u16) -> Schedule + 'static,
+    with: impl Fn(u16) -> SettingsMsg + 'static,
     width: f32,
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
@@ -794,7 +900,7 @@ fn time_of_day(
         ctx.anim,
         move |v| {
             let at = (v.clamp(0.0, 1.0) * STEPS).round() as u16 * 30;
-            ShellMessage::Settings(SettingsMsg::Schedule(with(at)))
+            ShellMessage::Settings(with(at))
         },
     );
     Setting::new(title)
@@ -828,7 +934,7 @@ fn schedule(state: &ShellState, width: f32, ctx: &mut ViewContext<'_>) -> Elemen
             "settings-light-at",
             "Light mode starts",
             from,
-            move |from| Schedule::Times { from, to },
+            move |from| SettingsMsg::Schedule(Schedule::Times { from, to }),
             width,
             state,
             ctx,
@@ -837,7 +943,7 @@ fn schedule(state: &ShellState, width: f32, ctx: &mut ViewContext<'_>) -> Elemen
             "settings-dark-at",
             "Dark mode starts",
             to,
-            move |to| Schedule::Times { from, to },
+            move |to| SettingsMsg::Schedule(Schedule::Times { from, to }),
             width,
             state,
             ctx,
@@ -1126,9 +1232,10 @@ fn screen_idle(state: &ShellState) -> Element<ShellMessage> {
         rows.push(row.build(state));
     }
     let options = BLANK_CHOICES.map(|m| (label(m), m == blank, SettingsMsg::Idle(dim, m)));
-    let row = Setting::new("Turn off screen")
-        .subtitle("Also locks the screen")
-        .below(choice("settings-blank", options, state));
+    let mut row = Setting::new("Turn off screen").below(choice("settings-blank", options, state));
+    if state.auto_lock && state.lock_delay == 0 {
+        row = row.subtitle("Also locks the screen");
+    }
     rows.push(row.build(state));
     group("When idle", rows, state)
 }
@@ -1187,19 +1294,63 @@ fn suspend(state: &ShellState) -> Element<ShellMessage> {
 
 fn notifications(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
     let dnd = state.inbox.dnd;
-    let switch = toggle(
+    let silence = toggle(
         "settings-dnd",
         dnd,
         send(SettingsMsg::DoNotDisturb(!dnd)),
         state,
         ctx,
     );
-    let row = Setting::new("Do not disturb")
+    let quiet = Setting::new("Do not disturb")
         .glyph(Icon::NotificationsOff)
         .subtitle("Only show urgent notifications")
-        .control(switch)
+        .control(silence)
         .build(state);
-    vec![group("", [row], state)]
+    let lock = state.lock_notifications;
+    let on_lock = toggle(
+        "settings-lock-notifications",
+        lock,
+        send(SettingsMsg::Privacy(Privacy::LockNotifications(!lock))),
+        state,
+        ctx,
+    );
+    let on_lock = Setting::new("Lock screen notifications")
+        .glyph(Icon::Lock)
+        .subtitle("Show which apps have notifications")
+        .control(on_lock)
+        .build(state);
+    let mut page = vec![group("", [quiet, on_lock], state)];
+
+    // Applications appear here once they have sent something.
+    for app in &state.notice_apps.apps {
+        let mut line = |what: &str, on: bool, msg| {
+            let control = switch(
+                NodeKey::named(&format!("settings-notice-{what}-{}", app.name)),
+                on,
+                false,
+                &state.theme,
+                ctx.interaction,
+                ctx.anim,
+                send(msg),
+            );
+            Setting::new(what).control(control).build(state)
+        };
+        let name = app.name.clone();
+        let mut rows = vec![line(
+            "Notifications",
+            app.enabled,
+            SettingsMsg::NoticeApp(name.clone(), !app.enabled, app.banners),
+        )];
+        if app.enabled {
+            rows.push(line(
+                "Banners",
+                app.banners,
+                SettingsMsg::NoticeApp(name, true, !app.banners),
+            ));
+        }
+        page.push(group(&app.name, rows, state));
+    }
+    page
 }
 
 // ── System ───────────────────────────────────────────────────────────────────
