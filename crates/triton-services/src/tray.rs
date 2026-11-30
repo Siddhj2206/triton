@@ -529,8 +529,7 @@ fn departed(message: &zbus::Message) -> Option<String> {
 
 async fn serve(conn: &Connection, watcher: Watcher) -> zbus::Result<()> {
     conn.object_server().at(WATCHER_PATH, watcher).await?;
-    conn.request_name(WATCHER).await?;
-    Ok(())
+    dbus::claim(conn, WATCHER).await
 }
 
 pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>, sink: Sink) {

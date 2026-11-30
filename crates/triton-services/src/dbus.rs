@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::time::Duration;
+use zbus::fdo::RequestNameFlags;
 use zbus::{DynamicType, ObjectPath, OwnedObjectPath, OwnedVariant, Type, Variant};
 
 use futures_util::StreamExt;
@@ -133,6 +134,27 @@ pub(crate) fn object_path(props: &Props, name: &str) -> Option<String> {
 pub(crate) fn bytes(props: &Props, name: &str) -> Option<Vec<u8>> {
     let value = props.get(name)?.try_clone().ok()?;
     Vec::<u8>::try_from(value).ok()
+}
+
+/// Take `name`, or wait in line for it: another daemon may hold it now and
+/// leave later.
+pub(crate) async fn claim(conn: &Connection, name: &str) -> zbus::Result<()> {
+    let flags = RequestNameFlags::ALLOW_REPLACEMENT | RequestNameFlags::REPLACE_EXISTING;
+    conn.request_name_with_flags(name, flags).await.map(drop)
+}
+
+/// Each time `service` comes (back) onto the bus. What it was told before, it
+/// has forgotten.
+pub(crate) async fn arrivals(conn: &Connection, service: &str) -> zbus::Result<MessageStream> {
+    let rule = MatchRule::builder()
+        .msg_type(message::Type::Signal)
+        .sender("org.freedesktop.DBus")
+        .member("NameOwnerChanged")
+        .arg(0, service)
+        // An empty old owner: it was not there before.
+        .arg(1, "")
+        .build()?;
+    MessageStream::for_match_rule(rule, conn, None).await
 }
 
 /// Signals that mean "re-read this service": anything it emits, plus its name

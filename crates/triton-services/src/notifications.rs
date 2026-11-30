@@ -13,6 +13,7 @@ use tracing::{debug, warn};
 use zbus::object_server::SignalEmitter;
 use zbus::{Connection, OwnedVariant, interface};
 
+use crate::dbus;
 use crate::model::{
     CloseReason, Command, Notification, NotificationImage, NotificationTimeout, Urgency,
 };
@@ -366,8 +367,7 @@ async fn serve(
         open,
     };
     conn.object_server().at(PATH, server).await?;
-    conn.request_name(NAME).await?;
-    Ok(())
+    dbus::claim(conn, NAME).await
 }
 
 pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>, sink: Sink) {

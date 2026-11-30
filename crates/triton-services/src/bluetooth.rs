@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 use zbus::{ObjectPath, Variant};
 
+use futures_util::StreamExt;
 use tokio::sync::mpsc;
 use tracing::{debug, warn};
 use zbus::{Connection, interface};
@@ -169,6 +170,13 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
             return;
         }
     };
+    let mut restarts = match dbus::arrivals(&conn, SERVICE).await {
+        Ok(restarts) => restarts,
+        Err(err) => {
+            warn!(%err, "cannot watch BlueZ");
+            return;
+        }
+    };
     if let Err(err) = register_agent(&conn).await {
         debug!(%err, "no Bluetooth pairing agent");
     }
@@ -182,6 +190,11 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
             alive = changes.next() => {
                 if !alive {
                     return;
+                }
+            }
+            Some(_) = restarts.next() => {
+                if let Err(err) = register_agent(&conn).await {
+                    debug!(%err, "no Bluetooth pairing agent");
                 }
             }
             command = commands.recv() => {

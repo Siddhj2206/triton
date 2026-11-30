@@ -11,6 +11,7 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use futures_util::StreamExt;
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::UnixStream;
@@ -442,12 +443,28 @@ pub(crate) async fn run(
         warn!(%err, "could not serve the polkit agent");
         return;
     }
+    let mut restarts = match dbus::arrivals(&conn, AUTHORITY).await {
+        Ok(restarts) => restarts,
+        Err(err) => {
+            warn!(%err, "cannot watch polkit");
+            return;
+        }
+    };
     // Another agent holding the session is not an error worth shouting about.
     if let Err(err) = register(&conn).await {
         info!(%err, "not the polkit agent");
-        return;
     }
-    while let Some(command) = commands.recv().await {
+    loop {
+        let command = tokio::select! {
+            command = commands.recv() => command,
+            Some(_) = restarts.next() => {
+                if let Err(err) = register(&conn).await {
+                    info!(%err, "not the polkit agent");
+                }
+                continue;
+            }
+        };
+        let Some(command) = command else { return };
         let (serial, answer) = match command {
             Command::AuthRespond(serial, password) => (serial, Answer::Password(password)),
             Command::AuthCancel(serial) => (serial, Answer::Cancel),
