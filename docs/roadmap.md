@@ -149,6 +149,9 @@ session will find bugs no nested session can.
     window's name in the bar.
   - [x] Brightness down at the lowest step turns the display off.
   - [x] Settings is an app: a window, listed in the launcher.
+  - [x] Settings ignores the window rules: Triton's own radius beat the
+    floating one. It only floats it at a size now, and the user's rules win.
+    Not yet seen.
   - [x] Window rules: a better page and more of niri's options, such as no
     corner radius for tiled windows.
   - [x] Password prompt covers the whole screen; it should come up like the

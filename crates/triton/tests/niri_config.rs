@@ -244,6 +244,8 @@ fn settings_floats_at_its_own_size() {
     );
     assert!(rules.contains("open-floating true"), "{rules}");
     assert!(rules.contains("blur true"), "{rules}");
+    // The user's rules shape it, as they do any app.
+    assert!(!rules.contains("geometry-corner-radius"), "{rules}");
 }
 
 #[test]

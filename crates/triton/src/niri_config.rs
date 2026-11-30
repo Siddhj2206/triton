@@ -87,8 +87,8 @@ pub fn render_index() -> String {
     format!(
         "{GENERATED_HEADER}\
 include optional=true \"layer-rules.kdl\"\n\
-include optional=true \"layout.kdl\"\n\
 include optional=true \"window-rules.kdl\"\n\
+include optional=true \"layout.kdl\"\n\
 include optional=true \"binds.kdl\"\n\
 include optional=true \"colors.kdl\"\n\
 include optional=true \"outputs.kdl\"\n\
@@ -263,7 +263,9 @@ pub fn render_layer_rules(variant: Variant, bar_mode: BarMode) -> String {
 }
 
 /// Render `triton/window-rules.kdl`: blur behind whatever a window leaves
-/// see-through (GTK apps' glass), and Settings floating at its own size.
+/// see-through (GTK apps' glass), and Settings floating at its own size. These
+/// are defaults: it is an app like any other, so `index.kdl` includes this file
+/// before the user's window rules, and its shape is left to them.
 pub fn render_window_rules() -> String {
     let (width, height) = crate::settings::SIZE;
     format!(
@@ -271,10 +273,8 @@ pub fn render_window_rules() -> String {
          background-effect {{\n        blur true\n    }}\n}}\n\
          window-rule {{\n    match app-id=\"^{}$\"\n    \
          open-floating true\n    default-column-width {{ fixed {width}; }}\n    \
-         default-window-height {{ fixed {height}; }}\n    \
-         geometry-corner-radius {}\n    clip-to-geometry true\n}}\n",
+         default-window-height {{ fixed {height}; }}\n}}\n",
         crate::settings::APP_ID.replace('.', r"\\."),
-        triton_design::shape::RADII.panel,
     )
 }
 
