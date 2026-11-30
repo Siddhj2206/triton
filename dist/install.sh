@@ -26,8 +26,9 @@ install -Dm644 "$dist/org.triton.Settings.svg" \
     "$root$prefix/share/icons/hicolor/scalable/apps/org.triton.Settings.svg"
 sed "s|@bindir@|$prefix/bin|" "$dist/org.triton.Settings.desktop" \
     >"$root$prefix/share/applications/org.triton.Settings.desktop"
-install -m644 "$dist/greetd/config.toml" "$dist/greetd/niri.kdl" \
-    "$root$prefix/share/triton/greetd/"
+install -m644 "$dist/greetd/niri.kdl" "$dist/greetd/enable.sh" \
+    "$dist/greetd/disable.sh" "$root$prefix/share/triton/greetd/"
+install -m755 "$dist/greetd/session.sh" "$root$prefix/bin/triton-greeter-session"
 # GeoClue refuses applications it has not been told of; this lets Triton set
 # the time zone by location.
 install -Dm644 "$dist/geoclue.conf" "$root/etc/geoclue/conf.d/90-triton.conf"
@@ -44,6 +45,6 @@ Start it with your niri session:
     systemctl --user daemon-reload
     systemctl --user enable triton.service
 
-The login screen is not switched on. To use it, keep another way in, then see
-the files in $prefix/share/triton/greetd/.
+To use Triton's login screen, keep another way in (a text console), then run
+    sudo sh $prefix/share/triton/greetd/enable.sh YOUR-LOGIN
 DONE

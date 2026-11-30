@@ -92,7 +92,8 @@ dux-shell's `dms/*.kdl`.
   try with a key.
 - [ ] **Greeter** works under the real greetd (keep another way in). It takes
   the keyboard layout from systemd-localed, as niri does with an empty `xkb`
-  section. Not yet tried under greetd.
+  section. `dist/greetd/enable.sh` switches it on, with the previous login
+  screen as the fallback. Not yet seen under greetd.
 
 ## 3. Run it for real
 
@@ -125,6 +126,9 @@ session will find bugs no nested session can.
   - [ ] Lock screen takes many seconds to appear, and the finger does nothing.
     The finger wait now runs in its own process, after the screen is locked;
     to be tried on the real session.
+  - [x] No fingerprint on the lock screen after a suspend: fprintd kept a dead
+    copy of the reader, and the wait gave up after three quick failures. The
+    wait now ends while the lid is closed and keeps trying. To be seen.
   - [x] Background apps popover: no large title, only as wide as its icons,
     under its button rather than at the screen edge.
   - [ ] GNOME and Qt apps do not take the shell's colours; callisto's matugen

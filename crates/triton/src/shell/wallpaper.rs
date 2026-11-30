@@ -297,6 +297,11 @@ impl TritonShell {
                 "failed to sync GTK/niri theme files"
             );
         }
+        if cfg.apply_gsettings
+            && let Some(path) = self.state.wallpaper.default_path.clone()
+        {
+            share_with_greeter(path);
+        }
         // GTK 3 only reads the shell's colours through adw-gtk3.
         if cfg.apply_gsettings && Path::new("/usr/share/themes/adw-gtk3").is_dir() {
             let theme = match self.state.theme.variant {
@@ -332,5 +337,30 @@ impl TritonShell {
                 "failed to sync niri layer-rules.kdl"
             );
         }
+    }
+}
+
+/// The login screen runs as its own user and cannot read pictures in a home
+/// directory, so it gets a copy, where `dist/greetd/enable.sh` made room.
+fn share_with_greeter(path: PathBuf) {
+    let dir = Path::new("/var/lib/triton-greeter");
+    if !dir.is_dir() {
+        return;
+    }
+    let copy = move || {
+        use std::os::unix::fs::PermissionsExt;
+        let new = dir.join(".wallpaper");
+        let done = std::fs::copy(&path, &new)
+            .and_then(|_| std::fs::set_permissions(&new, PermissionsExt::from_mode(0o644)))
+            .and_then(|()| std::fs::rename(&new, dir.join("wallpaper")));
+        if let Err(err) = done {
+            warn!(%err, "the login screen keeps its old picture");
+        }
+    };
+    if let Err(err) = std::thread::Builder::new()
+        .name("triton-greeter-picture".to_owned())
+        .spawn(copy)
+    {
+        warn!(%err, "the login screen keeps its old picture");
     }
 }

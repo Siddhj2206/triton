@@ -1,13 +1,33 @@
-// /etc/greetd/niri.kdl: the compositor behind the login screen.
+// /etc/greetd/triton-niri.kdl: the compositor behind the login screen.
+// `enable.sh` puts it there; change the input settings to taste.
 //
 // No keybindings on purpose: nothing here may open anything else. niri goes
 // away when the login screen does, and greetd then starts the chosen session.
-// Add `--wallpaper /usr/share/backgrounds/...` for a picture; it must be one
-// the greetd user can read.
-spawn-sh-at-startup "triton greeter; niri msg action quit --skip-confirmation"
+// The picture is a copy of the wallpaper, kept up to date by the shell.
+spawn-sh-at-startup "/usr/local/bin/triton greeter --wallpaper /var/lib/triton-greeter/wallpaper || touch \"$TRITON_GREETER_FAILED\"; niri msg action quit --skip-confirmation"
 
 hotkey-overlay {
     skip-at-startup
+}
+
+input {
+    keyboard {
+        numlock
+    }
+    touchpad {
+        tap
+        natural-scroll
+    }
+}
+
+gestures {
+    hot-corners {
+        off
+    }
+}
+
+layout {
+    background-color "#000000"
 }
 
 binds {
