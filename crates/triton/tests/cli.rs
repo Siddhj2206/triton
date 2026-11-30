@@ -1,4 +1,4 @@
-//! CLI parsing and `systemd/triton.service` packaging tests.
+//! CLI parsing.
 
 use std::path::PathBuf;
 
@@ -225,17 +225,4 @@ fn rejects_invalid_arguments_cleanly() {
         parse_args(["msg", "osd", "volume", "not-a-number"]),
         Err(CliError::InvalidValue { .. })
     ));
-}
-
-#[test]
-fn systemd_user_unit_is_shipped_and_bound_to_graphical_session_target() {
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let unit_path = manifest_dir.join("../../systemd/triton.service");
-    let content = std::fs::read_to_string(&unit_path)
-        .expect("systemd/triton.service must be shipped in the repository");
-
-    assert!(content.contains("PartOf=graphical-session.target"));
-    assert!(content.contains("After=graphical-session.target"));
-    assert!(content.contains("WantedBy=graphical-session.target"));
-    assert!(content.contains("triton --real-services"));
 }

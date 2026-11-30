@@ -53,6 +53,13 @@ run = [
 description = "Run the triton-kit showcase example (needs a Wayland session)"
 run = "cargo run -p triton-kit --example showcase"
 
+[tasks.install]
+description = "Build a release and install it (asks for sudo; see dist/install.sh)"
+run = [
+  "cargo build --release -p triton",
+  "sudo sh dist/install.sh",
+]
+
 # ── isolated dev session ─────────────────────────────────────────────────────
 # Runs the real `triton` shell inside a NESTED niri window: private session bus
 # (dbus-run-session), private XDG_RUNTIME_DIR, scratch HOME/XDG dirs, and

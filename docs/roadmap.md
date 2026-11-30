@@ -57,7 +57,7 @@ One choice per job. Triton talks to each directly (D-Bus, Wayland, niri IPC) and
 | Job | Provider | Triton's part |
 |---|---|---|
 | Compositor, blur, overview, screencast | niri ≥ 26.04 (`ext-background-effect-v1`, `optional=true` includes) | Generated include files (ADR-0004), niri IPC event stream |
-| Session start | `niri-session` + systemd user units | `triton.service` bound to `graphical-session.target` |
+| Session start | `niri-session` + systemd user units | `triton.service` started with niri, stopped with the graphical session |
 | Login / Lock / Auth | `greetd`, `ext-session-lock-v1`, PAM, `fprintd` | `triton greeter`, `triton lock`, shared `triton-kit` auth field |
 | Privilege prompts | `polkit` | `triton` acts as the polkit authentication agent |
 | Audio | PipeWire + WirePlumber | Volume, devices, mic-in-use, OSD |
@@ -115,7 +115,7 @@ Fix before the first real session:
 - ✅ Audio resubscribes after PipeWire restarts (W4).
 - ✅ Atomic writes follow symlinks and keep file modes (W5).
 - ✅ Suspend on idle, with battery and mains timeouts (F1).
-- An install path: binary, `triton.service`, PAM service, greetd files (F2).
+- ✅ `mise run install`: binary, `triton.service` (starts with niri only), PAM service, greetd files (F2). Not run on a real machine yet.
 
 W2 and W3 were fixed from how Linux clocks and systemd cgroups behave, not from seeing them fail: try a suspend, and a shell restart while locked, on the first real session.
 
