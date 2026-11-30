@@ -33,7 +33,7 @@ crates/triton-engine   (shell-agnostic Wayland + GLES3 UI engine: primitives, no
 crates/triton-kit      (shared Material 3 Futura component library, 0 D-Bus/tokio)
         │
         ▼
-Binaries: triton (with `triton lock`), triton-greeter
+Binaries: triton (with `triton lock` and `triton greeter`)
 ```
 
 | Crate | Status | Responsibility | Boundaries |
@@ -43,7 +43,7 @@ Binaries: triton (with `triton lock`), triton-greeter
 | `triton-kit` | **Done** | Shared Material 3 Futura components (inventory: `crates/triton-kit/src/lib.rs`) + interactive 6-section `showcase` (`--snap`/`--tree` + `mise run dev`) | `#![forbid(unsafe_code)]`; zero D-Bus, tokio, or niri IPC; tested headlessly |
 | `triton` | **Phase 1B done; compact redesign next** | Main shell daemon (bar, panels, OSD, notifications, launcher, clipboard, wallpaper, power, capture, polkit, idle, night light, theming, `triton msg` CLI) | Builds surfaces from `triton-kit` + engine layout; design values come from tokens, never hard-coded (ADR-0006) |
 | `triton lock` | **Done, first pass** (see `docs/design-spec.md`) | `ext-session-lock-v1` + PAM, a separate process of the `triton` binary (crash-isolated from the shell) | Reuses `triton-kit` login components; no D-Bus |
-| `triton-greeter` | **Phase 4** | Separate `greetd` login greeter | Reuses `triton-kit` login components |
+| `triton greeter` | **Done, first pass** (see `docs/design-spec.md`) | `greetd` login screen, its own process of the `triton` binary | Reuses `triton-kit` login components; the greetd protocol lives in `triton-services` |
 
 *(Extract a shared `triton-config` crate only when a second consumer—e.g. `triton-settings`—actually needs it, per `docs/rust-conventions.md` §3.)*
 
@@ -57,7 +57,7 @@ One choice per job. Triton talks to each directly (D-Bus, Wayland, niri IPC) and
 |---|---|---|
 | Compositor, blur, overview, screencast | niri ≥ 26.04 (`ext-background-effect-v1`, `optional=true` includes) | Generated include files (ADR-0004), niri IPC event stream |
 | Session start | `niri-session` + systemd user units | `triton.service` bound to `graphical-session.target` |
-| Login / Lock / Auth | `greetd`, `ext-session-lock-v1`, PAM, `fprintd` | `triton-greeter`, `triton lock`, shared `triton-kit` auth field |
+| Login / Lock / Auth | `greetd`, `ext-session-lock-v1`, PAM, `fprintd` | `triton greeter`, `triton lock`, shared `triton-kit` auth field |
 | Privilege prompts | `polkit` | `triton` acts as the polkit authentication agent |
 | Audio | PipeWire + WirePlumber | Volume, devices, mic-in-use, OSD |
 | Network / Bluetooth | NetworkManager, BlueZ | Toggles, lists, connect/disconnect |
@@ -131,8 +131,8 @@ Every surface is built against the fake backend first, so engine and kit gaps sh
 - ✅ Pages: Appearance, Bar & Shell, Network, Bluetooth, Sound, Displays (brightness, night light), Power, Shortcuts (read only), Notifications, About.
 - Still to do: Windows, Mouse & touchpad, Apps, Users, keyboard layouts and shortcut editing with conflict detection, display arrangement.
 
-### Phase 4 — Login (`triton-greeter`)
-- **`crates/triton-greeter`** under `greetd`: user picker (112 px selected wave avatar), session & keyboard pickers, fingerprint, power controls, shared wallpaper/scheme.
+### Phase 4 — Login (`triton greeter`)
+- ✅ Under `greetd`: user picker (112 px selected wave avatar), session picker, power controls. It is a subcommand beside `triton lock` rather than a crate of its own. Still to do: keyboard layout picker, fingerprint, machine status, the signed-in user's wallpaper and scheme.
 
 ### Phase 5 — Switcher, Overview & 1.0 Polish
 - **Window Switcher:** ✅ MRU across workspaces, tap-swap / 120 ms hold, same-app mode, icon cards. Still to do: compact tiles (9+), private-window blur, type-to-find, live previews once niri ships toplevel capture (niri's own switcher, now off, has them).

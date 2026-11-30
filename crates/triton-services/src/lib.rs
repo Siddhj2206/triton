@@ -15,6 +15,7 @@ mod bluetooth;
 mod clipboard;
 mod dbus;
 pub mod fake;
+pub mod greetd;
 mod history;
 pub mod icons;
 mod idle;

@@ -113,4 +113,4 @@ Adopt these when the code that needs them lands, and update this file in the sam
 - `insta` snapshots if structured-data tests (rendered KDL, surface plans) outgrow plain assertions.
 - `kdl` (v2 document model) for reading users' hand-written niri config read-only (ADR-0004 provenance).
 - Release profile tuning (`lto`, `codegen-units = 1`, `panic = "unwind"` so one crashing service doesn't take the shell down). Measure binary size and RSS when it's added.
-- `triton-lock`, `triton-settings` and `triton-greeter` binaries (see `docs/roadmap.md`).
+- A `triton-settings` binary, if Settings ever needs to outlive the shell. The lock and login screens are subcommands of `triton`.

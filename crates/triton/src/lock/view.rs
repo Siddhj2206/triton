@@ -9,17 +9,13 @@ use triton_design::motion::Easing;
 use triton_design::shape::RADII;
 use triton_design::typography::TypeStyle;
 use triton_engine::{
-    Edges, Element, FontSpec, ImageFit, ImageStyle, Keyframes, NodeKey, Rgba, SubtreeTransform,
-    ViewContext, box_, col, image, text,
+    Edges, Element, FontSpec, Keyframes, NodeKey, Rgba, SubtreeTransform, ViewContext, box_, col,
+    text,
 };
 use triton_kit::{PASSWORD_SHAKE_AMPLITUDE, PasswordField, panel, password_field, wave_avatar};
 
-use super::{Backdrop, LockApp, LockMsg, field_key};
+use super::{LockApp, LockMsg, field_key};
 use crate::keys::KeyPress;
-
-const BLUR: f32 = 0.6;
-/// How much of the backdrop colour lies over the picture.
-const SHADE: f32 = 0.4;
 
 fn field(app: &LockApp, ctx: &mut ViewContext<'_>) -> Element<LockMsg> {
     let a = PASSWORD_SHAKE_AMPLITUDE;
@@ -115,27 +111,7 @@ pub(super) fn screen(app: &LockApp, ctx: &mut ViewContext<'_>) -> Element<LockMs
         // Opaque whatever happens: nothing behind may show.
         .bg(Rgba::from_color(s.surface))
         .on_surface_key(|event| KeyPress::from_event(event).map(LockMsg::Key));
-    if let Backdrop::Ready(id) = app.backdrop {
-        let style = ImageStyle {
-            fit: ImageFit::Cover,
-            blur: BLUR,
-            ..ImageStyle::default()
-        };
-        root = root
-            .child(
-                image(id, style)
-                    .absolute()
-                    .inset_xy(0.0, 0.0)
-                    .size(width, height),
-            )
-            .child(
-                box_()
-                    .absolute()
-                    .inset_xy(0.0, 0.0)
-                    .size(width, height)
-                    .bg(Rgba::from_color(s.surface).with_alpha(SHADE)),
-            );
-    }
+    root = app.backdrop.under(root, s, width, height);
 
     let clock_size = (height * m::CLOCK_SHARE).min(m::CLOCK).round();
     let top = col()

@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use thiserror::Error;
 use triton_design::color::Variant;
 
+use crate::greeter::GreeterOptions;
 use crate::headless::{Capture, HeadlessArgs};
 use crate::ipc::{
     BarCommand, DndCommand, IpcCommand, LevelKey, MediaKey, OsdCommand, PanelCommand, ThemeCommand,
@@ -26,6 +27,8 @@ USAGE:
     triton --script <FILE.json> [--snap ...] [--tree ...]
     triton msg [--socket <PATH>] [--json] <SUBCOMMAND>
     triton lock [--fake-auth]    Lock the session until the password is given
+    triton greeter [--demo] [--wallpaper <path>]
+                                 The login screen greetd runs
                                  (--fake-auth: no PAM, the password is \"triton\")
 
 DAEMON FLAGS:
@@ -37,7 +40,7 @@ HEADLESS FLAGS (offscreen dev loop; always the fake backend, no Wayland):
     --snap <PATH>         Write offscreen EGL PNG snapshot(s) to a file or directory
     --tree <PATH>         Write semantic tree JSON to a file, directory, or `-` for stdout
     --script <PATH>       Replay a timestamped input-event script (JSON `events` array)
-    --surface <ROLE>      bar | osd | toasts | quick-settings | launcher | power-menu | notifications | player | clipboard | tray | wallpapers | preview | lock | wallpaper | all (repeatable; default: bar)
+    --surface <ROLE>      bar | osd | toasts | quick-settings | launcher | power-menu | notifications | player | clipboard | tray | wallpapers | preview | lock | greeter | wallpaper | all (repeatable; default: bar)
     --variant <V>         dark | light | both (default: dark)
     --mode <MODE>         autohide | pinned | hidden (Bar mode during the run)
     --osd <KIND>          volume | brightness | mic | layout | workspace | battery | track
@@ -119,6 +122,8 @@ pub enum CliCommand {
     Msg(MsgArgs),
     /// Offscreen dev loop (`--snap`/`--tree`/`--script`) — no daemon, no Wayland.
     Headless(HeadlessArgs),
+    /// `triton greeter`.
+    Greeter(GreeterOptions),
     /// `triton lock`.
     Lock {
         fake_auth: bool,
@@ -148,6 +153,10 @@ where
         return parse_msg_args(&tokens[1..]).map(CliCommand::Msg);
     }
 
+    if first == "greeter" {
+        return parse_greeter_args(&tokens[1..]).map(CliCommand::Greeter);
+    }
+
     if first == "lock" {
         return match &tokens[1..] {
             [] => Ok(CliCommand::Lock { fake_auth: false }),
@@ -157,6 +166,27 @@ where
     }
 
     parse_daemon_args(&tokens)
+}
+
+fn parse_greeter_args(tokens: &[String]) -> Result<GreeterOptions, CliError> {
+    let mut options = GreeterOptions::default();
+    let mut i = 0;
+    while let Some(token) = tokens.get(i) {
+        let (flag, inline) = match token.split_once('=') {
+            Some((flag, value)) => (flag, Some(value)),
+            None => (token.as_str(), None),
+        };
+        match flag {
+            "--demo" if inline.is_none() => options.demo = true,
+            "--wallpaper" => {
+                let value = flag_value(&mut i, tokens, inline, flag)?;
+                options.wallpaper = Some(PathBuf::from(value));
+            }
+            _ => return Err(CliError::UnknownArgument(token.clone())),
+        }
+        i += 1;
+    }
+    Ok(options)
 }
 
 /// Fetch a flag's value: inline `--flag=value`, or the next token `--flag v`.
@@ -357,6 +387,7 @@ fn parse_surface_flag(raw: &str) -> Result<Vec<SurfaceRole>, CliError> {
             SurfaceRole::Preview,
             SurfaceRole::Switcher,
             SurfaceRole::Lock,
+            SurfaceRole::Greeter,
             SurfaceRole::Settings,
         ]),
         "bar" => Ok(vec![SurfaceRole::Bar]),
@@ -366,6 +397,7 @@ fn parse_surface_flag(raw: &str) -> Result<Vec<SurfaceRole>, CliError> {
         "preview" => Ok(vec![SurfaceRole::Preview]),
         "switcher" => Ok(vec![SurfaceRole::Switcher]),
         "lock" => Ok(vec![SurfaceRole::Lock]),
+        "greeter" => Ok(vec![SurfaceRole::Greeter]),
         "settings" => Ok(vec![SurfaceRole::Settings]),
         "wallpaper" | "background" => Ok(vec![SurfaceRole::Background]),
         other => PanelKind::from_name(other)

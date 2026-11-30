@@ -427,7 +427,8 @@ impl TritonShell {
             | SurfaceRole::Bar
             | SurfaceRole::Toasts
             | SurfaceRole::Settings
-            | SurfaceRole::Lock => {}
+            | SurfaceRole::Lock
+            | SurfaceRole::Greeter => {}
         }
         Vec::new()
     }
@@ -546,7 +547,7 @@ impl ShellApp for TritonShell {
             },
             SurfaceRole::Toasts => toasts::view(&self.state, self.toast_top(id), ctx),
             SurfaceRole::Screenshot => shot::view(&self.state, ctx),
-            SurfaceRole::Lock => box_(),
+            SurfaceRole::Lock | SurfaceRole::Greeter => box_(),
             SurfaceRole::Settings => match &self.state.settings {
                 Some(open) => prefs_window::view(open, &self.state, ctx),
                 None => box_(),
@@ -649,6 +650,7 @@ impl ShellApp for TritonShell {
             | SurfaceRole::Preview
             | SurfaceRole::Switcher
             | SurfaceRole::Lock
+            | SurfaceRole::Greeter
             | SurfaceRole::Settings
             | SurfaceRole::Panel(_) => false,
             SurfaceRole::Toasts => self.state.inbox.is_animating(now),

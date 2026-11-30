@@ -59,6 +59,7 @@ fn parses_headless_dev_flags() {
                 SurfaceRole::Preview,
                 SurfaceRole::Switcher,
                 SurfaceRole::Lock,
+                SurfaceRole::Greeter,
                 SurfaceRole::Settings,
             ],
             variants: vec![Variant::Dark, Variant::Light],

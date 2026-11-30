@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+mod backdrop;
 mod calc;
 mod fs_util;
 mod fuzzy;
@@ -31,6 +32,7 @@ mod wallpaper;
 
 pub mod bar;
 pub mod cli;
+pub mod greeter;
 pub mod headless;
 pub mod niri_config;
 pub mod panel;

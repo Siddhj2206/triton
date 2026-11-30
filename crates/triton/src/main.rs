@@ -46,6 +46,11 @@ fn run_cli() -> Result<()> {
         CliCommand::Msg(args) => run_msg(&args),
         CliCommand::Daemon(args) => run_daemon(&args),
         CliCommand::Headless(args) => run_headless(&args),
+        CliCommand::Greeter(options) => {
+            init_logging();
+            install_panic_hook();
+            triton::greeter::run(&options).context("login screen")
+        }
         CliCommand::Lock { fake_auth } => {
             init_logging();
             install_panic_hook();

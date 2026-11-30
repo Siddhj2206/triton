@@ -18,21 +18,20 @@ use thiserror::Error;
 use tracing::{error, warn};
 use triton_design::color::Variant;
 use triton_engine::{
-    AppCommand, Element, EngineError, EventSender, ImageData, ImageId, ImageStore, Key, NodeKey,
-    OutputInfo, SessionLockEvent, ShellApp, SurfaceSpec, Theme, ViewContext, event_channel,
-    run_with_events,
+    AppCommand, Element, EngineError, EventSender, ImageData, ImageStore, Key, NodeKey, OutputInfo,
+    SessionLockEvent, ShellApp, SurfaceSpec, Theme, ViewContext, event_channel, run_with_events,
 };
 use triton_kit::{TextInputAction, TextInputState};
 use triton_services::Secret;
 
 pub use auth::{User, Verdict};
 
+use crate::backdrop::{self, Backdrop};
 use crate::bar::BarClock;
 use crate::keys::KeyPress;
 use crate::locker::LOCKED_LINE;
 use crate::pictures;
 use crate::theme_pipeline::extract_scheme;
-use crate::wallpaper::WallpaperImage;
 use crate::wallpaper_library;
 
 const TIMER_CLOCK: u32 = 1;
@@ -67,13 +66,6 @@ pub enum LockError {
     Refused,
     #[error(transparent)]
     Engine(#[from] EngineError),
-}
-
-#[derive(Debug)]
-enum Backdrop {
-    None,
-    Pending(ImageData),
-    Ready(ImageId),
 }
 
 type Check = Box<dyn FnMut(Secret)>;
@@ -332,17 +324,7 @@ impl ShellApp for LockApp {
     }
 
     fn sync_images(&mut self, images: &mut ImageStore) {
-        if let Backdrop::Pending(data) = &mut self.backdrop {
-            let data = std::mem::replace(
-                data,
-                ImageData {
-                    width: 0,
-                    height: 0,
-                    rgba: Vec::new(),
-                },
-            );
-            self.backdrop = Backdrop::Ready(images.insert(data));
-        }
+        self.backdrop.sync(images);
     }
 }
 
@@ -356,15 +338,10 @@ fn load_wallpaper(events: EventSender<LockEvent>) {
     };
     let spawned = thread::Builder::new()
         .name("triton-lock-wallpaper".to_owned())
-        .spawn(move || match WallpaperImage::decode(&path) {
-            Ok(image) => {
-                let theme = Theme {
-                    scheme: extract_scheme(&image.data, Variant::Dark),
-                    variant: Variant::Dark,
-                };
-                let _ = events.send(LockEvent::Wallpaper(Box::new((image.data, theme))));
+        .spawn(move || {
+            if let Some(loaded) = backdrop::decode(&path) {
+                let _ = events.send(LockEvent::Wallpaper(Box::new(loaded)));
             }
-            Err(err) => warn!(%err, "no picture behind the lock"),
         });
     if let Err(err) = spawned {
         warn!(%err, "no picture behind the lock");

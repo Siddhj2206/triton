@@ -1,0 +1,12 @@
+# /etc/greetd/config.toml
+#
+# greetd runs niri as its own user, with a configuration that shows only the
+# login screen. Install triton somewhere that user can run it, and niri.kdl
+# next to this file.
+
+[terminal]
+vt = 1
+
+[default_session]
+command = "niri --config /etc/greetd/niri.kdl"
+user = "greetd"

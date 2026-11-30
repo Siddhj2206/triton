@@ -81,6 +81,8 @@ pub enum SurfaceRole {
     /// The lock screen. The shell never mounts it: `triton lock` is its own
     /// process, and the role is how headless snapshots ask for it.
     Lock,
+    /// The login screen, `triton greeter`: a process of its own, like the lock.
+    Greeter,
     /// The Settings window, an ordinary toplevel.
     Settings,
     /// A popover or modal panel (`Layer::Overlay`).
@@ -99,6 +101,7 @@ impl SurfaceRole {
             Self::Preview => "triton-preview",
             Self::Switcher => "triton-switcher",
             Self::Lock => "triton-lock",
+            Self::Greeter => "triton-greeter",
             Self::Settings => crate::settings::APP_ID,
             Self::Panel(kind) => kind.namespace(),
         }
@@ -115,6 +118,7 @@ impl SurfaceRole {
             Self::Preview => "preview",
             Self::Switcher => "switcher",
             Self::Lock => "lock",
+            Self::Greeter => "greeter",
             Self::Settings => "settings",
             Self::Panel(kind) => kind.as_str(),
         }

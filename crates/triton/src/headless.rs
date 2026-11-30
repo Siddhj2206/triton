@@ -22,6 +22,7 @@ use triton_engine::{
 };
 
 use crate::bar::BarClock;
+use crate::greeter::{GreeterApp, GreeterMsg};
 use crate::ipc::PanelCommand;
 use crate::lock::{LockApp, LockMsg};
 use crate::osd::OsdPayload;
@@ -198,9 +199,8 @@ pub fn run(args: &HeadlessArgs) -> Result<HeadlessReport, HeadlessError> {
         }
 
         for &role in &surfaces {
-            // The lock is an app of its own.
-            if role == SurfaceRole::Lock {
-                snap_lock(args, variant, single_target, renderer.as_mut(), &mut report)?;
+            if let Some(snap) = own_app(role) {
+                snap(args, variant, single_target, renderer.as_mut(), &mut report)?;
                 continue;
             }
             if role == SurfaceRole::Panel(PanelKind::Auth) {
@@ -264,6 +264,24 @@ pub fn run(args: &HeadlessArgs) -> Result<HeadlessReport, HeadlessError> {
     Ok(report)
 }
 
+/// How an app other than the shell is snapshotted.
+type SnapApp = fn(
+    &HeadlessArgs,
+    Variant,
+    bool,
+    Option<&mut HeadlessRenderer>,
+    &mut HeadlessReport,
+) -> Result<(), HeadlessError>;
+
+/// The login screen and the lock are apps of their own.
+fn own_app(role: SurfaceRole) -> Option<SnapApp> {
+    match role {
+        SurfaceRole::Greeter => Some(snap_greeter),
+        SurfaceRole::Lock => Some(snap_lock),
+        _ => None,
+    }
+}
+
 /// The password prompt appears only when something asks.
 fn ask_password(app: &mut TritonShell, now: Instant) {
     let request = triton_services::fake::auth_request();
@@ -292,6 +310,55 @@ fn snap_lock(
     let clock = BarClock::fixed(SNAPSHOT_UNIX_SECS, 0, 0, now);
     let mut app = LockApp::sample(clock, now);
     let sizing = SurfaceSize::Stretch;
+    session.render_surface(&mut app, 0, sizing);
+    session.advance(Duration::from_millis(args.settle_ms));
+    session.render_surface(&mut app, 0, sizing);
+    if let (Some(base), Some(renderer)) = (&args.snap, renderer) {
+        let out = prepare(base, "png", target)?;
+        renderer.snap_png_with_backdrop(&mut session, backdrop(args, Variant::Dark), &out)?;
+        report.snapshots.push(out);
+    }
+    if let Some(base) = &args.tree {
+        write_tree(base, target, &session.tree_json(), report)?;
+    }
+    Ok(())
+}
+
+/// Snapshot the login screen with made-up people. It is always dark.
+fn snap_greeter(
+    args: &HeadlessArgs,
+    variant: Variant,
+    single: bool,
+    renderer: Option<&mut HeadlessRenderer>,
+    report: &mut HeadlessReport,
+) -> Result<(), HeadlessError> {
+    let stem = format!(
+        "{}-{}",
+        SurfaceRole::Greeter.as_str(),
+        variant_as_str(variant)
+    );
+    let target = Target {
+        stem: &stem,
+        single,
+    };
+    let target = &target;
+    let mut session = HeadlessSession::<GreeterMsg>::new(session_size(args), args.scale);
+    let clock = BarClock::fixed(SNAPSHOT_UNIX_SECS, 0, 0, session.now());
+    let mut app = GreeterApp::sample(clock);
+    let sizing = SurfaceSize::Stretch;
+    session.render_surface(&mut app, 0, sizing);
+    if let Some(path) = &args.script {
+        let script = Script::from_json(&fs::read_to_string(path)?)?;
+        let cell = RefCell::new(&mut app);
+        let outcome = session.run_script(
+            &script,
+            |ctx| cell.borrow().view(0, ctx),
+            |msg, now| {
+                cell.borrow_mut().update(0, msg, now);
+            },
+        )?;
+        report.events_dispatched += outcome.events_dispatched;
+    }
     session.render_surface(&mut app, 0, sizing);
     session.advance(Duration::from_millis(args.settle_ms));
     session.render_surface(&mut app, 0, sizing);
