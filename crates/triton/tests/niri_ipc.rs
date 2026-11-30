@@ -531,3 +531,139 @@ fn fake_dev_mode_has_no_niri_action_sink() {
     let cmds = shell.update(bar, ShellMessage::FocusWorkspace(1), Instant::now());
     assert!(cmds.contains(&triton_engine::AppCommand::RedrawAll));
 }
+
+fn window_line(id: u64, title: &str, focused: bool, secs: u64) -> String {
+    format!(
+        r#"{{"id":{id},"title":"{title}","app_id":"app.{id}","pid":1,"workspace_id":1,"is_focused":{focused},"is_floating":false,"is_urgent":false,"focus_timestamp":{{"secs":{secs},"nanos":0}},"layout":{{"pos_in_scrolling_layout":null,"tile_size":[800.0,600.0],"window_size":[800,600],"tile_pos_in_workspace_view":null,"window_offset_in_tile":[0.0,0.0]}}}}"#
+    )
+}
+
+#[test]
+fn windows_arrive_most_recently_focused_first() {
+    let line = format!(
+        r#"{{"WindowsChanged":{{"windows":[{},{},{}]}}}}"#,
+        window_line(1, "oldest", false, 10),
+        window_line(2, "focused", true, 30),
+        window_line(3, "middle", false, 20),
+    );
+    let mock = MockNiri::start("window-order", MockConfig::events(vec![line]));
+    let (tx, rx) = event_channel::<ShellEvent>();
+    let _ipc = NiriIpc::connect_to(mock.socket_path(), tx).expect("connect");
+
+    let events = collect_until(&rx, 1, Duration::from_secs(5), |e| {
+        matches!(e, ShellEvent::WindowsUpdated(_))
+    });
+    let windows = events
+        .iter()
+        .find_map(|e| match e {
+            ShellEvent::WindowsUpdated(windows) => Some(windows),
+            _ => None,
+        })
+        .expect("windows");
+    let titles: Vec<&str> = windows.iter().map(|w| w.title.as_str()).collect();
+    assert_eq!(titles, ["focused", "middle", "oldest"]);
+}
+
+#[test]
+fn keyboard_layouts_and_overview_are_forwarded() {
+    let mock = MockNiri::start(
+        "layouts",
+        MockConfig::events(vec![
+            r#"{"KeyboardLayoutsChanged":{"keyboard_layouts":{"names":["English (US)","German"],"current_idx":0}}}"#.to_owned(),
+            r#"{"KeyboardLayoutSwitched":{"idx":1}}"#.to_owned(),
+            r#"{"OverviewOpenedOrClosed":{"is_open":true}}"#.to_owned(),
+        ]),
+    );
+    let (tx, rx) = event_channel::<ShellEvent>();
+    let _ipc = NiriIpc::connect_to(mock.socket_path(), tx).expect("connect");
+
+    let events = collect_until(&rx, 1, Duration::from_secs(5), |e| {
+        matches!(e, ShellEvent::OverviewChanged(true))
+    });
+    let layouts: Vec<&str> = events
+        .iter()
+        .filter_map(|e| match e {
+            ShellEvent::KeyboardLayout(name) => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(layouts, ["English (US)", "German"]);
+}
+
+#[test]
+fn session_and_window_actions_use_niri_wire_names() {
+    let mock = MockNiri::start("session-actions", MockConfig::events(Vec::new()));
+    let (tx, rx) = event_channel::<ShellEvent>();
+    let ipc = NiriIpc::connect_to(mock.socket_path(), tx).expect("connect");
+    assert_eq!(mock.next_request(), "\"Outputs\"");
+    assert_eq!(mock.next_request(), "\"EventStream\"");
+
+    let sink = ipc.action_sink();
+    let cases = [
+        (
+            NiriAction::CloseWindow(4),
+            r#"{"Action":{"CloseWindow":{"id":4}}}"#,
+        ),
+        (
+            NiriAction::Spawn(vec!["foot".to_owned(), "-e".to_owned()]),
+            r#"{"Action":{"Spawn":{"command":["foot","-e"]}}}"#,
+        ),
+        (
+            NiriAction::Quit,
+            r#"{"Action":{"Quit":{"skip_confirmation":true}}}"#,
+        ),
+        (
+            NiriAction::ToggleOverview,
+            r#"{"Action":{"ToggleOverview":{}}}"#,
+        ),
+    ];
+    for (action, wire) in cases {
+        sink.send(action);
+        assert_eq!(mock.next_request(), wire);
+    }
+    drop(rx);
+}
+
+#[test]
+fn screencasts_are_followed_and_can_be_stopped() {
+    let cast = |stream: u64, session: u64, kind: &str| {
+        format!(
+            r#"{{"stream_id":{stream},"session_id":{session},"kind":"{kind}","target":{{"Output":{{"name":"eDP-1"}}}},"is_dynamic_target":false,"is_active":true,"pid":null,"pw_node_id":null}}"#
+        )
+    };
+    let mock = MockNiri::start(
+        "casts",
+        MockConfig::events(vec![
+            format!(
+                r#"{{"CastsChanged":{{"casts":[{}]}}}}"#,
+                cast(1, 7, "PipeWire")
+            ),
+            format!(
+                r#"{{"CastStartedOrChanged":{{"cast":{}}}}}"#,
+                cast(2, 8, "WlrScreencopy")
+            ),
+            r#"{"CastStopped":{"stream_id":1}}"#.to_owned(),
+        ]),
+    );
+    let (tx, rx) = event_channel::<ShellEvent>();
+    let ipc = NiriIpc::connect_to(mock.socket_path(), tx).expect("connect");
+
+    let only_screencopy = |e: &ShellEvent| matches!(e, ShellEvent::CastsChanged(c) if c.len() == 1 && c[0].stream_id == 2 && !c[0].stoppable);
+    let events = collect_until(&rx, 1, Duration::from_secs(5), only_screencopy);
+    let counts: Vec<usize> = events
+        .iter()
+        .filter_map(|e| match e {
+            ShellEvent::CastsChanged(casts) => Some(casts.len()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(counts, [1, 2, 1]);
+
+    assert_eq!(mock.next_request(), "\"Outputs\"");
+    assert_eq!(mock.next_request(), "\"EventStream\"");
+    ipc.action_sink().send(NiriAction::StopCast(7));
+    assert_eq!(
+        mock.next_request(),
+        r#"{"Action":{"StopCast":{"session_id":7}}}"#
+    );
+}

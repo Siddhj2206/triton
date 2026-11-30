@@ -1,0 +1,238 @@
+//! Notifications: what arrives, what the user does with it, and the timer that
+//! takes toasts down.
+
+use std::path::PathBuf;
+use std::time::Instant;
+
+use tracing::warn;
+use triton_engine::{AppCommand, Key, OutputInfo, SurfaceSpec};
+use triton_kit::{TextInputAction, TextInputState};
+use triton_services::{CloseReason, Command, Notification};
+
+use super::{SurfaceId, TritonShell};
+use crate::fs_util;
+use crate::keys::KeyPress;
+use crate::notifications::card::NotifyMsg;
+use crate::notifications::toasts;
+use crate::panel::{PanelKind, PanelView};
+use crate::state::{BarMode, SurfaceRole};
+use crate::timer::TimerTag;
+
+type Commands = Vec<AppCommand<SurfaceId>>;
+
+impl TritonShell {
+    fn center_open(&self) -> bool {
+        self.state
+            .panel
+            .as_ref()
+            .is_some_and(|p| p.is_open() && p.kind() == PanelKind::Notifications)
+    }
+
+    pub(super) fn notified(&mut self, note: Notification, now: Instant) -> Commands {
+        // niri announces its own screenshots; the card already does.
+        if note.app_name == "niri" && note.summary == "Screenshot captured" {
+            let close = Command::CloseNotification(note.id, CloseReason::Dismissed);
+            return self.send(close, now);
+        }
+        let watched = self.center_open();
+        let commands = self.state.inbox.receive(note, watched, now);
+        self.after_inbox(commands, now)
+    }
+
+    pub(super) fn withdrawn(&mut self, id: u32, now: Instant) -> Commands {
+        self.state.inbox.withdraw(id, now);
+        self.after_inbox(Vec::new(), now)
+    }
+
+    pub(super) fn toasts_elapsed(&mut self, now: Instant) -> Commands {
+        let commands = self.state.inbox.tick(now);
+        self.after_inbox(commands, now)
+    }
+
+    /// The center opened: everything has been seen.
+    pub(super) fn center_opened(&mut self, now: Instant) -> Commands {
+        let commands = self.state.inbox.seen_all();
+        self.after_inbox(commands, now)
+    }
+
+    pub(super) fn set_dnd(&mut self, dnd: bool, now: Instant) -> Commands {
+        self.state.inbox.dnd = dnd;
+        self.after_inbox(Vec::new(), now)
+    }
+
+    /// Keep Do Not Disturb across restarts, in `file`.
+    pub fn set_dnd_file(&mut self, file: PathBuf) {
+        let dnd = std::fs::read_to_string(&file).is_ok_and(|held| held.trim() == "on");
+        self.state.inbox.dnd = dnd;
+        self.dnd_file = Some((file, dnd));
+    }
+
+    fn remember_dnd(&mut self) {
+        let dnd = self.state.inbox.dnd;
+        let Some((file, held)) = &mut self.dnd_file else {
+            return;
+        };
+        if *held == dnd {
+            return;
+        }
+        *held = dnd;
+        let word = if dnd { "on" } else { "off" };
+        if let Err((op, path, err)) = fs_util::atomic_write(file, word, "dnd") {
+            warn!(op, path = %path.display(), %err, "failed to remember do not disturb");
+        }
+    }
+
+    /// Answer the services, place the toasts and re-arm their timer.
+    fn after_inbox(&mut self, commands: Vec<Command>, now: Instant) -> Commands {
+        self.remember_dnd();
+        let mut cmds = Vec::new();
+        for command in commands {
+            cmds.extend(self.send(command, now));
+        }
+        // The stack stays on the output it appeared on until it is empty.
+        let connected = self
+            .toasts_output
+            .as_ref()
+            .is_some_and(|name| self.state.outputs.iter().any(|o| o.name == *name));
+        if !self.state.inbox.has_toasts() {
+            self.toasts_output = None;
+        } else if !connected {
+            self.toasts_output = self.resolve_output(None);
+        }
+        let tag = TimerTag::Toasts.to_u32();
+        cmds.push(match self.state.inbox.next_tick(now) {
+            Some(delay) => AppCommand::ScheduleTimer { tag, delay },
+            None => AppCommand::CancelTimer(tag),
+        });
+        self.refresh_pictures();
+        cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+
+    pub(super) fn update_notifications(&mut self, msg: NotifyMsg, now: Instant) -> Commands {
+        let inbox = &mut self.state.inbox;
+        let commands = match msg {
+            NotifyMsg::Activate(id) => {
+                let commands = inbox.activate(id, now);
+                // Opening something takes the user away from the center.
+                let invoked = commands
+                    .iter()
+                    .any(|c| matches!(c, Command::InvokeAction(..)));
+                let mut cmds = if invoked && self.center_open() {
+                    self.close_panel(now)
+                } else {
+                    Vec::new()
+                };
+                cmds.extend(self.after_inbox(commands, now));
+                return cmds;
+            }
+            NotifyMsg::Dismiss(id) => inbox.dismiss(id, now),
+            NotifyMsg::Act(id, key) => inbox.answer(id, Command::InvokeAction(id, key), now),
+            NotifyMsg::Reply(id, press) => return self.reply_key(id, &press, now),
+            NotifyMsg::SendReply(id) => self.send_reply(id, now),
+            NotifyMsg::Clear(app) => inbox.clear(&app, now),
+            NotifyMsg::ToggleDnd => {
+                inbox.dnd = !inbox.dnd;
+                Vec::new()
+            }
+            NotifyMsg::Fold(app) => {
+                self.with_center(|view| view.fold(app));
+                Vec::new()
+            }
+            NotifyMsg::ShowAll(app) => {
+                self.with_center(|view| view.show_all(app));
+                Vec::new()
+            }
+            NotifyMsg::Key(press) => return self.center_key(&press, now),
+            NotifyMsg::Hold(id, held) => {
+                inbox.hold(id, held, now);
+                Vec::new()
+            }
+            NotifyMsg::OpenCenter => {
+                let output = self.toasts_output.clone();
+                return self.open_panel(PanelKind::Notifications, output, now);
+            }
+        };
+        self.after_inbox(commands, now)
+    }
+
+    fn with_center(&mut self, change: impl FnOnce(&mut crate::panel::notifications::State)) {
+        if let Some(PanelView::Notifications(view)) = self.state.panel.as_mut().map(|p| &mut p.view)
+        {
+            change(view);
+        }
+    }
+
+    fn center_key(&mut self, press: &KeyPress, now: Instant) -> Commands {
+        let Some(panel) = self.state.panel.as_mut().filter(|p| p.is_open()) else {
+            return Vec::new();
+        };
+        let PanelView::Notifications(view) = &mut panel.view else {
+            return Vec::new();
+        };
+        let effects = view.key(press, &self.state.inbox);
+        let mut cmds = self.run_effects(effects, now);
+        cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+
+    fn reply_key(&mut self, id: u32, press: &KeyPress, now: Instant) -> Commands {
+        if press.key == Key::Escape {
+            let held = self.state.inbox.replies.remove(&id).is_some();
+            if !held && self.center_open() {
+                return self.close_panel(now);
+            }
+            return self.after_inbox(Vec::new(), now);
+        }
+        let input = self
+            .state
+            .inbox
+            .replies
+            .entry(id)
+            .or_insert_with(|| TextInputState::new(""));
+        let commands = match input.apply_key(&press.to_event()) {
+            Some(TextInputAction::Submit) => self.send_reply(id, now),
+            _ => Vec::new(),
+        };
+        self.after_inbox(commands, now)
+    }
+
+    fn send_reply(&mut self, id: u32, now: Instant) -> Vec<Command> {
+        let typed = self.state.inbox.replies.get(&id);
+        let text = typed.map_or_else(String::new, |r| r.value.trim().to_owned());
+        if text.is_empty() {
+            return Vec::new();
+        }
+        self.state.inbox.replies.remove(&id);
+        let reply = Command::ReplyToNotification(id, text);
+        self.state.inbox.answer(id, reply, now)
+    }
+
+    pub(super) fn toast_surface(&self) -> Option<(SurfaceId, SurfaceSpec)> {
+        let output = self.toasts_output.as_deref()?;
+        let id = self.surface_id(SurfaceRole::Toasts, output)?;
+        let height = self
+            .state
+            .outputs
+            .iter()
+            .find(|o| o.name == output)
+            .map(output_height)?;
+        let keyboard = self.state.inbox.wants_keyboard();
+        Some((id, toasts::surface_spec(output, height, keyboard)))
+    }
+
+    /// Space above the first toast: under an Autohide bar that is showing,
+    /// which covers windows rather than moving them.
+    pub(super) fn toast_top(&self, id: SurfaceId) -> f32 {
+        let covered = self.state.bar_mode == BarMode::Autohide && self.bar.is_revealed(id.output);
+        if covered {
+            triton_design::metric::popover::TOP
+        } else {
+            triton_design::metric::bar::SIDE
+        }
+    }
+}
+
+fn output_height(output: &OutputInfo) -> u32 {
+    output.logical_size.map_or(1080, |(_, height)| height)
+}

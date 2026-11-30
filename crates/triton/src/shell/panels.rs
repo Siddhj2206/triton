@@ -1,0 +1,469 @@
+//! The panel host: opening, closing, holding the bar and running effects.
+
+use std::time::{Duration, Instant};
+
+use triton_design::color::Variant;
+use triton_engine::{AppCommand, NodeKey};
+use triton_services::{Command, SessionAction};
+
+use super::{SurfaceId, TritonShell};
+use crate::ipc::PanelCommand;
+use crate::panel::auth::AuthMsg;
+use crate::panel::clipboard::ClipMsg;
+use crate::panel::launcher::LauncherMsg;
+use crate::panel::power::{Greeting, PowerMsg};
+use crate::panel::quick_settings::QsMessage;
+use crate::panel::tray::TrayMsg;
+use crate::panel::wallpapers::WallpaperMsg;
+use crate::panel::{Effect, Panel, PanelKind, PanelView, tray};
+use crate::state::{BackendMode, BarMode, ShellEvent, ShellState, SurfaceRole};
+use crate::timer::TimerTag;
+
+/// Time for the compositor to hand the keyboard back before pasting.
+const PASTE_AFTER: Duration = Duration::from_millis(150);
+/// These keep Ctrl+V for themselves.
+const TERMINALS: [&str; 8] = [
+    "foot",
+    "footclient",
+    "alacritty",
+    "kitty",
+    "org.wezfurlong.wezterm",
+    "org.gnome.console",
+    "org.gnome.ptyxis",
+    "com.mitchellh.ghostty",
+];
+
+type Commands = Vec<AppCommand<SurfaceId>>;
+
+impl TritonShell {
+    pub(super) fn panel_command(
+        &mut self,
+        kind: PanelKind,
+        action: PanelCommand,
+        output: Option<String>,
+        now: Instant,
+    ) -> Commands {
+        let open_kind = self
+            .state
+            .panel
+            .as_ref()
+            .is_some_and(|p| p.is_open() && p.kind() == kind);
+        match action {
+            PanelCommand::Show => self.open_panel(kind, output, now),
+            PanelCommand::Hide if open_kind => self.close_panel(now),
+            PanelCommand::Hide => Vec::new(),
+            PanelCommand::Toggle => self.toggle_panel(kind, output, now),
+        }
+    }
+
+    /// Close `kind` if it is open on the target output, else open it there.
+    pub(super) fn toggle_panel(
+        &mut self,
+        kind: PanelKind,
+        output: Option<String>,
+        now: Instant,
+    ) -> Commands {
+        let target = self.resolve_output(output);
+        let open_here =
+            self.state.panel.as_ref().is_some_and(|p| {
+                p.is_open() && p.kind() == kind && Some(&p.output) == target.as_ref()
+            });
+        if open_here {
+            self.close_panel(now)
+        } else {
+            self.open_panel(kind, target, now)
+        }
+    }
+
+    pub(super) fn open_panel(
+        &mut self,
+        kind: PanelKind,
+        output: Option<String>,
+        now: Instant,
+    ) -> Commands {
+        let Some(output) = self.resolve_output(output) else {
+            return Vec::new();
+        };
+        // There is no prompt without something asking.
+        if kind == PanelKind::Auth && self.state.system.auth.is_none() {
+            return Vec::new();
+        }
+        let mut cmds = self.close_preview(now);
+        match self.state.panel.as_mut() {
+            Some(panel) if panel.kind() == kind && panel.output == output => {
+                if panel.is_open() {
+                    return Vec::new();
+                }
+                // Reopening mid-exit turns the same surface around, afresh.
+                panel.view = PanelView::new(kind);
+                panel.open = true;
+            }
+            _ => {
+                cmds.extend(self.drop_panel(now));
+                self.state.panel = Some(Panel::new(kind, output));
+            }
+        }
+        if kind == PanelKind::PowerMenu {
+            let greeting = self.greeting(now);
+            if let Some(PanelView::PowerMenu(view)) = self.state.panel.as_mut().map(|p| &mut p.view)
+            {
+                view.greeting = greeting;
+            }
+        }
+        if let Some(PanelView::Auth(view)) = self.state.panel.as_mut().map(|p| &mut p.view) {
+            view.serial = self.state.system.auth.as_ref().map(|r| r.serial);
+        }
+        let effects = self
+            .state
+            .panel
+            .as_ref()
+            .map_or_else(Vec::new, |p| p.on_open(&self.state));
+        cmds.extend(self.run_effects(effects, now));
+        if kind == PanelKind::Notifications {
+            cmds.extend(self.center_opened(now));
+        }
+        if kind == PanelKind::Media {
+            cmds.extend(self.popover_opened());
+        }
+        // The bar only needs to stay up for what hangs from it.
+        let hangs = matches!(
+            kind,
+            PanelKind::QuickSettings
+                | PanelKind::Notifications
+                | PanelKind::Media
+                | PanelKind::Tray
+        );
+        cmds.extend(self.hold_bar(hangs, now));
+        if kind == PanelKind::Wallpapers {
+            self.picker_opened();
+        }
+        if kind == PanelKind::Launcher {
+            // Pick up what was installed since the last scan.
+            self.scan_apps();
+        }
+        self.refresh_pictures();
+        cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+
+    /// Start the exit; the surface unmounts once it settles.
+    pub(super) fn close_panel(&mut self, now: Instant) -> Commands {
+        let Some(panel) = self.state.panel.as_mut().filter(|p| p.is_open()) else {
+            return Vec::new();
+        };
+        let effects = panel.on_close();
+        panel.open = false;
+        let mut cmds = self.run_effects(effects, now);
+        cmds.extend(self.hold_bar(false, now));
+        cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+
+    /// Unmount the panel at once, without an exit.
+    pub(super) fn drop_panel(&mut self, now: Instant) -> Commands {
+        let cmds = self.close_panel(now);
+        self.state.panel = None;
+        cmds
+    }
+
+    /// Keep the bar on the panel's output up while the panel hangs from it.
+    fn hold_bar(&mut self, held: bool, now: Instant) -> Commands {
+        let key = self
+            .state
+            .panel
+            .as_ref()
+            .and_then(|p| self.name_to_key.get(&p.output).copied());
+        match key {
+            Some(key) if self.state.bar_mode == BarMode::Autohide => {
+                self.bar.set_held(key, held, now)
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Scroll `panel`'s list to `key`, wherever the keyboard has taken it.
+    fn reveal(&self, panel: &Panel, key: Option<NodeKey>) -> Option<AppCommand<SurfaceId>> {
+        let id = self.surface_id(SurfaceRole::Panel(panel.kind()), &panel.output)?;
+        Some(AppCommand::ScrollIntoView(id, key?))
+    }
+
+    pub(super) fn run_effects(&mut self, effects: Vec<Effect>, now: Instant) -> Commands {
+        let mut cmds = Vec::new();
+        for effect in effects {
+            match effect {
+                Effect::Service(command) => cmds.extend(self.send(command, now)),
+                Effect::Close => cmds.extend(self.close_panel(now)),
+                Effect::Niri(action) => self.niri_action(action),
+                Effect::Launched(id) => {
+                    self.state.history.record(&id);
+                }
+                Effect::ToggleTheme => {
+                    let variant = match self.state.theme.variant {
+                        Variant::Dark => Variant::Light,
+                        Variant::Light => Variant::Dark,
+                    };
+                    let event = ShellEvent::ApplyTheme {
+                        scheme: None,
+                        variant: Some(variant),
+                        mean_luminance: None,
+                    };
+                    cmds.extend(self.handle_event(event, now));
+                }
+                Effect::PreviewWallpaper(path) => {
+                    cmds.extend(self.preview_wallpaper(path, now));
+                }
+                Effect::CommitWallpaper(path) => cmds.extend(self.commit_wallpaper(path, now)),
+                Effect::RestoreWallpaper(choice) => {
+                    cmds.extend(self.restore_wallpaper(choice, now));
+                }
+                Effect::OpenWallpaperFolder => self.open_wallpaper_folder(),
+                Effect::Paste => cmds.push(AppCommand::ScheduleTimer {
+                    tag: TimerTag::Paste.to_u32(),
+                    delay: PASTE_AFTER,
+                }),
+                Effect::OpenPower(action) => {
+                    cmds.extend(self.open_power(action, now));
+                }
+                Effect::Countdown(duration) => {
+                    let tag = TimerTag::PowerCountdown.to_u32();
+                    cmds.push(match duration {
+                        Some(delay) => AppCommand::ScheduleTimer { tag, delay },
+                        None => AppCommand::CancelTimer(tag),
+                    });
+                }
+                Effect::OpenSettings => cmds.extend(self.open_settings(None, now)),
+                Effect::Notify(msg) => cmds.extend(self.update_notifications(msg, now)),
+                Effect::SetBarMode(mode) => {
+                    cmds.extend(self.handle_event(ShellEvent::SetBarMode(mode), now));
+                }
+                Effect::Focus(key) => {
+                    let id = self
+                        .state
+                        .panel
+                        .as_ref()
+                        .and_then(|p| self.surface_id(SurfaceRole::Panel(p.kind()), &p.output));
+                    cmds.extend(id.map(|id| AppCommand::Focus(id, key)));
+                }
+            }
+        }
+        cmds
+    }
+
+    /// Open the power menu with `action` focused, on the same output as
+    /// whatever asked for it.
+    fn open_power(&mut self, action: SessionAction, now: Instant) -> Commands {
+        let output = self.state.panel.as_ref().map(|p| p.output.clone());
+        let cmds = self.open_panel(PanelKind::PowerMenu, output, now);
+        let caps = self.state.system.session;
+        if let Some(PanelView::PowerMenu(view)) = self.state.panel.as_mut().map(|p| &mut p.view) {
+            view.focus(action, caps);
+        }
+        cmds
+    }
+
+    /// The fake backend greets the same way every time.
+    fn greeting(&self, now: Instant) -> Greeting {
+        if self.state.backend != BackendMode::RealServices {
+            let uptime = Duration::from_hours(3 * 24 + 4);
+            return Greeting::new(21, Some(uptime));
+        }
+        // A small read of a virtual file; nothing that can stall.
+        let uptime = std::fs::read_to_string("/proc/uptime")
+            .ok()
+            .and_then(|text| text.split_whitespace().next()?.parse::<f64>().ok())
+            .map(Duration::from_secs_f64);
+        Greeting::new(self.bar.clock().local_hour(now), uptime)
+    }
+
+    pub(super) fn update_power(&mut self, msg: PowerMsg, now: Instant) -> Commands {
+        let caps = self.state.system.session;
+        let effects = match self.state.panel.as_mut().filter(|p| p.is_open()) {
+            Some(Panel {
+                view: PanelView::PowerMenu(view),
+                ..
+            }) => view.update(msg, caps, now),
+            _ => Vec::new(),
+        };
+        let mut cmds = self.run_effects(effects, now);
+        cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+
+    pub(super) fn power_elapsed(&mut self, now: Instant) -> Commands {
+        let effects = match self.state.panel.as_mut().filter(|p| p.is_open()) {
+            Some(Panel {
+                view: PanelView::PowerMenu(view),
+                ..
+            }) => view.elapsed(),
+            _ => Vec::new(),
+        };
+        let mut cmds = self.run_effects(effects, now);
+        cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+
+    pub(super) fn update_auth(&mut self, msg: AuthMsg, now: Instant) -> Commands {
+        let effects = match self.state.panel.as_mut().filter(|p| p.is_open()) {
+            Some(Panel {
+                view: PanelView::Auth(view),
+                ..
+            }) => view.update(msg, self.state.system.auth.as_ref()),
+            _ => Vec::new(),
+        };
+        let mut cmds = self.run_effects(effects, now);
+        cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+
+    /// Put the password prompt up, keep it, or take it down.
+    pub(super) fn auth_changed(&mut self, now: Instant) -> Commands {
+        let serial = self.state.system.auth.as_ref().map(|r| r.serial);
+        let showing = match self.state.panel.as_mut().filter(|p| p.is_open()) {
+            Some(Panel {
+                view: PanelView::Auth(view),
+                ..
+            }) => Some(view),
+            _ => None,
+        };
+        match (showing, serial) {
+            (Some(view), None) => {
+                // Over already: closing must not refuse it.
+                view.serial = None;
+                self.close_panel(now)
+            }
+            // The next one in line takes the same card.
+            (Some(view), Some(serial)) if view.serial != Some(serial) => {
+                *view = crate::panel::auth::State::default();
+                view.serial = Some(serial);
+                Vec::new()
+            }
+            (None, Some(_)) => self.open_panel(PanelKind::Auth, None, now),
+            _ => Vec::new(),
+        }
+    }
+
+    pub(super) fn update_launcher(&mut self, msg: LauncherMsg, now: Instant) -> Commands {
+        // Taken out so the launcher can read the rest of the state.
+        let Some(mut panel) = self.state.panel.take() else {
+            return Vec::new();
+        };
+        // A leaving launcher takes no more input.
+        let mut reveal = None;
+        let effects = match &mut panel.view {
+            PanelView::Launcher(view) if panel.open => {
+                let effects = view.update(msg, &self.state);
+                reveal = Some(view.reveal(&self.state));
+                effects
+            }
+            _ => Vec::new(),
+        };
+        let reveal = self.reveal(&panel, reveal);
+        self.state.panel = Some(panel);
+        let mut cmds = self.run_effects(effects, now);
+        cmds.extend(reveal);
+        self.refresh_pictures();
+        cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+
+    pub(super) fn update_clipboard(&mut self, msg: ClipMsg, now: Instant) -> Commands {
+        let Some(mut panel) = self.state.panel.take() else {
+            return Vec::new();
+        };
+        let mut reveal = None;
+        let effects = match &mut panel.view {
+            PanelView::Clipboard(view) if panel.open => {
+                let effects = view.update(msg, &self.state);
+                reveal = Some(view.reveal(&self.state));
+                effects
+            }
+            _ => Vec::new(),
+        };
+        let reveal = self.reveal(&panel, reveal);
+        self.state.panel = Some(panel);
+        let mut cmds = self.run_effects(effects, now);
+        cmds.extend(reveal);
+        self.refresh_pictures();
+        cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+
+    pub(super) fn update_tray(&mut self, msg: TrayMsg, now: Instant) -> Commands {
+        self.with_tray(now, |view, state| view.update(msg, state))
+    }
+
+    /// The tray's apps changed under an open popover.
+    pub(super) fn tray_changed(&mut self, now: Instant) -> Commands {
+        self.with_tray(now, tray::State::apps_changed)
+    }
+
+    fn with_tray(
+        &mut self,
+        now: Instant,
+        act: impl FnOnce(&mut tray::State, &ShellState) -> Vec<Effect>,
+    ) -> Commands {
+        let Some(mut panel) = self.state.panel.take() else {
+            return Vec::new();
+        };
+        let effects = match &mut panel.view {
+            PanelView::Tray(view) if panel.open => act(view, &self.state),
+            _ => Vec::new(),
+        };
+        self.state.panel = Some(panel);
+        let mut cmds = self.run_effects(effects, now);
+        self.refresh_pictures();
+        cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+
+    pub(super) fn update_wallpapers(&mut self, msg: WallpaperMsg, now: Instant) -> Commands {
+        let Some(mut panel) = self.state.panel.take() else {
+            return Vec::new();
+        };
+        let effects = match &mut panel.view {
+            PanelView::Wallpapers(view) if panel.open => view.update(msg, &self.state),
+            _ => Vec::new(),
+        };
+        self.state.panel = Some(panel);
+        let mut cmds = self.run_effects(effects, now);
+        self.refresh_pictures();
+        cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+
+    /// The picker has let go of the keyboard: paste into what has it now.
+    pub(super) fn paste_keys(&mut self, now: Instant) -> Commands {
+        let app = self
+            .state
+            .focused_window
+            .as_ref()
+            .and_then(|w| w.app_id.as_deref());
+        let Some(app) = app else {
+            return Vec::new();
+        };
+        let terminal = TERMINALS.contains(&app.to_lowercase().as_str());
+        self.send(Command::PasteKeys { terminal }, now)
+    }
+
+    pub(super) fn update_quick_settings(&mut self, msg: QsMessage, now: Instant) -> Commands {
+        if msg == QsMessage::Settings {
+            return self.open_settings(None, now);
+        }
+        if msg == QsMessage::Power {
+            let mut cmds = self.open_power(SessionAction::Lock, now);
+            cmds.push(AppCommand::RedrawAll);
+            return cmds;
+        }
+        let Some(Panel {
+            view: PanelView::QuickSettings(view),
+            ..
+        }) = self.state.panel.as_mut()
+        else {
+            return Vec::new();
+        };
+        let effects = view.update(msg, &self.state.system);
+        let mut cmds = self.run_effects(effects, now);
+        cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+}

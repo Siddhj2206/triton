@@ -5,60 +5,10 @@
 //! compositor, and never the host `~/.config` or live session.
 
 use std::fs;
-use std::path::PathBuf;
-
 use tempfile::TempDir;
-use triton::{BarMode, CliCommand, HeadlessArgs, SurfaceRole, headless, parse_args};
-use triton_design::color::Variant;
+use triton::{BarMode, HeadlessArgs, SurfaceRole, headless, parse_args};
 
 const PNG_MAGIC: [u8; 8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
-
-#[test]
-fn parses_headless_dev_flags() {
-    assert_eq!(
-        parse_args(["--tree", "out/bar.json", "--surface", "bar"]).unwrap(),
-        CliCommand::Headless(HeadlessArgs {
-            tree: Some(PathBuf::from("out/bar.json")),
-            surfaces: vec![SurfaceRole::Bar],
-            ..HeadlessArgs::default()
-        })
-    );
-
-    assert_eq!(
-        parse_args([
-            "--snap",
-            "snaps/",
-            "--surface",
-            "all",
-            "--variant",
-            "both",
-            "--mode",
-            "pinned",
-            "--scale",
-            "2.0",
-            "--reduce-motion",
-        ])
-        .unwrap(),
-        CliCommand::Headless(HeadlessArgs {
-            snap: Some(PathBuf::from("snaps/")),
-            surfaces: vec![SurfaceRole::Background, SurfaceRole::Bar, SurfaceRole::Osd],
-            variants: vec![Variant::Dark, Variant::Light],
-            bar_mode: Some(BarMode::Pinned),
-            scale: 2.0,
-            reduce_motion: true,
-            ..HeadlessArgs::default()
-        })
-    );
-
-    // `--flag=value` form works too.
-    assert_eq!(
-        parse_args(["--snap=out.png"]).unwrap(),
-        CliCommand::Headless(HeadlessArgs {
-            snap: Some(PathBuf::from("out.png")),
-            ..HeadlessArgs::default()
-        })
-    );
-}
 
 #[test]
 fn headless_flags_are_incompatible_with_daemon_flags() {

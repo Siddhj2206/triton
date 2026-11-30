@@ -1,0 +1,400 @@
+//! The panel host: one popover or modal at a time, on a full-output overlay.
+//!
+//! The overlay takes the keyboard and every click while open; a click outside
+//! the card or `Esc` dismisses it, and while it leaves it takes neither. Each
+//! panel provides its card, its key handling and its messages; placement,
+//! motion and lifetime live here.
+
+pub mod auth;
+pub mod clipboard;
+pub mod launcher;
+pub mod media;
+pub mod notifications;
+pub mod power;
+pub mod quick_settings;
+pub mod tray;
+pub mod wallpapers;
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use triton_design::material::Material;
+use triton_design::metric;
+use triton_engine::{
+    Edges, Element, InputEvent, NodeKey, Rgba, SubtreeTransform, SurfaceAnchor, SurfaceKeyboard,
+    SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, col,
+};
+use triton_services::{Command, SessionAction};
+
+use crate::keys::KeyPress;
+use crate::niri_ipc::NiriAction;
+use crate::notifications::card::NotifyMsg;
+use crate::presence;
+use crate::shell::ShellMessage;
+use crate::state::{BarMode, ShellState};
+use crate::wallpaper_library::Choice;
+
+/// Which panel; also names its layer surface.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    Serialize,
+    Deserialize,
+    clap::ValueEnum,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum PanelKind {
+    QuickSettings,
+    Launcher,
+    PowerMenu,
+    Notifications,
+    /// The media player popover.
+    #[serde(rename = "player")]
+    #[value(name = "player")]
+    Media,
+    /// Clipboard history.
+    Clipboard,
+    /// Background apps and their menus.
+    Tray,
+    /// The wallpaper picker.
+    Wallpapers,
+    /// A password prompt from polkit.
+    Auth,
+}
+
+impl PanelKind {
+    pub const ALL: [Self; 9] = [
+        Self::QuickSettings,
+        Self::Launcher,
+        Self::PowerMenu,
+        Self::Notifications,
+        Self::Media,
+        Self::Clipboard,
+        Self::Tray,
+        Self::Wallpapers,
+        Self::Auth,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::QuickSettings => "quick-settings",
+            Self::Launcher => "launcher",
+            Self::PowerMenu => "power-menu",
+            Self::Notifications => "notifications",
+            Self::Media => "player",
+            Self::Clipboard => "clipboard",
+            Self::Tray => "tray",
+            Self::Wallpapers => "wallpapers",
+            Self::Auth => "auth",
+        }
+    }
+
+    pub const fn namespace(self) -> &'static str {
+        match self {
+            Self::QuickSettings => "triton-quick-settings",
+            Self::Launcher => "triton-launcher",
+            Self::PowerMenu => "triton-power-menu",
+            Self::Notifications => "triton-notifications",
+            Self::Media => "triton-player",
+            Self::Clipboard => "triton-clipboard",
+            Self::Tray => "triton-tray",
+            Self::Wallpapers => "triton-wallpapers",
+            Self::Auth => "triton-auth",
+        }
+    }
+
+    /// What the panel's card is made of, for the compositor's layer rules.
+    pub const fn material(self) -> Material {
+        match self {
+            Self::QuickSettings | Self::Notifications | Self::Media | Self::Tray => Material::Glass,
+            Self::Launcher | Self::Clipboard => Material::Thick,
+            // Full screen: no corners or shadow; they ask for their own blur.
+            Self::PowerMenu | Self::Wallpapers | Self::Auth => Material::Solid,
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.as_str() == name)
+    }
+}
+
+/// What a panel remembers between frames.
+#[derive(Debug, Clone)]
+pub enum PanelView {
+    QuickSettings(quick_settings::State),
+    Launcher(launcher::State),
+    PowerMenu(power::State),
+    Notifications(notifications::State),
+    Media,
+    Clipboard(clipboard::State),
+    Tray(tray::State),
+    Wallpapers(wallpapers::State),
+    Auth(auth::State),
+}
+
+/// The open (or leaving) panel and the output it is bound to.
+#[derive(Debug, Clone)]
+pub struct Panel {
+    pub output: String,
+    pub view: PanelView,
+    /// `false` once dismissed: the surface lingers while the card leaves.
+    pub(crate) open: bool,
+}
+
+/// What a panel asks the shell to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Effect {
+    Service(Command),
+    /// Give this node of the panel the keyboard.
+    Focus(NodeKey),
+    Close,
+    Niri(NiriAction),
+    /// An application was launched, for ranking.
+    Launched(String),
+    ToggleTheme,
+    SetBarMode(BarMode),
+    OpenSettings,
+    /// Try a wallpaper on the desktop without keeping it.
+    PreviewWallpaper(PathBuf),
+    /// Set a wallpaper and remember it.
+    CommitWallpaper(PathBuf),
+    /// Put back what was set before a preview.
+    RestoreWallpaper(Choice),
+    OpenWallpaperFolder,
+    /// Type the paste keys once the focus is back where it was.
+    Paste,
+    /// Open the power menu on this action.
+    OpenPower(SessionAction),
+    /// Start or stop the power menu's countdown.
+    Countdown(Option<Duration>),
+    /// Something done to a notification.
+    Notify(NotifyMsg),
+}
+
+impl PanelView {
+    /// The view a panel opens with.
+    pub(crate) fn new(kind: PanelKind) -> Self {
+        match kind {
+            PanelKind::QuickSettings => Self::QuickSettings(quick_settings::State::default()),
+            PanelKind::Launcher => Self::Launcher(launcher::State::default()),
+            PanelKind::PowerMenu => Self::PowerMenu(power::State::default()),
+            PanelKind::Notifications => Self::Notifications(notifications::State::default()),
+            PanelKind::Media => Self::Media,
+            PanelKind::Clipboard => Self::Clipboard(clipboard::State::default()),
+            PanelKind::Tray => Self::Tray(tray::State::default()),
+            PanelKind::Wallpapers => Self::Wallpapers(wallpapers::State::default()),
+            PanelKind::Auth => Self::Auth(auth::State::default()),
+        }
+    }
+}
+
+impl Panel {
+    pub(crate) fn new(kind: PanelKind, output: String) -> Self {
+        Self {
+            output,
+            view: PanelView::new(kind),
+            open: true,
+        }
+    }
+
+    pub fn kind(&self) -> PanelKind {
+        match self.view {
+            PanelView::QuickSettings(_) => PanelKind::QuickSettings,
+            PanelView::Launcher(_) => PanelKind::Launcher,
+            PanelView::PowerMenu(_) => PanelKind::PowerMenu,
+            PanelView::Notifications(_) => PanelKind::Notifications,
+            PanelView::Media => PanelKind::Media,
+            PanelView::Clipboard(_) => PanelKind::Clipboard,
+            PanelView::Tray(_) => PanelKind::Tray,
+            PanelView::Wallpapers(_) => PanelKind::Wallpapers,
+            PanelView::Auth(_) => PanelKind::Auth,
+        }
+    }
+
+    /// `true` while open; `false` once dismissal started.
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
+    /// Work to do as the panel opens.
+    pub(crate) fn on_open(&self, _state: &ShellState) -> Vec<Effect> {
+        match self.view {
+            // Brightness and shutdown blockers have no change signal, so they
+            // are re-read when they are about to matter.
+            PanelView::QuickSettings(_) | PanelView::PowerMenu(_) => {
+                vec![Effect::Service(Command::Refresh)]
+            }
+            PanelView::Launcher(_) => vec![Effect::Focus(launcher::search_key())],
+            PanelView::Clipboard(_) => vec![Effect::Focus(clipboard::search_key())],
+            PanelView::Auth(_) => vec![Effect::Focus(auth::field_key())],
+            PanelView::Notifications(_)
+            | PanelView::Media
+            | PanelView::Tray(_)
+            | PanelView::Wallpapers(_) => Vec::new(),
+        }
+    }
+
+    /// Work to undo as the panel closes.
+    pub(crate) fn on_close(&mut self) -> Vec<Effect> {
+        match &mut self.view {
+            PanelView::QuickSettings(view) => view.leave(),
+            PanelView::Launcher(_)
+            | PanelView::Notifications(_)
+            | PanelView::Media
+            | PanelView::Clipboard(_) => Vec::new(),
+            PanelView::PowerMenu(view) => view.stop(),
+            PanelView::Tray(view) => view.leave(),
+            PanelView::Wallpapers(view) => view.leave(),
+            PanelView::Auth(view) => view.leave(),
+        }
+    }
+}
+
+/// Full-output overlay for `panel`.
+pub(crate) fn surface_spec(panel: &Panel) -> SurfaceSpec {
+    SurfaceSpec {
+        namespace: panel.kind().namespace().to_owned(),
+        layer: SurfaceLayer::Overlay,
+        anchor: SurfaceAnchor::TOP
+            | SurfaceAnchor::BOTTOM
+            | SurfaceAnchor::LEFT
+            | SurfaceAnchor::RIGHT,
+        margin: (0, 0, 0, 0),
+        keyboard: SurfaceKeyboard::Exclusive,
+        exclusive_zone: -1,
+        sizing: SurfaceSize::Stretch,
+        shaped_input: false,
+        output: Some(panel.output.clone()),
+        ..SurfaceSpec::default().lingering()
+    }
+}
+
+/// Where a card sits on its overlay.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Placement {
+    /// Hanging under the right bar island.
+    TopRight,
+    /// Hanging under the middle of the bar.
+    TopCenter,
+    /// A modal centred across, this fraction of the output down.
+    Upper(f32),
+    /// A modal in the middle of the output.
+    Center,
+    /// The whole output, dimmed.
+    Fill,
+    /// The whole output, left as it is; the card places its own parts.
+    Screen,
+}
+
+pub(crate) type CardKeys = Box<dyn Fn(&KeyPress) -> Option<ShellMessage>>;
+
+/// A panel's contribution to one frame.
+pub(crate) struct Card {
+    pub element: Element<ShellMessage>,
+    pub placement: Placement,
+    /// What a click outside the card means.
+    pub backdrop: ShellMessage,
+    /// Handles keys the card wants before the host's `Esc`.
+    pub on_key: CardKeys,
+}
+
+pub(crate) fn view(
+    panel: &Panel,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
+    let card = match &panel.view {
+        PanelView::QuickSettings(view) => quick_settings::card(view, state, ctx),
+        PanelView::Launcher(view) => launcher::card(view, state, ctx),
+        PanelView::PowerMenu(view) => power::card(view, state, ctx),
+        PanelView::Notifications(view) => notifications::card(view, state, ctx),
+        PanelView::Media => media::card(state, ctx),
+        PanelView::Clipboard(view) => clipboard::card(view, state, ctx),
+        PanelView::Tray(view) => tray::card(view, state, ctx),
+        PanelView::Wallpapers(view) => wallpapers::card(view, state, ctx),
+        PanelView::Auth(view) => auth::card(view, state, ctx),
+    };
+    frame(panel, card, state, ctx)
+}
+
+/// Backdrop, placement and the enter/exit motion around a card.
+fn frame(
+    panel: &Panel,
+    card: Card,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
+    let progress = presence::surface(ctx, "panel", panel.open);
+    let opacity = progress.clamp(0.0, 1.0);
+    let Card {
+        element,
+        placement,
+        backdrop,
+        on_key,
+    } = card;
+    // Enter moves in from the anchor; exit and reduced motion only fade.
+    let transform = if state.reduce_motion || !panel.is_open() {
+        SubtreeTransform {
+            opacity,
+            ..SubtreeTransform::IDENTITY
+        }
+    } else {
+        let scale = metric::popover::ENTER_SCALE;
+        let rise = if matches!(placement, Placement::Fill | Placement::Screen) {
+            0.0
+        } else {
+            metric::popover::RISE
+        };
+        SubtreeTransform {
+            translate_y: (progress - 1.0) * rise,
+            scale: scale + (1.0 - scale) * progress,
+            opacity,
+            ..SubtreeTransform::IDENTITY
+        }
+    };
+
+    let root = col().id(NodeKey::named("panel-backdrop")).w_full().h_full();
+    let root = match placement {
+        Placement::TopRight => root.items_end().p(Edges::new(
+            metric::popover::TOP,
+            metric::bar::SIDE,
+            0.0,
+            0.0,
+        )),
+        Placement::TopCenter => {
+            root.items_center()
+                .p(Edges::new(metric::popover::TOP, 0.0, 0.0, 0.0))
+        }
+        Placement::Upper(fraction) => {
+            let down = (ctx.logical_size.1 as f32 * fraction).round();
+            root.items_center().p(Edges::new(down, 0.0, 0.0, 0.0))
+        }
+        Placement::Center => root.items_center().justify_center(),
+        Placement::Screen => root,
+        // `material` asks for blur behind the whole output.
+        Placement::Fill => root
+            .material(Material::Thick, &state.theme)
+            .border(0.0, Rgba::TRANSPARENT)
+            .top_highlight(Rgba::TRANSPARENT)
+            .bg(power::scrim().with_alpha(power::scrim().a * opacity)),
+    };
+    root.on_click(move || backdrop.clone())
+        .on_surface_key(move |event: &InputEvent| {
+            let press = KeyPress::from_event(event)?;
+            on_key(&press).or_else(|| {
+                (press.key == triton_engine::Key::Escape).then_some(ShellMessage::DismissPanel)
+            })
+        })
+        .child(match placement {
+            // Clicks between the parts of these reach the backdrop.
+            Placement::Fill | Placement::Screen => element.transform(transform),
+            _ => element.input_opaque().transform(transform),
+        })
+}

@@ -1,0 +1,201 @@
+//! Notifications, driven at the `TritonShell` seam: what arrives shows up,
+//! and what the user does with it reaches the sender.
+
+use triton::{
+    BackendMode, IpcCommand, PanelKind, ShellEvent, ShellMessage, SurfaceId, SurfaceRole,
+    TOAST_TIMEOUT, TimerTag, TritonShell,
+};
+use triton_engine::{HeadlessSession, InputEvent, Key, ShellApp};
+use triton_services::{CloseReason, Command, Event, fake};
+
+const CENTER: SurfaceRole = SurfaceRole::Panel(PanelKind::Notifications);
+
+struct Rig {
+    shell: TritonShell,
+    session: HeadlessSession<ShellMessage>,
+}
+
+impl Rig {
+    /// A shell that was just sent the fake notification `id`.
+    fn notified(id: u32) -> Self {
+        let mut rig = Self {
+            shell: TritonShell::new(BackendMode::Fake),
+            session: HeadlessSession::new((1920.0, 1080.0), 1.0),
+        };
+        rig.notify(id);
+        rig
+    }
+
+    fn notify(&mut self, id: u32) {
+        let note = fake::notifications()
+            .into_iter()
+            .find(|n| n.id == id)
+            .expect("a sample");
+        let event = ShellEvent::Service(Event::Notified(Box::new(note)));
+        let _ = self.shell.handle_event(event, self.session.now());
+    }
+
+    fn surface(&self, role: SurfaceRole) -> Option<SurfaceId> {
+        self.shell
+            .surfaces()
+            .into_iter()
+            .map(|(id, _)| id)
+            .find(|id| id.role == role)
+    }
+
+    fn render(&mut self, role: SurfaceRole) -> SurfaceId {
+        let (id, spec) = self
+            .shell
+            .surfaces()
+            .into_iter()
+            .find(|(id, _)| id.role == role)
+            .expect("mounted");
+        self.session
+            .render_surface(&mut self.shell, id, spec.sizing);
+        id
+    }
+
+    fn deliver(&mut self, id: SurfaceId, messages: Vec<ShellMessage>) {
+        for message in messages {
+            let _ = self.shell.update(id, message, self.session.now());
+        }
+    }
+
+    fn tap(&mut self, role: SurfaceRole, key: &str) {
+        let id = self.render(role);
+        // Let it finish arriving, so it is where it is drawn.
+        self.session.advance(TOAST_TIMEOUT / 8);
+        self.render(role);
+        let messages = self.session.tap_key(key).expect(key);
+        self.deliver(id, messages);
+    }
+
+    /// Move the pointer onto a toast, or off every toast.
+    fn hover(&mut self, key: &str, on: bool) {
+        let id = self.render(SurfaceRole::Toasts);
+        self.session.advance(TOAST_TIMEOUT / 8);
+        self.render(SurfaceRole::Toasts);
+        let messages = if on {
+            self.session.hover_key(key).expect(key)
+        } else {
+            self.session
+                .dispatch(&InputEvent::PointerMove { x: 0.0, y: 0.0 })
+        };
+        self.deliver(id, messages);
+    }
+
+    /// Let `for_` pass and fire the toast timer.
+    fn wait(&mut self, for_: std::time::Duration) {
+        self.session.advance(for_);
+        let _ = self
+            .shell
+            .on_timer(TimerTag::Toasts.to_u32(), self.session.now());
+    }
+
+    fn toasts_up(&mut self) -> bool {
+        // Twice: once to time out, once to drop what has left.
+        self.wait(TOAST_TIMEOUT / 6);
+        self.surface(SurfaceRole::Toasts).is_some()
+    }
+
+    fn msg(&mut self, command: IpcCommand) {
+        let (reply, _) = std::sync::mpsc::channel();
+        let event = ShellEvent::Ipc { command, reply };
+        let _ = self.shell.handle_event(event, self.session.now());
+    }
+}
+
+#[test]
+fn a_toast_leaves_on_its_own_unless_hovered() {
+    let mut rig = Rig::notified(1);
+    rig.hover("note-1", true);
+    rig.wait(TOAST_TIMEOUT * 3);
+    assert!(rig.toasts_up(), "held while hovered");
+    rig.hover("note-1", false);
+    rig.wait(TOAST_TIMEOUT);
+    assert!(!rig.toasts_up());
+    assert_eq!(rig.shell.state().status().unread_notifications, 1, "kept");
+}
+
+#[test]
+fn an_action_reaches_the_sender_and_finishes_it() {
+    let mut rig = Rig::notified(4);
+    let id = rig.render(SurfaceRole::Toasts);
+    rig.deliver(
+        id,
+        vec![ShellMessage::Notify(triton::NotifyMsg::Act(
+            4,
+            "open".to_owned(),
+        ))],
+    );
+    assert_eq!(
+        rig.shell.sent_commands(),
+        [
+            Command::InvokeAction(4, "open".to_owned()),
+            Command::CloseNotification(4, CloseReason::Dismissed),
+        ]
+    );
+}
+
+#[test]
+fn a_typed_reply_is_sent_with_enter() {
+    let mut rig = Rig::notified(4);
+    rig.tap(SurfaceRole::Toasts, "note-reply-4");
+    let id = rig.render(SurfaceRole::Toasts);
+    for (key, utf8) in [
+        (Key::Char('o'), Some("o")),
+        (Key::Char('k'), Some("k")),
+        (Key::Enter, None),
+    ] {
+        let messages = rig.session.send_key(key, utf8);
+        rig.deliver(id, messages);
+        if rig.surface(SurfaceRole::Toasts).is_some() {
+            rig.render(SurfaceRole::Toasts);
+        }
+    }
+    assert_eq!(
+        rig.shell.sent_commands().first(),
+        Some(&Command::ReplyToNotification(4, "ok".to_owned()))
+    );
+}
+
+#[test]
+fn the_center_takes_over_from_the_toasts_and_dismisses_by_key() {
+    let mut rig = Rig::notified(1);
+    // A reply field that has not been clicked leaves the keys alone.
+    rig.notify(4);
+    rig.msg(IpcCommand::Panel {
+        panel: PanelKind::Notifications,
+        action: triton::PanelCommand::Show,
+        output: None,
+    });
+    assert!(!rig.toasts_up());
+    assert_eq!(rig.shell.state().status().unread_notifications, 0);
+
+    let id = rig.render(CENTER);
+    for key in [Key::Down, Key::Down, Key::Delete] {
+        let messages = rig.session.send_key(key, None);
+        rig.deliver(id, messages);
+        rig.render(CENTER);
+    }
+    assert_eq!(
+        rig.shell.sent_commands(),
+        [Command::CloseNotification(1, CloseReason::Dismissed)]
+    );
+    assert_eq!(rig.shell.state().inbox.history().count(), 1);
+}
+
+#[test]
+fn do_not_disturb_keeps_all_but_critical_off_screen() {
+    let mut rig = Rig::notified(1);
+    rig.msg(IpcCommand::Dnd {
+        action: triton::DndCommand::On,
+    });
+    rig.wait(TOAST_TIMEOUT);
+    assert!(!rig.toasts_up());
+    rig.notify(2);
+    assert!(rig.surface(SurfaceRole::Toasts).is_none());
+    rig.notify(5);
+    assert!(rig.surface(SurfaceRole::Toasts).is_some());
+    assert!(rig.shell.state().status().do_not_disturb);
+}

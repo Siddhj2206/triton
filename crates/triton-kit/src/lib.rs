@@ -12,7 +12,7 @@
 //!   toggle, submit disc, Caps Lock chip, [`trigger_password_shake`]).
 //! - [`chrome`]: [`pill`], [`status_pill`], [`overflow_pill`], [`icon_disc`],
 //!   [`wave_avatar`], [`badge`], [`keycap`], [`hint_bar`].
-//! - [`progress`]: [`wavy_progress`], [`wavy_ring`], [`level_meter`].
+//! - [`progress`]: [`wavy_progress`], [`wavy_slider`], [`wavy_ring`], [`level_meter`].
 //! - [`overlay`]: [`menu`], [`tooltip`], [`toast_card`], [`toast_is_hovered`].
 //!
 //! Depends only on `triton-design` and `triton-engine`: no D-Bus, tokio, or IPC.
@@ -24,6 +24,7 @@ mod chrome;
 mod control;
 mod input;
 mod overlay;
+mod picker;
 mod progress;
 mod surface;
 
@@ -33,21 +34,23 @@ pub use button::{
     toggle_tile,
 };
 pub use chrome::{
-    Badge, KeycapStyle, PillStatus, badge, badged, hint_bar, icon_disc, icon_disc_styled, keycap,
-    overflow_pill, pill, status_pill, wave_avatar, wave_avatar_image,
+    Badge, KeycapStyle, PillStatus, badge, badged, hint_bar, icon_disc, icon_disc_styled, key_hint,
+    keycap, overflow_pill, pill, status_pill, wave_avatar, wave_avatar_image,
 };
 pub use control::{
     CheckState, SliderMode, SliderOptions, SliderSurface, checkbox, radio, slider, switch,
 };
 pub use input::{
-    PASSWORD_SHAKE_AMPLITUDE, PasswordField, SearchField, SearchMode, TextInput, TextInputAction,
-    TextInputState, password_field, search_field, text_input, trigger_password_shake,
+    PASSWORD_SHAKE_AMPLITUDE, PasswordField, SearchField, SearchHeader, SearchMode, TextInput,
+    TextInputAction, TextInputState, password_field, search_field, search_header, text_input,
+    trigger_password_shake,
 };
 pub use overlay::{
     Menu, MenuEntry, MenuItem, ToastAction, ToastActionTone, ToastCard, ToastIdentity,
     ToastVariant, menu, toast_card, toast_is_hovered, tooltip,
 };
-pub use progress::{MeterMode, Progress, level_meter, wavy_progress, wavy_ring};
+pub use picker::{PickerRow, disc, picker_inks, picker_row};
+pub use progress::{MeterMode, Progress, level_meter, wavy_progress, wavy_ring, wavy_slider};
 pub use surface::{
     Dialog, DividerStyle, ListFill, Orientation, ScrollAreaOptions, card, concentric_inner, dialog,
     divider, empty_state, island, list_group, list_row, list_row_text, panel, scrim, scroll_area,

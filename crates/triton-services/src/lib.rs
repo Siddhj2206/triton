@@ -1,0 +1,46 @@
+//! Triton's system integrations behind one seam.
+//!
+//! The shell renders [`SystemState`] and issues [`Command`]s. In development
+//! [`fake`] answers them in-process; under `--real-services` [`spawn`] runs the
+//! real clients on their own thread and reports [`Event`]s.
+//!
+//! No UI, Wayland rendering or shell types here: the settings app and lock
+//! screen are meant to reuse this crate.
+
+#![forbid(unsafe_code)]
+
+pub mod apps;
+mod audio;
+mod bluetooth;
+mod clipboard;
+mod dbus;
+pub mod fake;
+pub mod greetd;
+mod history;
+pub mod icons;
+mod idle;
+mod keys;
+mod media;
+mod model;
+mod network;
+mod night_light;
+mod notifications;
+mod polkit;
+mod power;
+mod runtime;
+mod session;
+mod tray;
+mod wire;
+pub mod xdg;
+
+pub use history::{ClipContent, ClipEntry, History, SECRET_TTL};
+pub use idle::{Idle, IdleTimes};
+pub use model::{
+    AccessPoint, Audio, AudioDevice, AuthRequest, Battery, Bluetooth, BluetoothDevice, CloseReason,
+    Command, DeviceKind, Inhibitor, LinkState, MediaAction, MediaPlayer, Network, Notification,
+    NotificationImage, NotificationTimeout, Power, PowerProfile, Repeat, Secret, SessionAction,
+    SessionCaps, SystemState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency,
+};
+pub use night_light::wayland_socket_from_env;
+pub use polkit::Helper as PolkitHelper;
+pub use runtime::{Config, Event, Failure, ServiceHandle, spawn};

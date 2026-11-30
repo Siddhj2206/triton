@@ -1,0 +1,323 @@
+//! The services thread: one `current_thread` tokio runtime running a task per
+//! domain, fed by a bounded command queue.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::thread;
+
+use tokio::sync::mpsc;
+use tracing::{debug, warn};
+use zbus::Connection;
+use zbus::connection::Builder;
+
+use crate::idle::{self, Idle, IdleTimes};
+use crate::model::{Command, Notification, SessionAction, Update};
+use crate::{
+    audio, bluetooth, clipboard, media, network, night_light, notifications, polkit, power,
+    session, tray,
+};
+
+/// Commands queued per domain before new ones are dropped.
+const QUEUE: usize = 64;
+
+/// What did not happen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Failure {
+    Session(SessionAction),
+    /// Connecting the Bluetooth device of this name.
+    Bluetooth(String),
+}
+
+/// Something the services tell the shell.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Event {
+    Update(Update),
+    /// A notification arrived, or replaced one with the same id.
+    Notified(Box<Notification>),
+    /// The sender took its notification back.
+    NotificationWithdrawn(u32),
+    /// The user asked to end the session; the compositor does that.
+    LogOut,
+    /// Something the user asked for did not happen.
+    Failed(Failure),
+    /// logind asked for the session to be locked.
+    LockRequested,
+    /// The machine is about to sleep, and waits (briefly) for
+    /// [`Command::Locked`].
+    SleepPending,
+    /// It woke up again.
+    Woke,
+    /// The user stopped, or started again, using the machine.
+    Idle(Idle),
+}
+
+/// Where events are delivered. Cheap to clone into every task.
+#[derive(Clone)]
+pub(crate) struct Sink(Arc<dyn Fn(Event) + Send + Sync>);
+
+impl Sink {
+    pub(crate) fn event(&self, event: Event) {
+        (self.0)(event);
+    }
+
+    pub(crate) fn update(&self, update: Update) {
+        self.event(Event::Update(update));
+    }
+}
+
+/// Where to find each system service. Tests point these at fakes.
+#[derive(Debug, Clone)]
+pub struct Config {
+    /// Bus address; `None` uses the system default.
+    pub system_bus: Option<String>,
+    /// Bus address; `None` uses the session default.
+    pub session_bus: Option<String>,
+    pub pactl: PathBuf,
+    pub backlight_root: PathBuf,
+    /// A screen locker is installed to answer logind's lock signal.
+    pub has_locker: bool,
+    /// Claim `org.freedesktop.Notifications`.
+    pub serve_notifications: bool,
+    /// The compositor's socket, for night light and the clipboard. `None`
+    /// leaves it alone.
+    pub wayland_socket: Option<PathBuf>,
+    /// Be the session's polkit agent, checking passwords with this helper.
+    pub polkit: Option<polkit::Helper>,
+    /// Report idleness after these waits, over [`Config::wayland_socket`].
+    pub idle: Option<IdleTimes>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            system_bus: None,
+            session_bus: None,
+            pactl: PathBuf::from("pactl"),
+            backlight_root: PathBuf::from("/sys/class/backlight"),
+            has_locker: false,
+            serve_notifications: true,
+            wayland_socket: None,
+            polkit: Some(polkit::Helper::default()),
+            idle: Some(IdleTimes::default()),
+        }
+    }
+}
+
+/// Send commands to the running services. Dropping every handle stops them.
+#[derive(Debug, Clone)]
+pub struct ServiceHandle {
+    commands: mpsc::Sender<Command>,
+}
+
+impl ServiceHandle {
+    /// Queue `command` without blocking.
+    pub fn send(&self, command: Command) {
+        if let Err(err) = self.commands.try_send(command) {
+            warn!(%err, "service command dropped");
+        }
+    }
+}
+
+/// Which task owns a command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Domain {
+    Network,
+    Bluetooth,
+    Audio,
+    Power,
+    Session,
+    Media,
+    NightLight,
+    Clipboard,
+    Notifications,
+    Tray,
+    Polkit,
+}
+
+fn domain(command: &Command) -> Domain {
+    match command {
+        Command::SetWifi(_)
+        | Command::ScanWifi
+        | Command::ConnectWifi { .. }
+        | Command::DisconnectWifi
+        | Command::ForgetWifi { .. } => Domain::Network,
+        Command::SetBluetooth(_)
+        | Command::SetDiscovery(_)
+        | Command::ConnectDevice(_)
+        | Command::DisconnectDevice(_) => Domain::Bluetooth,
+        Command::SetVolume(_)
+        | Command::SetMuted(_)
+        | Command::SetMicVolume(_)
+        | Command::SetMicMuted(_)
+        | Command::SetOutput(_)
+        | Command::SetInput(_) => Domain::Audio,
+        Command::SetPowerProfile(_) => Domain::Power,
+        Command::SetBrightness(_) | Command::Session(_) | Command::Locked(_) | Command::Refresh => {
+            Domain::Session
+        }
+        Command::Media(..)
+        | Command::SeekMedia(..)
+        | Command::SetShuffle(..)
+        | Command::SetRepeat(..)
+        | Command::SetMediaVolume(..) => Domain::Media,
+        Command::SetNightLight(_) => Domain::NightLight,
+        Command::CopyClip(_)
+        | Command::CopyText(_)
+        | Command::PinClip(..)
+        | Command::DeleteClip(_)
+        | Command::ClearClipboard
+        | Command::PasteKeys { .. } => Domain::Clipboard,
+        Command::CloseNotification(..)
+        | Command::InvokeAction(..)
+        | Command::ReplyToNotification(..) => Domain::Notifications,
+        Command::TrayActivate(_)
+        | Command::TraySecondary(_)
+        | Command::TrayOpenMenu(_)
+        | Command::TrayOpenSubmenu(..)
+        | Command::TrayCloseMenu
+        | Command::TrayClick(..) => Domain::Tray,
+        Command::AuthRespond(..) | Command::AuthCancel(_) => Domain::Polkit,
+    }
+}
+
+/// Take `first` and everything already queued, dropping superseded levels so a
+/// slider drag becomes one write.
+pub(crate) fn drain_latest(first: Command, queue: &mut mpsc::Receiver<Command>) -> Vec<Command> {
+    let mut batch = vec![first];
+    while let Ok(next) = queue.try_recv() {
+        batch.retain(|older| !next.supersedes(older));
+        batch.push(next);
+    }
+    batch
+}
+
+async fn connect(address: Option<&str>, system: bool) -> Option<Connection> {
+    let result = async {
+        let builder = match address {
+            Some(address) => Builder::address(address),
+            None if system => Builder::system(),
+            None => Builder::session(),
+        };
+        builder.build().await
+    }
+    .await;
+    result
+        .inspect_err(|err| warn!(%err, system, "D-Bus unavailable"))
+        .ok()
+}
+
+/// Run every domain until the command channel closes.
+async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink) {
+    let system = connect(config.system_bus.as_deref(), true).await;
+    let session_bus = connect(config.session_bus.as_deref(), false).await;
+    let mut routes: Vec<(Domain, mpsc::Sender<Command>)> = Vec::new();
+    let mut route = |domain| {
+        let (tx, rx) = mpsc::channel(QUEUE);
+        routes.push((domain, tx));
+        rx
+    };
+
+    tokio::spawn(audio::run(config.pactl, route(Domain::Audio), sink.clone()));
+    if let Some(socket) = config.wayland_socket {
+        if let Some(times) = config.idle {
+            tokio::spawn(idle::run(socket.clone(), times, sink.clone()));
+        }
+        tokio::spawn(clipboard::run(
+            socket.clone(),
+            route(Domain::Clipboard),
+            sink.clone(),
+        ));
+        tokio::spawn(night_light::run(
+            socket,
+            route(Domain::NightLight),
+            sink.clone(),
+        ));
+    }
+    if let Some(conn) = system {
+        if let Some(helper) = config.polkit {
+            tokio::spawn(polkit::run(
+                conn.clone(),
+                helper,
+                route(Domain::Polkit),
+                sink.clone(),
+            ));
+        }
+        tokio::spawn(network::run(
+            conn.clone(),
+            route(Domain::Network),
+            sink.clone(),
+        ));
+        tokio::spawn(bluetooth::run(
+            conn.clone(),
+            route(Domain::Bluetooth),
+            sink.clone(),
+        ));
+        tokio::spawn(power::run(conn.clone(), route(Domain::Power), sink.clone()));
+        tokio::spawn(session::run(
+            conn,
+            config.backlight_root,
+            config.has_locker,
+            route(Domain::Session),
+            sink.clone(),
+        ));
+    }
+    if let Some(conn) = session_bus {
+        tokio::spawn(media::run(conn.clone(), route(Domain::Media), sink.clone()));
+        tokio::spawn(tray::run(conn.clone(), route(Domain::Tray), sink.clone()));
+        if config.serve_notifications {
+            tokio::spawn(notifications::run(
+                conn,
+                route(Domain::Notifications),
+                sink.clone(),
+            ));
+        }
+    }
+
+    while let Some(command) = commands.recv().await {
+        let wanted = domain(&command);
+        if let Some((_, tx)) = routes.iter().find(|(d, _)| *d == wanted) {
+            if let Err(err) = tx.try_send(command) {
+                warn!(%err, "service command dropped");
+            }
+        } else {
+            debug!(?command, "no service for command");
+        }
+    }
+}
+
+/// Start the services on their own thread. `sink` is called from that thread.
+pub fn spawn(
+    config: Config,
+    sink: impl Fn(Event) + Send + Sync + 'static,
+) -> std::io::Result<ServiceHandle> {
+    let (tx, rx) = mpsc::channel(QUEUE);
+    let sink = Sink(Arc::new(sink));
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    thread::Builder::new()
+        .name("triton-services".to_owned())
+        .spawn(move || runtime.block_on(serve(config, rx, sink)))?;
+    Ok(ServiceHandle { commands: tx })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn queued_levels_collapse_to_the_latest() {
+        let (tx, mut rx) = mpsc::channel(8);
+        for command in [
+            Command::SetVolume(20),
+            Command::SetMuted(true),
+            Command::SetVolume(30),
+        ] {
+            tx.try_send(command).expect("room");
+        }
+        assert_eq!(
+            drain_latest(Command::SetVolume(10), &mut rx),
+            vec![Command::SetMuted(true), Command::SetVolume(30)]
+        );
+    }
+}

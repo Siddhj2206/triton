@@ -1,0 +1,351 @@
+//! Small bitmaps the surfaces draw (cover art, icons), decoded off the UI
+//! thread and handed to the engine's [`ImageStore`] on its next sync.
+
+use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::{Path, PathBuf};
+
+use triton_engine::{ImageData, ImageId, ImageStore};
+use triton_services::{NotificationImage, TrayIcon, TrayItem, icons};
+
+/// Longest side kept after decoding; enough for any in-panel use at 2×.
+const MAX_SIDE: u32 = 128;
+/// Icons are only ever drawn small.
+const ICON_SIDE: u32 = 80;
+/// Longest side kept for a clipboard preview.
+const PREVIEW_SIDE: u32 = 768;
+/// Longest side of a wallpaper thumbnail: its width at twice the scale.
+const THUMB_SIDE: u32 = 320;
+/// Longest side of the wallpaper on the Appearance page, at twice the scale.
+const HERO_SIDE: u32 = 1440;
+/// Longest side of the screenshot card's picture.
+const SHOT_SIDE: u32 = 640;
+/// Refuse to decode absurd inputs.
+const MAX_SOURCE_SIDE: u32 = 8192;
+const MAX_SVG_BYTES: u64 = 2 * 1024 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum PictureKey {
+    File(PathBuf),
+    /// A themed application icon name, or an absolute path.
+    Icon(String),
+    /// The image sent inside a notification: its id and arrival, so an update
+    /// is a new picture.
+    Pixels(u32, u64),
+    /// The image of a clipboard entry.
+    Clip(u64),
+    /// An icon a background app keeps in a directory of its own.
+    AppIcon {
+        name: String,
+        theme_path: PathBuf,
+    },
+    /// The pixels a background app sent: its id and what they hash to.
+    TrayPixels(String, u64),
+    /// The screenshot just taken.
+    Shot(PathBuf),
+    /// The wallpaper in use, shown wide in Settings.
+    Hero(PathBuf),
+    /// A wallpaper on the picker's shelf.
+    Thumbnail(PathBuf),
+    /// A stand-in wallpaper of the fake backend, drawn rather than read.
+    Sample(usize),
+}
+
+/// The picture of a background app's icon, if it has one.
+pub(crate) fn tray_key(app: &TrayItem) -> Option<PictureKey> {
+    match &app.icon {
+        TrayIcon::Named {
+            name,
+            theme_path: Some(dir),
+        } => Some(PictureKey::AppIcon {
+            name: name.clone(),
+            theme_path: PathBuf::from(dir),
+        }),
+        TrayIcon::Named { name, .. } => Some(PictureKey::Icon(name.clone())),
+        TrayIcon::Pixels(NotificationImage::Pixels { rgba, .. }) => {
+            let mut hasher = DefaultHasher::new();
+            rgba.hash(&mut hasher);
+            Some(PictureKey::TrayPixels(app.id.clone(), hasher.finish()))
+        }
+        _ => None,
+    }
+}
+
+/// The result of one decode; `data` is `None` when the file could not be read.
+#[derive(Debug)]
+pub struct Decoded {
+    pub key: PictureKey,
+    pub data: Option<ImageData>,
+}
+
+#[derive(Debug, Clone)]
+enum Slot {
+    Loading,
+    Pending(ImageData),
+    Ready(ImageId),
+    Failed,
+}
+
+/// Every picture currently wanted by some surface.
+#[derive(Debug, Clone, Default)]
+pub struct Pictures {
+    slots: HashMap<PictureKey, Slot>,
+    releases: Vec<ImageId>,
+}
+
+impl Pictures {
+    /// The engine handle, once uploaded.
+    pub fn get(&self, key: &PictureKey) -> Option<ImageId> {
+        match self.slots.get(key) {
+            Some(Slot::Ready(id)) => Some(*id),
+            _ => None,
+        }
+    }
+
+    /// Keep `wanted`, plus every icon already loaded: they are small and wanted
+    /// again at the next keystroke. Returns the keys that now need decoding.
+    pub fn retain(&mut self, wanted: HashSet<PictureKey>) -> Vec<PictureKey> {
+        let releases = &mut self.releases;
+        self.slots.retain(|key, slot| {
+            let keep = matches!(key, PictureKey::Icon(_)) || wanted.contains(key);
+            if !keep && let Slot::Ready(id) = slot {
+                releases.push(*id);
+            }
+            keep
+        });
+        wanted
+            .into_iter()
+            .filter(|key| {
+                let new = !self.slots.contains_key(key);
+                if new {
+                    self.slots.insert(key.clone(), Slot::Loading);
+                }
+                new
+            })
+            .collect()
+    }
+
+    /// Store a decode result, if that picture is still wanted.
+    pub fn finish(&mut self, decoded: Decoded) {
+        if let Some(slot) = self.slots.get_mut(&decoded.key) {
+            *slot = decoded.data.map_or(Slot::Failed, Slot::Pending);
+        }
+    }
+
+    /// Upload what arrived and free what is no longer wanted.
+    pub fn sync(&mut self, store: &mut ImageStore) {
+        for id in self.releases.drain(..) {
+            store.remove(id);
+        }
+        for slot in self.slots.values_mut() {
+            if let Slot::Pending(data) = slot {
+                let data = std::mem::replace(
+                    data,
+                    ImageData {
+                        width: 0,
+                        height: 0,
+                        rgba: Vec::new(),
+                    },
+                );
+                *slot = Slot::Ready(store.insert(data));
+            }
+        }
+    }
+}
+
+fn load(path: &Path, max_side: u32) -> Option<ImageData> {
+    if path.extension().is_some_and(|e| e == "svg") {
+        return render_svg(path, max_side);
+    }
+    let reader = image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?;
+    let (width, height) = reader.into_dimensions().ok()?;
+    if width > MAX_SOURCE_SIDE || height > MAX_SOURCE_SIDE {
+        return None;
+    }
+    let mut image = image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?
+        .decode()
+        .ok()?;
+    if width > max_side || height > max_side {
+        image = image.thumbnail(max_side, max_side);
+    }
+    let rgba = image.into_rgba8();
+    ImageData::from_rgba(rgba.width(), rgba.height(), rgba.into_raw())
+}
+
+/// Rasterize an SVG to fit a `side` square.
+fn render_svg(path: &Path, side: u32) -> Option<ImageData> {
+    use resvg::tiny_skia::{Pixmap, Transform};
+    use resvg::usvg::{Options, Tree};
+
+    if std::fs::metadata(path).ok()?.len() > MAX_SVG_BYTES {
+        return None;
+    }
+    let tree = Tree::from_data(&std::fs::read(path).ok()?, &Options::default()).ok()?;
+    let size = tree.size();
+    let scale = side as f32 / size.width().max(size.height());
+    let width = (size.width() * scale).round().max(1.0) as u32;
+    let height = (size.height() * scale).round().max(1.0) as u32;
+    let mut pixmap = Pixmap::new(width, height)?;
+    resvg::render(
+        &tree,
+        Transform::from_scale(scale, scale),
+        &mut pixmap.as_mut(),
+    );
+    // tiny-skia premultiplies; the engine wants straight alpha.
+    let rgba = pixmap
+        .pixels()
+        .iter()
+        .flat_map(|pixel| {
+            let color = pixel.demultiply();
+            [color.red(), color.green(), color.blue(), color.alpha()]
+        })
+        .collect();
+    ImageData::from_rgba(width, height, rgba)
+}
+
+/// A two-tone gradient, a different pair for each sample.
+pub(crate) fn sample(index: usize) -> Option<ImageData> {
+    const PAIRS: [([u8; 3], [u8; 3]); 7] = [
+        ([4, 8, 18], [90, 104, 130]),
+        ([20, 14, 52], [64, 70, 190]),
+        ([232, 138, 74], [120, 48, 22]),
+        ([160, 224, 222], [20, 74, 100]),
+        ([16, 22, 60], [192, 84, 52]),
+        ([10, 20, 48], [36, 88, 200]),
+        ([240, 242, 250], [204, 212, 230]),
+    ];
+    let (top, bottom) = PAIRS[index % PAIRS.len()];
+    let (width, height) = (160u32, 96u32);
+    let rgba = (0..height)
+        .flat_map(|y| {
+            let t = f32::from(y as u16) / f32::from(height as u16 - 1);
+            let mix = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * t) as u8;
+            let pixel = [
+                mix(top[0], bottom[0]),
+                mix(top[1], bottom[1]),
+                mix(top[2], bottom[2]),
+                255,
+            ];
+            std::iter::repeat_n(pixel, width as usize)
+        })
+        .flatten()
+        .collect();
+    ImageData::from_rgba(width, height, rgba)
+}
+
+/// Decode `key`. Blocking: run it off the UI thread.
+pub(crate) fn decode(key: PictureKey) -> Decoded {
+    let data = match &key {
+        PictureKey::File(path) => load(path, MAX_SIDE),
+        PictureKey::Icon(name) => icons::Theme::current()
+            .lookup(name, ICON_SIDE)
+            .and_then(|path| load(&path, ICON_SIDE)),
+        PictureKey::Hero(path) => load(path, HERO_SIDE),
+        PictureKey::Thumbnail(path) => load(path, THUMB_SIDE),
+        PictureKey::Shot(path) => load(path, SHOT_SIDE),
+        PictureKey::Sample(index) => sample(*index),
+        // The app's own directory first: flat, then laid out as a theme.
+        PictureKey::AppIcon { name, theme_path } => {
+            let mut theme = icons::Theme::current();
+            theme.roots.insert(0, theme_path.clone());
+            ["svg", "png"]
+                .iter()
+                .map(|ext| theme_path.join(format!("{name}.{ext}")))
+                .find(|path| !name.contains('/') && path.is_file())
+                .or_else(|| theme.lookup(name, ICON_SIDE))
+                .and_then(|path| load(&path, ICON_SIDE))
+        }
+        // Handed over by `from_pixels`; there is no file to read.
+        PictureKey::Pixels(..) | PictureKey::Clip(_) | PictureKey::TrayPixels(..) => None,
+    };
+    Decoded { key, data }
+}
+
+/// A PNG held in memory. Blocking: run it off the UI thread.
+pub(crate) fn from_png(key: PictureKey, png: &[u8]) -> Decoded {
+    let reader =
+        || image::ImageReader::with_format(std::io::Cursor::new(png), image::ImageFormat::Png);
+    let sane = reader()
+        .into_dimensions()
+        .is_ok_and(|(w, h)| w <= MAX_SOURCE_SIDE && h <= MAX_SOURCE_SIDE);
+    let data = sane
+        .then(|| reader().decode().ok())
+        .flatten()
+        .and_then(|full| {
+            let small = if full.width() > PREVIEW_SIDE || full.height() > PREVIEW_SIDE {
+                full.thumbnail(PREVIEW_SIDE, PREVIEW_SIDE)
+            } else {
+                full
+            }
+            .into_rgba8();
+            ImageData::from_rgba(small.width(), small.height(), small.into_raw())
+        });
+    Decoded { key, data }
+}
+
+/// Pixels already in memory, downscaled like any other picture.
+pub(crate) fn from_pixels(key: PictureKey, image: &NotificationImage) -> Decoded {
+    let data = match image {
+        NotificationImage::Pixels {
+            width,
+            height,
+            rgba,
+        } => image::RgbaImage::from_raw(*width, *height, rgba.to_vec()).and_then(|full| {
+            let full = image::DynamicImage::ImageRgba8(full);
+            let small = if full.width() > MAX_SIDE || full.height() > MAX_SIDE {
+                full.thumbnail(MAX_SIDE, MAX_SIDE)
+            } else {
+                full
+            }
+            .into_rgba8();
+            ImageData::from_rgba(small.width(), small.height(), small.into_raw())
+        }),
+        NotificationImage::Named(_) => None,
+    };
+    Decoded { key, data }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(name: &str) -> PictureKey {
+        PictureKey::File(PathBuf::from(name))
+    }
+
+    #[test]
+    fn requests_once_uploads_and_frees() {
+        let mut pictures = Pictures::default();
+        let mut store = ImageStore::default();
+        let wanted = || HashSet::from([key("a")]);
+        assert_eq!(pictures.retain(wanted()), vec![key("a")]);
+        assert_eq!(pictures.retain(wanted()), vec![], "already loading");
+        pictures.finish(Decoded {
+            key: key("a"),
+            data: ImageData::from_rgba(1, 1, vec![0; 4]),
+        });
+        assert_eq!(pictures.get(&key("a")), None, "not uploaded yet");
+        pictures.sync(&mut store);
+        let id = pictures.get(&key("a")).expect("uploaded");
+        assert_eq!(store.dimensions(id), Some((1, 1)));
+        pictures.retain(HashSet::new());
+        pictures.sync(&mut store);
+        assert_eq!(store.dimensions(id), None);
+    }
+
+    #[test]
+    fn large_files_are_downscaled_and_bad_ones_fail() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("big.png");
+        image::RgbaImage::new(640, 320).save(&path).expect("write");
+        let data = decode(PictureKey::File(path)).data.expect("decoded");
+        assert_eq!((data.width, data.height), (128, 64));
+        assert!(decode(key("/nonexistent")).data.is_none());
+    }
+}

@@ -1,0 +1,96 @@
+//! The choices that outlast the session, and the colours they decide.
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use tracing::warn;
+use triton_design::color::{Scheme, Variant};
+use triton_engine::AppCommand;
+
+use super::events::redraw;
+use super::{SurfaceId, TritonShell};
+use crate::prefs::{Accent, Prefs, SuspendAfter, seed_color};
+use crate::theme_pipeline;
+
+type Commands = Vec<AppCommand<SurfaceId>>;
+
+impl TritonShell {
+    fn prefs(&self) -> Prefs {
+        Prefs {
+            variant: self.state.theme.variant,
+            accent: self.state.accent,
+            reduce_motion: self.state.reduce_motion,
+            bar_mode: self.state.bar_mode,
+            reveal_delay: self.state.reveal_delay,
+            suspend: self.state.suspend,
+            night_light: self.state.night_light_wanted,
+        }
+    }
+
+    /// Keep the user's choices in `file`, and start with what it holds.
+    pub fn set_prefs_file(&mut self, file: PathBuf) {
+        let prefs = Prefs::load(&file);
+        let now = Instant::now();
+        self.state.theme.variant = prefs.variant;
+        self.state.accent = prefs.accent;
+        self.state.theme.scheme = self.scheme_for(prefs.variant);
+        // There is nothing on screen yet for these to move.
+        let _ = self.set_reduce_motion(prefs.reduce_motion, now);
+        let _ = self.set_bar_mode(prefs.bar_mode, now);
+        self.state.reveal_delay = prefs.reveal_delay;
+        self.bar.set_reveal_delay(prefs.reveal_delay);
+        self.state.suspend = prefs.suspend;
+        self.state.night_light_wanted = prefs.night_light;
+        self.prefs_file = Some((file, prefs));
+    }
+
+    /// Write the choices down if any has changed.
+    pub(super) fn remember_prefs(&mut self) {
+        let prefs = self.prefs();
+        let Some((file, held)) = &mut self.prefs_file else {
+            return;
+        };
+        if *held == prefs {
+            return;
+        }
+        let before = std::mem::replace(held, prefs);
+        if let Err(err) = prefs.save(&before, file) {
+            warn!(%err, path = %file.display(), "failed to save the settings");
+        }
+    }
+
+    /// The scheme the accent and the wallpaper give in `variant`.
+    pub(super) fn scheme_for(&self, variant: Variant) -> Scheme {
+        match self.state.accent {
+            Accent::Seed(seed) => theme_pipeline::scheme_from_seed(seed_color(seed), variant),
+            Accent::Wallpaper => self.state.wallpaper.active_image.as_ref().map_or_else(
+                || Scheme::reference(variant),
+                |image| theme_pipeline::extract_scheme(&image.data, variant),
+            ),
+        }
+    }
+
+    pub(super) fn set_accent(&mut self, accent: Accent) -> Commands {
+        self.state.accent = accent;
+        let scheme = self.scheme_for(self.state.theme.variant);
+        if scheme != self.state.theme.scheme {
+            self.state.theme.scheme = scheme;
+            self.sync_external_theme();
+        }
+        self.remember_prefs();
+        redraw()
+    }
+
+    pub(super) fn set_suspend(&mut self, suspend: SuspendAfter) -> Commands {
+        self.state.suspend = suspend;
+        self.remember_prefs();
+        redraw()
+    }
+
+    pub(super) fn set_reveal(&mut self, delay: Duration) -> Commands {
+        self.state.reveal_delay = delay;
+        self.bar.set_reveal_delay(delay);
+        self.remember_prefs();
+        redraw()
+    }
+}

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use triton::{
     BackendMode, BarMode, OsdPayload, ShellEvent, ShellMessage, SurfaceRole, TIMER_OSD_HIDE,
-    TIMER_OSD_REAP, TritonShell,
+    TritonShell,
 };
 use triton_engine::{
     AppCommand, HeadlessSession, OutputInfo, ShellApp, SurfaceKeyboard, SurfaceLayer, SurfaceSize,
@@ -105,9 +105,9 @@ fn bar_mode_transitions_reconcile_autohide_pinned_and_hidden() {
         .into_iter()
         .find(|(id, _)| id.role == SurfaceRole::Bar)
         .expect("bar mounted in Pinned");
-    assert_eq!(pinned_bar.1.exclusive_zone, 56);
+    assert_eq!(pinned_bar.1.exclusive_zone, 36);
     assert!(!pinned_bar.1.shaped_input);
-    assert_eq!(pinned_bar.1.sizing, SurfaceSize::Fixed(1920, 56));
+    assert_eq!(pinned_bar.1.sizing, SurfaceSize::Fixed(1920, 36));
 
     session.render_surface(&mut shell, pinned_bar.0, pinned_bar.1.sizing);
     assert!(!session.draw_list().batches.is_empty());
@@ -175,35 +175,17 @@ fn osd_mounts_only_on_focused_output_and_unmounts_after_hold_timer() {
     assert!(osd_spec.shaped_input);
 
     // Render OSD through HeadlessSession (after the entry morph settles).
+    session.render_surface(&mut shell, *osd_id, osd_spec.sizing);
     session.advance(Duration::from_millis(900));
     session.render_surface(&mut shell, *osd_id, osd_spec.sizing);
     assert!(!session.draw_list().batches.is_empty());
 
-    // Advance virtual clock and fire hold timer -> exit morph begins; the
-    // surface stays mounted until the morph settles (see tests/osd.rs).
+    // The hold ends: the surface is dropped from the list and, lingering,
+    // plays its exit (see tests/osd.rs).
     session.advance(Duration::from_millis(1200));
     let timer_cmds = shell.on_timer(TIMER_OSD_HIDE, session.now());
     assert!(timer_cmds.contains(&AppCommand::RedrawAll));
-    assert!(
-        shell
-            .surfaces()
-            .iter()
-            .any(|(id, _)| id.role == SurfaceRole::Osd)
-    );
-
-    // Drive the reap deadline until the exit morph settles and the surface
-    // unmounts cleanly.
-    for _ in 0..40 {
-        if !shell
-            .surfaces()
-            .iter()
-            .any(|(id, _)| id.role == SurfaceRole::Osd)
-        {
-            break;
-        }
-        session.advance(Duration::from_millis(100));
-        let _ = shell.on_timer(TIMER_OSD_REAP, session.now());
-    }
+    assert!(osd_spec.linger);
     assert!(
         !shell
             .surfaces()

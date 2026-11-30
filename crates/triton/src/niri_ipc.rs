@@ -35,7 +35,7 @@ use thiserror::Error;
 use tracing::{debug, error, trace, warn};
 use triton_engine::EventSender;
 
-use crate::state::{FocusedWindow, ShellEvent, WorkspaceInfo};
+use crate::state::{FocusedWindow, ScreenCast, ShellEvent, WindowInfo, WorkspaceInfo};
 
 /// Environment variable holding the niri IPC socket path.
 pub const NIRI_SOCKET_ENV: &str = "NIRI_SOCKET";
@@ -58,7 +58,6 @@ type OutputSizes = HashMap<String, (f64, f64)>;
 
 /// Errors returned when establishing or using the niri IPC connection.
 #[derive(Debug, Error)]
-#[non_exhaustive]
 pub enum NiriIpcError {
     /// `$NIRI_SOCKET` is unset or empty — not running inside niri.
     #[error("{NIRI_SOCKET_ENV} is not set; is triton running inside a niri session?")]
@@ -78,7 +77,6 @@ pub enum NiriIpcError {
 /// clicks a workspace pill in the Bar. Dispatch is non-blocking: actions are
 /// queued for the dedicated niri action worker.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum NiriAction {
     /// Focus a workspace by its stable niri workspace id.
     FocusWorkspace(u64),
@@ -90,6 +88,20 @@ pub enum NiriAction {
     FocusWorkspacePrevious,
     /// Focus a window by its niri window id.
     FocusWindow(u64),
+    /// Close a window by its niri window id.
+    CloseWindow(u64),
+    /// Float a tiled window, or tile a floating one.
+    ToggleWindowFloating(u64),
+    /// Start a program as a child of the compositor, not of the shell.
+    Spawn(Vec<String>),
+    /// End the session without niri's own confirmation (triton asked already).
+    Quit,
+    /// Open or close the overview.
+    ToggleOverview,
+    /// End a screencast session.
+    StopCast(u64),
+    /// Turn the screens off until the next input.
+    PowerOffMonitors,
 }
 
 impl NiriAction {
@@ -102,6 +114,19 @@ impl NiriAction {
             Self::FocusWorkspaceUp => wire::Action::FocusWorkspaceUp {},
             Self::FocusWorkspacePrevious => wire::Action::FocusWorkspacePrevious {},
             Self::FocusWindow(id) => wire::Action::FocusWindow { id: *id },
+            Self::CloseWindow(id) => wire::Action::CloseWindow { id: Some(*id) },
+            Self::ToggleWindowFloating(id) => wire::Action::ToggleWindowFloating { id: Some(*id) },
+            Self::Spawn(command) => wire::Action::Spawn {
+                command: command.clone(),
+            },
+            Self::Quit => wire::Action::Quit {
+                skip_confirmation: true,
+            },
+            Self::ToggleOverview => wire::Action::ToggleOverview {},
+            Self::StopCast(session_id) => wire::Action::StopCast {
+                session_id: *session_id,
+            },
+            Self::PowerOffMonitors => wire::Action::PowerOffMonitors {},
         }
     }
 }
@@ -396,6 +421,10 @@ struct StreamState {
     last_workspaces: Vec<WorkspaceInfo>,
     last_focused: Option<FocusedWindow>,
     last_focused_output: Option<String>,
+    last_windows: Vec<WindowInfo>,
+    layouts: Vec<String>,
+    /// Screencasts by stream id.
+    casts: BTreeMap<u64, ScreenCast>,
 }
 
 impl StreamState {
@@ -408,6 +437,9 @@ impl StreamState {
             last_workspaces: Vec::new(),
             last_focused: None,
             last_focused_output: None,
+            last_windows: Vec::new(),
+            layouts: Vec::new(),
+            casts: BTreeMap::new(),
         }
     }
 
@@ -421,6 +453,7 @@ impl StreamState {
                 self.emit_focused_output(events)
                     && self.emit_workspaces(events)
                     && self.emit_focused(events)
+                    && self.emit_windows(events)
             }
             wire::Event::WorkspaceActivated { id, focused } => {
                 let output = self.workspaces.get(&id).and_then(|w| w.output.clone());
@@ -452,10 +485,70 @@ impl StreamState {
                 }
                 self.emit_workspaces(events)
             }
+            event @ (wire::Event::WindowsChanged { .. }
+            | wire::Event::WindowOpenedOrChanged { .. }
+            | wire::Event::WindowClosed { .. }
+            | wire::Event::WindowFocusChanged { .. }
+            | wire::Event::WindowUrgencyChanged { .. }
+            | wire::Event::WindowFocusTimestampChanged { .. }
+            | wire::Event::WindowLayoutsChanged { .. }) => self.apply_window(event, events),
+            wire::Event::ConfigLoaded { failed } => {
+                if failed {
+                    warn!("niri configuration reload failed");
+                }
+                true
+            }
+            wire::Event::KeyboardLayoutSwitched { idx } => {
+                match self.layouts.get(usize::from(idx)) {
+                    Some(name) => Self::push(events, ShellEvent::KeyboardLayout(name.clone())),
+                    None => true,
+                }
+            }
+            wire::Event::KeyboardLayoutsChanged { keyboard_layouts } => {
+                trace!(current = keyboard_layouts.current_idx, "keyboard layouts");
+                self.layouts = keyboard_layouts.names;
+                // The first announcement is the shell's baseline for noticing
+                // a switch.
+                match self.layouts.get(usize::from(keyboard_layouts.current_idx)) {
+                    Some(name) => Self::push(events, ShellEvent::KeyboardLayout(name.clone())),
+                    None => true,
+                }
+            }
+            wire::Event::OverviewOpenedOrClosed { is_open } => {
+                Self::push(events, ShellEvent::OverviewChanged(is_open))
+            }
+            wire::Event::CastsChanged { casts } => {
+                self.casts = casts.iter().map(|c| (c.stream_id, c.known())).collect();
+                self.emit_casts(events)
+            }
+            wire::Event::CastStartedOrChanged { cast } => {
+                self.casts.insert(cast.stream_id, cast.known());
+                self.emit_casts(events)
+            }
+            wire::Event::CastStopped { stream_id } => {
+                self.casts.remove(&stream_id);
+                self.emit_casts(events)
+            }
+            wire::Event::ScreenshotCaptured { path } => {
+                Self::push(events, ShellEvent::ScreenshotTaken(path.map(PathBuf::from)))
+            }
+        }
+    }
+
+    fn emit_casts(&self, events: &EventSender<ShellEvent>) -> bool {
+        let casts = self.casts.values().copied().collect();
+        Self::push(events, ShellEvent::CastsChanged(casts))
+    }
+
+    /// [`Self::apply`] for the events about windows.
+    fn apply_window(&mut self, event: wire::Event, events: &EventSender<ShellEvent>) -> bool {
+        match event {
             wire::Event::WindowsChanged { windows } => {
                 self.windows = windows.into_iter().map(|w| (w.id, w)).collect();
                 self.refresh_outputs_if_needed();
-                self.emit_focused(events) && self.emit_focused_output(events)
+                self.emit_windows(events)
+                    && self.emit_focused(events)
+                    && self.emit_focused_output(events)
             }
             wire::Event::WindowOpenedOrChanged { window } => {
                 if window.is_focused {
@@ -465,23 +558,36 @@ impl StreamState {
                 }
                 self.windows.insert(window.id, window);
                 self.refresh_outputs_if_needed();
-                self.emit_focused(events) && self.emit_focused_output(events)
+                self.emit_windows(events)
+                    && self.emit_focused(events)
+                    && self.emit_focused_output(events)
             }
             wire::Event::WindowClosed { id } => {
                 self.windows.remove(&id);
-                self.emit_focused(events)
+                self.emit_windows(events) && self.emit_focused(events)
             }
             wire::Event::WindowFocusChanged { id } => {
                 for w in self.windows.values_mut() {
                     w.is_focused = Some(w.id) == id;
                 }
-                self.emit_focused(events) && self.emit_focused_output(events)
+                self.emit_windows(events)
+                    && self.emit_focused(events)
+                    && self.emit_focused_output(events)
             }
             wire::Event::WindowUrgencyChanged { id, urgent } => {
                 if let Some(w) = self.windows.get_mut(&id) {
                     w.is_urgent = urgent;
                 }
-                true
+                self.emit_windows(events)
+            }
+            wire::Event::WindowFocusTimestampChanged {
+                id,
+                focus_timestamp,
+            } => {
+                if let Some(w) = self.windows.get_mut(&id) {
+                    w.focus_timestamp = focus_timestamp;
+                }
+                self.emit_windows(events)
             }
             wire::Event::WindowLayoutsChanged { changes } => {
                 for (id, layout) in changes {
@@ -492,26 +598,7 @@ impl StreamState {
                 // Dedupe keeps this quiet; only a real fullscreen flip emits.
                 self.emit_focused(events)
             }
-            wire::Event::ConfigLoaded { failed } => {
-                if failed {
-                    warn!("niri configuration reload failed");
-                }
-                true
-            }
-            wire::Event::KeyboardLayoutSwitched { idx } => {
-                trace!(idx, "niri keyboard layout switched");
-                true
-            }
-            wire::Event::KeyboardLayoutsChanged { .. }
-            | wire::Event::OverviewOpenedOrClosed { .. }
-            | wire::Event::WindowFocusTimestampChanged { .. }
-            | wire::Event::ScreenshotCaptured { .. }
-            | wire::Event::CastsChanged { .. }
-            | wire::Event::CastStartedOrChanged { .. }
-            | wire::Event::CastStopped { .. } => {
-                trace!("ignoring niri event");
-                true
-            }
+            _ => true,
         }
     }
 
@@ -614,6 +701,37 @@ impl StreamState {
         })
     }
 
+    /// All windows, most recently focused first.
+    fn emit_windows(&mut self, events: &EventSender<ShellEvent>) -> bool {
+        let mut list: Vec<WindowInfo> = self
+            .windows
+            .values()
+            .map(|w| WindowInfo {
+                id: w.id,
+                title: w.title.clone().unwrap_or_default(),
+                app_id: w.app_id.clone(),
+                workspace_id: w.workspace_id,
+                is_focused: w.is_focused,
+                is_urgent: w.is_urgent,
+                is_floating: w.is_floating,
+                focused_at: w.focus_timestamp.map_or(0, |t| {
+                    u128::from(t.secs) * 1_000_000_000 + u128::from(t.nanos)
+                }),
+            })
+            .collect();
+        list.sort_by(|a, b| {
+            b.is_focused
+                .cmp(&a.is_focused)
+                .then(b.focused_at.cmp(&a.focused_at))
+                .then(a.id.cmp(&b.id))
+        });
+        if list == self.last_windows {
+            return true;
+        }
+        self.last_windows.clone_from(&list);
+        Self::push(events, ShellEvent::WindowsUpdated(list))
+    }
+
     fn push(events: &EventSender<ShellEvent>, event: ShellEvent) -> bool {
         match events.send(event) {
             Ok(()) => true,
@@ -649,16 +767,19 @@ mod wire {
 
     /// Compositor action subset triton dispatches.
     #[derive(Debug, Serialize)]
-    #[expect(
-        clippy::enum_variant_names,
-        reason = "variant spellings must match niri_ipc::Action exactly"
-    )]
     pub enum Action {
         FocusWorkspaceDown {},
         FocusWorkspaceUp {},
         FocusWorkspace { reference: WorkspaceRef },
         FocusWorkspacePrevious {},
         FocusWindow { id: u64 },
+        ToggleWindowFloating { id: Option<u64> },
+        CloseWindow { id: Option<u64> },
+        Spawn { command: Vec<String> },
+        Quit { skip_confirmation: bool },
+        ToggleOverview {},
+        PowerOffMonitors {},
+        StopCast { session_id: u64 },
     }
 
     /// `niri_ipc::WorkspaceReferenceArg` (only `Id` is needed today).
@@ -700,7 +821,21 @@ mod wire {
         pub active_window_id: Option<u64>,
     }
 
-    /// `niri_ipc::Window` (`pid` and `focus_timestamp` ignored).
+    /// `niri_ipc::Timestamp`: time since an arbitrary monotonic start.
+    #[derive(Debug, Clone, Copy, Deserialize)]
+    pub struct Timestamp {
+        pub secs: u64,
+        pub nanos: u32,
+    }
+
+    /// `niri_ipc::KeyboardLayouts`.
+    #[derive(Debug, Deserialize)]
+    pub struct KeyboardLayouts {
+        pub names: Vec<String>,
+        pub current_idx: u8,
+    }
+
+    /// `niri_ipc::Window` (`pid` ignored).
     #[derive(Debug, Clone, Deserialize)]
     pub struct Window {
         pub id: u64,
@@ -714,6 +849,10 @@ mod wire {
         pub is_focused: bool,
         #[serde(default)]
         pub is_urgent: bool,
+        #[serde(default)]
+        pub is_floating: bool,
+        #[serde(default)]
+        pub focus_timestamp: Option<Timestamp>,
         pub layout: WindowLayout,
     }
 
@@ -758,10 +897,8 @@ mod wire {
             id: Option<u64>,
         },
         WindowFocusTimestampChanged {
-            #[expect(dead_code, reason = "not consumed by triton yet")]
             id: u64,
-            #[expect(dead_code, reason = "not consumed by triton yet")]
-            focus_timestamp: Option<serde_json::Value>,
+            focus_timestamp: Option<Timestamp>,
         },
         WindowUrgencyChanged {
             id: u64,
@@ -771,36 +908,47 @@ mod wire {
             changes: Vec<(u64, WindowLayout)>,
         },
         KeyboardLayoutsChanged {
-            // OSD wiring for keyboard layouts lands with the OSD ticket (#17).
-            #[expect(dead_code, reason = "not consumed by triton yet")]
-            keyboard_layouts: serde_json::Value,
+            keyboard_layouts: KeyboardLayouts,
         },
         KeyboardLayoutSwitched {
             idx: u8,
         },
         OverviewOpenedOrClosed {
-            #[expect(dead_code, reason = "not consumed by triton yet")]
             is_open: bool,
         },
         ConfigLoaded {
             failed: bool,
         },
         ScreenshotCaptured {
-            #[expect(dead_code, reason = "not consumed by triton yet")]
             path: Option<String>,
         },
         CastsChanged {
-            #[expect(dead_code, reason = "not consumed by triton yet")]
-            casts: Vec<serde_json::Value>,
+            casts: Vec<Cast>,
         },
         CastStartedOrChanged {
-            #[expect(dead_code, reason = "not consumed by triton yet")]
-            cast: serde_json::Value,
+            cast: Cast,
         },
         CastStopped {
-            #[expect(dead_code, reason = "not consumed by triton yet")]
             stream_id: u64,
         },
+    }
+
+    /// `niri_ipc::Cast` (the target is not shown).
+    #[derive(Debug, Deserialize)]
+    pub struct Cast {
+        pub stream_id: u64,
+        pub session_id: u64,
+        pub kind: String,
+    }
+
+    impl Cast {
+        pub fn known(&self) -> crate::state::ScreenCast {
+            crate::state::ScreenCast {
+                stream_id: self.stream_id,
+                session_id: self.session_id,
+                stoppable: self.kind == "PipeWire",
+            }
+        }
     }
 }
 

@@ -2,8 +2,8 @@
 //!
 //! Extracts a 28-role [`triton_design::Scheme`] from the active wallpaper for
 //! both [`Variant::Dark`] and [`Variant::Light`] (replacing the hand-picked
-//! reference light scheme at runtime), writes GTK3/4 `gtk.css` and niri
-//! `triton/colors.kdl` atomically under an explicit config root, and gates
+//! reference light scheme at runtime), writes GTK3/4 `triton.css` (imported
+//! by the user's `gtk.css`) and niri `triton/colors.kdl` atomically under an explicit config root, and gates
 //! `gsettings` strictly behind [`BackendMode::RealServices`].
 
 use std::fs;
@@ -29,7 +29,6 @@ const GENERATED_CSS_HEADER: &str =
 
 /// Errors produced by the live theming pipeline when writing config files.
 #[derive(Debug, Error)]
-#[non_exhaustive]
 pub enum ThemePipelineError {
     /// A filesystem operation failed; `path` is the file or directory involved.
     #[error("{op} failed for {}: {source}", path.display())]
@@ -74,7 +73,7 @@ pub struct ThemeSyncConfig {
 }
 
 impl ThemeSyncConfig {
-    /// Production `--real-services` target: writes GTK3/4 `gtk.css`,
+    /// Production `--real-services` target: writes GTK3/4 `triton.css`,
     /// `niri/triton/colors.kdl`, and updates GNOME `color-scheme` via
     /// `gsettings`.
     pub fn real_services(config_root: PathBuf) -> Self {
@@ -85,7 +84,7 @@ impl ThemeSyncConfig {
     }
 
     /// Filesystem-only target (e.g. integration tests): writes GTK3/4
-    /// `gtk.css` and `niri/triton/colors.kdl` into `config_root` without ever
+    /// `triton.css` and `niri/triton/colors.kdl` into `config_root` without ever
     /// invoking `gsettings`.
     pub fn files_only(config_root: PathBuf) -> Self {
         Self {
@@ -372,23 +371,45 @@ pub fn render_gtk3_css(scheme: &Scheme, variant: Variant) -> String {
     )
 }
 
-/// Atomically write `<config_root>/gtk-3.0/gtk.css` and
-/// `<config_root>/gtk-4.0/gtk.css`.
+/// Our colours, in a file of our own beside the user's `gtk.css`.
+const GTK_COLORS: &str = "triton.css";
+const GTK_IMPORT: &str = "@import url(\"triton.css\");";
+
+/// Write the colours to `gtk-{3,4}.0/triton.css` under `config_root` and see
+/// that each `gtk.css` imports them. Returns the two colour files.
 pub fn write_gtk_css(
     config_root: &Path,
     scheme: &Scheme,
     variant: Variant,
 ) -> Result<(PathBuf, PathBuf), ThemePipelineError> {
-    let gtk3_dir = config_root.join("gtk-3.0");
-    let gtk4_dir = config_root.join("gtk-4.0");
-    fs::create_dir_all(&gtk3_dir).map_err(ThemePipelineError::io("create directory", &gtk3_dir))?;
-    fs::create_dir_all(&gtk4_dir).map_err(ThemePipelineError::io("create directory", &gtk4_dir))?;
+    let gtk3 = config_root.join("gtk-3.0");
+    let gtk4 = config_root.join("gtk-4.0");
+    atomic_write(&gtk3.join(GTK_COLORS), &render_gtk3_css(scheme, variant))?;
+    atomic_write(&gtk4.join(GTK_COLORS), &render_gtk4_css(scheme, variant))?;
+    ensure_import(&gtk3.join("gtk.css"))?;
+    ensure_import(&gtk4.join("gtk.css"))?;
+    Ok((gtk3.join(GTK_COLORS), gtk4.join(GTK_COLORS)))
+}
 
-    let gtk3_path = gtk3_dir.join("gtk.css");
-    let gtk4_path = gtk4_dir.join("gtk.css");
-    atomic_write(&gtk3_path, &render_gtk3_css(scheme, variant))?;
-    atomic_write(&gtk4_path, &render_gtk4_css(scheme, variant))?;
-    Ok((gtk3_path, gtk4_path))
+/// Add the import to the top of `gtk.css`, where CSS wants it; everything the
+/// user wrote stays, and still wins. A line naming our file, even commented
+/// out, is left alone.
+fn ensure_import(gtk_css: &Path) -> Result<(), ThemePipelineError> {
+    let existing = match fs::read_to_string(gtk_css) {
+        Ok(css) => css,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(err) => return Err(ThemePipelineError::io("read", gtk_css)(err)),
+    };
+    if existing.contains(GTK_COLORS) {
+        return Ok(());
+    }
+    // A file this shell generated whole, before it had its own.
+    let kept = if existing.starts_with(GENERATED_CSS_HEADER) {
+        ""
+    } else {
+        &existing
+    };
+    atomic_write(gtk_css, &format!("{GTK_IMPORT}\n{kept}"))
 }
 
 /// Atomically regenerate GTK3/4 `gtk.css` and `<config_root>/niri/triton/colors.kdl`.

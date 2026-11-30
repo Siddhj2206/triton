@@ -8,7 +8,8 @@ use super::frame::compute_scrollbar_geometry;
 use super::layout::TextMeasureContext;
 use super::{
     BLUR_OPACITY_THRESHOLD, BlurRect, BuiltFrame, Element, ElementContent, HitEntry,
-    InteractionState, NodeFlags, NodeInfo, NodeKey, NodeKind, PathContent, TextAlign,
+    InteractionState, NodeFlags, NodeInfo, NodeKey, NodeKind, PathContent, ScrollAlign,
+    ScrollUpdate, TextAlign, TextOverflow,
 };
 use crate::gpu::{
     DrawList, EdgeFade, GlyphInstance, IMAGE_CLIP_ROUNDED, IMAGE_CLIP_WAVE, ImageInstance,
@@ -43,6 +44,8 @@ pub(super) struct Inherited {
     pub scroll_ancestor: Option<NodeKey>,
     pub blur_ancestor: Option<Rect>,
     pub input_ancestor: Option<Rect>,
+    /// `false` inside an `input_transparent` subtree.
+    pub pointer: bool,
 }
 
 impl Inherited {
@@ -54,10 +57,10 @@ impl Inherited {
         scroll_ancestor: None,
         blur_ancestor: None,
         input_ancestor: None,
+        pointer: true,
     };
 }
 
-#[allow(clippy::too_many_lines)]
 pub(super) fn paint_node<M>(
     pc: &mut PaintCtx<'_>,
     node_id: NodeId,
@@ -74,7 +77,9 @@ pub(super) fn paint_node<M>(
         scroll_ancestor,
         blur_ancestor,
         input_ancestor,
+        pointer,
     } = inh;
+    let pointer = pointer && !elem.input_transparent;
     let tree = pc.tree;
     let scale = pc.scale;
     let interaction = pc.interaction;
@@ -139,6 +144,7 @@ pub(super) fn paint_node<M>(
                     local_pad.top - layout.location.y,
                 ),
                 scroll_ancestor,
+                pointer,
                 ..Inherited::ROOT
             },
             &mut layer_draw_list,
@@ -404,8 +410,10 @@ pub(super) fn paint_node<M>(
     }
     let covered_by_input_ancestor =
         input_ancestor.is_some_and(|a| rect_contains(a, clipped_screen_rect));
-    let emitted_input =
-        elem.captures_input && !covered_by_input_ancestor && !clipped_screen_rect.is_empty();
+    let emitted_input = pointer
+        && elem.captures_input
+        && !covered_by_input_ancestor
+        && !clipped_screen_rect.is_empty();
     if emitted_input {
         frame.input_rects.push(BlurRect {
             rect: clipped_screen_rect,
@@ -431,11 +439,42 @@ pub(super) fn paint_node<M>(
             color,
             align,
             wrap,
+            overflow,
         } = &elem.content
         && !content.is_empty()
     {
         let max_w = if *wrap { Some(local_rect.w) } else { None };
-        let measured = pc.text.measure(content, font, max_w);
+        let mut measured = pc.text.measure(content, font, max_w);
+        let overflows = !*wrap && measured.width > local_rect.w + 0.5;
+        let ellipsized;
+        let mut content: &str = content;
+        let mut scissor = scissor;
+        let mut edge_fade = edge_fade;
+        match overflow {
+            TextOverflow::Ellipsis if overflows => {
+                ellipsized = pc.text.ellipsize(content, font, local_rect.w);
+                content = &ellipsized;
+                measured = pc.text.measure(content, font, None);
+            }
+            TextOverflow::Fade(width) if overflows => {
+                let own = clip_rect.map_or(screen_rect, |c| c.intersect(screen_rect));
+                scissor = Some(rect_to_scissor(own, scale));
+                let fade = EdgeFade {
+                    rect: [
+                        screen_rect.x * scale,
+                        screen_rect.y * scale,
+                        screen_rect.w * scale,
+                        screen_rect.h * scale,
+                    ],
+                    widths: [0.0, f32::from(*width) * eff_scale, 0.0, 0.0],
+                };
+                edge_fade = Some(match edge_fade {
+                    Some(outer) => intersect_edge_fade(outer, fade),
+                    None => fade,
+                });
+            }
+            _ => {}
+        }
         let dx = match align {
             TextAlign::Start => 0.0,
             TextAlign::Center => ((local_rect.w - measured.width) * 0.5).max(0.0),
@@ -447,8 +486,10 @@ pub(super) fn paint_node<M>(
             content,
             font,
             max_w,
-            placed.x + dx * tf.scale,
-            placed.y + dy * tf.scale,
+            // The origin is already transformed; undo the scale the text
+            // engine applies to it with the glyphs.
+            (placed.x + dx * tf.scale) / tf.scale.max(f32::EPSILON),
+            (placed.y + dy * tf.scale) / tf.scale.max(f32::EPSILON),
             eff_scale,
             *color,
             tf.opacity,
@@ -633,24 +674,85 @@ pub(super) fn paint_node<M>(
         clip_rect
     };
 
-    let scroll_y = if elem.scrollable {
+    let mut scroll_y = if elem.scrollable {
         elem.key.map_or(0.0, |k| interaction.scroll_offset(k))
     } else {
         0.0
     };
+    let mut scroll_x = if elem.scrollable_x {
+        elem.key.map_or(0.0, |k| interaction.scroll_offset_x(k))
+    } else {
+        0.0
+    };
 
-    // Compute total content height for scroll clamping and scroll-aware edge fades.
+    // Compute total content extent for scroll clamping and scroll-aware edge fades.
     let child_id = |i: usize| tree.child_at_index(node_id, i).ok();
     let child_count = tree.child_count(node_id);
     let mut content_height = local_rect.h;
-    if elem.scrollable {
+    let mut content_width = local_rect.w;
+    if elem.scrollable || elem.scrollable_x {
         let mut max_bottom = 0.0f32;
+        let mut max_right = 0.0f32;
         for cid in (0..child_count).filter_map(child_id) {
             if let Ok(cl) = tree.layout(cid) {
                 max_bottom = max_bottom.max(cl.location.y + cl.size.height);
+                max_right = max_right.max(cl.location.x + cl.size.width);
             }
         }
-        content_height = max_bottom + layout.padding.bottom;
+        if elem.scrollable {
+            content_height = max_bottom + layout.padding.bottom;
+        }
+        if elem.scrollable_x {
+            content_width = max_right + layout.padding.right;
+        }
+    }
+
+    // Bring requested descendants into view before painting them.
+    if (elem.scrollable || elem.scrollable_x)
+        && let Some(container) = elem.key
+        && !interaction.scroll_into_view.is_empty()
+    {
+        for &(target, align) in &interaction.scroll_into_view {
+            let Some(rel) = descendant_rect(tree, node_id, &elem, target) else {
+                continue;
+            };
+            if elem.scrollable {
+                let next = reveal(
+                    align,
+                    scroll_y,
+                    (rel.y, rel.y + rel.h),
+                    (layout.padding.top, layout.padding.bottom),
+                    local_rect.h,
+                    (content_height - local_rect.h).max(0.0),
+                );
+                if (next - scroll_y).abs() > 0.01 {
+                    scroll_y = next;
+                    frame.scroll_updates.push(ScrollUpdate {
+                        container,
+                        horizontal: false,
+                        offset: next,
+                    });
+                }
+            }
+            if elem.scrollable_x {
+                let next = reveal(
+                    align,
+                    scroll_x,
+                    (rel.x, rel.x + rel.w),
+                    (layout.padding.left, layout.padding.right),
+                    local_rect.w,
+                    (content_width - local_rect.w).max(0.0),
+                );
+                if (next - scroll_x).abs() > 0.01 {
+                    scroll_x = next;
+                    frame.scroll_updates.push(ScrollUpdate {
+                        container,
+                        horizontal: true,
+                        offset: next,
+                    });
+                }
+            }
+        }
     }
 
     let child_edge_fade = if let Some(widths) = elem.edge_fade {
@@ -663,9 +765,18 @@ pub(super) fn paint_node<M>(
         } else {
             (widths.top.max(0.0), widths.bottom.max(0.0))
         };
+        let (left_w, right_w) = if elem.scrollable_x {
+            let max_scroll = (content_width - local_rect.w).max(0.0);
+            (
+                widths.left.min(scroll_x).max(0.0),
+                widths.right.min((max_scroll - scroll_x).max(0.0)).max(0.0),
+            )
+        } else {
+            (widths.left.max(0.0), widths.right.max(0.0))
+        };
         let local_widths = [
-            widths.left.max(0.0) * eff_scale,
-            widths.right.max(0.0) * eff_scale,
+            left_w * eff_scale,
+            right_w * eff_scale,
             top_w * eff_scale,
             bottom_w * eff_scale,
         ];
@@ -712,6 +823,7 @@ pub(super) fn paint_node<M>(
             opacity: tf.opacity,
             flags: NodeFlags {
                 scrollable: elem.scrollable,
+                scrollable_x: elem.scrollable_x,
                 focusable: elem.focusable,
                 hoverable: elem.hoverable,
                 input_opaque: elem.input_opaque,
@@ -724,35 +836,47 @@ pub(super) fn paint_node<M>(
 
     // Record hit entry BEFORE painting children so children sit later in the
     // vector (higher z-order when reverse-iterating).
-    if elem.handlers.on_click.is_some()
-        || elem.handlers.on_drag.is_some()
-        || elem.handlers.on_key.is_some()
+    let wants_pointer = elem.handlers.is_pointer_interactive()
+        || elem.handlers.on_hover.is_some()
+        || elem.handlers.on_scroll.is_some()
         || elem.scrollable
+        || elem.scrollable_x
         || elem.focusable
         || elem.hoverable
-        || elem.input_opaque
-    {
+        || elem.input_opaque;
+    let wants_keys = elem.handlers.on_key.is_some() || elem.handlers.on_surface_key.is_some();
+    if (pointer && wants_pointer) || wants_keys {
+        let h = elem.handlers;
         frame.hits.push(HitEntry {
             key: elem.key,
             rect: placed,
             rotation: tf.rotate,
             clip: clip_rect,
+            pointer_events: pointer,
             scrollable: elem.scrollable,
+            scrollable_x: elem.scrollable_x,
             scrollbar: elem.scrollbar,
             scroll_ancestor,
             input_opaque: elem.input_opaque,
             content_height,
+            content_width,
             focusable: elem.focusable,
             hoverable: elem.hoverable,
-            on_click: elem.handlers.on_click,
-            on_drag: elem.handlers.on_drag,
-            on_key: elem.handlers.on_key,
+            on_click: h.on_click,
+            on_secondary_click: h.on_secondary_click,
+            on_middle_click: h.on_middle_click,
+            on_drag: h.on_drag,
+            on_drag_gesture: h.on_drag_gesture,
+            on_key: h.on_key,
+            on_surface_key: h.on_surface_key,
+            on_hover: h.on_hover,
+            on_scroll: h.on_scroll,
         });
     }
 
     // 7. Recurse into children
-    let child_origin = (local_rect.x, local_rect.y - scroll_y);
-    let child_scroll_ancestor = if elem.scrollable {
+    let child_origin = (local_rect.x - scroll_x, local_rect.y - scroll_y);
+    let child_scroll_ancestor = if elem.scrollable || elem.scrollable_x {
         elem.key
     } else {
         scroll_ancestor
@@ -770,6 +894,7 @@ pub(super) fn paint_node<M>(
                 scroll_ancestor: child_scroll_ancestor,
                 blur_ancestor: child_blur_ancestor,
                 input_ancestor: child_input_ancestor,
+                pointer,
             },
             draw_list,
             frame,
@@ -815,6 +940,102 @@ pub(super) fn paint_node<M>(
             draw_list.rotate_since(mark, pivot.0, pivot.1, tf.rotate);
         }
     }
+
+    // 8b. Horizontal thumb along the bottom edge of a `scroll_x()` container.
+    if elem.scrollable_x
+        && content_width > local_rect.w + 1.0
+        && elem.scrollbar.width > 0.0
+        && elem.scrollbar.color.a > 0.0
+    {
+        let sb = elem.scrollbar;
+        let (track_w, thumb_w, max_scroll) =
+            compute_scrollbar_geometry(local_rect.w, content_width, sb);
+        let progress = (scroll_x / max_scroll).clamp(0.0, 1.0);
+        let thumb_x = placed.x + (sb.track_inset + progress * (track_w - thumb_w)) * tf.scale;
+        let thumb_y = placed.y + placed.h - (sb.width + sb.margin) * tf.scale;
+        let scroll_scissor = child_clip.map(|c| rect_to_scissor(c, scale));
+        let mark = draw_list.mark();
+        draw_list.push_quad_faded(
+            scroll_scissor,
+            edge_fade,
+            QuadInstance {
+                dst: [
+                    thumb_x * scale,
+                    thumb_y * scale,
+                    thumb_w * eff_scale,
+                    sb.width * eff_scale,
+                ],
+                radii: [sb.width * 0.5 * eff_scale; 4],
+                fill: sb.color.to_array(),
+                border: [0.0; 4],
+                misc: [KIND_FILL, 0.0, 0.0, tf.opacity],
+                xf: [0.0; 4],
+            },
+        );
+        if tf.is_rotated() {
+            draw_list.rotate_since(mark, pivot.0, pivot.1, tf.rotate);
+        }
+    }
+}
+
+/// The scroll offset that shows `[start, end)` inside a viewport of `extent`
+/// as `align` asks, clamped to `0..=max`: nearest `current` with the
+/// container's `(before, after)` padding kept clear, or centred on the viewport.
+fn reveal(
+    align: ScrollAlign,
+    current: f32,
+    (start, end): (f32, f32),
+    (before, after): (f32, f32),
+    extent: f32,
+    max: f32,
+) -> f32 {
+    if align == ScrollAlign::Center {
+        return ((start + end - extent) / 2.0).clamp(0.0, max);
+    }
+    let (start, end) = (start - before, end + after);
+    let next = if start < current {
+        start
+    } else if end > current + extent {
+        (end - extent).min(start)
+    } else {
+        current
+    };
+    next.clamp(0.0, max)
+}
+
+/// Layout rect of the descendant keyed `target`, relative to `node`'s border
+/// box (scroll offsets ignored). A nested scroll container stands in for
+/// anything inside it, since it brings its own content into view.
+fn descendant_rect<M>(
+    tree: &TaffyTree<TextMeasureContext>,
+    node: NodeId,
+    elem: &Element<M>,
+    target: NodeKey,
+) -> Option<Rect> {
+    for (i, child) in elem.children.iter().enumerate() {
+        let Ok(cid) = tree.child_at_index(node, i) else {
+            continue;
+        };
+        let Ok(cl) = tree.layout(cid) else {
+            continue;
+        };
+        let here = Rect::new(cl.location.x, cl.location.y, cl.size.width, cl.size.height);
+        if child.key == Some(target) {
+            return Some(here);
+        }
+        if let Some(inner) = descendant_rect(tree, cid, child, target) {
+            if child.scrollable || child.scrollable_x {
+                return Some(here);
+            }
+            return Some(Rect::new(
+                here.x + inner.x,
+                here.y + inner.y,
+                inner.w,
+                inner.h,
+            ));
+        }
+    }
+    None
 }
 
 /// Mask style of one path pass.
@@ -896,7 +1117,6 @@ struct PathJob<'a> {
     regions: (Option<ScissorRect>, Option<EdgeFade>),
 }
 
-#[allow(clippy::many_single_char_names, clippy::too_many_lines)]
 fn emit_path_mask(
     pc: &mut PaintCtx<'_>,
     job: &PathJob<'_>,

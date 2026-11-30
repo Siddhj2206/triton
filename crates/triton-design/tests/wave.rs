@@ -38,9 +38,10 @@ fn outline_scales_and_moves() {
 }
 
 #[test]
-fn wavy_line_covers_the_played_part_within_its_amplitude() {
-    let pts = wave::wavy_line(Point::new(0.0, 50.0), 200.0, 0.25, 0.0);
-    assert!((pts.last().unwrap().x - 50.0).abs() < 1e-3);
+fn wavy_line_runs_its_length_within_its_amplitude() {
+    let pts = wave::wavy_line(Point::new(10.0, 50.0), 80.0, LINEAR_AMPLITUDE, 40.0, 0.0);
+    assert!((pts.first().map_or(0.0, |p| p.x) - 10.0).abs() < 1e-4);
+    assert!((pts.last().map_or(0.0, |p| p.x) - 90.0).abs() < 1e-4);
     assert!(
         pts.iter()
             .all(|p| (p.y - 50.0).abs() <= LINEAR_AMPLITUDE + 1e-4)

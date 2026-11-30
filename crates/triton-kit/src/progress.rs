@@ -11,41 +11,156 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 
 use triton_design::motion::Spring;
 use triton_design::shape::Point;
-use triton_design::wave::{self, CIRCULAR_AMPLITUDE_AT_34, LINEAR_AMPLITUDE};
+use triton_design::wave::{
+    self, CIRCULAR_AMPLITUDE_AT_34, INDETERMINATE_WAVELENGTH, LINEAR_AMPLITUDE, LINEAR_WAVELENGTH,
+    TRACK_GAP,
+};
 use triton_engine::anim::Animator;
 use triton_engine::style::{Rgba, Theme};
 use triton_engine::ui::{Element, NodeKey, box_, polyline, row};
 
-/// Wave phase drift while work is in flight (rad/s).
-const PHASE_SPEED: f32 = 4.0;
+/// The wave travels one wavelength a second (rad/s).
+const PHASE_SPEED: f32 = TAU;
 /// Indeterminate window: 35% of the track, crossing it every 1.6s.
 const INDETERMINATE_WINDOW: f32 = 0.35;
 const INDETERMINATE_PERIOD: f32 = 1.6;
 
 /// Animation channel salts (XOR-bijective off the caller's `NodeKey`).
 const PROGRESS_SALT: u64 = 0x7072_6f67_5f70_7267; // "prog_prg"
+const AMPLITUDE_SALT: u64 = 0x7072_6f67_5f61_6d70; // "prog_amp"
 const LEVEL_BAR_SALT: u64 = 0x6c76_6c5f_6261_7200; // "lvl_bar"
 
 /// Fill mode for [`wavy_progress`].
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub enum Progress {
-    /// Determinate fill `0.0..=1.0`; `>= 1.0` renders a flat complete line.
+    /// Determinate fill `0.0..=1.0`. The wave lies flat up to a tenth and
+    /// from 95%.
     Determinate(f32),
     /// Waiting: a wavy window travels the track while work is pending
     /// (static gentle centered wave under `reduce_motion`).
     Indeterminate,
 }
 
-/// Wavy linear progress (`triton-design` `wave::wavy_line`): a flat
-/// `surface_container_highest` track stroked at `stroke` px, with the played
-/// part as a sine wave (3px amplitude, 24px wavelength) in `primary`.
+/// The two colours of an indicator and the box it is stroked in.
+#[derive(Clone, Copy)]
+struct Line {
+    width: f32,
+    height: f32,
+    stroke: f32,
+    active: Rgba,
+    track: Rgba,
+}
+
+impl Line {
+    fn new(width: f32, stroke: f32, height: f32, theme: &Theme) -> Self {
+        Self {
+            width,
+            height: height.max(LINEAR_AMPLITUDE.mul_add(2.0, stroke + 2.0)),
+            stroke,
+            active: Rgba::from_color(theme.scheme.primary),
+            track: Rgba::from_color(theme.scheme.secondary_container),
+        }
+    }
+
+    fn root<M>(self) -> Element<M> {
+        box_().w(self.width).h(self.height).clip()
+    }
+
+    fn stroked<M>(self, points: Vec<Point>, color: Rgba) -> Element<M> {
+        polyline(points, self.stroke, color)
+            .size(self.width, self.height)
+            .absolute()
+            .inset_xy(0.0, 0.0)
+    }
+
+    /// A flat run whose round ends reach exactly `from` and `to`.
+    fn flat<M>(self, from: f32, to: f32, color: Rgba) -> Option<Element<M>> {
+        let (a, b) = self.centres(from, to)?;
+        let cy = self.height * 0.5;
+        let mut points = vec![Point::new(a, cy)];
+        if b > a {
+            points.push(Point::new(b, cy));
+        }
+        Some(self.stroked(points, color))
+    }
+
+    /// The same for the active part, as a wave.
+    fn wave<M>(
+        self,
+        from: f32,
+        to: f32,
+        amplitude: f32,
+        wavelength: f32,
+        phase: f32,
+    ) -> Option<Element<M>> {
+        if amplitude <= 0.01 {
+            return self.flat(from, to, self.active);
+        }
+        let (a, b) = self.centres(from, to)?;
+        // The phase is tied to the box, so a moving start does not slide the wave.
+        let points = wave::wavy_line(
+            Point::new(a, self.height * 0.5),
+            b - a,
+            amplitude,
+            wavelength,
+            phase + TAU * a / wavelength,
+        );
+        Some(self.stroked(points, self.active))
+    }
+
+    /// Stroke centres for a run showing between `from` and `to`: a dot when it
+    /// is shorter than the stroke, nothing when there is no run.
+    fn centres(self, from: f32, to: f32) -> Option<(f32, f32)> {
+        (to - from > f32::EPSILON).then(|| {
+            let a = from + self.stroke * 0.5;
+            (a, (to - self.stroke * 0.5).max(a))
+        })
+    }
+
+    /// The track from `from` to the end, with the dot that marks where it ends.
+    fn rest<M>(self, from: f32, root: Element<M>) -> Element<M> {
+        let end = self.width;
+        if end - from < self.stroke {
+            return root;
+        }
+        let root = root.child_opt(self.flat(from, end, self.track));
+        let stop = end - from > self.stroke + TRACK_GAP;
+        root.child_opt(
+            stop.then(|| self.flat(end - self.stroke, end, self.active))
+                .flatten(),
+        )
+    }
+}
+
+/// The wave's angle now, still under `reduce_motion`.
+fn phase(anim: &Animator) -> f32 {
+    if anim.reduce_motion() {
+        0.0
+    } else {
+        anim.elapsed_secs() * PHASE_SPEED
+    }
+}
+
+/// Spring the wave up or down and keep frames coming while it stands.
+fn amplitude(key: NodeKey, waving: bool, anim: &mut Animator) -> f32 {
+    let share = anim.spring(
+        NodeKey(key.0 ^ AMPLITUDE_SALT),
+        if waving { 1.0 } else { 0.0 },
+        Spring::EFFECTS,
+    );
+    if share > 0.01 && !anim.reduce_motion() {
+        anim.request_continuous_frame();
+    }
+    LINEAR_AMPLITUDE * share.clamp(0.0, 1.0)
+}
+
+/// Material 3's wavy linear progress: the done part is a travelling wave in
+/// `primary`, then a clear gap, then the flat `secondary_container` track with a
+/// stop dot at its end. The two never overlap.
 ///
 /// Determinate progress is spring-smoothed through `anim` (`key`-derived
-/// channel) and the wave phase drifts while `0 < p < 1`; `p >= 1.0` flattens
-/// to a solid `primary` line. [`Progress::Indeterminate`] travels a 35%
-/// window along the track — or holds a static centered wave under
-/// `reduce_motion`.
+/// channel). [`Progress::Indeterminate`] travels a 35% window along the track,
+/// or holds a still centred wave under `reduce_motion`.
 pub fn wavy_progress<M>(
     key: impl Into<NodeKey>,
     width: f32,
@@ -55,41 +170,33 @@ pub fn wavy_progress<M>(
     anim: &mut Animator,
 ) -> Element<M> {
     let key = key.into();
-    let height = LINEAR_AMPLITUDE.mul_add(2.0, stroke + 2.0);
-    let cy = height * 0.5;
-    let track = Rgba::from_color(theme.scheme.surface_container_highest);
-    let active = Rgba::from_color(theme.scheme.primary);
-    let phase = if anim.reduce_motion() {
-        0.0
-    } else {
-        anim.elapsed_secs() * PHASE_SPEED
-    };
-
-    let track_el = polyline(
-        vec![Point::new(0.0, cy), Point::new(width, cy)],
-        stroke,
-        track,
-    )
-    .size(width, height)
-    .absolute()
-    .inset_xy(0.0, 0.0);
-
-    let (points, x) = match progress {
+    let line = Line::new(width, stroke, 0.0, theme);
+    match progress {
         Progress::Determinate(target) => {
-            let p = anim.spring(
-                NodeKey(key.0 ^ PROGRESS_SALT),
-                target.clamp(0.0, 1.0),
-                Spring::EFFECTS,
-            );
-            if p <= f32::EPSILON {
-                (Vec::new(), 0.0)
-            } else if p >= 1.0 - f32::EPSILON {
-                // Complete: the wave flattens into a solid line.
-                (vec![Point::new(0.0, cy), Point::new(width, cy)], 0.0)
+            let p = anim
+                .spring(
+                    NodeKey(key.0 ^ PROGRESS_SALT),
+                    target.clamp(0.0, 1.0),
+                    Spring::EFFECTS,
+                )
+                .clamp(0.0, 1.0);
+            let waving = target > 0.1 && target < 0.95;
+            let amp = amplitude(key, waving, anim);
+            let head = width * p;
+            let angle = phase(anim);
+            let root = line
+                .root()
+                .child_opt(line.wave(0.0, head, amp, LINEAR_WAVELENGTH, angle));
+            if p >= 1.0 - f32::EPSILON {
+                root
             } else {
-                // Phase drifts while work is in flight.
-                anim.request_continuous_frame();
-                (wave::wavy_line(Point::new(0.0, cy), width, p, phase), 0.0)
+                // The gap opens with the first of the progress.
+                let from = if head > 0.0 {
+                    head.max(stroke) + head.min(TRACK_GAP)
+                } else {
+                    0.0
+                };
+                line.rest(from, root)
             }
         }
         Progress::Indeterminate => {
@@ -101,29 +208,60 @@ pub fn wavy_progress<M>(
                 let frac = (anim.elapsed_secs() / INDETERMINATE_PERIOD).fract();
                 (width + window).mul_add(frac, -window)
             };
-            (wave::wavy_line(Point::new(0.0, cy), window, 1.0, phase), x)
+            let (from, to) = (x.max(0.0), (x + window).min(width));
+            line.root()
+                .child_opt(line.flat(0.0, from - TRACK_GAP, line.track))
+                .child_opt(line.wave(
+                    from,
+                    to,
+                    LINEAR_AMPLITUDE,
+                    INDETERMINATE_WAVELENGTH,
+                    phase(anim),
+                ))
+                .child_opt(line.flat(to + TRACK_GAP, width, line.track))
         }
-    };
-
-    let mut root = box_().w(width).h(height).clip().child(track_el);
-    if !points.is_empty() {
-        root = root.child(
-            polyline(points, stroke, active)
-                .size(width, height)
-                .absolute()
-                .inset_xy(x, 0.0),
-        );
     }
-    root
 }
 
-/// Points of a flat circle (the [`wavy_ring`] track): `segs` segments
-/// clockwise from 12 o'clock.
-fn ring_track_points(center: Point, r: f32) -> Vec<Point> {
-    let segs = (TAU * r).ceil().max(24.0) as usize;
+/// The wavy slider, for a position that can be dragged: the wave, a gap, an
+/// upright handle, a gap and the flat track. `waving` is false while nothing
+/// moves (paused, or held), and the wave lies down.
+pub fn wavy_slider<M>(
+    key: impl Into<NodeKey>,
+    width: f32,
+    stroke: f32,
+    value: f32,
+    waving: bool,
+    theme: &Theme,
+    anim: &mut Animator,
+) -> Element<M> {
+    let key = key.into();
+    let tall = stroke * 4.0;
+    let line = Line::new(width, stroke, tall, theme);
+    let amp = amplitude(key, waving, anim);
+    let handle = stroke;
+    let x = (width * value.clamp(0.0, 1.0) - handle * 0.5).clamp(0.0, (width - handle).max(0.0));
+    let root =
+        line.root()
+            .child_opt(line.wave(0.0, x - TRACK_GAP, amp, LINEAR_WAVELENGTH, phase(anim)));
+    line.rest(x + handle + TRACK_GAP, root).child(
+        box_()
+            .size(handle, tall)
+            .rounded(handle * 0.5)
+            .smoothing(0.0)
+            .bg(line.active)
+            .absolute()
+            .inset_xy(x, (line.height - tall) * 0.5),
+    )
+}
+
+/// Points of a flat arc from `from` to `to` (radians clockwise from 12
+/// o'clock): one segment a pixel.
+fn arc_points(center: Point, r: f32, from: f32, to: f32) -> Vec<Point> {
+    let segs = ((to - from) * r).ceil().max(1.0) as usize;
     (0..=segs)
         .map(|i| {
-            let a = TAU * i as f32 / segs as f32 - FRAC_PI_2;
+            let a = from + (to - from) * i as f32 / segs as f32 - FRAC_PI_2;
             Point::new(center.x + r * a.cos(), center.y + r * a.sin())
         })
         .collect()
@@ -132,11 +270,11 @@ fn ring_track_points(center: Point, r: f32) -> Vec<Point> {
 /// Wavy circular countdown drain (`triton-design` `wave::wavy_ring`):
 /// `progress` of a turn remains, sweeping clockwise from 12 o'clock — the
 /// Power/Record/Clipboard sensitive-TTL indicator. Lobes ripple while the
-/// ring is non-trivial and freeze under `reduce_motion`.
+/// ring is non-trivial and freeze under `reduce_motion`. The track covers only
+/// the rest of the turn, a gap away from the wave at both ends.
 ///
 /// `diameter` is the element box; the wave radius is shrunk so lobes and the
-/// `stroke` cap stay inside it. A subtle `surface_container_highest` track
-/// ring sits underneath.
+/// `stroke` cap stay inside it.
 pub fn wavy_ring<M>(
     diameter: f32,
     stroke: f32,
@@ -148,44 +286,43 @@ pub fn wavy_ring<M>(
     // wave_r + amp + stroke/2 <= diameter/2, amp = 1.1px at a 34px diameter.
     let wave_r =
         (diameter - stroke).max(0.0) * 0.5 / CIRCULAR_AMPLITUDE_AT_34.mul_add(2.0 / 17.0, 1.0);
-    let phase = if anim.reduce_motion() {
-        0.0
-    } else {
-        anim.elapsed_secs() * PHASE_SPEED
-    };
     // Lobes ripple while the ring is non-trivial.
     if progress > f32::EPSILON && progress < 1.0 {
         anim.request_continuous_frame();
     }
-
-    let track_el = polyline(
-        ring_track_points(center, wave_r),
-        stroke,
-        Rgba::from_color(theme.scheme.surface_container_highest),
-    )
-    .size(diameter, diameter)
-    .absolute()
-    .inset_xy(0.0, 0.0);
-
-    let mut root = box_().size(diameter, diameter).clip().child(track_el);
-    if progress > f32::EPSILON {
-        root = root.child(
-            polyline(
-                wave::wavy_ring(center, wave_r * 2.0, progress, phase),
-                stroke,
-                Rgba::from_color(theme.scheme.primary),
-            )
+    let stroked = |points, color| {
+        polyline(points, stroke, color)
             .size(diameter, diameter)
             .absolute()
-            .inset_xy(0.0, 0.0),
-        );
+            .inset_xy(0.0, 0.0)
+    };
+    let sweep = TAU * progress.clamp(0.0, 1.0);
+    // Round ends eat half a stroke each from the space between two centres.
+    let gap = (TRACK_GAP + stroke) / wave_r.max(1.0);
+    let (from, to) = if progress > f32::EPSILON {
+        (sweep + gap, TAU - gap)
+    } else {
+        (0.0, TAU)
+    };
+
+    let mut root = box_().size(diameter, diameter).clip();
+    if progress < 1.0 && to > from {
+        root = root.child(stroked(
+            arc_points(center, wave_r, from, to),
+            Rgba::from_color(theme.scheme.secondary_container),
+        ));
+    }
+    if progress > f32::EPSILON {
+        root = root.child(stroked(
+            wave::wavy_ring(center, wave_r * 2.0, progress, phase(anim)),
+            Rgba::from_color(theme.scheme.primary),
+        ));
     }
     root
 }
 
 /// Drive mode for [`level_meter`].
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub enum MeterMode {
     /// Spring toward the given `0.0..=1.0` levels per bar (e.g. real capture
     /// or playback volume fed in per frame).

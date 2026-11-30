@@ -184,7 +184,6 @@ impl Gradient {
     }
 
     /// Bake `width` premultiplied RGBA8 texels of this gradient's ramp.
-    #[allow(clippy::many_single_char_names)]
     pub(crate) fn bake_ramp(&self, out: &mut [u8]) {
         let width = out.len() / 4;
         let premul = |c: Rgba| [c.r * c.a, c.g * c.a, c.b * c.a, c.a];

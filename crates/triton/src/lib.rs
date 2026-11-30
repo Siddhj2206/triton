@@ -9,34 +9,70 @@
 
 #![forbid(unsafe_code)]
 
+mod backdrop;
+mod calc;
+pub mod clock;
 mod fs_util;
+mod fuzzy;
+mod history;
 mod ipc;
+mod keys;
+pub mod lock;
+pub mod locker;
+mod media;
 mod niri_ipc;
+mod notifications;
 mod osd;
+mod pictures;
+mod presence;
+mod preview;
+mod screenshot;
 mod shell;
 mod timer;
 mod wallpaper;
 
 pub mod bar;
 pub mod cli;
+pub mod greeter;
 pub mod headless;
 pub mod niri_config;
+pub mod panel;
+pub mod prefs;
+pub mod settings;
 pub mod state;
+pub mod switcher;
 pub mod theme_pipeline;
+mod wallpaper_library;
 
-pub use cli::{CliCommand, CliError, DaemonArgs, MsgArgs, parse_args};
+pub use cli::{CliCommand, DaemonArgs, MsgArgs, parse_args};
 pub use headless::HeadlessArgs;
 pub use ipc::{
-    BarCommand, IpcCommand, IpcResponse, IpcServer, OsdCommand, ThemeCommand, resolve_socket_path,
-    send_command,
+    BarCommand, DndCommand, IpcCommand, IpcResponse, IpcServer, LevelKey, MediaKey, PanelCommand,
+    ThemeCommand, resolve_socket_path, send_command,
 };
+pub use keys::KeyPress;
+pub use media::{Media, MediaMsg, PAUSE_FADE};
 pub use niri_ipc::{NiriAction, NiriIpc, NiriIpcError};
-pub use osd::{OsdPayload, TIMER_OSD_HIDE, TIMER_OSD_REAP};
+pub use notifications::card::NotifyMsg;
+pub use notifications::{Inbox, TOAST_TIMEOUT, VISIBLE_TOASTS};
+pub use osd::{OsdPayload, TIMER_OSD_HIDE};
+pub use panel::auth::AuthMsg;
+pub use panel::clipboard::{ClipFilter, ClipMsg};
+pub use panel::launcher::{LauncherMsg, Scope};
+pub use panel::power::{COUNTDOWN as POWER_COUNTDOWN, Greeting, PowerMsg};
+pub use panel::quick_settings::{Page, QsMessage};
+pub use panel::tray::TrayMsg;
+pub use panel::wallpapers::WallpaperMsg;
+pub use panel::{Panel, PanelKind, PanelView};
+pub use pictures::{Decoded, PictureKey};
+pub use preview::{PREVIEW_DWELL, PREVIEW_LINGER, Preview, PreviewMsg};
+pub use screenshot::{SCREENSHOT_HOLD, Shot, ShotDetails, ShotMsg};
 pub use shell::{ShellMessage, SurfaceId, TIMER_WALLPAPER_SETTLE, TritonShell};
 pub use state::{
-    BackendMode, BarMode, FocusedWindow, OutputKey, ShellEvent, ShellStatusSnapshot, StatusSummary,
-    SurfaceRole, WorkspaceInfo,
+    BackendMode, BarMode, FocusedWindow, NetworkGlyph, OutputKey, ScreenCast, ShellEvent,
+    ShellStatusSnapshot, StatusSummary, SurfaceRole, WindowInfo, WorkspaceInfo,
 };
+pub use switcher::{SWITCHER_DELAY, SWITCHER_SETTLE, Switcher, SwitcherMsg, SwitcherStep};
 pub use theme_pipeline::{
     ThemeSyncConfig, apply_gsettings, extract_scheme, extract_source_color,
     gsettings_color_scheme_args, render_gtk3_css, render_gtk4_css, scheme_from_seed,
@@ -44,3 +80,4 @@ pub use theme_pipeline::{
 };
 pub use timer::TimerTag;
 pub use wallpaper::{BRIGHT_BACKDROP_THRESHOLD, WallpaperImage, mean_relative_luminance};
+pub use wallpaper_library::{Choice as WallpaperChoice, Source as WallpaperSource, Wallpaper};

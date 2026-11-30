@@ -4,8 +4,7 @@
 use std::time::Duration;
 
 use triton::{
-    BackendMode, OsdPayload, ShellEvent, ShellMessage, SurfaceRole, TIMER_OSD_HIDE, TIMER_OSD_REAP,
-    TritonShell,
+    BackendMode, OsdPayload, ShellEvent, ShellMessage, SurfaceRole, TIMER_OSD_HIDE, TritonShell,
 };
 use triton_engine::{
     AppCommand, HeadlessSession, ShellApp, SurfaceLayer, SurfaceSize, SurfaceSpec, event_channel,
@@ -38,24 +37,44 @@ fn show_osd(
     )
 }
 
-/// Drive the reap deadline until the OSD fully unmounts, asserting bounded
-/// convergence so a wedged exit animation fails loudly instead of looping.
-fn reap_until_unmounted(shell: &mut TritonShell, session: &mut HeadlessSession<ShellMessage>) {
+/// Show the surface and let its entry finish.
+fn settle(
+    shell: &mut TritonShell,
+    session: &mut HeadlessSession<ShellMessage>,
+    id: triton::SurfaceId,
+    spec: &SurfaceSpec,
+) {
+    session.render_surface(shell, id, spec.sizing);
+    session.advance(Duration::from_millis(900));
+    session.render_surface(shell, id, spec.sizing);
+}
+
+/// Render the dismissed surface as the engine keeps doing, until nothing in
+/// it is still leaving.
+fn exits(
+    shell: &mut TritonShell,
+    session: &mut HeadlessSession<ShellMessage>,
+    id: triton::SurfaceId,
+    spec: &SurfaceSpec,
+) {
+    assert!(spec.linger, "the surface must outlive its dismissal");
+    assert!(osd_spec(shell).is_none(), "a dismissed osd is not listed");
+    session.render_surface(shell, id, spec.sizing);
+    assert!(session.has_mounted_presence(), "the pill morphs out");
     for _ in 0..40 {
-        if osd_spec(shell).is_none() {
+        session.advance(Duration::from_millis(100));
+        session.render_surface(shell, id, spec.sizing);
+        if !session.has_mounted_presence() {
+            let _ = shell.on_surface_removed(id, session.now());
+            assert!(shell.state().osd.is_none());
             return;
         }
-        session.advance(Duration::from_millis(100));
-        let _ = shell.on_timer(TIMER_OSD_REAP, session.now());
     }
-    assert!(
-        osd_spec(shell).is_none(),
-        "osd must unmount after its exit morph settles"
-    );
+    panic!("the exit morph never settled");
 }
 
 #[test]
-fn all_six_payloads_render_pointer_transparent_glass_pill() {
+fn all_six_payloads_render_a_glass_pill_that_only_the_warning_makes_clickable() {
     let payloads: Vec<(OsdPayload, &str)> = vec![
         (
             OsdPayload::Volume {
@@ -65,7 +84,7 @@ fn all_six_payloads_render_pointer_transparent_glass_pill() {
             "polyline",
         ),
         (OsdPayload::Brightness { level: 0.4 }, "polyline"),
-        (OsdPayload::Mic { muted: true }, "muted"),
+        (OsdPayload::Mic { muted: true }, "Microphone off"),
         (
             OsdPayload::KeyboardLayout {
                 name: "English (Dvorak)".to_owned(),
@@ -78,17 +97,33 @@ fn all_six_payloads_render_pointer_transparent_glass_pill() {
             },
             "3",
         ),
-        (OsdPayload::LowBattery { percent: 15 }, "15%"),
+        (
+            OsdPayload::LowBattery {
+                percent: 15,
+                minutes: Some(40),
+            },
+            "15%",
+        ),
     ];
 
     for (payload, expected_in_tree) in payloads {
         let mut shell = fake_shell();
         let mut session = HeadlessSession::<ShellMessage>::new((420.0, 224.0), 1.0);
+        // A muted microphone stays up; the battery warning waits longer.
+        let expected = match &payload {
+            OsdPayload::Mic { muted: true } => AppCommand::CancelTimer(TIMER_OSD_HIDE),
+            OsdPayload::LowBattery { .. } => AppCommand::ScheduleTimer {
+                tag: TIMER_OSD_HIDE,
+                delay: Duration::from_secs(6),
+            },
+            _ => AppCommand::ScheduleTimer {
+                tag: TIMER_OSD_HIDE,
+                delay: OSD_HOLD,
+            },
+        };
+        let clickable = matches!(payload, OsdPayload::LowBattery { .. });
         let cmds = show_osd(&mut shell, payload, session.now());
-        assert!(cmds.contains(&AppCommand::ScheduleTimer {
-            tag: TIMER_OSD_HIDE,
-            delay: OSD_HOLD,
-        }));
+        assert!(cmds.contains(&expected), "{cmds:?}");
 
         let (id, spec) = osd_spec(&shell).expect("osd surface must mount");
         assert_eq!(spec.layer, SurfaceLayer::Overlay);
@@ -97,12 +132,12 @@ fn all_six_payloads_render_pointer_transparent_glass_pill() {
 
         // Let the entry morph settle so the pill is fully opaque (compositor
         // blur regions are gated on effective opacity).
-        session.advance(Duration::from_millis(900));
-        session.render_surface(&mut shell, id, spec.sizing);
+        settle(&mut shell, &mut session, id, &spec);
         // Pointer transparency: nothing in the pill captures input, so the
         // compositor receives an empty input region and clicks pass through.
-        assert!(
-            session.frame().input_rects.is_empty(),
+        assert_eq!(
+            session.frame().input_rects.len(),
+            usize::from(clickable),
             "osd must emit empty input_rects for pointer transparency ({expected_in_tree})"
         );
         // Glass pill must report a compositor blur region.
@@ -160,12 +195,9 @@ fn hold_timer_refreshes_and_payload_switch_morphs_in_place() {
     // When the hold timer does fire, the pill begins its exit morph but the
     // surface stays mounted until the morph settles.
     session.advance(Duration::from_millis(500));
-    let cmds = shell.on_timer(TIMER_OSD_HIDE, session.now());
-    assert!(cmds.contains(&AppCommand::ScheduleTimer {
-        tag: TIMER_OSD_REAP,
-        delay: Duration::from_millis(100),
-    }));
-    assert!(osd_spec(&shell).is_some());
+    settle(&mut shell, &mut session, id_after, &spec_after);
+    let _ = shell.on_timer(TIMER_OSD_HIDE, session.now());
+    exits(&mut shell, &mut session, id_after, &spec_after);
 }
 
 #[test]
@@ -174,31 +206,21 @@ fn exit_morph_keeps_surface_mounted_until_settled_then_unmounts() {
     let mut session = HeadlessSession::<ShellMessage>::new((420.0, 224.0), 1.0);
 
     let _ = show_osd(&mut shell, OsdPayload::Mic { muted: false }, session.now());
-    let (id, _) = osd_spec(&shell).expect("osd mounted");
+    let (id, spec) = osd_spec(&shell).expect("osd mounted");
 
-    // Entry morph animates: not settled at t=0.
-    assert!(shell.is_animating(id, session.now()));
+    // The entry morph runs on the engine's animator and settles.
+    session.render_surface(&mut shell, id, spec.sizing);
+    assert!(session.is_animating());
     session.advance(Duration::from_millis(900));
+    session.render_surface(&mut shell, id, spec.sizing);
     assert!(
-        !shell.is_animating(id, session.now()),
+        !session.is_animating(),
         "entry spring settles well under a second"
     );
 
-    // Hold expiry starts the exit morph; the surface remains mounted so the
-    // morph can render out instead of popping away.
     session.advance(OSD_HOLD);
-    let cmds = shell.on_timer(TIMER_OSD_HIDE, session.now());
-    assert!(cmds.contains(&AppCommand::ScheduleTimer {
-        tag: TIMER_OSD_REAP,
-        delay: Duration::from_millis(100),
-    }));
-    assert!(
-        osd_spec(&shell).is_some(),
-        "surface stays mounted during the exit morph"
-    );
-    assert!(shell.is_animating(id, session.now()));
-
-    reap_until_unmounted(&mut shell, &mut session);
+    let _ = shell.on_timer(TIMER_OSD_HIDE, session.now());
+    exits(&mut shell, &mut session, id, &spec);
 }
 
 #[test]
@@ -236,8 +258,8 @@ fn revive_during_exit_morphs_back_in_without_teardown() {
     let (id_after, _) = osd_spec(&shell).expect("osd revived, still mounted");
     assert_eq!(id, id_after, "revive must reuse the same surface");
 
-    // A stale reap timer firing after revival is a no-op: still mounted.
-    let _ = shell.on_timer(TIMER_OSD_REAP, session.now());
+    // A late removal report for the revived surface keeps its state.
+    let _ = shell.on_surface_removed(id, session.now());
     assert!(osd_spec(&shell).is_some());
 }
 
@@ -254,22 +276,25 @@ fn reduce_motion_uses_fade_and_unmounts_promptly() {
         OsdPayload::Brightness { level: 0.7 },
         session.now(),
     );
-    let (id, _) = osd_spec(&shell).expect("osd mounted");
+    let (id, spec) = osd_spec(&shell).expect("osd mounted");
 
     // 120ms fade entry: settled shortly after.
+    session.render_surface(&mut shell, id, spec.sizing);
     session.advance(Duration::from_millis(150));
+    session.render_surface(&mut shell, id, spec.sizing);
     assert!(
-        !shell.is_animating(id, session.now()),
+        !session.is_animating(),
         "reduce_motion entry is a 120ms fade, not a spring"
     );
 
     session.advance(OSD_HOLD);
     let _ = shell.on_timer(TIMER_OSD_HIDE, session.now());
+    session.render_surface(&mut shell, id, spec.sizing);
     session.advance(Duration::from_millis(150));
-    let _ = shell.on_timer(TIMER_OSD_REAP, session.now());
+    session.render_surface(&mut shell, id, spec.sizing);
     assert!(
-        osd_spec(&shell).is_none(),
-        "reduce_motion exit fade must have settled and unmounted"
+        !session.has_mounted_presence(),
+        "reduce_motion exit fade must have settled"
     );
 }
 
@@ -292,7 +317,6 @@ fn explicit_hide_unmounts_immediately_and_cancels_timers() {
     tx.send(ShellEvent::HideOsd).unwrap();
     let cmds = session.drain_events(&mut shell, &rx, TritonShell::handle_event);
     assert!(cmds.contains(&AppCommand::CancelTimer(TIMER_OSD_HIDE)));
-    assert!(cmds.contains(&AppCommand::CancelTimer(TIMER_OSD_REAP)));
     assert!(osd_spec(&shell).is_none());
 
     // A stale hold timer firing after the explicit hide is a no-op.

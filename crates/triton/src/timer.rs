@@ -15,10 +15,30 @@ pub enum TimerTag {
     OsdHide,
     /// Minute-aligned live Bar clock tick.
     BarClock,
-    /// Exit-morph settle poll before unmounting the OSD surface.
-    OsdReap,
     /// Release outgoing wallpaper textures once a crossfade settles.
     WallpaperSettle,
+    /// The power menu's countdown ran out.
+    PowerCountdown,
+    /// A toast is due to leave, or has left.
+    Toasts,
+    /// A player has been paused long enough to leave the bar.
+    MediaFade,
+    /// Move the popover's clock.
+    MediaTick,
+    /// Say what a media key did.
+    MediaAnnounce,
+    /// Paste from clipboard history.
+    Paste,
+    /// The screenshot card has been up long enough.
+    ScreenshotHide,
+    /// The pointer has rested on a workspace number.
+    PreviewShow,
+    /// The pointer has left the number and the preview.
+    PreviewHide,
+    /// Alt has been held long enough for the switcher to show.
+    SwitcherShow,
+    /// Nothing says Alt is held.
+    SwitcherSettle,
     /// Autohide Bar hover-reveal timer for `output`.
     BarReveal(OutputKey),
     /// Autohide Bar pointer-leave hide timer for `output`.
@@ -31,8 +51,18 @@ impl TimerTag {
         match self {
             Self::OsdHide => 1,
             Self::BarClock => 2,
-            Self::OsdReap => 3,
             Self::WallpaperSettle => 4,
+            Self::PowerCountdown => 6,
+            Self::Toasts => 7,
+            Self::MediaFade => 8,
+            Self::MediaTick => 9,
+            Self::MediaAnnounce => 10,
+            Self::Paste => 11,
+            Self::ScreenshotHide => 12,
+            Self::PreviewShow => 14,
+            Self::PreviewHide => 15,
+            Self::SwitcherShow => 16,
+            Self::SwitcherSettle => 17,
             Self::BarReveal(output) => BAR_OUTPUT_BASE + output.0 * 2,
             Self::BarHide(output) => BAR_OUTPUT_BASE + output.0 * 2 + 1,
         }
@@ -43,8 +73,18 @@ impl TimerTag {
         match tag {
             1 => Some(Self::OsdHide),
             2 => Some(Self::BarClock),
-            3 => Some(Self::OsdReap),
             4 => Some(Self::WallpaperSettle),
+            6 => Some(Self::PowerCountdown),
+            7 => Some(Self::Toasts),
+            8 => Some(Self::MediaFade),
+            9 => Some(Self::MediaTick),
+            10 => Some(Self::MediaAnnounce),
+            11 => Some(Self::Paste),
+            12 => Some(Self::ScreenshotHide),
+            14 => Some(Self::PreviewShow),
+            15 => Some(Self::PreviewHide),
+            16 => Some(Self::SwitcherShow),
+            17 => Some(Self::SwitcherSettle),
             t if t >= BAR_OUTPUT_BASE => {
                 let offset = t - BAR_OUTPUT_BASE;
                 let key = OutputKey(offset / 2);

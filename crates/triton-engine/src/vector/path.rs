@@ -5,7 +5,6 @@
 //! one code path.
 
 // Bézier math reads best in its textbook notation (t, u, a..d, p0..p3).
-#![allow(clippy::many_single_char_names)]
 
 use std::hash::{Hash, Hasher};
 

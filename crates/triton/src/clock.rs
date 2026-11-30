@@ -1,0 +1,69 @@
+//! The wall clock, as the Bar, lock and login screens show it.
+
+use std::time::{Duration, Instant};
+
+use jiff::tz::{Offset, TimeZone};
+use jiff::{Timestamp, Zoned};
+
+/// The system's clock, or for tests one that starts at a given moment and
+/// advances with the [`Instant`] passed in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Clock {
+    /// `None` reads the system clock and timezone each time, which keeps up with
+    /// suspend (an `Instant` does not count time asleep) and clock changes.
+    fixed: Option<(Timestamp, Instant, Offset)>,
+}
+
+impl Clock {
+    pub fn system() -> Self {
+        Self { fixed: None }
+    }
+
+    /// `unix_secs` plus `subsec_nanos` at `now`, shown `utc_offset_secs` from UTC.
+    pub fn fixed(unix_secs: i64, subsec_nanos: i32, utc_offset_secs: i32, now: Instant) -> Self {
+        let start = Timestamp::new(unix_secs, subsec_nanos).unwrap_or(Timestamp::UNIX_EPOCH);
+        let offset = Offset::from_seconds(utc_offset_secs).unwrap_or(Offset::UTC);
+        Self {
+            fixed: Some((start, now, offset)),
+        }
+    }
+
+    fn read(&self, now: Instant) -> Zoned {
+        match self.fixed {
+            None => Zoned::now(),
+            Some((start, started, offset)) => start
+                .saturating_add(now.saturating_duration_since(started))
+                .unwrap_or(start)
+                .to_zoned(TimeZone::fixed(offset)),
+        }
+    }
+
+    pub fn delay_until_next_minute(&self, now: Instant) -> Duration {
+        let time = self.read(now);
+        let into_minute = Duration::new(
+            u64::from(time.second().unsigned_abs()),
+            time.subsec_nanosecond().unsigned_abs(),
+        );
+        Duration::from_secs(60).saturating_sub(into_minute)
+    }
+
+    /// Hour of the local day, 0 to 23.
+    pub fn local_hour(&self, now: Instant) -> u8 {
+        self.read(now).hour().unsigned_abs()
+    }
+
+    /// `09:41`.
+    pub fn format_time(&self, now: Instant) -> String {
+        self.read(now).strftime("%H:%M").to_string()
+    }
+
+    /// `Thu 01 Jan`.
+    pub fn format_date(&self, now: Instant) -> String {
+        self.read(now).strftime("%a %d %b").to_string()
+    }
+
+    /// `Thursday, 1 January`.
+    pub fn format_long_date(&self, now: Instant) -> String {
+        self.read(now).strftime("%A, %-d %B").to_string()
+    }
+}

@@ -408,7 +408,6 @@ fn nested_clip_intersects_parent_and_child_scissors() {
 // ── 5. Hit-testing: hover, press, click, leave, and visual state fills ───────
 
 #[test]
-#[allow(clippy::too_many_lines)]
 fn hit_testing_hover_press_state_transitions_and_state_fills() {
     let mut text = TextEngine::new();
     let mut draw_list = DrawList::default();
@@ -2120,7 +2119,7 @@ fn polyline_emits_capsule_quads_for_wavy_line_ring_and_single_point() {
 
     for scale in [1.0_f32, 1.75_f32] {
         let mut draw_list = DrawList::default();
-        let line_pts = wavy_line(Point::new(0.0, 8.0), 60.0, 0.5, 0.25);
+        let line_pts = wavy_line(Point::new(0.0, 8.0), 30.0, 3.0, 40.0, 0.25);
         let ring_pts = wavy_ring(Point::new(20.0, 20.0), 34.0, 0.75, 0.0);
         let expected_segs = (line_pts.len() - 1) + (ring_pts.len() - 1) + 1;
 

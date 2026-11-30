@@ -138,8 +138,12 @@ impl From<Motion> for Transition {
 pub struct Presence {
     /// Whether the subtree should remain mounted in the element tree.
     pub mounted: bool,
-    /// Normalized enter/exit progress in `0.0..=1.0`.
+    /// Normalized enter/exit progress in `0.0..=1.0`. Use it for opacity.
     pub progress: f32,
+    /// The spring's own value, which a bouncy spring carries past `1.0` (and
+    /// below `0.0`) on the way in or out. Use it for rise and scale, where the
+    /// overshoot is the point.
+    pub value: f32,
 }
 
 #[derive(Debug, Clone)]
@@ -508,9 +512,14 @@ impl Animator {
             entry.anim.set_target_delayed(target, now, tr.delay);
         }
 
-        let progress = entry.anim.value(now).clamp(0.0, 1.0);
+        let value = entry.anim.value(now);
+        let progress = value.clamp(0.0, 1.0);
         let mounted = visible || progress > PRESENCE_EPSILON;
-        Presence { mounted, progress }
+        Presence {
+            mounted,
+            progress,
+            value,
+        }
     }
 
     /// Play `keyframes` under `key`, starting the first time `key` is seen.
@@ -603,6 +612,17 @@ impl Animator {
         };
         entry.last_seen = self.generation;
         entry.offset(self.now)
+    }
+
+    /// Whether any [`Self::presence`] seen in the last frame is still mounted:
+    /// shown, or exiting and not yet settled at `0`. A surface removed with
+    /// [`crate::SurfaceSpec::linger`] stays until this turns `false`.
+    pub fn has_mounted_presence(&self) -> bool {
+        let now = self.now;
+        self.presences.values().any(|p| {
+            p.last_seen == self.generation
+                && (p.visible || p.anim.value(now).clamp(0.0, 1.0) > PRESENCE_EPSILON)
+        })
     }
 
     /// Return `true` if any value, presence, keyframe sequence, clock, shake
@@ -775,6 +795,25 @@ mod tests {
         assert!((done.x - b.x).abs() < 0.5);
         assert!((done.w - b.w).abs() < 0.5);
         assert!(!anim.is_animating());
+    }
+
+    #[test]
+    fn presence_value_keeps_the_overshoot_that_progress_clamps() {
+        let t0 = Instant::now();
+        let mut anim = Animator::new();
+        let mut peak = 0.0_f32;
+        for ms in (0..1500).step_by(8) {
+            step(&mut anim, t0 + Duration::from_millis(ms), false);
+            let p = anim.presence("sheet", true, Spring::SPATIAL, Spring::SPATIAL);
+            anim.end_frame();
+            assert!((0.0..=1.0).contains(&p.progress));
+            assert_eq!(p.progress, p.value.clamp(0.0, 1.0));
+            peak = peak.max(p.value);
+        }
+        assert!(
+            peak > 1.0,
+            "the spatial spring should overshoot, peaked at {peak}"
+        );
     }
 
     #[test]

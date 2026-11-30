@@ -1,0 +1,657 @@
+//! The fake backend: believable hardware that reacts to commands, with no I/O.
+//!
+//! It is the default for development and for every headless test, so each
+//! command has the same visible effect a real service would report.
+
+use std::time::{Duration, SystemTime};
+
+use crate::history::{ClipContent, ClipEntry, History};
+use crate::model::{
+    AccessPoint, Audio, AudioDevice, AuthRequest, Battery, Bluetooth, BluetoothDevice, Command,
+    DeviceKind, LinkState, MediaAction, MediaPlayer, Network, Notification, NotificationImage,
+    NotificationTimeout, Power, PowerProfile, Repeat, SessionCaps, SystemState, TrayEntry,
+    TrayIcon, TrayItem, TrayMenu, Update, Urgency,
+};
+
+/// The password the fake secure networks accept.
+pub const FAKE_PASSWORD: &str = "password123";
+
+/// Notifications from a few applications, oldest first, for the development
+/// backend to deliver.
+pub fn notifications() -> Vec<Notification> {
+    let note = |id, app: &str, summary: &str, body: &str| Notification {
+        id,
+        app_name: app.to_owned(),
+        app_icon: None,
+        desktop_entry: None,
+        summary: summary.to_owned(),
+        body: body.to_owned(),
+        actions: Vec::new(),
+        default_action: true,
+        reply_placeholder: None,
+        urgency: Urgency::Normal,
+        timeout: NotificationTimeout::Default,
+        image: None,
+        progress: None,
+        transient: false,
+        resident: false,
+        category: None,
+    };
+    let action = |key: &str, label: &str| (key.to_owned(), label.to_owned());
+    vec![
+        note(
+            1,
+            "Geary",
+            "Build passed",
+            "triton: all checks green on master.",
+        ),
+        note(
+            2,
+            "Geary",
+            "Weekly digest",
+            "Eleven updates across three projects.",
+        ),
+        Notification {
+            progress: Some(64),
+            ..note(3, "Files", "Copying photos", "128 of 200 items")
+        },
+        Notification {
+            actions: vec![action("open", "Open"), action("later", "Later")],
+            reply_placeholder: Some("Reply".to_owned()),
+            ..note(
+                4,
+                "Fractal",
+                "Maya",
+                "Are we still on for tonight? I can book the table for eight.",
+            )
+        },
+        Notification {
+            urgency: Urgency::Critical,
+            ..note(
+                5,
+                "System",
+                "Disk almost full",
+                "Less than 2 GB left on the root volume.",
+            )
+        },
+    ]
+}
+
+/// A populated laptop: Wi-Fi, Bluetooth, audio, battery, backlight, a player.
+/// Answer the pretend prompt: only "wrong" is wrong; `None` dismisses it.
+fn auth(prompt: &mut Option<AuthRequest>, serial: u64, answer: Option<&str>) {
+    let Some(request) = prompt.as_mut().filter(|r| r.serial == serial) else {
+        return;
+    };
+    if answer == Some("wrong") {
+        request.failures += 1;
+        request.error = Some("That didn't work. Try again.".to_owned());
+    } else {
+        *prompt = None;
+    }
+}
+
+/// A sample incoming call.
+pub fn call() -> Notification {
+    let mut note = notifications().remove(0);
+    note.id = 90;
+    "Calls".clone_into(&mut note.app_name);
+    "Mia Kovac".clone_into(&mut note.summary);
+    "Incoming call".clone_into(&mut note.body);
+    note.actions = vec![
+        ("accept".to_owned(), "Accept".to_owned()),
+        ("decline".to_owned(), "Decline".to_owned()),
+    ];
+    note.category = Some("call.incoming".to_owned());
+    note
+}
+
+/// A sample password prompt.
+pub fn auth_request() -> AuthRequest {
+    AuthRequest {
+        serial: 1,
+        action_id: "org.freedesktop.systemd1.manage-units".to_owned(),
+        message: "Authentication is required to restart the Bluetooth service.".to_owned(),
+        user: "triton".to_owned(),
+        prompt: "Password".to_owned(),
+        echo: false,
+        info: None,
+        error: None,
+        failures: 0,
+        busy: false,
+    }
+}
+
+pub fn state() -> SystemState {
+    SystemState {
+        network: initial_network(),
+        bluetooth: initial_bluetooth(),
+        audio: initial_audio(),
+        power: initial_power(),
+        brightness: Some(70),
+        media: initial_players(),
+        session: SessionCaps {
+            lock: true,
+            suspend: true,
+            log_out: true,
+            restart: true,
+            power_off: true,
+        },
+        night_light: Some(false),
+        clipboard: Some(initial_clipboard()),
+        tray: initial_tray(),
+        tray_menu: None,
+        auth: None,
+        blockers: Vec::new(),
+    }
+}
+
+/// A drawn square standing in for an icon an app sends as pixels.
+fn drawn_icon() -> NotificationImage {
+    const SIDE: u32 = 48;
+    let rgba: Vec<u8> = (0..SIDE * SIDE)
+        .flat_map(|i| {
+            let (x, y) = (i % SIDE, i / SIDE);
+            let dx = x.abs_diff(SIDE / 2);
+            let dy = y.abs_diff(SIDE / 2);
+            // A diamond.
+            let alpha = if dx + dy < SIDE / 2 { 255 } else { 0 };
+            [0x7F, 0xB0, 0xFF, alpha]
+        })
+        .collect();
+    NotificationImage::Pixels {
+        width: SIDE,
+        height: SIDE,
+        rgba: rgba.into(),
+    }
+}
+
+fn initial_tray() -> Vec<TrayItem> {
+    let item = |id: &str, title: &str, icon, attention| TrayItem {
+        id: id.to_owned(),
+        title: title.to_owned(),
+        icon,
+        attention,
+        menu_only: false,
+        has_menu: true,
+    };
+    vec![
+        item("backup", "Backup", TrayIcon::Pixels(drawn_icon()), false),
+        item("vpn", "VPN", TrayIcon::None, false),
+        item("updates", "Updates", TrayIcon::None, true),
+    ]
+}
+
+fn sample_menu(item: &str) -> TrayMenu {
+    let line = |id, label: &str| TrayEntry {
+        id,
+        label: label.to_owned(),
+        enabled: true,
+        ..TrayEntry::default()
+    };
+    TrayMenu {
+        item: item.to_owned(),
+        entries: vec![
+            line(1, "Open"),
+            TrayEntry {
+                enabled: false,
+                ..line(2, "Last run today, 09:12")
+            },
+            TrayEntry {
+                separator: true,
+                ..line(3, "")
+            },
+            TrayEntry {
+                checked: Some(true),
+                ..line(4, "Pause while on battery")
+            },
+            TrayEntry {
+                submenu: true,
+                children: vec![line(6, "Every hour"), line(7, "Every day")],
+                ..line(5, "Schedule")
+            },
+            line(8, "Quit"),
+        ],
+    }
+}
+
+/// Flip the check item with this id.
+fn tick(entries: &mut [TrayEntry], id: i32) {
+    for entry in entries {
+        if entry.id == id {
+            entry.checked = entry.checked.map(|on| !on);
+        }
+        tick(&mut entry.children, id);
+    }
+}
+
+fn tray(state: &mut SystemState, command: &Command) {
+    match command {
+        Command::TrayOpenMenu(id) => {
+            state.tray_menu = state
+                .tray
+                .iter()
+                .any(|i| &i.id == id)
+                .then(|| sample_menu(id));
+        }
+        Command::TrayCloseMenu => state.tray_menu = None,
+        Command::TrayClick(_, entry) => {
+            if let Some(menu) = &mut state.tray_menu {
+                tick(&mut menu.entries, *entry);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// One of each kind, newest first, with a pin and a secret.
+fn initial_clipboard() -> Vec<ClipEntry> {
+    let now = SystemTime::now();
+    let entry = |id, content, pinned, sensitive, seconds| ClipEntry {
+        id,
+        content,
+        pinned,
+        sensitive,
+        copied_at: now - Duration::from_secs(seconds),
+    };
+    let text = |value: &str| ClipContent::Text(value.into());
+    let picture = include_bytes!("../assets/sample.png").to_vec();
+    let picture = ClipContent::from_bytes("image/png", picture).unwrap_or_else(|| text("Picture"));
+    let files = ["notes.md", "budget.ods", "poster.pdf"]
+        .map(|name| format!("file:///home/triton/Documents/{name}"));
+    vec![
+        entry(7, picture, false, false, 120),
+        entry(6, text("#2458C8"), false, false, 300),
+        entry(
+            5,
+            text("Meeting notes: the bar reveals in 150 ms and never covers a fullscreen window."),
+            false,
+            false,
+            840,
+        ),
+        entry(4, text("https://m3.material.io/blog"), false, false, 1320),
+        entry(
+            3,
+            ClipContent::Files(files.to_vec().into()),
+            false,
+            false,
+            3600,
+        ),
+        entry(2, text("correct horse"), false, true, 6),
+        entry(
+            1,
+            text("ssh triton@neptune.local -p 2222"),
+            true,
+            false,
+            86_400,
+        ),
+    ]
+}
+
+/// What the clipboard commands do to a fake history.
+fn clipboard(entries: &mut Option<Vec<ClipEntry>>, command: &Command) {
+    let Some(kept) = entries else {
+        return;
+    };
+    let now = SystemTime::now();
+    let mut history = History::resume(std::mem::take(kept));
+    match command {
+        Command::CopyClip(id) => {
+            history.take_for_paste(*id, now);
+        }
+        Command::CopyText(text) => {
+            history.push(ClipContent::Text(text.expose().into()), false, now);
+        }
+        Command::PinClip(id, pinned) => history.pin(*id, *pinned),
+        Command::DeleteClip(id) => history.delete(*id),
+        Command::ClearClipboard => history.clear(),
+        _ => {}
+    }
+    *kept = history.into_entries();
+}
+
+fn initial_network() -> Network {
+    let ap = |ssid: &str, strength, secure, saved, state| AccessPoint {
+        ssid: ssid.to_owned(),
+        strength,
+        secure,
+        saved,
+        state,
+    };
+    let mut network = Network {
+        available: true,
+        wifi_present: true,
+        wifi_enabled: true,
+        access_points: vec![
+            ap("Neptune", 86, true, true, LinkState::Connected),
+            ap("Proteus", 64, true, true, LinkState::Idle),
+            ap("Nereid", 71, true, false, LinkState::Idle),
+            ap("Cafe Guest", 48, false, false, LinkState::Idle),
+        ],
+        ..Network::default()
+    };
+    network.sort();
+    network
+}
+
+fn initial_bluetooth() -> Bluetooth {
+    let device = |id: &str, name: &str, kind, battery| BluetoothDevice {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        kind,
+        paired: true,
+        state: LinkState::Idle,
+        battery: Some(battery),
+    };
+    Bluetooth {
+        present: true,
+        powered: false,
+        discovering: false,
+        devices: vec![
+            device("buds", "Pixel Buds", DeviceKind::Audio, 72),
+            device("mouse", "MX Master 3", DeviceKind::Mouse, 55),
+        ],
+    }
+}
+
+fn initial_audio() -> Audio {
+    let device = |id: &str, label: &str, is_default| AudioDevice {
+        id: id.to_owned(),
+        label: label.to_owned(),
+        is_default,
+    };
+    Audio {
+        available: true,
+        volume: 65,
+        mic_volume: 80,
+        outputs: vec![
+            device("speakers", "Speakers", true),
+            device("headphones", "Headphones", false),
+        ],
+        inputs: vec![device("mic", "Internal microphone", true)],
+        ..Audio::default()
+    }
+}
+
+fn initial_power() -> Power {
+    Power {
+        battery: Some(Battery {
+            percent: 84,
+            charging: false,
+            seconds_left: Some(5 * 3600 + 40 * 60),
+        }),
+        profiles: vec![
+            PowerProfile::PowerSaver,
+            PowerProfile::Balanced,
+            PowerProfile::Performance,
+        ],
+        active_profile: Some(PowerProfile::Balanced),
+    }
+}
+
+fn initial_players() -> Vec<MediaPlayer> {
+    let playing = MediaPlayer {
+        id: "fake.player".to_owned(),
+        app: "Amberol".to_owned(),
+        title: "Triton Rising".to_owned(),
+        artist: "The Moons".to_owned(),
+        album: "Retrograde".to_owned(),
+        art_path: None,
+        playing: true,
+        can_previous: true,
+        can_next: true,
+        can_seek: true,
+        position_us: 72_000_000,
+        length_us: 214_000_000,
+        shuffle: Some(false),
+        repeat: Some(Repeat::Off),
+        volume: Some(80),
+    };
+    let paused = MediaPlayer {
+        id: "fake.browser".to_owned(),
+        app: "Firefox".to_owned(),
+        title: "Weightless".to_owned(),
+        artist: "Marconi Union".to_owned(),
+        album: String::new(),
+        playing: false,
+        shuffle: None,
+        repeat: None,
+        volume: None,
+        position_us: 30_000_000,
+        length_us: 480_000_000,
+        ..playing.clone()
+    };
+    vec![playing, paused]
+}
+
+/// The updates a real backend would report after `command`.
+pub fn apply(current: &SystemState, command: &Command) -> Vec<Update> {
+    let mut next = current.clone();
+    match command {
+        Command::SetWifi(..)
+        | Command::ScanWifi
+        | Command::ConnectWifi { .. }
+        | Command::DisconnectWifi
+        | Command::ForgetWifi { .. } => network(&mut next.network, command),
+        Command::SetBluetooth(..)
+        | Command::SetDiscovery(..)
+        | Command::ConnectDevice(..)
+        | Command::DisconnectDevice(..) => bluetooth(&mut next.bluetooth, command),
+        Command::SetVolume(..)
+        | Command::SetMuted(..)
+        | Command::SetMicVolume(..)
+        | Command::SetMicMuted(..)
+        | Command::SetOutput(..)
+        | Command::SetInput(..) => audio(&mut next.audio, command),
+        Command::SetBrightness(percent) => {
+            next.brightness = next.brightness.map(|_| (*percent).min(100));
+        }
+        Command::SetPowerProfile(profile) => next.power.active_profile = Some(*profile),
+        Command::SetNightLight(on) => next.night_light = next.night_light.map(|_| *on),
+        Command::CopyClip(_)
+        | Command::CopyText(_)
+        | Command::PinClip(..)
+        | Command::DeleteClip(_)
+        | Command::ClearClipboard => clipboard(&mut next.clipboard, command),
+        Command::AuthRespond(serial, answer) => {
+            auth(&mut next.auth, *serial, Some(answer.expose()));
+        }
+        Command::AuthCancel(serial) => auth(&mut next.auth, *serial, None),
+        Command::TrayOpenMenu(_) | Command::TrayCloseMenu | Command::TrayClick(..) => {
+            tray(&mut next, command);
+        }
+        Command::Media(id, action) => media(&mut next.media, id, *action),
+        Command::SeekMedia(id, position) => {
+            if let Some(player) = player(&mut next.media, id) {
+                player.position_us = (*position).min(player.length_us);
+            }
+        }
+        Command::SetShuffle(id, on) => {
+            if let Some(player) = player(&mut next.media, id) {
+                player.shuffle = Some(*on);
+            }
+        }
+        Command::SetRepeat(id, repeat) => {
+            if let Some(player) = player(&mut next.media, id) {
+                player.repeat = Some(*repeat);
+            }
+        }
+        Command::SetMediaVolume(id, volume) => {
+            if let Some(player) = player(&mut next.media, id) {
+                player.volume = Some((*volume).min(100));
+            }
+        }
+        // The fake session never types, locks or powers off the machine, and
+        // its background apps have no windows to raise.
+        Command::TrayActivate(_)
+        | Command::TraySecondary(_)
+        | Command::TrayOpenSubmenu(..)
+        | Command::PasteKeys { .. }
+        | Command::Session(_)
+        | Command::Locked(_)
+        | Command::Refresh
+        | Command::CloseNotification(..)
+        | Command::InvokeAction(..)
+        | Command::ReplyToNotification(..) => {}
+    }
+    diff(current, next)
+}
+
+fn diff(old: &SystemState, new: SystemState) -> Vec<Update> {
+    let mut updates = Vec::new();
+    if old.network != new.network {
+        updates.push(Update::Network(new.network));
+    }
+    if old.bluetooth != new.bluetooth {
+        updates.push(Update::Bluetooth(new.bluetooth));
+    }
+    if old.audio != new.audio {
+        updates.push(Update::Audio(new.audio));
+    }
+    if old.power != new.power {
+        updates.push(Update::Power(new.power));
+    }
+    if old.brightness != new.brightness {
+        updates.push(Update::Brightness(new.brightness));
+    }
+    if old.media != new.media {
+        updates.push(Update::Media(new.media));
+    }
+    if old.night_light != new.night_light {
+        updates.push(Update::NightLight(new.night_light));
+    }
+    if old.tray != new.tray {
+        updates.push(Update::Tray(new.tray));
+    }
+    if old.tray_menu != new.tray_menu {
+        updates.push(Update::TrayMenu(new.tray_menu));
+    }
+    if old.auth != new.auth {
+        updates.push(Update::Auth(new.auth));
+    }
+    if old.clipboard != new.clipboard {
+        updates.push(Update::Clipboard(new.clipboard));
+    }
+    updates
+}
+
+fn network(net: &mut Network, command: &Command) {
+    match command {
+        Command::SetWifi(on) => {
+            net.wifi_enabled = *on;
+            net.failed_ssid = None;
+            for ap in &mut net.access_points {
+                ap.state = LinkState::Idle;
+            }
+            if *on && let Some(ap) = net.access_points.iter_mut().find(|ap| ap.saved) {
+                ap.state = LinkState::Connected;
+            }
+        }
+        Command::ConnectWifi { ssid, password } => {
+            let Some(index) = net.access_points.iter().position(|ap| ap.ssid == *ssid) else {
+                return;
+            };
+            let ap = &net.access_points[index];
+            let wrong = ap.secure
+                && !ap.saved
+                && password
+                    .as_ref()
+                    .is_none_or(|p| p.expose() != FAKE_PASSWORD);
+            if wrong {
+                net.failed_ssid = Some(ssid.clone());
+                return;
+            }
+            net.failed_ssid = None;
+            for ap in &mut net.access_points {
+                ap.state = LinkState::Idle;
+            }
+            let ap = &mut net.access_points[index];
+            ap.state = LinkState::Connected;
+            ap.saved = true;
+        }
+        Command::DisconnectWifi => {
+            for ap in &mut net.access_points {
+                ap.state = LinkState::Idle;
+            }
+        }
+        Command::ForgetWifi { ssid } => {
+            for ap in net.access_points.iter_mut().filter(|ap| ap.ssid == *ssid) {
+                ap.saved = false;
+                ap.state = LinkState::Idle;
+            }
+        }
+        _ => {}
+    }
+    net.sort();
+}
+
+fn bluetooth(bt: &mut Bluetooth, command: &Command) {
+    match command {
+        Command::SetBluetooth(on) => {
+            bt.powered = *on;
+            if !on {
+                bt.discovering = false;
+                for device in &mut bt.devices {
+                    device.state = LinkState::Idle;
+                }
+            }
+        }
+        Command::SetDiscovery(on) => bt.discovering = *on && bt.powered,
+        Command::ConnectDevice(id) | Command::DisconnectDevice(id) => {
+            let connect = matches!(command, Command::ConnectDevice(_));
+            for device in bt.devices.iter_mut().filter(|d| d.id == *id) {
+                device.state = if connect && bt.powered {
+                    device.paired = true;
+                    LinkState::Connected
+                } else {
+                    LinkState::Idle
+                };
+            }
+        }
+        _ => {}
+    }
+    bt.sort();
+}
+
+fn audio(audio: &mut Audio, command: &Command) {
+    match command {
+        Command::SetVolume(percent) => {
+            audio.volume = (*percent).min(150);
+            audio.muted = false;
+        }
+        Command::SetMuted(muted) => audio.muted = *muted,
+        Command::SetMicVolume(percent) => {
+            audio.mic_volume = (*percent).min(150);
+            audio.mic_muted = false;
+        }
+        Command::SetMicMuted(muted) => audio.mic_muted = *muted,
+        Command::SetOutput(id) => {
+            for device in &mut audio.outputs {
+                device.is_default = device.id == *id;
+            }
+        }
+        Command::SetInput(id) => {
+            for device in &mut audio.inputs {
+                device.is_default = device.id == *id;
+            }
+        }
+        _ => {}
+    }
+}
+
+fn player<'a>(players: &'a mut [MediaPlayer], id: &str) -> Option<&'a mut MediaPlayer> {
+    players.iter_mut().find(|p| p.id == id)
+}
+
+fn media(players: &mut [MediaPlayer], id: &str, action: MediaAction) {
+    let Some(player) = player(players, id) else {
+        return;
+    };
+    match action {
+        MediaAction::PlayPause => player.playing = !player.playing,
+        MediaAction::Next | MediaAction::Previous => {
+            player.position_us = 0;
+            player.playing = true;
+        }
+    }
+}

@@ -748,7 +748,6 @@ fn batch_bounds(batch: Option<&DrawBatch>) -> Option<DamageRect> {
 
 /// Instance-level diff inside two compatible batches (union of each side's
 /// padded rects for changed/added/removed instances).
-#[allow(clippy::many_single_char_names)]
 fn diff_instances<T>(
     scissor: Option<ScissorRect>,
     a: &[T],

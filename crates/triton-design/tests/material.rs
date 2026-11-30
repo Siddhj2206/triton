@@ -84,8 +84,14 @@ fn concentric_corners_share_a_center() {
     // The large segmented toolbar: 24 px ends, 8 px inset.
     assert_eq!(concentric(24.0, 8.0), 32.0);
     assert_eq!(nested(concentric(24.0, 8.0), 8.0), 24.0);
-    // An island already obeys it: 40 px controls, 8 px inset, 56 px pill.
-    assert_eq!(concentric(20.0, 8.0), triton_design::SIZE.bar_height / 2.0);
+    // An island already obeys it: its items sit `bar::PAD` inside the pill.
+    assert_eq!(
+        concentric(
+            triton_design::metric::bar::ITEM / 2.0,
+            triton_design::metric::bar::PAD
+        ),
+        triton_design::SIZE.bar_height / 2.0
+    );
     assert_eq!(nested(6.0, 8.0), 0.0);
 }
 
@@ -97,10 +103,6 @@ mod outline {
         a.distance(b) < 0.01
     }
 
-    #[expect(
-        clippy::many_single_char_names,
-        reason = "x, y, w, h is the box; s the smoothing"
-    )]
     /// Every segment starts where the previous one ended, and the outline closes.
     fn continuous(x: f32, y: f32, w: f32, h: f32, radii: [f32; 4], s: f32) {
         let o = outline(x, y, w, h, radii, s);

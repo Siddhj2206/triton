@@ -7,6 +7,8 @@
 use std::time::{Duration, Instant};
 
 use triton_design::color::STATE_LAYER;
+use triton_design::metric;
+use triton_design::shape::SIZE;
 use triton_engine::anim::Animator;
 use triton_engine::gpu::{DrawBatch, DrawList, QuadInstance};
 use triton_engine::image::ImageStore;
@@ -20,6 +22,17 @@ use triton_kit::{
 };
 
 const EPS: f32 = 1e-3;
+const TRACK_W: f32 = SIZE.switch.0;
+const TRACK_H: f32 = SIZE.switch.1;
+const THUMB_ON: f32 = metric::switch::THUMB_ON;
+const THUMB_OFF: f32 = metric::switch::THUMB_OFF;
+/// Thumb left edge when off / on: the centre sits in each end cap.
+const OFF_X: f32 = TRACK_H * 0.5 - THUMB_OFF * 0.5;
+const ON_X: f32 = TRACK_W - TRACK_H * 0.5 - THUMB_ON * 0.5;
+/// A point inside both the switch and the checkbox/radio hit targets.
+const MID: f32 = SIZE.hit_min * 0.5;
+const BOX: f32 = metric::toggle::BOX;
+const DOT: f32 = metric::toggle::DOT;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Msg {
@@ -139,7 +152,7 @@ fn switch_off_paints_track_border_and_left_thumb() {
             &mut dl,
         );
         let theme = Theme::dark();
-        let track = quad_sized(&dl, 52.0, 32.0, scale, 0.01).expect("52x32 track");
+        let track = quad_sized(&dl, TRACK_W, TRACK_H, scale, 0.01).expect("track");
         assert_eq!(
             track.fill,
             Rgba::from_color(theme.scheme.surface_container_highest).to_array(),
@@ -154,13 +167,16 @@ fn switch_off_paints_track_border_and_left_thumb() {
             (track.misc[2] - 2.0 * scale).abs() < EPS,
             "2px border @ {scale}x"
         );
-        let thumb = quad_sized(&dl, 16.0, 16.0, scale, 0.01).expect("16px thumb");
+        let thumb = quad_sized(&dl, THUMB_OFF, THUMB_OFF, scale, 0.01).expect("off thumb");
         assert_eq!(
             thumb.fill,
             Rgba::from_color(theme.scheme.outline).to_array(),
             "off thumb"
         );
-        assert!((thumb.dst[0] - 8.0 * scale).abs() < EPS, "thumb rests left");
+        assert!(
+            (thumb.dst[0] - OFF_X * scale).abs() < EPS,
+            "thumb rests left"
+        );
         assert_eq!(glyph_count(&dl), 0, "no check icon when off");
     }
 }
@@ -183,11 +199,11 @@ fn switch_click_toggles_and_thumb_springs_to_the_right() {
         &mut text,
         &mut dl,
     );
-    let msgs = click(&frame, &mut interaction, 26.0, 16.0);
+    let msgs = click(&frame, &mut interaction, MID, MID);
     assert_eq!(msgs, vec![Msg::Toggled]);
 
-    // App flips state; the next frames animate the thumb 16px -> 24px and
-    // slide it from x=8 toward x=24 while the track lerps to primary.
+    // App flips state; the next frames animate the thumb and
+    // slide it right while the track lerps to primary.
     anim.begin_frame(t0 + Duration::from_millis(16), false);
     switch_frame(
         true,
@@ -199,7 +215,7 @@ fn switch_click_toggles_and_thumb_springs_to_the_right() {
         &mut dl,
     );
     let theme = Theme::dark();
-    let mid = quad_sized(&dl, 52.0, 32.0, 1.0, 0.01).unwrap();
+    let mid = quad_sized(&dl, TRACK_W, TRACK_H, 1.0, 0.01).unwrap();
     assert_ne!(
         mid.fill,
         Rgba::from_color(theme.scheme.primary).to_array(),
@@ -218,7 +234,9 @@ fn switch_click_toggles_and_thumb_springs_to_the_right() {
     );
     let in_flight: Vec<QuadInstance> = quads(&dl)
         .into_iter()
-        .filter(|q| q.dst[2] > 16.0 && q.dst[2] < 24.0 && (q.dst[2] - q.dst[3]).abs() < EPS)
+        .filter(|q| {
+            q.dst[2] > THUMB_OFF && q.dst[2] < THUMB_ON && (q.dst[2] - q.dst[3]).abs() < EPS
+        })
         .collect();
     assert!(!in_flight.is_empty(), "thumb diameter mid-morph");
 
@@ -232,19 +250,19 @@ fn switch_click_toggles_and_thumb_springs_to_the_right() {
         &mut text,
         &mut dl,
     );
-    let track = quad_sized(&dl, 52.0, 32.0, 1.0, 0.01).unwrap();
+    let track = quad_sized(&dl, TRACK_W, TRACK_H, 1.0, 0.01).unwrap();
     assert_rgba(
         track.fill,
         Rgba::from_color(theme.scheme.primary).to_array(),
         "settled track",
     );
-    let thumb = quad_sized(&dl, 24.0, 24.0, 1.0, 0.01).expect("24px thumb");
+    let thumb = quad_sized(&dl, THUMB_ON, THUMB_ON, 1.0, 0.01).expect("on thumb");
     assert_rgba(
         thumb.fill,
         Rgba::from_color(theme.scheme.on_primary).to_array(),
         "settled thumb",
     );
-    assert!((thumb.dst[0] - 24.0).abs() < EPS, "thumb settled right");
+    assert!((thumb.dst[0] - ON_X).abs() < EPS, "thumb settled right");
     assert!(glyph_count(&dl) > 0, "check icon fades in when on");
 }
 
@@ -257,18 +275,18 @@ fn switch_disabled_suppresses_click_and_greys_out() {
     anim.begin_frame(Instant::now(), false);
 
     let frame = switch_frame(true, true, 1.0, &interaction, &mut anim, &mut text, &mut dl);
-    let msgs = click(&frame, &mut interaction, 26.0, 16.0);
+    let msgs = click(&frame, &mut interaction, MID, MID);
     assert_eq!(msgs, Vec::<Msg>::new(), "disabled switch emits nothing");
 
     let theme = Theme::dark();
-    let track = quad_sized(&dl, 52.0, 32.0, 1.0, 0.01).unwrap();
+    let track = quad_sized(&dl, TRACK_W, TRACK_H, 1.0, 0.01).unwrap();
     let expected = Rgba::from_color(theme.scheme.on_surface).with_alpha(0.12);
     for (a, e) in track.fill.iter().zip(expected.to_array()) {
         assert!((a - e).abs() < 0.02, "disabled track ~ on_surface@.12");
     }
     // Never a state-layer halo while disabled, even when hovered.
     let _ = frame.dispatch_event(
-        &InputEvent::PointerMove { x: 26.0, y: 16.0 },
+        &InputEvent::PointerMove { x: MID, y: MID },
         &mut interaction,
     );
     assert!(!interaction.is_hovered(NodeKey::named("sw")));
@@ -313,9 +331,9 @@ fn switch_reduce_motion_fades_in_120ms() {
         &mut text,
         &mut dl,
     );
-    let thumb = quad_sized(&dl, 24.0, 24.0, 1.0, 0.01).expect("24px thumb");
+    let thumb = quad_sized(&dl, THUMB_ON, THUMB_ON, 1.0, 0.01).expect("on thumb");
     assert!(
-        (thumb.dst[0] - 24.0).abs() < EPS,
+        (thumb.dst[0] - ON_X).abs() < EPS,
         "reduce-motion thumb reaches rest, x={}",
         thumb.dst[0]
     );
@@ -340,7 +358,7 @@ fn switch_hovers_thumb_state_layer() {
         &mut dl,
     );
     let _ = frame.dispatch_event(
-        &InputEvent::PointerMove { x: 26.0, y: 16.0 },
+        &InputEvent::PointerMove { x: MID, y: MID },
         &mut interaction,
     );
     assert!(interaction.is_hovered(NodeKey::named("sw")));
@@ -366,7 +384,7 @@ fn switch_hovers_thumb_state_layer() {
         &mut text,
         &mut dl,
     );
-    let halo = quad_sized(&dl, 40.0, 40.0, 1.0, 0.01).expect("40px state halo");
+    let halo = quad_sized(&dl, SIZE.hit_min, SIZE.hit_min, 1.0, 0.01).expect("state halo");
     assert!(
         halo.fill[3] > 0.05,
         "hover halo has alpha: {}",
@@ -422,15 +440,15 @@ fn checkbox_unchecked_is_an_outlined_squircle_in_touch_target() {
             &mut text,
             &mut dl,
         );
-        // 40px touch target owns the key.
+        // The hit target owns the key.
         let hit = frame
             .hits
             .iter()
             .find(|h| h.key == Some(NodeKey::named("cb")))
             .expect("hit entry");
-        assert!((hit.rect.w - 40.0).abs() < EPS && (hit.rect.h - 40.0).abs() < EPS);
+        assert!((hit.rect.w - SIZE.hit_min).abs() < EPS && (hit.rect.h - SIZE.hit_min).abs() < EPS);
         let theme = Theme::dark();
-        let bx = quad_sized(&dl, 20.0, 20.0, scale, 0.01).expect("20px box");
+        let bx = quad_sized(&dl, BOX, BOX, scale, 0.01).expect("box");
         assert_eq!(
             bx.border,
             Rgba::from_color(theme.scheme.outline).to_array(),
@@ -466,7 +484,7 @@ fn checkbox_check_springs_fill_and_mark() {
         &mut text,
         &mut dl,
     );
-    let msgs = click(&frame, &mut interaction, 20.0, 20.0);
+    let msgs = click(&frame, &mut interaction, MID, MID);
     assert_eq!(msgs, vec![Msg::Toggled]);
 
     // Retarget registers at +16ms; settled by +3s.
@@ -490,7 +508,7 @@ fn checkbox_check_springs_fill_and_mark() {
         &mut text,
         &mut dl,
     );
-    let bx = quad_sized(&dl, 20.0, 20.0, 1.0, 0.01).unwrap();
+    let bx = quad_sized(&dl, BOX, BOX, 1.0, 0.01).unwrap();
     assert_rgba(
         bx.fill,
         Rgba::from_color(theme.scheme.primary).to_array(),
@@ -517,7 +535,7 @@ fn checkbox_indeterminate_shows_dash_on_primary() {
         &mut dl,
     );
     let theme = Theme::dark();
-    let bx = quad_sized(&dl, 20.0, 20.0, 1.0, 0.01).unwrap();
+    let bx = quad_sized(&dl, BOX, BOX, 1.0, 0.01).unwrap();
     assert_rgba(
         bx.fill,
         Rgba::from_color(theme.scheme.primary).to_array(),
@@ -543,10 +561,10 @@ fn checkbox_disabled_suppresses_click() {
         &mut text,
         &mut dl,
     );
-    let msgs = click(&frame, &mut interaction, 20.0, 20.0);
+    let msgs = click(&frame, &mut interaction, MID, MID);
     assert_eq!(msgs, Vec::<Msg>::new());
     let theme = Theme::dark();
-    let bx = quad_sized(&dl, 20.0, 20.0, 1.0, 0.01).unwrap();
+    let bx = quad_sized(&dl, BOX, BOX, 1.0, 0.01).unwrap();
     let expected = Rgba::from_color(theme.scheme.on_surface).with_alpha(0.38);
     assert_rgba(bx.fill, expected.to_array(), "disabled checked fill");
 }
@@ -570,7 +588,7 @@ fn checkbox_state_layer_fades_in_on_hover() {
         &mut dl,
     );
     let _ = frame.dispatch_event(
-        &InputEvent::PointerMove { x: 20.0, y: 20.0 },
+        &InputEvent::PointerMove { x: MID, y: MID },
         &mut interaction,
     );
 
@@ -594,10 +612,13 @@ fn checkbox_state_layer_fades_in_on_hover() {
         &mut text,
         &mut dl,
     );
-    // The 40px root is the state layer itself; hover gives it alpha.
-    let halo = quad_sized(&dl, 40.0, 40.0, 1.0, 0.01).expect("state layer");
+    // The root is the state layer itself; hover gives it alpha.
+    let halo = quad_sized(&dl, SIZE.hit_min, SIZE.hit_min, 1.0, 0.01).expect("state layer");
     assert!(halo.fill[3] > 0.05, "hover state layer: {}", halo.fill[3]);
-    assert!(halo.radii[0] >= 20.0, "state layer is circular");
+    assert!(
+        halo.radii[0] >= SIZE.hit_min * 0.5,
+        "state layer is circular"
+    );
 }
 
 // ── radio ────────────────────────────────────────────────────────────────────
@@ -653,9 +674,9 @@ fn radio_unselected_is_an_outlined_ring_in_touch_target() {
             .iter()
             .find(|h| h.key == Some(NodeKey::named("rdo")))
             .expect("hit entry");
-        assert!((hit.rect.w - 40.0).abs() < EPS && (hit.rect.h - 40.0).abs() < EPS);
+        assert!((hit.rect.w - SIZE.hit_min).abs() < EPS && (hit.rect.h - SIZE.hit_min).abs() < EPS);
         let theme = Theme::dark();
-        let ring = quad_sized(&dl, 20.0, 20.0, scale, 0.01).expect("20px ring");
+        let ring = quad_sized(&dl, BOX, BOX, scale, 0.01).expect("ring");
         assert_eq!(
             ring.border,
             Rgba::from_color(theme.scheme.outline).to_array(),
@@ -666,7 +687,7 @@ fn radio_unselected_is_an_outlined_ring_in_touch_target() {
             "2px ring @ {scale}x"
         );
         // True circle: half-size radii, zero smoothing.
-        assert!((ring.radii[0] - 10.0 * scale).abs() < EPS);
+        assert!((ring.radii[0] - BOX * 0.5 * scale).abs() < EPS);
         assert!(ring.misc[1].abs() < EPS, "ring smoothing 0");
         assert!(
             quad_sized(&dl, 10.0, 10.0, scale, 0.01).is_none(),
@@ -694,7 +715,7 @@ fn radio_select_springs_inner_dot() {
         &mut text,
         &mut dl,
     );
-    let msgs = click(&frame, &mut interaction, 20.0, 20.0);
+    let msgs = click(&frame, &mut interaction, MID, MID);
     assert_eq!(msgs, vec![Msg::Selected]);
 
     anim.begin_frame(t0 + Duration::from_millis(16), false);
@@ -733,13 +754,13 @@ fn radio_select_springs_inner_dot() {
         &mut text,
         &mut dl,
     );
-    let dot = quad_sized(&dl, 10.0, 10.0, 1.0, 0.01).expect("10px dot");
+    let dot = quad_sized(&dl, DOT, DOT, 1.0, 0.01).expect("dot");
     assert_rgba(
         dot.fill,
         Rgba::from_color(theme.scheme.primary).to_array(),
         "dot primary",
     );
-    let ring = quad_sized(&dl, 20.0, 20.0, 1.0, 0.01).unwrap();
+    let ring = quad_sized(&dl, BOX, BOX, 1.0, 0.01).unwrap();
     assert_eq!(
         ring.border,
         Rgba::from_color(theme.scheme.primary).to_array(),
@@ -761,7 +782,7 @@ fn radio_disabled_suppresses_click() {
         Vec::<Msg>::new()
     );
     let theme = Theme::dark();
-    let dot = quad_sized(&dl, 10.0, 10.0, 1.0, 0.01).expect("disabled dot");
+    let dot = quad_sized(&dl, DOT, DOT, 1.0, 0.01).expect("disabled dot");
     let expected = Rgba::from_color(theme.scheme.on_surface).with_alpha(0.38);
     assert_rgba(dot.fill, expected.to_array(), "disabled dot");
 }
@@ -769,6 +790,9 @@ fn radio_disabled_suppresses_click() {
 // ── slider ───────────────────────────────────────────────────────────────────
 
 const SLIDER_W: f32 = 200.0;
+const HANDLE_W: f32 = SIZE.slider_handle.0;
+const HANDLE_H: f32 = SIZE.slider_handle.1;
+const TRACK: f32 = SIZE.slider_track;
 
 #[allow(clippy::too_many_arguments)]
 fn slider_frame(
@@ -882,7 +906,7 @@ fn slider_continuous_click_to_seek_and_drag_capture() {
         &mut text,
         &mut dl,
     );
-    let handle = quad_sized(&dl, 4.0, 44.0, 1.0, 0.01).expect("4x44 handle");
+    let handle = quad_sized(&dl, HANDLE_W, HANDLE_H, 1.0, 0.01).expect("handle");
     // While dragging the handle tracks the value 1:1 (no spring lag).
     assert!(
         (handle.dst[0] - (0.7 * SLIDER_W - 2.0)).abs() < EPS,
@@ -897,19 +921,19 @@ fn slider_continuous_click_to_seek_and_drag_capture() {
     let qs = quads(&dl);
     let active = qs
         .iter()
-        .find(|q| (q.dst[3] - 16.0).abs() < EPS && q.dst[0].abs() < EPS)
+        .find(|q| (q.dst[3] - TRACK).abs() < EPS && q.dst[0].abs() < EPS)
         .expect("active track at x=0");
     assert!((active.dst[2] - (0.7 * SLIDER_W - 6.0)).abs() < EPS);
     assert_eq!(
         active.fill,
         Rgba::from_color(theme.scheme.primary).to_array()
     );
-    for (i, &e) in [8.0, 2.0, 2.0, 8.0].iter().enumerate() {
+    for (i, &e) in [TRACK * 0.5, 2.0, 2.0, TRACK * 0.5].iter().enumerate() {
         assert!((active.radii[i] - e).abs() < EPS, "active radii[{i}] = {e}");
     }
     let inactive = qs
         .iter()
-        .find(|q| (q.dst[3] - 16.0).abs() < EPS && q.dst[0] > 0.0)
+        .find(|q| (q.dst[3] - TRACK).abs() < EPS && q.dst[0] > 0.0)
         .expect("inactive track");
     assert!(
         (inactive.dst[0] - (0.7 * SLIDER_W + 6.0)).abs() < EPS,
@@ -917,7 +941,7 @@ fn slider_continuous_click_to_seek_and_drag_capture() {
         inactive.dst[0]
     );
     assert!((inactive.dst[2] - (SLIDER_W - 0.7 * SLIDER_W - 6.0)).abs() < EPS);
-    for (i, &e) in [2.0, 8.0, 8.0, 2.0].iter().enumerate() {
+    for (i, &e) in [2.0, TRACK * 0.5, TRACK * 0.5, 2.0].iter().enumerate() {
         assert!(
             (inactive.radii[i] - e).abs() < EPS,
             "inactive radii[{i}] = {e}"
@@ -1014,7 +1038,7 @@ fn slider_on_glass_track_contrast_differs_from_standard() {
         );
         let inactive = quads(&dl)
             .into_iter()
-            .find(|q| (q.dst[3] - 16.0).abs() < EPS && q.dst[0] > 0.0)
+            .find(|q| (q.dst[3] - TRACK).abs() < EPS && q.dst[0] > 0.0)
             .expect("inactive track");
         assert_rgba(inactive.fill, expected, "{surface:?} inactive track");
     }
@@ -1045,7 +1069,7 @@ fn slider_disabled_suppresses_drag_and_greys_out() {
     let msgs = drag_from(&frame, &mut interaction, (60.0, 22.0), (180.0, 22.0));
     assert_eq!(msgs, Vec::<Msg>::new(), "disabled slider emits nothing");
     let on_surface = Rgba::from_color(theme.scheme.on_surface);
-    let handle = quad_sized(&dl, 4.0, 44.0, 1.0, 0.01).expect("handle");
+    let handle = quad_sized(&dl, HANDLE_W, HANDLE_H, 1.0, 0.01).expect("handle");
     assert_rgba(
         handle.fill,
         on_surface.with_alpha(0.38).to_array(),
@@ -1053,7 +1077,7 @@ fn slider_disabled_suppresses_drag_and_greys_out() {
     );
     let inactive = quads(&dl)
         .into_iter()
-        .find(|q| (q.dst[3] - 16.0).abs() < EPS && q.dst[0] > 0.0)
+        .find(|q| (q.dst[3] - TRACK).abs() < EPS && q.dst[0] > 0.0)
         .expect("inactive track");
     assert_rgba(
         inactive.fill,
@@ -1082,7 +1106,7 @@ fn slider_handle_springs_on_programmatic_change_and_tracks_light_theme() {
         &mut text,
         &mut dl,
     );
-    let at_rest = quad_sized(&dl, 4.0, 44.0, 1.75, 0.02).expect("handle");
+    let at_rest = quad_sized(&dl, HANDLE_W, HANDLE_H, 1.75, 0.02).expect("handle");
     assert!(
         (at_rest.dst[0] - (0.3 * SLIDER_W - 2.0) * 1.75).abs() < 0.05,
         "rests at 30% @1.75x"
@@ -1111,7 +1135,7 @@ fn slider_handle_springs_on_programmatic_change_and_tracks_light_theme() {
         &mut text,
         &mut dl,
     );
-    let mid = quad_sized(&dl, 4.0, 44.0, 1.75, 0.02).expect("handle");
+    let mid = quad_sized(&dl, HANDLE_W, HANDLE_H, 1.75, 0.02).expect("handle");
     let lo = (0.3 * SLIDER_W - 2.0) * 1.75;
     let hi = (0.8 * SLIDER_W - 2.0) * 1.75;
     assert!(

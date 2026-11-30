@@ -20,7 +20,7 @@ pub enum Material {
     Thick,
 }
 
-/// How a translucent material is drawn: tint alpha in iced, backdrop in niri.
+/// How a translucent material is drawn: tint alpha here, backdrop in niri.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MaterialSpec {
     /// Opacity of the tint fill.
@@ -47,7 +47,7 @@ impl Material {
         }
     }
 
-    /// The fill iced paints. Solid and Mica tint with `surface_container_low`,
+    /// The fill a surface paints. Solid and Mica tint with `surface_container_low`,
     /// Glass and Thick with `surface_container_high`.
     pub fn fill(self, scheme: &Scheme, variant: Variant) -> Color {
         let base = match self {

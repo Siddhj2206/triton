@@ -128,6 +128,7 @@ rectangle eb54
 redo e15a
 remove e15b
 repeat e040
+repeat_one e041
 restart_alt f053
 rocket_launch eb9b
 schedule efd6
@@ -143,7 +144,9 @@ shuffle e043
 signal_wifi_off e1da
 skip_next e044
 skip_previous e045
+smartphone e7ba
 speaker e32d
+sports_esports ea28
 stacks f500
 star f09a
 stop e047

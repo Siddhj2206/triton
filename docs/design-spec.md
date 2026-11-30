@@ -1,26 +1,78 @@
 # Material 3 Futura Design Spec
 
-Actionable summary of Triton's visual and interaction spec. Token values are generated from `crates/triton-design/tokens.json` (single source of truth, ADR-0006).
+Actionable summary of Triton's visual and interaction spec. Token values are generated from `crates/triton-design/tokens.json` (single source of truth, ADR-0006). The canvas boards show the look; where their sizes differ from this file, this file wins.
+
+## Density
+
+Triton is a desktop shell, not a touch one. The boards' sizes are too large in real use, so there is one compact scale and no touch minimum. All sizes are logical px.
+
+| What | Size |
+|---|---|
+| Bar (pinned strip and islands) | `36` high; items `28`; island padding `4`, gap `2`; `6` from the top, `8` from the sides |
+| Workspace pill | `24`, active `36` wide |
+| Controls | `28` chip, `32` control, `36` button, `44` password field |
+| Icons | `14` / `16` / `18` |
+| List row | min `48`, padding `12`, gap `10` |
+| Switch / slider | `40×22`; track `10`, handle `4×28` |
+| Panel radii | `20` / `24` / `28` |
+| OSD | `44` high, disc `30`, level `140` wide, `48` from the bottom |
+| Quick Settings | `340` wide, `r24`; tiles `52` high |
+| Notification Center / toast | `380` / `340` wide |
+| Launcher | `720` wide (`520` for math and commands), header `56`, body `360` |
+| Clipboard | `760×520` |
+| Password prompt | `360` wide, pad `20`, gap `12` |
+| Screenshot card | `280` wide, thumbnail `140`, pad `14`, radius `20` |
+| Wallpaper picker | full width less `14` each side; thumbnails `160×96`; colours card `300` |
+| Background apps | `264` wide, tiles `44`, three across |
+| Workspace preview | at least `240` wide, tiles `112×88`, pad `14` |
+| Power menu cell | `104`, focused `232` |
+| Settings window | `920×640`, minimum `560×440` |
+
+Type, as size/line: display `36/44`, headline `28/32` and `22/26`, title `15/20` and `14/20`, body `14/20`, `13/18` and `12/16`, label `13/18` and `12/16`. Jost numerals have their own roles: bar clock `16/20`, workspace `13/16`, OSD number `18/22`.
+
+## Surface Layouts
+
+- **Bar:** floating Glass islands. Left: wave launcher button, workspaces, divider, app icon and focused title (edge-faded, max `200`). Centre: media pill, only while a player exists. Right: clock and date, status pill, bell. Modes: autohide (default), pinned, hidden. The wheel walks workspaces over their row and steps the volume over the status pill.
+- **Workspace preview:** resting `300 ms` on a workspace number shows its windows under it: the name and count, then up to four tiles (app icon and title; niri gives no thumbnails), the workspace's active window filled. A tile focuses its window. It waits `200 ms` for the pointer to cross over, holds an autohide bar up, and gives way to any panel. An empty workspace has none.
+- **OSD:** disc, wavy level (kept on purpose; the board draws a straight slider), number; the pill is as wide as what it holds. Muted and microphone off turn the disc into a warm wave. Microphone off stays until unmuted. Low battery warns at 20, 10 and 5 percent, holds 6 s (stays at 5) and carries the one button, a power-saver switch.
+- **Media:** the bar's centre island, only while a player exists: art in the wave, title, artist, a level meter while playing, play/pause; previous and next widen in under the pointer. A pause of two minutes takes it away until playback resumes. Clicking the text opens the popover (`400` wide): art, titles, a seekable wavy bar, transport with a wave play button, the player's volume, and the other players. `Space` play/pause, `←→` previous/next, `↑↓` volume. The player that last started is the one shown. Media keys (`triton msg media`) show the OSD's track variant instead of revealing the bar.
+- **Quick Settings:** title with the settings and power buttons; 2-column grid of up to four tiles (Wi-Fi, Bluetooth, Sound, Night light); brightness and volume sliders; media row while playing. Not built: "All … settings" at the foot of the drill pages. Height follows content. Hangs `8` below the bar and `8` from the side; the padding is measured to what is visible, so the title and the bottom row sit as far from their edge as from the side. Opened by the status pill or `Super+A`; closed by a click outside or `Esc`.
+- **Power menu:** full screen over a dimmed, blurred desktop: greeting and uptime, one connected group of actions, key hints. No footer line (the board's machine name is left out on purpose). With Restart or Shut down focused, a note names whatever blocks shutdown, as logind reports it; choosing it anyway asks polkit, which may prompt for a password. Not built: the unsaved-changes dialog (Wayland gives no list of unsaved documents) and the pending-updates note.
+- **Launcher:** no scrim. The top-hit card appears only once there is a query.
+- **Notification cards:** the one tight corner is bottom right. The callisto board draws it bottom left; triton keeps its own.
+- **Toasts:** top right, the newest four with a count under them; `6 s` each; one is held while the pointer is over it or its reply is half typed; critical ones and those asking to stay never time out. They never take the keyboard unless one has a reply field, and never steal typing. Do Not Disturb lets only critical ones and incoming calls through, and survives a restart. An incoming call (category `call.incoming`) stays until answered, shows the caller's initials, and splits the width between Decline and Accept.
+- **Clipboard history:** search and All/Text/Images/Links/Pinned on the left, the selection in full on the right. Pinned entries sit first; the newest unpinned one starts selected. `Enter` pastes (the picker closes, then `Ctrl+V`, with Shift for terminals), `Shift+Enter` only copies, `Ctrl+P` pins, `Delete` removes, `Ctrl+Shift+Delete` clears after asking. Entries marked as passwords are masked, drain a ring for 30 s, paste once and cannot be pinned; holding `Alt` shows the selected one. History lives in memory only, so it ends with the session. Not built from the board: a Code filter, "Copy as file", retention settings.
+- **Background apps:** a `⋯` button beside the clock, only while an app is in the tray. Its popover is a grid of icons; clicking one activates it (or opens its menu, if that is all it has). A menu takes the grid's place, with submenus stepped into; `Esc` steps back, then closes. A right click or `Shift+Enter` opens an app's menu; a middle click is its second action. An app asking for attention gets a filled tile.
+- **Privacy chips:** left of the clock, hidden with the bar. The microphone chip names the app recording. "Screen shared" shows while niri has a screencast, with a stop button for the ones niri can end (`PipeWire`, not wlr-screencopy). Not built: a camera chip and the recording chip.
+- **Idle:** after 4 minutes without input the backlight drops to 30%, after 5 the screens go off, and any input puts both back. Apps that inhibit idling (a playing video) hold both off. The session locks as the screens go off. The machine suspends after the idle time chosen on the Power page (15, 30 or 60 minutes, or never), set apart for battery (default 15) and plugged in (default never). The dim and screen-off times are fixed.
+- **Window switcher:** `Alt+Tab` and `Alt+Shift+Tab` walk the windows most recently used first, `` Alt+` `` only those of the focused app; releasing `Alt` goes there. The panel shows after 120 ms, so a quick tap swaps without drawing. A heading names the selection, then up to five cards with the selection kept in the middle, then key hints. `Q` closes, `F` floats, `Esc` or a click beside it cancels, a click on a card goes there. It replaces niri's recent-windows switcher, which is switched off. niri gives the shell no pictures of windows, so cards show the app icon. Not built: compact tiles for 9+ windows, type-to-find, private windows.
+- **Settings:** a floating `920×640` window of the shell itself (`Super+,`, the Quick Settings gear, the launcher, `triton msg settings [page]`): search and grouped pages in a `220` sidebar, one page beside it, taking turns under `760` wide. Typing searches, `Up`/`Down` change page, `Ctrl+W` closes. Pages: Network, Bluetooth, Displays, Sound, Power, Shortcuts, Appearance, Bar & Shell, Notifications, About. A setting is shown only if something obeys it. Choices are written to `~/.config/triton/config.kdl`, and hand edits are kept. Not built from the board: auto light/dark, a custom accent, contrast, materials, display arrangement, shortcut editing, and the Windows, Mouse, Apps and Users pages.
+- **Lock:** `triton lock`, its own process, so a crash on either side leaves the other. It starts from the power menu, the launcher, `Super+Alt+L`, `triton msg lock`, logind (`loginctl lock-session`), idling and before sleep, which logind delays until the screen is locked. The shell restarts a locker that dies, three times a minute at most; after that niri keeps the session locked until another lock is asked for, which `Super+Alt+L` still does. Stopping or crashing the shell leaves the lock screen running, and a shell that starts while logind says the session is locked starts one. Wallpaper blurred and dimmed, date and clock, then a card with avatar, name and password; typing needs no click, `Esc` or `Ctrl+U` clears. PAM service `triton-lock` if installed, else `login`. Not built: notifications and media on the lock screen, status icons, a fingerprint prompt, an unlock animation.
+- **Login:** `triton greeter`, what greetd runs inside a niri of its own (`dist/greetd/` has both files). The wave and name top left, time and date top right; in the middle the people of the machine with the chosen one large and ringed, an "Other…" entry that takes a user name, the password, and a picker for the sessions in `wayland-sessions`; restart and shut down bottom right. With nothing typed `←→` choose who. The last person and session are remembered. A picture only with `--wallpaper`. `--demo` tries it with made-up people (password `triton`) and nothing real behind it. Not built from the board: keyboard layout picker, accessibility menu, network and battery status, fingerprint, the user's own colours; no footer line. Questions beyond a password (a second factor) are reported, not answered.
+- **Password prompt:** triton is the session's polkit agent. A `360` card over the dimmed, blurred desktop with what is asking, whose password, the field (shake and a line on a wrong one), and Cancel. `Esc` or Cancel refuses; a click beside it does nothing; opening another panel refuses it. Three wrong answers end the request. polkit's own helper checks the password, only polkit can raise the prompt, and one prompt shows at a time. If another agent already holds the session, triton stays out. There is no board for this.
+- **Screenshots:** niri's own screenshot UI does the capture. Triton adds the card that follows: bottom left, 5 s, held while the pointer is on it, with the picture, its size, Open, Show in folder and Delete, and a close button where "Copied" was while hovered. A capture that was only copied shows no picture or buttons. niri's own "Screenshot captured" notification is dropped so there is one card, not two. Not built: the markup editor, recording and its countdown, swipe to dismiss.
+- **Wallpaper picker:** a shelf along the bottom over the undimmed desktop, which is the preview, with the colours it gives top right. Sources: `triton/wallpapers` in the data directories, and Pictures. `←→` or a click tries one on, `Enter` or a second click keeps it, `R` random, `1`/`2` source, `Esc` or a click on the desktop puts the old one back. Other programs only get the colours once it is kept. The choice survives restarts. Opened by `Super+Shift+W`. Not built: dynamic day/dusk/night sets, per-display and lock screen wallpapers.
+- **Notification Center:** everything not yet dealt with, newest group first, up to three cards a group until asked for more; folded groups peek the next card. Opening it takes the toasts down and marks all as seen. `↑↓` select, `Enter` open, `Delete` dismiss, `←→` fold, `c` clear the group. Opened by the bell, the count pill or `Super+N`.
+- **Scrolling lists:** every list that scrolls shows a scrollbar in a gutter of its own, never over a row or a button. The launcher and clipboard follow the keyboard selection.
+- **Controls that do nothing are not shown.** A tile or setting for absent hardware or an unimplemented feature is hidden.
+- **Light mode:** lock, greeter, power menu, overview chrome and screenshot overlay are always dark. Everything else follows the scheme.
 
 ## Resolved Board Conflicts
 
-1. **Shortcuts:** `Super+V` opens Clipboard history; `Super+Shift+V` toggles floating window.
+1. **Shortcuts:** `Super+V` opens Clipboard history; `Super+Shift+V` toggles floating window; `Super+A` toggles Quick Settings; `Super+Shift+W` opens the wallpaper picker. The volume, mute, microphone, brightness and media keys go through `triton msg` and work while the screen is locked; volume and brightness step by 5% and show the OSD even at either end, and brightness never reaches zero.
 2. **Bar autohide timing:** Reveal delay defaults to `120 ms` (configurable via slider); fullscreen reveal delay is `300 ms`; hide delay is `600 ms`.
-3. **Quick Settings panel:** `420 px` wide, `r32` corner radius, using the `Main` header (battery readout + settings, lock, and power icon buttons).
-4. **Pinned bar height:** `56 px` (not `32 px`).
-5. **Floating bar island offset:** `8 px` top offset everywhere.
-6. **Media popover:** Anchored below the media pill with a clean gap; never overlaps the bar pill.
+3. **Media popover:** Anchored below the media pill with a clean gap; never overlaps the bar pill.
 
 ## Materials
 
-Rules: no glass on glass; if text contrast drops below 4.5:1, fall back to Solid; Mica falls back to Solid on battery saver; Mica uses `xray: true` (samples wallpaper only). On bright wallpapers (mean relative luminance > 0.6), Mica adds `+0.08` alpha (dark) / `+0.06` alpha (light), recomputed on wallpaper change.
+Rules: no glass on glass; Mica falls back to Solid on battery saver; Mica uses `xray: true` (samples wallpaper only), Glass and Thick Glass blur the windows below. Translucent materials raise their alpha in `0.01` steps until text reaches 4.5:1 over the wallpaper, recomputed on wallpaper change; if no alpha does, they fall back to Solid.
 
 | Material | Base Fill | Dark (alpha / blur / sat / bright) | Light (alpha / blur / sat / bright) | `xray` | Highlight & Shadow | Use |
 |---|---|---|---|---|---|---|
 | **Solid** | `surface_container_low..highest` | `1.00` / `0` / — / — | `1.00` / `0` / — / — | — | None | Text, code, lists, media |
 | **Mica** | `surface_container_low` | `0.72` / `48` / `1.4` / `0.80` | `0.78` / `48` / `1.2` / `1.05` | `true` | None | Pinned bar, header bars, sidebars, terminal |
 | **Glass** | `surface_container_high` | `0.70` / `32` / `1.5` / `0.85` | `0.82` / `32` / `1.3` / `1.05` | `false` | `1 px` top inset (`#fff` 14%), `floating` | Bar islands, Quick Settings, menus, OSD, toasts |
-| **Thick Glass** | `surface_container_high` | `0.88` / `40` / `1.4` / `0.80` | `0.90` / `40` / `1.2` / `1.05` | `false` | `1 px` top inset (`#fff` 14%), `floating_large` | Launcher, switcher, clipboard, big modal panels |
+| **Thick Glass** | `surface_container_high` | `0.90` / `40` / `1.4` / `0.80` | `0.90` / `40` / `1.2` / `1.05` | `false` | `1 px` top inset (`#fff` 14%), `floating_large` | Launcher, switcher, clipboard, big modal panels |
 
 Controls sitting on Glass, Thick Glass, or a scrim use Veil fills (`#fff` at `0.10` / `0.16` dark; `#191C20` at `0.06` / `0.10` light) rather than solid containers.
 
@@ -37,6 +89,8 @@ Controls sitting on Glass, Thick Glass, or a scrim use Veil fills (`#fff` at `0.
 
 In-shell shapes use Figma-style corner smoothing (`0.6`). Floating panels and windows stay circular to match niri's window corners. The 9-lobe wave *shape* (as a clip or fill outline) is for identity only: launcher button, avatars, album art, swatches, loading. This does not restrict sine-wave progress indicators (`wavy_progress`, `wavy_ring`) or other wave motifs.
 
+**Wavy progress** follows Material 3. The done part is the wave (`3` amplitude, `40` wavelength, `20` while indeterminate, one wavelength a second), then a `4` gap, then the flat `secondary_container` track with a stop dot at its end. The track is never drawn under the wave. A linear indicator's wave lies flat up to 10% and from 95%. A position that can be dragged (`wavy_slider`) adds an upright handle with a gap either side, and lies flat while paused or held. The ring leaves the gap at both ends of its arc.
+
 | Token | Logical px | Use |
 |---|---|---|
 | `tiled` | `0` | Tiled windows (no gaps, square corners) |
@@ -45,10 +99,10 @@ In-shell shapes use Figma-style corner smoothing (`0.6`). Floating panels and wi
 | `md` | `16` | Default cards, toggled icon buttons |
 | `lg` | `20` | Medium containers |
 | `xl` / `floating_window` | `28` | Floating windows, large panels |
-| `r32` (Quick Settings) | `32` | Quick Settings panel container |
+| `panel` | `24` | Quick Settings, Notification Center |
 | `full` | `9999` | Pills, circles (clamped to half height) |
-| `list_outer` / `list_inner` | `24` / `6` | Grouped list outer ends vs. inner row joins |
-| `connected_end` / `connected_inner` | `22` / `8` | Connected button group outer ends vs. inner joins |
+| `list_outer` / `list_inner` | `16` / `4` | Grouped list outer ends vs. inner row joins |
+| `connected_end` / `connected_inner` | `16` / `4` | Connected button group outer ends vs. inner joins |
 
 ## Motion & Springs
 
@@ -66,6 +120,8 @@ Under `reduce_motion`, every transition (spring or tween) becomes a `120 ms` fad
 | `effects_fast` | `3800` | `1.0` | Quick opacity/color state layers (hover, press) |
 | `effects_default` | `1600` | `1.0` | Standard color and opacity transitions |
 | `effects_slow` | `800` | `1.0` | Scrims, crossfades |
+
+Popovers enter from `16 px` toward their anchor at scale `0.96`; the OSD rises `16 px` at the same scale. Exits only fade.
 
 ## Required Empty States Checklist
 

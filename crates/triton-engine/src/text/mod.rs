@@ -368,6 +368,8 @@ pub struct TextEngine {
     font_system: FontSystem,
     swash: SwashCache,
     runs: HashMap<u64, CachedRun>,
+    /// `ellipsize` results keyed by run hash and width.
+    ellipsized: HashMap<u64, String>,
     mask: GlyphAtlas,
     bitmap: GlyphAtlas,
     ramps: ramp::RampAtlas,
@@ -394,6 +396,7 @@ impl TextEngine {
             font_system,
             swash: SwashCache::new(),
             runs: HashMap::new(),
+            ellipsized: HashMap::new(),
             mask: GlyphAtlas::new(MASK_ATLAS_SIZE, 1),
             bitmap: GlyphAtlas::new(BITMAP_ATLAS_SIZE, 4),
             ramps: ramp::RampAtlas::new(),
@@ -412,6 +415,56 @@ impl TextEngine {
                 self.runs.clear();
             }
         }
+        if self.ellipsized.len() > MAX_CACHED_RUNS {
+            self.ellipsized.clear();
+        }
+    }
+
+    /// The longest prefix of the single-line `text` that fits `max_width`
+    /// logical px together with a trailing `…`, cut on a glyph cluster
+    /// boundary. Returns `text` unchanged when it already fits. Cached.
+    pub fn ellipsize(&mut self, text: &str, spec: &FontSpec, max_width: f32) -> String {
+        let key = {
+            let mut h = DefaultHasher::new();
+            run_hash(text, spec, None).hash(&mut h);
+            max_width.to_bits().hash(&mut h);
+            h.finish()
+        };
+        if let Some(s) = self.ellipsized.get(&key) {
+            return s.clone();
+        }
+        let full = self.measure(text, spec, None).width;
+        let out = if full <= max_width + 0.5 {
+            text.to_owned()
+        } else {
+            let ellipsis_w = self.measure("\u{2026}", spec, None).width;
+            let budget = max_width - ellipsis_w;
+            let prepared = if spec.uppercase {
+                text.to_uppercase()
+            } else {
+                text.to_owned()
+            };
+            let run_key = self.ensure_shaped(&prepared, spec, None);
+            let mut cut = 0usize;
+            if let Some(run) = self.runs.get(&run_key)
+                && let Some(line) = run.buffer.layout_runs().next()
+            {
+                for g in line.glyphs {
+                    if g.x + g.w <= budget {
+                        cut = cut.max(g.end);
+                    }
+                }
+            }
+            let mut cut = cut.min(prepared.len());
+            while cut > 0 && !prepared.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            let mut s = prepared[..cut].trim_end().to_owned();
+            s.push('\u{2026}');
+            s
+        };
+        self.ellipsized.insert(key, out.clone());
+        out
     }
 
     /// Borrow an [`AtlasUpload`] view for the GPU renderer.

@@ -2,7 +2,7 @@
 //!
 //! Triton configures niri exclusively through generated files it owns under
 //! `<niri config dir>/triton/`: `index.kdl` (the entry point the user's
-//! `config.kdl` includes), `binds.kdl`, `colors.kdl`, and `layer-rules.kdl`.
+//! `config.kdl` includes), `binds.kdl`, `colors.kdl`, `layer-rules.kdl` and `window-rules.kdl`.
 //! The user's hand-written `config.kdl` is touched once at most — `install`
 //! appends a single `include optional=true "triton/index.kdl"` line — and every
 //! later mutation only regenerates owned files, which niri watches and
@@ -23,9 +23,9 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 use triton_design::color::{Color, Scheme, Variant, with_alpha};
 use triton_design::material::Material;
-use triton_design::shape::RADII;
 
 use crate::fs_util;
+use crate::panel::PanelKind;
 use crate::state::{BarMode, SurfaceRole};
 
 /// Directory inside the niri config dir that Triton owns outright.
@@ -42,7 +42,6 @@ const GENERATED_HEADER: &str =
 
 /// Errors produced while writing owned files or installing the include line.
 #[derive(Debug, Error)]
-#[non_exhaustive]
 pub enum NiriConfigError {
     /// A filesystem operation failed; `path` is the file or directory involved.
     #[error("{op} failed for {}: {source}", path.display())]
@@ -80,6 +79,7 @@ pub fn render_index() -> String {
     format!(
         "{GENERATED_HEADER}\
 include optional=true \"layer-rules.kdl\"\n\
+include optional=true \"window-rules.kdl\"\n\
 include optional=true \"binds.kdl\"\n\
 include optional=true \"colors.kdl\"\n"
     )
@@ -95,6 +95,11 @@ pub fn render_binds() -> String {
     for bind in BINDS {
         out.push_str("    ");
         out.push_str(bind.key);
+        // Hardware keys work behind a lock screen too, and so does asking for
+        // the lock again, the way back if the lock screen has died.
+        if bind.key.starts_with("XF86") || bind.key == "Super+Alt+L" {
+            out.push_str(" allow-when-locked=true");
+        }
         if let Some(title) = bind.overlay_title {
             let _ = write!(out, " hotkey-overlay-title=\"{title}\"");
         }
@@ -112,6 +117,8 @@ pub fn render_binds() -> String {
         }
     }
     out.push_str("}\n");
+    // Alt+Tab is Triton's switcher, not niri's.
+    out.push_str("recent-windows {\n    off\n}\n");
     out
 }
 
@@ -130,7 +137,6 @@ pub fn render_colors(scheme: &Scheme) -> String {
         .shadow()
         .map_or_else(|| hex8(Color::BLACK), |token| hex8(token.color));
     let backdrop = hex8(scheme.surface);
-    let highlight = hex8(scheme.primary_container);
 
     format!(
         "{GENERATED_HEADER}\
@@ -160,12 +166,6 @@ layout {{
 overview {{
     backdrop-color \"{backdrop}\"
 }}
-recent-windows {{
-    highlight {{
-        active-color \"{highlight}\"
-        urgent-color \"{urgent}\"
-    }}
-}}
 "
     )
 }
@@ -173,11 +173,10 @@ recent-windows {{
 /// Render `triton/layer-rules.kdl` from [`triton_design::MaterialSpec`] values.
 ///
 /// Each Triton layer-shell namespace gets `xray` from its material's spec
-/// (Mica `true`, Glass/Thick `false`), and floating materials also get a
-/// `geometry-corner-radius` + `shadow` matching their [`ShadowToken`]. Rule-side
+/// (Mica `true`, Glass/Thick `false`) and nothing else. Rule-side
 /// `blur` is never emitted: blur regions are submitted per-surface via
 /// `ext-background-effect-v1`, and rule blur would smear across transparent
-/// shadow gutters and quantize interior alpha (docs/research/niri-layer-blur-alpha.md).
+/// shadow gutters and quantize interior alpha (see "Known Risks" in docs/roadmap.md).
 ///
 /// `bar_mode` selects the bar's material: `Pinned` is a Mica strip while
 /// `Autohide` is floating Glass islands; `Hidden` leaves the (unmounted) Glass
@@ -187,10 +186,15 @@ pub fn render_layer_rules(variant: Variant, bar_mode: BarMode) -> String {
         BarMode::Pinned => Material::Mica,
         BarMode::Autohide | BarMode::Hidden => Material::Glass,
     };
+    let panels = PanelKind::ALL.map(|kind| (kind.namespace(), kind.material()));
     let surfaces = [
         (SurfaceRole::Bar.namespace(), bar_material),
         (SurfaceRole::Osd.namespace(), Material::Glass),
-    ];
+        (SurfaceRole::Preview.namespace(), Material::Glass),
+        (SurfaceRole::Switcher.namespace(), Material::Thick),
+    ]
+    .into_iter()
+    .chain(panels);
 
     let mut out = String::from(GENERATED_HEADER);
     for (namespace, material) in surfaces {
@@ -199,7 +203,20 @@ pub fn render_layer_rules(variant: Variant, bar_mode: BarMode) -> String {
     out
 }
 
-/// Atomically write all four owned files under `<config_dir>/triton/`.
+/// Render `triton/window-rules.kdl`: Settings floats at its own size.
+pub fn render_window_rules() -> String {
+    let (width, height) = crate::settings::SIZE;
+    format!(
+        "{GENERATED_HEADER}window-rule {{\n    match app-id=\"^{}$\"\n    \
+         open-floating true\n    default-column-width {{ fixed {width}; }}\n    \
+         default-window-height {{ fixed {height}; }}\n    \
+         geometry-corner-radius {}\n    clip-to-geometry true\n}}\n",
+        crate::settings::APP_ID.replace('.', r"\\."),
+        triton_design::shape::RADII.panel,
+    )
+}
+
+/// Atomically write all five owned files under `<config_dir>/triton/`.
 ///
 /// Returns the owned directory. Creates `config_dir` (and parents) if missing.
 pub fn write_owned_files(
@@ -211,6 +228,7 @@ pub fn write_owned_files(
     let owned = ensure_owned_dir(config_dir)?;
     atomic_write(&owned.join("index.kdl"), &render_index())?;
     atomic_write(&owned.join("binds.kdl"), &render_binds())?;
+    atomic_write(&owned.join("window-rules.kdl"), &render_window_rules())?;
     atomic_write(&owned.join("colors.kdl"), &render_colors(scheme))?;
     atomic_write(
         &owned.join("layer-rules.kdl"),
@@ -258,11 +276,97 @@ pub fn install(
 }
 
 /// Resolved board shortcuts rendered into `triton/binds.kdl`.
-///
-/// `Super+V` targets the Phase 2 clipboard history; the bind ships now so the
-/// muscle memory is stable — `triton msg clipboard` resolves once that command
-/// lands and fails harmlessly until then.
 const BINDS: &[Bind] = &[
+    Bind {
+        key: "Super+X",
+        overlay_title: Some("Triton: Power Menu"),
+        action: Action::Spawn(&["triton", "msg", "panel", "power-menu"]),
+    },
+    Bind {
+        key: "Super+Space",
+        overlay_title: Some("Triton: Launcher"),
+        action: Action::Spawn(&["triton", "msg", "panel", "launcher"]),
+    },
+    Bind {
+        key: "Super+A",
+        overlay_title: Some("Triton: Quick Settings"),
+        action: Action::Spawn(&["triton", "msg", "panel", "quick-settings"]),
+    },
+    Bind {
+        key: "Super+N",
+        overlay_title: Some("Triton: Notifications"),
+        action: Action::Spawn(&["triton", "msg", "panel", "notifications"]),
+    },
+    Bind {
+        key: "Alt+Tab",
+        overlay_title: Some("Triton: Switch Window"),
+        action: Action::Spawn(&["triton", "msg", "switcher", "next"]),
+    },
+    Bind {
+        key: "Alt+Shift+Tab",
+        overlay_title: None,
+        action: Action::Spawn(&["triton", "msg", "switcher", "previous"]),
+    },
+    Bind {
+        key: "Alt+Grave",
+        overlay_title: None,
+        action: Action::Spawn(&["triton", "msg", "switcher", "same-app"]),
+    },
+    Bind {
+        key: "Super+Comma",
+        overlay_title: Some("Triton: Settings"),
+        action: Action::Spawn(&["triton", "msg", "settings"]),
+    },
+    Bind {
+        key: "Super+Alt+L",
+        overlay_title: Some("Triton: Lock"),
+        action: Action::Spawn(&["triton", "msg", "lock"]),
+    },
+    Bind {
+        key: "XF86AudioRaiseVolume",
+        overlay_title: None,
+        action: Action::Spawn(&["triton", "msg", "volume", "up"]),
+    },
+    Bind {
+        key: "XF86AudioLowerVolume",
+        overlay_title: None,
+        action: Action::Spawn(&["triton", "msg", "volume", "down"]),
+    },
+    Bind {
+        key: "XF86AudioMute",
+        overlay_title: None,
+        action: Action::Spawn(&["triton", "msg", "volume", "mute"]),
+    },
+    Bind {
+        key: "XF86AudioMicMute",
+        overlay_title: None,
+        action: Action::Spawn(&["triton", "msg", "mic-mute"]),
+    },
+    Bind {
+        key: "XF86MonBrightnessUp",
+        overlay_title: None,
+        action: Action::Spawn(&["triton", "msg", "brightness", "up"]),
+    },
+    Bind {
+        key: "XF86MonBrightnessDown",
+        overlay_title: None,
+        action: Action::Spawn(&["triton", "msg", "brightness", "down"]),
+    },
+    Bind {
+        key: "XF86AudioPlay",
+        overlay_title: None,
+        action: Action::Spawn(&["triton", "msg", "media", "play-pause"]),
+    },
+    Bind {
+        key: "XF86AudioNext",
+        overlay_title: None,
+        action: Action::Spawn(&["triton", "msg", "media", "next"]),
+    },
+    Bind {
+        key: "XF86AudioPrev",
+        overlay_title: None,
+        action: Action::Spawn(&["triton", "msg", "media", "previous"]),
+    },
     Bind {
         key: "Super+B",
         overlay_title: Some("Triton: Toggle Bar"),
@@ -271,14 +375,33 @@ const BINDS: &[Bind] = &[
     Bind {
         key: "Super+V",
         overlay_title: Some("Triton: Clipboard History"),
-        action: Action::Spawn(&["triton", "msg", "clipboard"]),
+        action: Action::Spawn(&["triton", "msg", "panel", "clipboard"]),
+    },
+    Bind {
+        key: "Super+Shift+W",
+        overlay_title: Some("Triton: Wallpapers"),
+        action: Action::Spawn(&["triton", "msg", "panel", "wallpapers"]),
     },
     Bind {
         key: "Super+Shift+V",
         overlay_title: None,
         action: Action::Niri("toggle-window-floating"),
     },
+    // The list of all of these.
+    Bind {
+        key: "Super+Slash",
+        overlay_title: None,
+        action: Action::Niri("show-hotkey-overlay"),
+    },
 ];
+
+/// The binds worth listing for the user: their keys, and what they do.
+pub(crate) fn shortcuts() -> impl Iterator<Item = (&'static str, &'static str)> {
+    BINDS.iter().filter_map(|bind| {
+        let title = bind.overlay_title?;
+        Some((bind.key, title.strip_prefix("Triton: ").unwrap_or(title)))
+    })
+}
 
 /// One generated keybind line inside `binds { ... }`.
 #[derive(Debug)]
@@ -299,26 +422,18 @@ enum Action {
 }
 
 /// Render one `layer-rule` block for a namespace styled with `material`.
+///
+/// No `shadow` or `geometry-corner-radius`: niri draws those around the whole
+/// layer surface, which is larger than anything Triton paints on it, and every
+/// surface already draws its own shadows.
 fn render_layer_rule(out: &mut String, namespace: &str, material: Material, variant: Variant) {
     out.push_str("layer-rule {\n");
     let _ = writeln!(out, "    match namespace=\"^{namespace}$\"");
-    if material.floats() {
-        let _ = writeln!(out, "    geometry-corner-radius {}", RADII.floating_window);
-    }
     if let Some(spec) = material.spec(variant)
         && let Some(xray) = spec.xray
     {
         out.push_str("    background-effect {\n");
         let _ = writeln!(out, "        xray {xray}");
-        out.push_str("    }\n");
-    }
-    if let Some(shadow) = material.shadow() {
-        out.push_str("    shadow {\n");
-        out.push_str("        on\n");
-        let _ = writeln!(out, "        softness {}", shadow.blur);
-        let _ = writeln!(out, "        spread {}", shadow.spread);
-        let _ = writeln!(out, "        offset x={} y={}", shadow.x, shadow.y);
-        let _ = writeln!(out, "        color \"{}\"", hex8(shadow.color));
         out.push_str("    }\n");
     }
     out.push_str("}\n");
@@ -337,7 +452,11 @@ fn ensure_owned_dir(config_dir: &Path) -> Result<PathBuf, NiriConfigError> {
 fn ensure_include_line(config_path: &Path) -> Result<(), NiriConfigError> {
     let existing = match fs::read_to_string(config_path) {
         Ok(contents) => contents,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
+        // A file holding only the include would replace niri's own defaults.
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            tracing::warn!(path = %config_path.display(), "no niri config to include from");
+            return Ok(());
+        }
         Err(source) => {
             return Err(NiriConfigError::Io {
                 op: "read",
@@ -366,6 +485,16 @@ fn ensure_include_line(config_path: &Path) -> Result<(), NiriConfigError> {
     atomic_write(config_path, &updated)
 }
 
+/// Whether niri takes the config at `path`. Assumed so if niri cannot be asked.
+#[expect(clippy::disallowed_methods, reason = "once, before the shell starts")]
+pub fn niri_accepts(path: &Path) -> bool {
+    std::process::Command::new("niri")
+        .args(["validate", "--config"])
+        .arg(path)
+        .output()
+        .map_or(true, |out| out.status.success())
+}
+
 /// Write `contents` to `path` atomically: temp file in the same directory,
 /// `fsync`, rename. niri watches the directory so the rename is the reload
 /// trigger — a half-written file is never observed.
@@ -387,4 +516,19 @@ fn hex8(color: Color) -> String {
         channel(color.b),
         channel(color.a)
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A bind that does not parse is a key that does nothing.
+    #[test]
+    fn every_default_bind_parses() {
+        for bind in BINDS {
+            if let Action::Spawn(["triton", args @ ..]) = bind.action {
+                assert!(crate::parse_args(args.iter().copied()).is_ok(), "{args:?}");
+            }
+        }
+    }
 }

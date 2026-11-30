@@ -42,7 +42,6 @@ pub const fn crossfade_duration(reduce_motion: bool) -> Duration {
 
 /// Failures decoding a wallpaper file into GPU-ready RGBA8 pixels.
 #[derive(Debug, Error)]
-#[non_exhaustive]
 pub enum WallpaperError {
     /// Reading the wallpaper file failed.
     #[error("failed to read wallpaper {}: {source}", .path.display())]

@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
+use triton_design::metric;
 use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE};
 use triton_engine::anim::Animator;
 use triton_engine::gpu::{
@@ -302,6 +303,12 @@ fn button_click_dispatches_and_disabled_suppresses() {
     );
 }
 
+/// Rest radius of a default (M) button: a full pill.
+const REST_R: f32 = SIZE.control_m * 0.5;
+const PRESS_R: f32 = metric::button::PRESS_RADIUS;
+/// Corner radius of a toggled M icon button.
+const TOGGLED_R: f32 = 10.0;
+
 // ── button: press corner-tightening spring ───────────────────────────────────
 
 fn rest_radius(dl: &DrawList) -> f32 {
@@ -339,19 +346,19 @@ fn press_frame(
 }
 
 #[test]
-fn button_press_springs_corners_to_r12() {
+fn button_press_springs_corners_to_press_radius() {
     let mut text = TextEngine::new();
     let mut dl = DrawList::default();
     let mut interaction = InteractionState::default();
     let mut anim = Animator::new();
     let t0 = Instant::now();
 
-    // Frame 1: at rest the M button is a 20px pill.
+    // Frame 1: at rest the M button is a full pill.
     anim.begin_frame(t0, false);
     let frame = press_frame(&interaction, &mut anim, &mut text, &mut dl);
-    assert!((rest_radius(&dl) - 20.0).abs() < EPS, "rest r20");
+    assert!((rest_radius(&dl) - REST_R).abs() < EPS, "rest pill");
 
-    // Pointer down → pressed → next frame retargets the corner spring at r12.
+    // Pointer down → pressed → next frame retargets the corner spring at the press radius.
     let r = hit_rect(&frame, "press");
     frame.dispatch_event(
         &InputEvent::PointerDown {
@@ -369,16 +376,16 @@ fn button_press_springs_corners_to_r12() {
     press_frame(&interaction, &mut anim, &mut text, &mut dl);
     let mid = rest_radius(&dl);
     assert!(
-        mid < 20.0 && mid > RADII.sm,
+        mid < REST_R && mid > PRESS_R,
         "corners tightening mid-flight: {mid}"
     );
 
-    // Settled: the active state is the 12px squircle.
+    // Settled: the active state is the pressed squircle.
     anim.begin_frame(t0 + Duration::from_millis(900), false);
     press_frame(&interaction, &mut anim, &mut text, &mut dl);
     assert!(
-        (rest_radius(&dl) - RADII.sm).abs() < 0.3,
-        "pressed corners settle to r12, got {}",
+        (rest_radius(&dl) - PRESS_R).abs() < 0.3,
+        "pressed corners settle, got {}",
         rest_radius(&dl)
     );
 
@@ -398,8 +405,8 @@ fn button_press_springs_corners_to_r12() {
     anim.begin_frame(t0 + Duration::from_millis(2100), false);
     press_frame(&interaction, &mut anim, &mut text, &mut dl);
     assert!(
-        (rest_radius(&dl) - 20.0).abs() < 0.3,
-        "released pill returns to r20, got {}",
+        (rest_radius(&dl) - REST_R).abs() < 0.3,
+        "released pill returns to rest, got {}",
         rest_radius(&dl)
     );
 }
@@ -467,8 +474,8 @@ fn button_press_morph_respects_reduce_motion() {
         &mut dl,
     );
     assert!(
-        (rest_radius(&dl) - RADII.sm).abs() < EPS,
-        "reduce_motion reaches r12 quickly, got {}",
+        (rest_radius(&dl) - PRESS_R).abs() < EPS,
+        "reduce_motion reaches the press radius quickly, got {}",
         rest_radius(&dl)
     );
 }
@@ -576,7 +583,7 @@ fn icon_button_springs_circle_to_squircle_and_swaps_glyph_style() {
     let theme = Theme::dark();
     let t0 = Instant::now();
 
-    // At rest: 40px circle (r20), smoothing 0, transparent veil-free standard
+    // At rest: full circle, smoothing 0, transparent veil-free standard
     // icon button, glyph in the Outlined family.
     anim.begin_frame(t0, false);
     let el = icon_btn(false, &interaction, &mut anim);
@@ -587,8 +594,8 @@ fn icon_button_springs_circle_to_squircle_and_swaps_glyph_style() {
     paint(el, (100.0, 100.0), 1.0, &interaction, &mut text, &mut dl);
     let q = quads(&dl)[0].2;
     assert!(
-        (q.radii[0] - 20.0).abs() < EPS,
-        "rest circle r20: {}",
+        (q.radii[0] - REST_R).abs() < EPS,
+        "rest circle: {}",
         q.radii[0]
     );
     assert!(q.misc[1].abs() < EPS, "rest smoothing 0: {}", q.misc[1]);
@@ -615,7 +622,7 @@ fn icon_button_springs_circle_to_squircle_and_swaps_glyph_style() {
     );
     let mid = quads(&dl)[0].2;
     assert!(
-        mid.radii[0] < 20.0 && mid.radii[0] > 12.0,
+        mid.radii[0] < REST_R && mid.radii[0] > TOGGLED_R,
         "radius morphing: {}",
         mid.radii[0]
     );
@@ -625,7 +632,7 @@ fn icon_button_springs_circle_to_squircle_and_swaps_glyph_style() {
         mid.misc[1]
     );
 
-    // Settled: r12 squircle at smoothing 0.6, primary fill, Filled glyph.
+    // Settled: squircle at smoothing 0.6, primary fill, Filled glyph.
     anim.begin_frame(t0 + Duration::from_millis(1200), false);
     let el = icon_btn(true, &interaction, &mut anim);
     assert_eq!(
@@ -635,8 +642,8 @@ fn icon_button_springs_circle_to_squircle_and_swaps_glyph_style() {
     paint(el, (100.0, 100.0), 1.0, &interaction, &mut text, &mut dl);
     let done = quads(&dl)[0].2;
     assert!(
-        (done.radii[0] - 12.0).abs() < 0.3,
-        "toggled squircle r12: {}",
+        (done.radii[0] - TOGGLED_R).abs() < 0.3,
+        "toggled squircle: {}",
         done.radii[0]
     );
     assert!(
@@ -688,8 +695,8 @@ fn icon_button_toggle_morph_respects_reduce_motion() {
     );
     let q = quads(&dl)[0].2;
     assert!(
-        (q.radii[0] - 12.0).abs() < EPS,
-        "reduce_motion lands on r12: {}",
+        (q.radii[0] - TOGGLED_R).abs() < EPS,
+        "reduce_motion lands toggled: {}",
         q.radii[0]
     );
     assert!((q.misc[1] - CORNER_SMOOTHING).abs() < EPS);
@@ -783,7 +790,7 @@ fn chip_filter_outlines_at_rest_and_fills_when_selected() {
     let mut text = TextEngine::new();
     for theme in [Theme::dark(), Theme::light()] {
         for scale in [1.0_f32, 1.75] {
-            // Unselected: transparent + 1px `outline` hairline, r10, h36.
+            // Unselected: transparent + 1px `outline` hairline, chip radius and height.
             let mut dl = DrawList::default();
             paint(
                 chip(
@@ -802,7 +809,10 @@ fn chip_filter_outlines_at_rest_and_fills_when_selected() {
                 &mut dl,
             );
             let q = quads(&dl)[0].2;
-            assert!((q.dst[3] - 36.0 * scale).abs() < EPS, "chip h36");
+            assert!(
+                (q.dst[3] - metric::chip::HEIGHT * scale).abs() < EPS,
+                "chip height"
+            );
             assert!(q.fill[3] < EPS, "unselected chip is transparent");
             assert!((q.misc[2] - scale).abs() < EPS, "1px outline border");
             assert_rgba(
@@ -811,7 +821,10 @@ fn chip_filter_outlines_at_rest_and_fills_when_selected() {
                 "chip hairline",
             );
             for r in q.radii {
-                assert!((r - 10.0 * scale).abs() < EPS, "chip r10: {r}");
+                assert!(
+                    (r - metric::chip::RADIUS * scale).abs() < EPS,
+                    "chip r10: {r}"
+                );
             }
 
             // Selected: secondary_container fill, hairline gone, check leads.
@@ -963,7 +976,7 @@ fn tile(on: bool, anim: &mut Animator) -> Element<Msg> {
 }
 
 #[test]
-fn toggle_tile_springs_r36_veil_pill_to_r20_primary() {
+fn toggle_tile_springs_veil_pill_to_primary_squircle() {
     let mut text = TextEngine::new();
     let mut dl = DrawList::default();
     let mut anim = Animator::new();
@@ -971,7 +984,7 @@ fn toggle_tile_springs_r36_veil_pill_to_r20_primary() {
     let theme = Theme::dark();
     let t0 = Instant::now();
 
-    // Off: 72px r36 veil pill with on_surface content.
+    // Off: a veil pill with on_surface content.
     anim.begin_frame(t0, false);
     paint(
         tile(false, &mut anim),
@@ -982,8 +995,12 @@ fn toggle_tile_springs_r36_veil_pill_to_r20_primary() {
         &mut dl,
     );
     let q = quads(&dl)[0].2;
-    assert!((q.dst[3] - 72.0).abs() < EPS, "tile h72");
-    assert!((q.radii[0] - 36.0).abs() < EPS, "off r36: {}", q.radii[0]);
+    assert!((q.dst[3] - metric::tile::HEIGHT).abs() < EPS, "tile height");
+    assert!(
+        (q.radii[0] - metric::tile::HEIGHT * 0.5).abs() < EPS,
+        "off pill: {}",
+        q.radii[0]
+    );
     assert_rgba(q.fill, theme.veil().to_array(), "off veil fill");
 
     // Toggle on → corners + fill spring on SPATIAL.
@@ -1007,12 +1024,12 @@ fn toggle_tile_springs_r36_veil_pill_to_r20_primary() {
     );
     let mid = quads(&dl)[0].2;
     assert!(
-        mid.radii[0] < 36.0 && mid.radii[0] > RADII.lg,
+        mid.radii[0] < metric::tile::HEIGHT * 0.5 && mid.radii[0] > metric::tile::ON_RADIUS,
         "corner morph mid-flight: {}",
         mid.radii[0]
     );
 
-    // Settled: r20 primary squircle.
+    // Settled: primary squircle.
     anim.begin_frame(t0 + Duration::from_millis(1500), false);
     paint(
         tile(true, &mut anim),
@@ -1024,8 +1041,8 @@ fn toggle_tile_springs_r36_veil_pill_to_r20_primary() {
     );
     let done = quads(&dl)[0].2;
     assert!(
-        (done.radii[0] - RADII.lg).abs() < 0.3,
-        "on r20: {}",
+        (done.radii[0] - metric::tile::ON_RADIUS).abs() < 0.3,
+        "on radius: {}",
         done.radii[0]
     );
     assert_rgba(
@@ -1119,8 +1136,8 @@ fn toggle_tile_morph_respects_reduce_motion() {
     );
     let q = quads(&dl)[0].2;
     assert!(
-        (q.radii[0] - RADII.lg).abs() < EPS,
-        "reduce_motion lands on r20: {}",
+        (q.radii[0] - metric::tile::ON_RADIUS).abs() < EPS,
+        "reduce_motion lands on the on radius: {}",
         q.radii[0]
     );
     assert_rgba(
@@ -1165,7 +1182,9 @@ fn segmented_cells_get_connected_corners_and_selection_fill() {
         let cells: Vec<_> = quads(&dl)
             .into_iter()
             .map(|q| q.2)
-            .filter(|q| q.misc[0] == KIND_FILL && q.dst[3] > 40.0 * scale)
+            .filter(|q| {
+                q.misc[0] == KIND_FILL && q.dst[3] >= metric::segmented::HEIGHT * scale - EPS
+            })
             .collect();
         assert_eq!(cells.len(), 3, "three cell quads");
         let inner = RADII.connected_inner * scale;
@@ -1196,10 +1215,16 @@ fn segmented_cells_get_connected_corners_and_selection_fill() {
             Rgba::from_color(theme.scheme.surface_container_high).to_array(),
             "unselected cell",
         );
-        // h44 cells separated by a 3px gap.
-        assert!((cells[0].dst[3] - 44.0 * scale).abs() < EPS, "cell h44");
+        // Cells separated by the join gap.
+        assert!(
+            (cells[0].dst[3] - metric::segmented::HEIGHT * scale).abs() < EPS,
+            "cell height"
+        );
         let gap = cells[1].dst[0] - (cells[0].dst[0] + cells[0].dst[2]);
-        assert!((gap - 3.0 * scale).abs() < EPS, "3px join gap: {gap}");
+        assert!(
+            (gap - metric::segmented::GAP * scale).abs() < EPS,
+            "join gap: {gap}"
+        );
         // flex:1 — all cells share the width within pixel snapping.
         assert!(
             (cells[0].dst[2] - cells[1].dst[2]).abs() <= 2.0,
@@ -1249,7 +1274,7 @@ fn segmented_large_and_veil_styles() {
     let mut text = TextEngine::new();
     let theme = Theme::dark();
 
-    // Large: h48, 24px end radii.
+    // Large: taller cells, full-pill ends.
     let mut dl = DrawList::default();
     paint(
         seg(SegmentedStyle::Large, Some(0), &theme),
@@ -1262,12 +1287,16 @@ fn segmented_large_and_veil_styles() {
     let cells: Vec<_> = quads(&dl)
         .into_iter()
         .map(|q| q.2)
-        .filter(|q| q.misc[0] == KIND_FILL && q.dst[3] > 40.0)
+        .filter(|q| q.misc[0] == KIND_FILL && q.dst[3] >= metric::segmented::HEIGHT - EPS)
         .collect();
-    assert!((cells[0].dst[3] - SIZE.control_l).abs() < EPS, "large h48");
     assert!(
-        (cells[0].radii[0] - 24.0).abs() < EPS && (cells[0].radii[3] - 24.0).abs() < EPS,
-        "large end r24"
+        (cells[0].dst[3] - metric::segmented::HEIGHT_LARGE).abs() < EPS,
+        "large height"
+    );
+    assert!(
+        (cells[0].radii[0] - metric::segmented::HEIGHT_LARGE * 0.5).abs() < EPS
+            && (cells[0].radii[3] - metric::segmented::HEIGHT_LARGE * 0.5).abs() < EPS,
+        "large end radius"
     );
 
     // Veil: unselected cells take the veil fill, selected stays primary.
@@ -1283,7 +1312,7 @@ fn segmented_large_and_veil_styles() {
     let cells: Vec<_> = quads(&dl)
         .into_iter()
         .map(|q| q.2)
-        .filter(|q| q.misc[0] == KIND_FILL && q.dst[3] > 40.0)
+        .filter(|q| q.misc[0] == KIND_FILL && q.dst[3] >= metric::segmented::HEIGHT - EPS)
         .collect();
     assert_rgba(cells[0].fill, theme.veil().to_array(), "veil cell");
     assert_rgba(
@@ -1309,21 +1338,23 @@ fn segmented_large_veil_combines_large_metrics_and_veil_fill() {
         let cells: Vec<_> = quads(&dl)
             .into_iter()
             .map(|q| q.2)
-            .filter(|q| q.misc[0] == KIND_FILL && q.dst[3] > 40.0)
+            .filter(|q| q.misc[0] == KIND_FILL && q.dst[3] >= metric::segmented::HEIGHT - EPS)
             .collect();
         assert_eq!(cells.len(), 3, "three LargeVeil cells");
-        // Large metrics: h48, 24px end radii.
+        // Large metrics: taller cells, full-pill ends.
         assert!(
-            (cells[0].dst[3] - SIZE.control_l).abs() < EPS,
-            "LargeVeil h48"
+            (cells[0].dst[3] - metric::segmented::HEIGHT_LARGE).abs() < EPS,
+            "LargeVeil height"
         );
         assert!(
-            (cells[0].radii[0] - 24.0).abs() < EPS && (cells[0].radii[3] - 24.0).abs() < EPS,
-            "LargeVeil end r24"
+            (cells[0].radii[0] - metric::segmented::HEIGHT_LARGE * 0.5).abs() < EPS
+                && (cells[0].radii[3] - metric::segmented::HEIGHT_LARGE * 0.5).abs() < EPS,
+            "LargeVeil end radius"
         );
         assert!(
-            (cells[2].radii[1] - 24.0).abs() < EPS && (cells[2].radii[2] - 24.0).abs() < EPS,
-            "LargeVeil last-cell end r24"
+            (cells[2].radii[1] - metric::segmented::HEIGHT_LARGE * 0.5).abs() < EPS
+                && (cells[2].radii[2] - metric::segmented::HEIGHT_LARGE * 0.5).abs() < EPS,
+            "LargeVeil last-cell end radius"
         );
         // Veil fill on unselected cells; selection still primary.
         assert_rgba(cells[0].fill, theme.veil().to_array(), "LargeVeil cell");
@@ -1336,6 +1367,11 @@ fn segmented_large_veil_combines_large_metrics_and_veil_fill() {
 }
 
 // ── power_menu: expanding cell morph, compact corners, clicks ────────────────
+
+const CELL: f32 = metric::power::CELL;
+const EXPANDED: f32 = metric::power::EXPANDED;
+const INNER: f32 = metric::power::INNER;
+const END: f32 = CELL * 0.5;
 
 fn power(focused: usize, anim: &mut Animator) -> Element<Msg> {
     power_menu(
@@ -1355,7 +1391,7 @@ fn power(focused: usize, anim: &mut Animator) -> Element<Msg> {
                 icon: Icon::Bedtime,
                 label: "Sleep".into(),
                 hint: None,
-                tone: PowerCellTone::Neutral,
+                tone: PowerCellTone::Secondary,
                 on_click: Some(Box::new(|| Msg::Index(1))),
             },
             PowerItem {
@@ -1374,19 +1410,19 @@ fn power_cells(dl: &DrawList) -> Vec<QuadInstance> {
     quads(dl)
         .into_iter()
         .map(|q| q.2)
-        .filter(|q| q.misc[0] == KIND_FILL && q.dst[3] >= 139.0)
+        .filter(|q| q.misc[0] == KIND_FILL && q.dst[3] >= metric::power::CELL - 1.0)
         .collect()
 }
 
-/// Assert all three compact 140×140 cells with 70/14 connected corners.
+/// Assert all three compact square cells with connected corners.
 fn assert_compact_cells(cells: &[QuadInstance]) {
     assert_eq!(cells.len(), 3, "three cell quads");
     for (i, q) in cells.iter().enumerate() {
-        assert!((q.dst[2] - 140.0).abs() < EPS && (q.dst[3] - 140.0).abs() < EPS);
+        assert!((q.dst[2] - CELL).abs() < EPS && (q.dst[3] - CELL).abs() < EPS);
         let exp = match i {
-            0 => [70.0, 14.0, 14.0, 70.0],
-            2 => [14.0, 70.0, 70.0, 14.0],
-            _ => [14.0; 4],
+            0 => [END, INNER, INNER, END],
+            2 => [INNER, END, END, INNER],
+            _ => [INNER; 4],
         };
         for (c, (&r, &e)) in q.radii.iter().zip(exp.iter()).enumerate() {
             assert!((r - e).abs() < EPS, "cell {i} corner {c}: {r} vs {e}");
@@ -1403,7 +1439,7 @@ fn power_menu_focused_cell_expands_into_labeled_pill() {
     let theme = Theme::dark();
     let t0 = Instant::now();
 
-    // No focus: all three cells are compact with 70/14 connected corners.
+    // No focus: all three cells are compact with connected corners.
     anim.begin_frame(t0, false);
     paint(
         power(usize::MAX, &mut anim),
@@ -1415,18 +1451,18 @@ fn power_menu_focused_cell_expands_into_labeled_pill() {
     );
     let cells = power_cells(&dl);
     assert_compact_cells(&cells);
-    // Neutral cell fill + no floating shadow anywhere at rest.
+    // Secondary cell fill + no floating shadow anywhere at rest.
     assert_rgba(
         cells[1].fill,
-        Rgba::from_color(theme.scheme.surface_container_high).to_array(),
-        "neutral cell",
+        Rgba::from_color(theme.scheme.secondary_container).to_array(),
+        "secondary cell",
     );
     assert!(
         !quads(&dl).iter().any(|q| q.2.misc[0] == KIND_SHADOW),
         "no shadow on compact cells"
     );
 
-    // Focus cell 2 → width + radii spring toward the 300px pill.
+    // Focus cell 2 → width + radii spring toward the expanded pill.
     anim.begin_frame(t0 + Duration::from_millis(16), false);
     paint(
         power(2, &mut anim),
@@ -1447,16 +1483,16 @@ fn power_menu_focused_cell_expands_into_labeled_pill() {
     );
     let mid = power_cells(&dl);
     assert!(
-        mid[2].dst[2] > 140.0 && mid[2].dst[2] < 300.0,
+        mid[2].dst[2] > CELL && mid[2].dst[2] < EXPANDED,
         "expanding mid-flight: {}",
         mid[2].dst[2]
     );
     assert!(
-        mid[0].dst[2] < 141.0 && mid[1].dst[2] < 141.0,
+        mid[0].dst[2] < CELL + 1.0 && mid[1].dst[2] < CELL + 1.0,
         "siblings stay compact"
     );
 
-    // Settled: 300px pill (all corners ≈ 70 = h/2) with tertiary fill, shadow,
+    // Settled: expanded pill (all corners ≈ h/2) with tertiary fill, shadow,
     // and the expanded label+hint glyphs visible.
     anim.begin_frame(t0 + Duration::from_millis(1500), false);
     paint(
@@ -1469,12 +1505,12 @@ fn power_menu_focused_cell_expands_into_labeled_pill() {
     );
     let done = power_cells(&dl);
     assert!(
-        (done[2].dst[2] - 300.0).abs() < 1.0,
-        "expanded w300: {}",
+        (done[2].dst[2] - EXPANDED).abs() < 1.0,
+        "expanded width: {}",
         done[2].dst[2]
     );
     for (c, &r) in done[2].radii.iter().enumerate() {
-        assert!((r - 70.0).abs() < 0.5, "expanded pill corner {c}: {r}");
+        assert!((r - END).abs() < 0.5, "expanded pill corner {c}: {r}");
     }
     assert_rgba(
         done[2].fill,
@@ -1564,7 +1600,7 @@ fn power_menu_expansion_respects_reduce_motion() {
     );
     let cells = power_cells(&dl);
     assert!(
-        (cells[0].dst[2] - 300.0).abs() < EPS,
+        (cells[0].dst[2] - EXPANDED).abs() < EPS,
         "reduce_motion expands immediately: {}",
         cells[0].dst[2]
     );

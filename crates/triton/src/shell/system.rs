@@ -1,0 +1,594 @@
+//! The seam to the system: commands go out, updates come back, and changes
+//! worth announcing raise the OSD.
+//!
+//! The fake backend answers its own commands so every control works without a
+//! machine behind it.
+
+use std::collections::HashSet;
+use std::sync::Arc;
+use std::thread;
+use std::time::Instant;
+
+use tracing::warn;
+use triton_engine::AppCommand;
+use triton_services::{
+    Battery, ClipContent, ClipEntry, Command, Event, Failure, Idle, Notification,
+    NotificationImage, SessionAction, SystemState, TrayIcon, Update, apps, fake, xdg,
+};
+
+use super::events::redraw;
+use super::{SurfaceId, TritonShell};
+use crate::media;
+use crate::niri_ipc::NiriAction;
+use crate::notifications::card;
+use crate::osd::OsdPayload;
+use crate::panel::{PanelKind, PanelView};
+use crate::pictures::{self, PictureKey};
+use crate::settings::{self, Page};
+use crate::state::{BackendMode, ShellEvent};
+
+type Commands = Vec<AppCommand<SurfaceId>>;
+
+/// Charges that warn, once each per discharge.
+const BATTERY_WARNINGS: [u8; 3] = [5, 10, 20];
+
+/// Commands whose outcome is certain enough to show before the service
+/// confirms it, so sliders and switches follow the finger.
+fn is_optimistic(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::SetVolume(_)
+            | Command::SetMuted(_)
+            | Command::SetMicVolume(_)
+            | Command::SetMicMuted(_)
+            | Command::SetBrightness(_)
+            | Command::SetNightLight(_)
+            | Command::SetPowerProfile(_)
+            | Command::SetOutput(_)
+            | Command::SetInput(_)
+    )
+}
+
+/// The OSD worth showing for the difference between `old` and `new`. Values
+/// appearing for the first time are not news.
+fn announcement(old: &SystemState, new: &SystemState) -> Option<OsdPayload> {
+    let (was, is) = (&old.audio, &new.audio);
+    if was.available && is.available {
+        if was.mic_muted != is.mic_muted {
+            return Some(OsdPayload::Mic {
+                muted: is.mic_muted,
+            });
+        }
+        if (was.volume, was.muted) != (is.volume, is.muted) {
+            return Some(OsdPayload::Volume {
+                level: f32::from(is.volume) / 100.0,
+                muted: is.muted,
+            });
+        }
+    }
+    if let (Some(was), Some(is)) = (old.brightness, new.brightness)
+        && was != is
+    {
+        return Some(OsdPayload::Brightness {
+            level: f32::from(is) / 100.0,
+        });
+    }
+    None
+}
+
+/// The warning this reading calls for. `warned` is the lowest level already
+/// warned about; the charger clears it.
+fn battery_warning(warned: &mut Option<u8>, battery: Option<Battery>) -> Option<OsdPayload> {
+    let Some(battery) = battery.filter(|b| !b.charging) else {
+        *warned = None;
+        return None;
+    };
+    let level = BATTERY_WARNINGS
+        .into_iter()
+        .find(|&level| battery.percent <= level && warned.is_none_or(|w| level < w))?;
+    *warned = Some(level);
+    Some(OsdPayload::LowBattery {
+        percent: battery.percent,
+        minutes: battery
+            .seconds_left
+            .filter(|&s| s > 0)
+            .and_then(|s| u32::try_from(s.div_ceil(60)).ok()),
+    })
+}
+
+impl TritonShell {
+    /// Ask the system to do something.
+    pub(super) fn send(&mut self, command: Command, now: Instant) -> Commands {
+        if let Command::SetNightLight(on) = command {
+            self.state.night_light_wanted = on;
+            self.remember_prefs();
+        }
+        // The lock screen is the shell's own; no service stands in between.
+        if command == Command::Session(SessionAction::Lock) && self.lock_screen() {
+            return Vec::new();
+        }
+        if let Some(services) = self.services.clone() {
+            let updates = if is_optimistic(&command) {
+                fake::apply(&self.state.system, &command)
+            } else {
+                Vec::new()
+            };
+            services.send(command);
+            return self.apply_updates(updates, now);
+        }
+        if self.simulated_services {
+            let updates = fake::apply(&self.state.system, &command);
+            self.sent_commands.push(command);
+            return self.apply_updates(updates, now);
+        }
+        warn!(?command, "no services to run command");
+        Vec::new()
+    }
+
+    pub(super) fn niri_action(&mut self, action: NiriAction) {
+        if let Some(sink) = &self.niri_sink {
+            sink.send(action);
+        } else if self.state.backend == BackendMode::Fake {
+            self.sent_actions.push(action);
+        }
+    }
+
+    /// Remember which application new clipboard entries came from. What was
+    /// already there when the shell started has none.
+    fn note_sources(&mut self, before: &[ClipEntry]) {
+        let state = &mut self.state;
+        let kept = state.system.clipboard.as_deref().unwrap_or_default();
+        state
+            .clip_sources
+            .retain(|id, _| kept.iter().any(|e| e.id == *id));
+        // Nothing is copied from another window while the picker is up.
+        let picking = state
+            .panel
+            .as_ref()
+            .is_some_and(|p| p.is_open() && p.kind() == PanelKind::Clipboard);
+        let app = state
+            .focused_window
+            .as_ref()
+            .and_then(|w| w.app_id.as_deref());
+        let (false, false, Some(app)) = (picking, before.is_empty(), app) else {
+            return;
+        };
+        let name = apps::find_by_app_id(&state.apps, app).map_or(app, |a| a.name.as_str());
+        for entry in kept {
+            if !before.iter().any(|old| old.id == entry.id) {
+                state.clip_sources.insert(entry.id, name.to_owned());
+            }
+        }
+    }
+
+    pub(super) fn service_event(&mut self, event: Event, now: Instant) -> Commands {
+        match event {
+            Event::Update(update) => {
+                let unknown = self.state.system.night_light.is_none();
+                let mut cmds = self.apply_updates(vec![update], now);
+                // Put night light back as it was once it can be had.
+                if unknown
+                    && self.state.system.night_light == Some(false)
+                    && self.state.night_light_wanted
+                {
+                    cmds.extend(self.send(Command::SetNightLight(true), now));
+                }
+                cmds
+            }
+            Event::LogOut => {
+                self.niri_action(NiriAction::Quit);
+                Vec::new()
+            }
+            Event::Notified(note) => self.notified(*note, now),
+            Event::NotificationWithdrawn(id) => self.withdrawn(id, now),
+            Event::Idle(step) => {
+                self.idle(step);
+                redraw()
+            }
+            Event::LockRequested => {
+                self.lock_screen();
+                Vec::new()
+            }
+            Event::SleepPending => {
+                self.sleep_pending();
+                Vec::new()
+            }
+            Event::Woke => self.bar.woke(now),
+            Event::Failed(failure) => self.failed(&failure, now),
+        }
+    }
+
+    /// Say what did not happen, as a notification of the shell's own.
+    fn failed(&mut self, failure: &Failure, now: Instant) -> Commands {
+        let summary = match failure {
+            Failure::Session(action) => {
+                let what = match action {
+                    SessionAction::Lock => "lock",
+                    SessionAction::Suspend => "suspend",
+                    SessionAction::LogOut => "log out",
+                    SessionAction::Restart => "restart",
+                    SessionAction::PowerOff => "shut down",
+                };
+                format!("Could not {what}")
+            }
+            Failure::Bluetooth(name) => format!("Could not connect {name}"),
+        };
+        // Counted down from the top, clear of the ids the server hands out.
+        self.own_notes = self.own_notes.wrapping_sub(1);
+        let note = Notification {
+            id: self.own_notes,
+            app_name: "System".to_owned(),
+            summary,
+            transient: true,
+            ..Notification::default()
+        };
+        self.notified(note, now)
+    }
+
+    /// Dim, then lock and screens off, and the light back on the first input.
+    /// Suspending, later still, is as Settings has it.
+    fn idle(&mut self, step: Idle) {
+        match step {
+            Idle::Dim => {
+                if let Some(level) = self.state.system.brightness
+                    && self.dimmed_from.is_none()
+                {
+                    self.dimmed_from = Some(level);
+                    self.backlight((level * 3 / 10).max(1));
+                }
+            }
+            Idle::Off => {
+                self.lock_screen();
+                self.niri_action(NiriAction::PowerOffMonitors);
+            }
+            Idle::Waited(minutes) => {
+                let on_battery = (self.state.system.power.battery.as_ref())
+                    .is_some_and(|battery| !battery.charging);
+                let after = self.state.suspend;
+                let wanted = if on_battery {
+                    after.battery
+                } else {
+                    after.mains
+                };
+                if minutes == wanted {
+                    // logind says it is about to sleep, and that locks.
+                    self.tell(Command::Session(SessionAction::Suspend));
+                }
+            }
+            // niri turns the screens back on by itself.
+            Idle::Active => {
+                if let Some(level) = self.dimmed_from.take() {
+                    self.backlight(level);
+                }
+            }
+        }
+    }
+
+    /// Set the brightness without the OSD that a user's change gets.
+    fn backlight(&mut self, level: u8) {
+        self.state.system.brightness = Some(level);
+        self.tell(Command::SetBrightness(level));
+    }
+
+    /// Send a command whose outcome nothing on screen waits for.
+    pub(super) fn tell(&mut self, command: Command) {
+        if let Some(services) = &self.services {
+            services.send(command);
+        } else if self.simulated_services {
+            self.sent_commands.push(command);
+        }
+    }
+
+    fn apply_updates(&mut self, updates: Vec<Update>, now: Instant) -> Commands {
+        if updates.is_empty() {
+            return Vec::new();
+        }
+        let before = self.state.system.clone();
+        let mut changed = false;
+        for update in updates {
+            changed |= self.state.system.apply(update);
+        }
+        if !changed {
+            return Vec::new();
+        }
+        if before.clipboard != self.state.system.clipboard {
+            self.note_sources(before.clipboard.as_deref().unwrap_or_default());
+        }
+        let mut cmds = if before.media == self.state.system.media {
+            Vec::new()
+        } else {
+            self.players_changed(now)
+        };
+        if let Some(panel) = &mut self.state.panel
+            && let PanelView::QuickSettings(view) = &mut panel.view
+        {
+            view.sync(&self.state.system);
+        }
+        self.refresh_pictures();
+        // Only a new or ended prompt moves the card; the rest just redraws.
+        let serial = |s: &SystemState| s.auth.as_ref().map(|r| r.serial);
+        if serial(&before) != serial(&self.state.system) {
+            cmds.extend(self.auth_changed(now));
+        }
+        if before.tray != self.state.system.tray {
+            cmds.extend(self.tray_changed(now));
+        }
+
+        // Quick Settings already shows the level being changed.
+        let watching = self
+            .state
+            .panel
+            .as_ref()
+            .is_some_and(|p| p.is_open() && p.kind() == PanelKind::QuickSettings);
+        let news = announcement(&before, &self.state.system).filter(|_| !watching);
+        cmds.extend(news.map_or_else(Vec::new, |p| self.announce(p)));
+        cmds.extend(self.watch_battery());
+        cmds.extend(redraw());
+        cmds
+    }
+
+    /// Unmuting the microphone only takes its warning down.
+    fn announce(&mut self, payload: OsdPayload) -> Commands {
+        if payload == (OsdPayload::Mic { muted: false }) {
+            return if self.osd_shows(|p| matches!(p, OsdPayload::Mic { muted: true })) {
+                self.hide_osd()
+            } else {
+                Vec::new()
+            };
+        }
+        self.show_osd(payload, None)
+    }
+
+    fn osd_shows(&self, kind: impl Fn(&OsdPayload) -> bool) -> bool {
+        self.state.osd.as_ref().is_some_and(|o| kind(&o.payload))
+    }
+
+    /// The first reading counts: logging in on an empty battery should say so.
+    fn watch_battery(&mut self) -> Commands {
+        let battery = self.state.system.power.battery;
+        if let Some(warning) = battery_warning(&mut self.battery_warned, battery) {
+            return self.show_osd(warning, None);
+        }
+        let plugged = battery.is_none_or(|b| b.charging);
+        if plugged && self.osd_shows(|p| matches!(p, OsdPayload::LowBattery { .. })) {
+            return self.hide_osd();
+        }
+        Vec::new()
+    }
+
+    pub(super) fn keyboard_layout_changed(&mut self, name: String) -> Commands {
+        let switched = self
+            .keyboard_layout
+            .as_ref()
+            .is_some_and(|old| *old != name);
+        self.keyboard_layout = Some(name.clone());
+        if switched {
+            self.show_osd(OsdPayload::KeyboardLayout { name }, None)
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Read the installed applications off the UI thread. The fake backend
+    /// keeps its own set.
+    pub(super) fn scan_apps(&self) {
+        if self.state.backend != BackendMode::RealServices {
+            return;
+        }
+        let Some(sender) = self.event_sender.clone() else {
+            return;
+        };
+        let spawned = thread::Builder::new()
+            .name("triton-apps".to_owned())
+            .spawn(move || {
+                let env = apps::Environment::current();
+                let _ = sender.send(ShellEvent::AppsScanned {
+                    apps: apps::scan_in(&xdg::data_dirs(), &env),
+                    terminal: env.terminal(),
+                });
+            });
+        if let Err(err) = spawned {
+            warn!(%err, "failed to spawn the application scan");
+        }
+    }
+
+    /// Pictures some surface wants right now.
+    fn wanted_pictures(&self) -> HashSet<PictureKey> {
+        let mut wanted = HashSet::new();
+        let real = self.state.backend == BackendMode::RealServices;
+        let popover = self
+            .state
+            .panel
+            .as_ref()
+            .is_some_and(|p| p.kind() == PanelKind::Media);
+        let players = &self.state.system.media;
+        let current = self.state.media.current(players);
+        let listed_players = if popover { players.as_slice() } else { &[] };
+        wanted.extend(
+            current
+                .into_iter()
+                .chain(listed_players)
+                .filter_map(media::art_key),
+        );
+        let listed = self
+            .state
+            .panel
+            .as_ref()
+            .is_some_and(|p| p.kind() == PanelKind::Notifications);
+        for entry in self.state.inbox.entries() {
+            if listed || entry.on_screen(Instant::now()).is_some() {
+                wanted.extend(card::pictures(entry, &self.state, real));
+            }
+        }
+        wanted.extend(self.state.screenshot.as_ref().and_then(|s| s.picture(real)));
+        let appearance = self
+            .state
+            .settings
+            .as_ref()
+            .is_some_and(|s| s.page == Page::Appearance);
+        if appearance && real {
+            wanted.extend(settings::hero_key(&self.state));
+        }
+        if let Some(panel) = &self.state.panel
+            && let PanelView::Clipboard(view) = &panel.view
+        {
+            wanted.extend(view.pictures(&self.state));
+        }
+        let tray_open = self
+            .state
+            .panel
+            .as_ref()
+            .is_some_and(|p| p.kind() == PanelKind::Tray);
+        if tray_open {
+            // Named icons come from the host's theme, which the fake never has.
+            wanted.extend(
+                self.state
+                    .system
+                    .tray
+                    .iter()
+                    .filter_map(pictures::tray_key)
+                    .filter(|k| real || matches!(k, PictureKey::TrayPixels(..))),
+            );
+        }
+        if let Some(panel) = &self.state.panel
+            && let PanelView::Wallpapers(view) = &panel.view
+        {
+            wanted.extend(view.pictures(&self.state));
+        }
+        // The fake backend never reads the host's icon theme.
+        if !real {
+            return wanted;
+        }
+        if let Some(preview) = &self.state.preview {
+            let windows = crate::preview::windows_on(&self.state, preview.workspace);
+            wanted.extend(
+                windows
+                    .iter()
+                    .filter_map(|w| crate::preview::icon_key(w, &self.state)),
+            );
+        }
+        if let Some(app_id) = self
+            .state
+            .focused_window
+            .as_ref()
+            .and_then(|w| w.app_id.as_deref())
+            && let Some(icon) =
+                apps::find_by_app_id(&self.state.apps, app_id).and_then(|a| a.icon.clone())
+        {
+            wanted.insert(PictureKey::Icon(icon));
+        }
+        if let Some(panel) = &self.state.panel
+            && let PanelView::Launcher(view) = &panel.view
+        {
+            wanted.extend(view.pictures(&self.state));
+        }
+        wanted
+    }
+
+    fn sent_pixels(&self, key: &PictureKey) -> Option<NotificationImage> {
+        match key {
+            &PictureKey::Pixels(id, _) => self.state.inbox.get(id)?.note.image.clone(),
+            PictureKey::TrayPixels(..) => self.state.system.tray.iter().find_map(|app| match &app
+                .icon
+            {
+                TrayIcon::Pixels(image) if pictures::tray_key(app).as_ref() == Some(key) => {
+                    Some(image.clone())
+                }
+                _ => None,
+            }),
+            _ => None,
+        }
+    }
+
+    /// The PNG behind a clipboard picture.
+    fn clip_png(&self, key: &PictureKey) -> Option<Arc<[u8]>> {
+        let &PictureKey::Clip(id) = key else {
+            return None;
+        };
+        let entries = self.state.system.clipboard.as_deref()?;
+        match &entries.iter().find(|e| e.id == id)?.content {
+            ClipContent::Image { png, .. } => Some(Arc::clone(png)),
+            _ => None,
+        }
+    }
+
+    /// Decode any picture newly needed: on a worker when there is an event
+    /// loop to report to, inline for headless runs.
+    pub(super) fn refresh_pictures(&mut self) {
+        let wanted = self.wanted_pictures();
+        for key in self.state.pictures.retain(wanted) {
+            // Pixels a notification carried need no file, only copying.
+            let pixels = self.sent_pixels(&key);
+            let png = self.clip_png(&key);
+            let load = move || match (pixels, png) {
+                (Some(image), _) => pictures::from_pixels(key, &image),
+                (None, Some(png)) => pictures::from_png(key, &png),
+                (None, None) => pictures::decode(key),
+            };
+            let Some(sender) = self.event_sender.clone() else {
+                self.state.pictures.finish(load());
+                continue;
+            };
+            let spawned = thread::Builder::new()
+                .name("triton-picture".to_owned())
+                .spawn(move || {
+                    let _ = sender.send(ShellEvent::PictureReady(load()));
+                });
+            if let Err(err) = spawned {
+                warn!(%err, "failed to spawn picture decode");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn first_readings_are_not_announced() {
+        assert_eq!(announcement(&SystemState::default(), &fake::state()), None);
+    }
+
+    #[test]
+    fn changes_are_announced_once_each() {
+        let old = fake::state();
+        assert_eq!(announcement(&old, &old), None);
+
+        let mut new = old.clone();
+        new.audio.volume = 40;
+        assert_eq!(
+            announcement(&old, &new),
+            Some(OsdPayload::Volume {
+                level: 0.4,
+                muted: false
+            })
+        );
+
+        let mut new = old.clone();
+        new.brightness = Some(10);
+        assert_eq!(
+            announcement(&old, &new),
+            Some(OsdPayload::Brightness { level: 0.1 })
+        );
+    }
+
+    #[test]
+    fn each_battery_level_warns_once_until_plugged_in() {
+        let mut warned = None;
+        let mut at = |percent, charging| {
+            let battery = Battery {
+                percent,
+                charging,
+                seconds_left: Some(2400),
+            };
+            battery_warning(&mut warned, Some(battery)).is_some()
+        };
+        assert!(!at(50, false));
+        assert!(at(20, false));
+        assert!(!at(18, false), "already said");
+        assert!(at(9, false));
+        assert!(!at(9, true));
+        assert!(at(9, false), "a new discharge");
+    }
+}

@@ -1,17 +1,18 @@
 //! Laid-out frame: hit targets, semantic node snapshot, and input dispatch.
 
 use super::{
-    BlurRect, ClickHandler, DragHandler, InputEvent, InteractionState, KeyHandler, NodeKey, Rect,
-    ScrollbarStyle,
+    BlurRect, ClickHandler, DragEvent, DragGestureHandler, DragHandler, DragPhase, HoverHandler,
+    InputEvent, InteractionState, KeyHandler, NodeKey, PointerButton, Rect, ScrollDelta,
+    ScrollHandler, ScrollbarStyle,
 };
+
+/// A release this close (logical px) to its press still counts as a click on
+/// an element with both [`super::Element::on_drag_gesture`] and `on_click`.
+const CLICK_SLOP: f32 = 4.0;
 
 // ── laid-out tree & hit testing ──────────────────────────────────────────────
 
 /// One interactive hit target extracted automatically during layout/paint.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat hit-test capability flags mirror Element flags"
-)]
 pub struct HitEntry<M> {
     pub key: Option<NodeKey>,
     /// Unrotated placed rectangle (logical surface px); see [`Self::rotation`].
@@ -19,7 +20,11 @@ pub struct HitEntry<M> {
     /// Clockwise rotation (radians) of `rect` about its center.
     pub rotation: f32,
     pub clip: Option<Rect>,
+    /// `false` inside an [`super::Element::input_transparent`] subtree: the
+    /// entry keeps its key handlers but the pointer never hits it.
+    pub pointer_events: bool,
     pub scrollable: bool,
+    pub scrollable_x: bool,
     pub scrollbar: ScrollbarStyle,
     /// Enclosing scrollable container key when this element is painted inside a
     /// `scroll_y()` subtree, so `input_opaque` descendants inside a scroll area
@@ -29,17 +34,27 @@ pub struct HitEntry<M> {
     /// it (earlier in the hit list) cannot receive pointer events.
     pub input_opaque: bool,
     pub content_height: f32,
+    pub content_width: f32,
     pub focusable: bool,
     pub hoverable: bool,
     pub on_click: Option<ClickHandler<M>>,
+    pub on_secondary_click: Option<ClickHandler<M>>,
+    pub on_middle_click: Option<ClickHandler<M>>,
     pub on_drag: Option<DragHandler<M>>,
+    pub on_drag_gesture: Option<DragGestureHandler<M>>,
     pub on_key: Option<KeyHandler<M>>,
+    pub on_surface_key: Option<KeyHandler<M>>,
+    pub on_hover: Option<HoverHandler<M>>,
+    pub on_scroll: Option<ScrollHandler<M>>,
 }
 
 impl<M> HitEntry<M> {
     /// Whether `(x, y)` lies inside this entry's (possibly rotated) rect and
     /// its clip.
     pub fn contains(&self, x: f32, y: f32) -> bool {
+        if !self.pointer_events {
+            return false;
+        }
         if self.clip.is_some_and(|c| !c.contains(x, y)) {
             return false;
         }
@@ -57,6 +72,59 @@ impl<M> HitEntry<M> {
     }
 }
 
+impl<M> HitEntry<M> {
+    fn is_draggable(&self) -> bool {
+        self.on_drag.is_some() || self.on_drag_gesture.is_some()
+    }
+
+    /// Takes part in the primary-button press / hover / focus hit test.
+    fn is_interactive(&self) -> bool {
+        self.on_click.is_some()
+            || self.on_secondary_click.is_some()
+            || self.on_middle_click.is_some()
+            || self.is_draggable()
+            || self.focusable
+            || self.input_opaque
+    }
+
+    fn handles(&self, button: PointerButton) -> bool {
+        match button {
+            PointerButton::Primary => self.on_click.is_some() || self.is_draggable(),
+            PointerButton::Secondary => self.on_secondary_click.is_some(),
+            PointerButton::Middle => self.on_middle_click.is_some(),
+            PointerButton::Other(_) => false,
+        }
+    }
+
+    fn click_handler(&self, button: PointerButton) -> Option<&ClickHandler<M>> {
+        match button {
+            PointerButton::Primary => self.on_click.as_ref(),
+            PointerButton::Secondary => self.on_secondary_click.as_ref(),
+            PointerButton::Middle => self.on_middle_click.as_ref(),
+            PointerButton::Other(_) => None,
+        }
+    }
+
+    fn max_scroll_y(&self) -> f32 {
+        (self.content_height - self.rect.h).max(0.0)
+    }
+
+    fn max_scroll_x(&self) -> f32 {
+        (self.content_width - self.rect.w).max(0.0)
+    }
+}
+
+/// A scroll offset the paint pass changed (see
+/// [`InteractionState::request_scroll_into_view`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScrollUpdate {
+    /// The scroll container.
+    pub container: NodeKey,
+    /// `true` for a `scroll_x()` offset.
+    pub horizontal: bool,
+    pub offset: f32,
+}
+
 impl<M> std::fmt::Debug for HitEntry<M> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("HitEntry")
@@ -69,7 +137,6 @@ impl<M> std::fmt::Debug for HitEntry<M> {
 
 /// Content kind recorded for a laid-out node in [`BuiltFrame::nodes`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum NodeKind {
     Container,
     Text(String),
@@ -81,12 +148,9 @@ pub enum NodeKind {
 
 /// Capability and visual flags recorded for a laid-out node in [`BuiltFrame::nodes`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat semantic inspector flags mirror Element flags"
-)]
 pub struct NodeFlags {
     pub scrollable: bool,
+    pub scrollable_x: bool,
     pub focusable: bool,
     pub hoverable: bool,
     pub input_opaque: bool,
@@ -126,6 +190,9 @@ pub struct BuiltFrame<M> {
     pub hits: Vec<HitEntry<M>>,
     /// Semantic snapshot of every laid-out element (back-to-front paint order).
     pub nodes: Vec<NodeInfo>,
+    /// Scroll offsets this paint moved to bring requested elements into view.
+    /// Already used for this frame; [`Self::commit_scroll`] stores them.
+    pub scroll_updates: Vec<ScrollUpdate>,
 }
 
 impl<M> Default for BuiltFrame<M> {
@@ -136,11 +203,36 @@ impl<M> Default for BuiltFrame<M> {
             input_rects: Vec::new(),
             hits: Vec::new(),
             nodes: Vec::new(),
+            scroll_updates: Vec::new(),
         }
     }
 }
 
 impl<M> BuiltFrame<M> {
+    /// Store the offsets this paint resolved for
+    /// [`InteractionState::request_scroll_into_view`] and clear the requests.
+    /// Returns whether any offset changed.
+    pub fn commit_scroll(&self, interaction: &mut InteractionState) -> bool {
+        interaction.scroll_into_view.clear();
+        let mut changed = false;
+        for u in &self.scroll_updates {
+            let cur = if u.horizontal {
+                interaction.scroll_offset_x(u.container)
+            } else {
+                interaction.scroll_offset(u.container)
+            };
+            if (cur - u.offset).abs() > 0.01 {
+                changed = true;
+            }
+            if u.horizontal {
+                interaction.set_scroll_offset_x(u.container, u.offset);
+            } else {
+                interaction.set_scroll_offset(u.container, u.offset);
+            }
+        }
+        changed
+    }
+
     /// Find the topmost laid-out node matching `key`.
     pub fn node_by_key(&self, key: NodeKey) -> Option<&NodeInfo> {
         self.nodes.iter().rev().find(|n| n.key == Some(key))
@@ -204,6 +296,7 @@ impl<M> BuiltFrame<M> {
                     "rotation": n.rotation,
                     "flags": {
                         "scrollable": n.flags.scrollable,
+                        "scrollable_x": n.flags.scrollable_x,
                         "focusable": n.flags.focusable,
                         "hoverable": n.flags.hoverable,
                         "input_opaque": n.flags.input_opaque,
@@ -227,7 +320,6 @@ impl<M> BuiltFrame<M> {
     /// Dispatch an [`InputEvent`] against the laid-out hit tree, updating
     /// `interaction` and returning any emitted app messages plus whether a redraw
     /// is required.
-    #[allow(clippy::too_many_lines)]
     pub fn dispatch_event(
         &self,
         event: &InputEvent,
@@ -256,14 +348,20 @@ impl<M> BuiltFrame<M> {
                     return (msgs, dirty);
                 }
                 if let Some(drag_key) = interaction.dragging {
-                    if let Some(entry) = self
-                        .hits
-                        .iter()
-                        .rev()
-                        .find(|e| e.key == Some(drag_key) && e.on_drag.is_some())
-                        && let Some(on_drag) = &entry.on_drag
-                    {
-                        msgs.push(on_drag(x, y, entry.rect));
+                    if let Some(entry) = self.drag_entry(drag_key) {
+                        if let Some(on_drag) = &entry.on_drag {
+                            msgs.push(on_drag(x, y, entry.rect));
+                        }
+                        if let Some(on_gesture) = &entry.on_drag_gesture
+                            && let Some(m) = on_gesture(DragEvent {
+                                phase: DragPhase::Move,
+                                origin: interaction.drag_origin.unwrap_or((x, y)),
+                                pos: (x, y),
+                                rect: entry.rect,
+                            })
+                        {
+                            msgs.push(m);
+                        }
                         dirty = true;
                     }
                     return (msgs, dirty);
@@ -275,6 +373,11 @@ impl<M> BuiltFrame<M> {
                 }
                 let new_hovered_keys = self.hovered_keys_at(x, y);
                 if new_hovered_keys != interaction.hovered_keys {
+                    self.emit_hover_changes(
+                        &interaction.hovered_keys,
+                        &new_hovered_keys,
+                        &mut msgs,
+                    );
                     interaction.hovered_keys = new_hovered_keys;
                     dirty = true;
                 }
@@ -291,6 +394,7 @@ impl<M> BuiltFrame<M> {
                     dirty = true;
                 }
                 if !interaction.hovered_keys.is_empty() {
+                    self.emit_hover_changes(&interaction.hovered_keys, &[], &mut msgs);
                     interaction.hovered_keys.clear();
                     dirty = true;
                 }
@@ -299,97 +403,146 @@ impl<M> BuiltFrame<M> {
                     dirty = true;
                 }
             }
-            InputEvent::PointerDown { x, y, .. } => {
+            InputEvent::PointerDown { x, y, button } => {
+                let button = PointerButton::from_code(button);
                 interaction.pointer_pos = Some((x, y));
-                if let Some((key, grab_offset, initial_scroll)) =
-                    self.scrollbar_hit_at(x, y, interaction)
+                if button == PointerButton::Primary
+                    && let Some((key, grab_offset, initial_scroll)) =
+                        self.scrollbar_hit_at(x, y, interaction)
                 {
                     interaction.scrollbar_dragging = Some(key);
                     interaction.scrollbar_grab_offset = grab_offset;
                     interaction.set_scroll_offset(key, initial_scroll);
+                    interaction.pressed_button = Some(button);
                     dirty = true;
                     return (msgs, dirty);
                 }
-                if let Some(entry) = self.top_interactive_at(x, y) {
-                    if entry.focusable {
+                let top = self.top_interactive_at(x, y);
+                if let Some(entry) = top {
+                    if entry.focusable && interaction.focused != entry.key {
                         interaction.focused = entry.key;
-                        dirty = true;
-                    }
-                    if entry.on_drag.is_some() {
-                        interaction.dragging = entry.key;
-                        interaction.pressed = entry.key;
-                        if let Some(on_drag) = &entry.on_drag {
-                            msgs.push(on_drag(x, y, entry.rect));
-                        }
-                        dirty = true;
-                    } else if entry.on_click.is_some() || entry.input_opaque {
-                        // `input_opaque` with no handlers still records the
-                        // press so a release over a lower interactive element
-                        // cannot fire it (scrim-safe modal surfaces).
-                        interaction.pressed = entry.key;
                         dirty = true;
                     }
                 } else if interaction.focused.is_some() {
                     interaction.focused = None;
                     dirty = true;
                 }
+                let Some(entry) = self.top_handler_at(x, y, button) else {
+                    return (msgs, dirty);
+                };
+                interaction.pressed_button = Some(button);
+                if button == PointerButton::Primary && entry.is_draggable() {
+                    interaction.dragging = entry.key;
+                    interaction.pressed = entry.key;
+                    interaction.drag_origin = Some((x, y));
+                    if let Some(on_drag) = &entry.on_drag {
+                        msgs.push(on_drag(x, y, entry.rect));
+                    }
+                    if let Some(on_gesture) = &entry.on_drag_gesture
+                        && let Some(m) = on_gesture(DragEvent {
+                            phase: DragPhase::Start,
+                            origin: (x, y),
+                            pos: (x, y),
+                            rect: entry.rect,
+                        })
+                    {
+                        msgs.push(m);
+                    }
+                    dirty = true;
+                } else {
+                    // `input_opaque` with no handlers still records the press
+                    // so a release over a lower interactive element cannot
+                    // fire it (scrim-safe modal surfaces).
+                    interaction.pressed = entry.key;
+                    dirty = true;
+                }
             }
-            InputEvent::PointerUp { x, y, .. } => {
+            InputEvent::PointerUp { x, y, button } => {
+                let button = PointerButton::from_code(button);
+                let pressed_button = interaction.pressed_button.take();
+                if pressed_button.is_some_and(|b| b != button) {
+                    // Another button let go mid-press: keep the press alive.
+                    interaction.pressed_button = pressed_button;
+                    return (msgs, dirty);
+                }
                 let was_sb_dragging = interaction.scrollbar_dragging.take();
                 let was_dragging = interaction.dragging.take();
                 let was_pressed = interaction.pressed.take();
+                let origin = interaction.drag_origin.take();
                 if was_sb_dragging.is_some() || was_dragging.is_some() || was_pressed.is_some() {
                     dirty = true;
                 }
-                if was_sb_dragging.is_none()
-                    && was_dragging.is_none()
-                    && let Some(entry) = self.top_interactive_at(x, y)
+                if was_sb_dragging.is_some() {
+                    return (msgs, dirty);
+                }
+                if let Some(drag_key) = was_dragging {
+                    if let Some(entry) = self.drag_entry(drag_key)
+                        && let Some(on_gesture) = &entry.on_drag_gesture
+                    {
+                        let origin = origin.unwrap_or((x, y));
+                        if let Some(m) = on_gesture(DragEvent {
+                            phase: DragPhase::End,
+                            origin,
+                            pos: (x, y),
+                            rect: entry.rect,
+                        }) {
+                            msgs.push(m);
+                        }
+                        let moved = (x - origin.0).hypot(y - origin.1);
+                        if moved <= CLICK_SLOP
+                            && entry.contains(x, y)
+                            && let Some(on_click) = &entry.on_click
+                        {
+                            msgs.push(on_click());
+                        }
+                    }
+                    return (msgs, dirty);
+                }
+                if let Some(entry) = self.top_handler_at(x, y, button)
                     && (was_pressed.is_none() || entry.key == was_pressed)
-                    && let Some(on_click) = &entry.on_click
+                    && let Some(on_click) = entry.click_handler(button)
                 {
                     msgs.push(on_click());
                 }
             }
             InputEvent::Scroll { x, y, delta_y } => {
-                if let Some(entry) = self.top_scrollable_at(x, y)
-                    && let Some(key) = entry.key
-                {
-                    let max_scroll = (entry.content_height - entry.rect.h).max(0.0);
-                    let cur = interaction.scroll_offset(key);
-                    let next = (cur + delta_y).clamp(0.0, max_scroll);
-                    if (next - cur).abs() > 0.01 {
-                        interaction.set_scroll_offset(key, next);
-                        dirty = true;
-                    }
-                }
+                return self.route_scroll(
+                    x,
+                    y,
+                    ScrollDelta {
+                        dx: 0.0,
+                        dy: delta_y,
+                    },
+                    interaction,
+                );
+            }
+            InputEvent::ScrollX { x, y, delta_x } => {
+                return self.route_scroll(
+                    x,
+                    y,
+                    ScrollDelta {
+                        dx: delta_x,
+                        dy: 0.0,
+                    },
+                    interaction,
+                );
             }
             InputEvent::KeyDown { caps_lock, .. } => {
                 if interaction.caps_lock != caps_lock {
                     interaction.caps_lock = caps_lock;
+                    interaction.modifiers.caps_lock = caps_lock;
                     dirty = true;
                 }
-                // Deliver to focused node first, then fall back to any key handler.
-                if let Some(focused) = interaction.focused
-                    && let Some(entry) = self
-                        .hits
-                        .iter()
-                        .rev()
-                        .find(|e| e.key == Some(focused) && e.on_key.is_some())
-                    && let Some(on_key) = &entry.on_key
-                    && let Some(m) = on_key(event)
-                {
+                if let Some(m) = self.route_key(event, interaction) {
                     msgs.push(m);
                     dirty = true;
-                    return (msgs, dirty);
                 }
-                for entry in self.hits.iter().rev() {
-                    if let Some(on_key) = &entry.on_key
-                        && let Some(m) = on_key(event)
-                    {
-                        msgs.push(m);
-                        dirty = true;
-                        break;
-                    }
+            }
+            InputEvent::KeyUp { modifiers, .. } => {
+                interaction.modifiers = modifiers;
+                if let Some(m) = self.route_key(event, interaction) {
+                    msgs.push(m);
+                    dirty = true;
                 }
             }
         }
@@ -397,11 +550,131 @@ impl<M> BuiltFrame<M> {
         (msgs, dirty)
     }
 
+    /// Focused `on_key`, then the topmost `on_surface_key` handlers, then the
+    /// remaining `on_key` handlers from the top of the paint order.
+    fn route_key(&self, event: &InputEvent, interaction: &InteractionState) -> Option<M> {
+        let focused = interaction.focused.and_then(|focused| {
+            self.hits
+                .iter()
+                .rev()
+                .find(|e| e.key == Some(focused) && e.on_key.is_some())
+        });
+        if let Some(entry) = focused
+            && let Some(on_key) = &entry.on_key
+            && let Some(m) = on_key(event)
+        {
+            return Some(m);
+        }
+        for entry in self.hits.iter().rev() {
+            if let Some(on_key) = &entry.on_surface_key
+                && let Some(m) = on_key(event)
+            {
+                return Some(m);
+            }
+        }
+        for entry in self.hits.iter().rev() {
+            if focused.is_some_and(|f| std::ptr::eq(f, entry)) {
+                continue;
+            }
+            if let Some(on_key) = &entry.on_key
+                && let Some(m) = on_key(event)
+            {
+                return Some(m);
+            }
+        }
+        None
+    }
+
+    /// Offer a wheel step to the topmost `on_scroll` handler or scroll
+    /// container under the pointer that wants it.
+    fn route_scroll(
+        &self,
+        x: f32,
+        y: f32,
+        delta: ScrollDelta,
+        interaction: &mut InteractionState,
+    ) -> (Vec<M>, bool) {
+        let mut barrier_scroller: Option<NodeKey> = None;
+        for e in self.hits.iter().rev() {
+            if !e.contains(x, y) {
+                continue;
+            }
+            if let Some(anc) = barrier_scroller {
+                // Below an `input_opaque` overlay only its own scroller is reachable.
+                if e.key != Some(anc) || !(e.scrollable || e.scrollable_x) {
+                    continue;
+                }
+            }
+            if let Some(on_scroll) = &e.on_scroll
+                && let Some(m) = on_scroll(delta)
+            {
+                return (vec![m], true);
+            }
+            if (e.scrollable || e.scrollable_x)
+                && let Some(key) = e.key
+            {
+                return (Vec::new(), scroll_container(e, key, delta, interaction));
+            }
+            if e.input_opaque && barrier_scroller.is_none() {
+                match e.scroll_ancestor {
+                    Some(anc) => barrier_scroller = Some(anc),
+                    None => break,
+                }
+            }
+        }
+        (Vec::new(), false)
+    }
+
+    /// Hover enter/leave messages for keyed `on_hover` elements.
+    fn emit_hover_changes(&self, old: &[NodeKey], new: &[NodeKey], msgs: &mut Vec<M>) {
+        let handler = |key: NodeKey| {
+            self.hits
+                .iter()
+                .rev()
+                .find(|e| e.key == Some(key) && e.on_hover.is_some())
+                .and_then(|e| e.on_hover.as_ref())
+        };
+        for &k in old.iter().filter(|k| !new.contains(k)) {
+            if let Some(f) = handler(k) {
+                msgs.push(f(false));
+            }
+        }
+        for &k in new.iter().filter(|k| !old.contains(k)) {
+            if let Some(f) = handler(k) {
+                msgs.push(f(true));
+            }
+        }
+    }
+
+    fn drag_entry(&self, key: NodeKey) -> Option<&HitEntry<M>> {
+        self.hits
+            .iter()
+            .rev()
+            .find(|e| e.key == Some(key) && e.is_draggable())
+    }
+
     fn top_interactive_at(&self, x: f32, y: f32) -> Option<&HitEntry<M>> {
-        self.hits.iter().rev().find(|e| {
-            (e.on_click.is_some() || e.on_drag.is_some() || e.focusable || e.input_opaque)
-                && e.contains(x, y)
-        })
+        self.hits
+            .iter()
+            .rev()
+            .find(|e| e.is_interactive() && e.contains(x, y))
+    }
+
+    /// Topmost entry under `(x, y)` that handles `button`, stopping at an
+    /// `input_opaque` barrier (which itself counts, so a press on a modal card
+    /// is recorded and cannot release onto the scrim below) and, for the
+    /// primary button, at a focusable element such as a text field.
+    fn top_handler_at(&self, x: f32, y: f32, button: PointerButton) -> Option<&HitEntry<M>> {
+        self.hits
+            .iter()
+            .rev()
+            .find(|e| {
+                (e.handles(button)
+                    || e.input_opaque
+                    || (button == PointerButton::Primary && e.focusable))
+                    && e.contains(x, y)
+            })
+            .filter(|e| e.handles(button) || e.input_opaque)
     }
 
     /// Topmost scrollable entry under `(x, y)`; an `input_opaque` overlay painted
@@ -413,16 +686,14 @@ impl<M> BuiltFrame<M> {
             if !e.contains(x, y) {
                 continue;
             }
-            if e.scrollable {
+            if e.scrollable || e.scrollable_x {
                 return Some(e);
             }
             if e.input_opaque {
                 let anc = e.scroll_ancestor?;
-                return self
-                    .hits
-                    .iter()
-                    .rev()
-                    .find(|h| h.scrollable && h.key == Some(anc) && h.contains(x, y));
+                return self.hits.iter().rev().find(|h| {
+                    (h.scrollable || h.scrollable_x) && h.key == Some(anc) && h.contains(x, y)
+                });
             }
         }
         None
@@ -457,6 +728,9 @@ impl<M> BuiltFrame<M> {
         interaction: &InteractionState,
     ) -> Option<(NodeKey, f32, f32)> {
         let entry = self.top_scrollable_at(x, y)?;
+        if !entry.scrollable {
+            return None;
+        }
         let key = entry.key?;
         let sb = entry.scrollbar;
         if entry.content_height <= entry.rect.h + 1.0 || sb.width <= 0.0 || sb.color.a <= 0.0 {
@@ -479,6 +753,39 @@ impl<M> BuiltFrame<M> {
         };
         Some((key, grab_offset, initial_scroll))
     }
+}
+
+/// Apply `delta` to scroll container `e`. A vertical wheel step moves a
+/// horizontal-only container sideways. Returns whether the offset changed.
+fn scroll_container<M>(
+    e: &HitEntry<M>,
+    key: NodeKey,
+    delta: ScrollDelta,
+    interaction: &mut InteractionState,
+) -> bool {
+    let (dx, dy) = if e.scrollable {
+        (delta.dx, delta.dy)
+    } else {
+        (delta.dx + delta.dy, 0.0)
+    };
+    let mut changed = false;
+    if e.scrollable && dy != 0.0 {
+        let cur = interaction.scroll_offset(key);
+        let next = (cur + dy).clamp(0.0, e.max_scroll_y());
+        if (next - cur).abs() > 0.01 {
+            interaction.set_scroll_offset(key, next);
+            changed = true;
+        }
+    }
+    if e.scrollable_x && dx != 0.0 {
+        let cur = interaction.scroll_offset_x(key);
+        let next = (cur + dx).clamp(0.0, e.max_scroll_x());
+        if (next - cur).abs() > 0.01 {
+            interaction.set_scroll_offset_x(key, next);
+            changed = true;
+        }
+    }
+    changed
 }
 
 pub(super) fn compute_scrollbar_geometry(

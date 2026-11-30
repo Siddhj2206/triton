@@ -23,6 +23,9 @@ pub use motion::{Animated, Easing, Motion, Spring};
 pub use shape::{Point, RADII, Radii, SIZE, SPACE, Size};
 pub use typography::{Family, TypeStyle, Weight};
 
+/// Per-component sizes in logical px, from `component` in `tokens.json`.
+pub use tokens::metric;
+
 /// The constants generated from `tokens.json`.
 mod tokens {
     use crate::color::{Color, Scheme, StateLayer};

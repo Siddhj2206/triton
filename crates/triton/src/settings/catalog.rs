@@ -1,0 +1,172 @@
+//! The pages of Settings in sidebar order, and what can be searched for.
+
+use triton_design::icon::Icon;
+
+use crate::fuzzy;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    Network,
+    Bluetooth,
+    Displays,
+    Sound,
+    Power,
+    Shortcuts,
+    Appearance,
+    Bar,
+    Notifications,
+    About,
+}
+
+impl Page {
+    pub const ALL: [Self; 10] = [
+        Self::Network,
+        Self::Bluetooth,
+        Self::Displays,
+        Self::Sound,
+        Self::Power,
+        Self::Shortcuts,
+        Self::Appearance,
+        Self::Bar,
+        Self::Notifications,
+        Self::About,
+    ];
+
+    /// The name `triton msg settings` takes.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Network => "network",
+            Self::Bluetooth => "bluetooth",
+            Self::Displays => "displays",
+            Self::Sound => "sound",
+            Self::Power => "power",
+            Self::Shortcuts => "shortcuts",
+            Self::Appearance => "appearance",
+            Self::Bar => "bar",
+            Self::Notifications => "notifications",
+            Self::About => "about",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|page| page.name() == name)
+    }
+
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Network => "Network",
+            Self::Bluetooth => "Bluetooth",
+            Self::Displays => "Displays",
+            Self::Sound => "Sound",
+            Self::Power => "Power",
+            Self::Shortcuts => "Shortcuts",
+            Self::Appearance => "Appearance",
+            Self::Bar => "Bar & Shell",
+            Self::Notifications => "Notifications",
+            Self::About => "About",
+        }
+    }
+
+    pub const fn subtitle(self) -> &'static str {
+        match self {
+            Self::Appearance => "Everything here applies as you change it.",
+            Self::Shortcuts => "What Triton binds in niri.",
+            _ => "",
+        }
+    }
+
+    /// The sidebar heading the page sits under.
+    pub const fn group(self) -> &'static str {
+        match self {
+            Self::Network | Self::Bluetooth => "CONNECT",
+            Self::Displays | Self::Sound | Self::Power | Self::Shortcuts => "DEVICES",
+            Self::Appearance | Self::Bar | Self::Notifications => "TRITON",
+            Self::About => "SYSTEM",
+        }
+    }
+
+    pub const fn icon(self) -> Icon {
+        match self {
+            Self::Network => Icon::Wifi,
+            Self::Bluetooth => Icon::Bluetooth,
+            Self::Displays => Icon::Monitor,
+            Self::Sound => Icon::VolumeUp,
+            Self::Power => Icon::Bolt,
+            Self::Shortcuts => Icon::Keyboard,
+            Self::Appearance => Icon::Palette,
+            Self::Bar => Icon::Toolbar,
+            Self::Notifications => Icon::Notifications,
+            Self::About => Icon::Info,
+        }
+    }
+
+    /// `by` pages down the sidebar, stopping at its ends.
+    pub(crate) fn step(self, by: i32) -> Self {
+        let at = Self::ALL.iter().position(|&p| p == self).unwrap_or(0);
+        let last = Self::ALL.len() - 1;
+        let to = at.saturating_add_signed(by as isize).min(last);
+        Self::ALL[to]
+    }
+}
+
+/// A setting search can find: what it is called, other words for it, its page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Entry {
+    pub title: &'static str,
+    keywords: &'static str,
+    pub page: Page,
+}
+
+const fn entry(title: &'static str, keywords: &'static str, page: Page) -> Entry {
+    Entry {
+        title,
+        keywords,
+        page,
+    }
+}
+
+const ENTRIES: &[Entry] = &[
+    entry("Wi-Fi", "network wireless internet password", Page::Network),
+    entry("Bluetooth", "pair devices headphones", Page::Bluetooth),
+    entry("Brightness", "screen backlight display", Page::Displays),
+    entry("Night light", "blue warm display", Page::Displays),
+    entry("Volume", "audio loudness sound", Page::Sound),
+    entry("Output device", "speakers headphones audio", Page::Sound),
+    entry("Input device", "microphone mic audio", Page::Sound),
+    entry(
+        "Power mode",
+        "battery saver performance profile",
+        Page::Power,
+    ),
+    entry(
+        "Keyboard shortcuts",
+        "keys bindings hotkeys",
+        Page::Shortcuts,
+    ),
+    entry("Dark and light", "theme mode style", Page::Appearance),
+    entry("Accent color", "theme colour palette", Page::Appearance),
+    entry("Wallpaper", "background picture", Page::Appearance),
+    entry("Reduce motion", "animation accessibility", Page::Appearance),
+    entry("Bar", "autohide pinned hidden top panel", Page::Bar),
+    entry("Reveal delay", "bar edge hover", Page::Bar),
+    entry(
+        "Do not disturb",
+        "notifications quiet silence",
+        Page::Notifications,
+    ),
+    entry("About Triton", "version configuration file", Page::About),
+];
+
+/// The settings matching `query`, best first.
+pub fn search(query: &str) -> Vec<Entry> {
+    let query = query.trim();
+    if query.is_empty() {
+        return Vec::new();
+    }
+    let mut found: Vec<(i32, Entry)> = ENTRIES
+        .iter()
+        .filter_map(|&e| Some((fuzzy::score(query, e.title, e.keywords)?, e)))
+        .collect();
+    found.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
+    found.into_iter().map(|(_, e)| e).collect()
+}

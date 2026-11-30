@@ -42,12 +42,20 @@ fn layer_rule_block<'a>(doc: &'a str, namespace: &str) -> &'a str {
 fn install_writes_all_owned_files_and_appends_include_line() {
     let tmp = tempfile::tempdir().expect("temp dir");
     let config_dir = tmp.path().join("niri");
+    fs::create_dir_all(&config_dir).unwrap();
+    fs::write(config_dir.join("config.kdl"), "").unwrap();
 
     niri_config::install(&config_dir, &Scheme::DARK, Variant::Dark, BarMode::Autohide)
         .expect("install");
 
     let owned = owned_dir(&config_dir);
-    for name in ["index.kdl", "binds.kdl", "colors.kdl", "layer-rules.kdl"] {
+    for name in [
+        "index.kdl",
+        "binds.kdl",
+        "colors.kdl",
+        "layer-rules.kdl",
+        "window-rules.kdl",
+    ] {
         assert!(
             owned.join(name).is_file(),
             "expected owned file {name} under {}",
@@ -175,7 +183,12 @@ fn install_appends_include_on_fresh_line_without_trailing_newline() {
 #[test]
 fn index_includes_every_owned_file() {
     let index = niri_config::render_index();
-    for name in ["layer-rules.kdl", "binds.kdl", "colors.kdl"] {
+    for name in [
+        "layer-rules.kdl",
+        "window-rules.kdl",
+        "binds.kdl",
+        "colors.kdl",
+    ] {
         assert!(
             index.contains(&format!("\"{name}\"")),
             "index.kdl includes {name}:\n{index}"
@@ -193,6 +206,10 @@ fn binds_cover_resolved_board_shortcuts() {
     assert!(binds.contains("Super+V"));
     assert!(binds.contains("Super+Shift+V"));
     assert!(binds.contains("toggle-window-floating"));
+    assert!(binds.contains("Super+Alt+L allow-when-locked=true"));
+    assert!(binds.contains(
+        "XF86AudioRaiseVolume allow-when-locked=true { spawn \"triton\" \"msg\" \"volume\" \"up\"; }"
+    ));
 }
 
 #[test]
@@ -206,6 +223,26 @@ fn layer_rules_never_emit_rule_side_blur() {
             );
         }
     }
+}
+
+#[test]
+fn layer_rules_leave_shape_and_shadow_to_the_surface() {
+    // niri would draw them around the whole surface, not what is painted on it.
+    for mode in [BarMode::Autohide, BarMode::Pinned] {
+        let rendered = niri_config::render_layer_rules(Variant::Dark, mode);
+        assert!(!rendered.contains("shadow"), "{rendered}");
+        assert!(!rendered.contains("geometry-corner-radius"), "{rendered}");
+    }
+}
+
+#[test]
+fn settings_floats_at_its_own_size() {
+    let rules = niri_config::render_window_rules();
+    assert!(
+        rules.contains(r#"app-id="^org\\.triton\\.Settings$""#),
+        "{rules}"
+    );
+    assert!(rules.contains("open-floating true"), "{rules}");
 }
 
 #[test]
@@ -313,6 +350,8 @@ fn owned_writes_are_atomic_and_leave_no_temp_files() {
 fn niri_validate_accepts_the_generated_config() {
     let tmp = tempfile::tempdir().expect("temp dir");
     let config_dir = tmp.path().join("niri");
+    fs::create_dir_all(&config_dir).unwrap();
+    fs::write(config_dir.join("config.kdl"), "").unwrap();
     niri_config::install(&config_dir, &Scheme::DARK, Variant::Dark, BarMode::Autohide)
         .expect("install");
     let config = config_dir.join("config.kdl");

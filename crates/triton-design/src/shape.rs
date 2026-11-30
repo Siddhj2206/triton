@@ -35,6 +35,8 @@ pub struct Radii {
     /// A pill: clamp to half the height when drawing.
     pub full: f32,
     pub floating_window: f32,
+    /// Shell panels: Quick Settings, Notification Center.
+    pub panel: f32,
     /// Outer corners of the first and last row in a grouped list.
     pub list_outer: f32,
     /// Corners between rows in a grouped list.
@@ -56,7 +58,8 @@ pub struct Size {
     pub control_m: f32,
     pub control_l: f32,
     pub control_xl: f32,
-    pub touch_min: f32,
+    /// Smallest pointer target.
+    pub hit_min: f32,
     pub icon_s: f32,
     pub icon_m: f32,
     pub icon_l: f32,
@@ -76,7 +79,7 @@ pub const SIZE: Size = tokens::SIZE;
 
 /// Per-corner radii for item `index` of `count` in a grouped list: outer corners on
 /// the ends, inner corners between rows. Order: top-left, top-right, bottom-right,
-/// bottom-left (iced's `border::Radius` order).
+/// bottom-left.
 pub fn list_corners(index: usize, count: usize) -> [f32; 4] {
     let (o, i) = (RADII.list_outer, RADII.list_inner);
     let top = if index == 0 { o } else { i };
@@ -153,10 +156,6 @@ struct Corner {
     sweep: f32,
 }
 
-#[expect(
-    clippy::many_single_char_names,
-    reason = "the figma-squircle construction names its lengths p, a, b, c, d and r"
-)]
 impl Corner {
     /// `budget` is the most of each edge one corner may use (half the short side).
     /// Smoothing needs edge to borrow; when there is none (a pill) it falls back to
@@ -245,10 +244,6 @@ fn corners(x: f32, y: f32, w: f32, h: f32) -> [CornerFrame; 4] {
 
 /// A rounded rectangle at (`x`, `y`), `w` × `h`, with per-corner `radii` (top-left,
 /// top-right, bottom-right, bottom-left) and corner `smoothing` (0 to 1).
-#[expect(
-    clippy::many_single_char_names,
-    reason = "x, y, w, h is the box; c a corner"
-)]
 pub fn outline(x: f32, y: f32, w: f32, h: f32, radii: [f32; 4], smoothing: f32) -> Outline {
     let budget = w.min(h) / 2.0;
     let corner = |i: usize| Corner::new(radii[i], smoothing, budget);
@@ -279,10 +274,6 @@ pub fn top_edge(w: f32, h: f32, radii: [f32; 4], smoothing: f32, step: f32) -> V
 }
 
 /// Samples segments into points about `step` px apart.
-#[expect(
-    clippy::many_single_char_names,
-    reason = "Bezier terms: t, its complement m, weights w, sample count n"
-)]
 pub fn flatten(start: Point, segments: &[Segment], step: f32) -> Vec<Point> {
     let step = step.max(0.25);
     let mut points = vec![start];

@@ -3,7 +3,7 @@
 
 Run with `mise run fonts` (inside the dev/fonts container, which has fonttools).
 
-Why static instances: cosmic-text (iced's text engine) renders a variable font's
+Why static instances: cosmic-text (the engine's text stack) renders a variable font's
 `wght` axis, but fontdb registers a variable font as one face at its default weight,
 and cosmic-text only picks a family's face when the weight matches exactly. A request
 for 600 against a variable font falls back to another family. So every family ships

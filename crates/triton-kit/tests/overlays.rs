@@ -6,6 +6,7 @@
 
 use std::time::Instant;
 
+use triton_design::metric;
 use triton_engine::anim::Animator;
 use triton_engine::gpu::{
     DrawBatch, DrawList, KIND_CAPSULE, KIND_FILL, KIND_SHADOW, KIND_TOP_HIGHLIGHT, QuadInstance,
@@ -132,17 +133,20 @@ fn menu_paints_glass_panel_with_concentric_pill_rows() {
                 &mut dl,
             );
 
-            // One Glass blur region with the panel's 28px radius.
+            // One Glass blur region with the menu radius.
             assert_eq!(frame.blur_rects.len(), 1, "glass panel blur at {scale}x");
-            assert!((frame.blur_rects[0].radius - 28.0).abs() < EPS);
+            assert!((frame.blur_rects[0].radius - metric::menu::RADIUS).abs() < EPS);
 
-            // Panel quad: material fill + top highlight, r28.
+            // Panel quad: material fill + top highlight.
             let panel_q = quads(&dl)
                 .into_iter()
                 .find(|q| q.misc[0] == KIND_TOP_HIGHLIGHT)
                 .expect("material panel quad");
             for r in panel_q.radii {
-                assert!((r - 28.0 * scale).abs() < EPS, "panel r28 at {scale}x");
+                assert!(
+                    (r - metric::menu::RADIUS * scale).abs() < EPS,
+                    "panel radius at {scale}x"
+                );
             }
             assert_eq!(
                 panel_q.fill,
@@ -152,9 +156,9 @@ fn menu_paints_glass_panel_with_concentric_pill_rows() {
             );
 
             // Hover the first row: the fill becomes `primary @ 16%` on a
-            // concentric r24 (`nested(28, 4)`) full-pill row, h48.
+            // concentric (menu radius less padding) full-pill row.
             let row0 = hit_rect(&frame, NodeKey::named("open"));
-            assert!((row0.h - 48.0).abs() < EPS, "row h48");
+            assert!((row0.h - metric::menu::ROW).abs() < EPS, "row height");
             frame.dispatch_event(
                 &InputEvent::PointerMove {
                     x: row0.x + row0.w * 0.5,
@@ -187,11 +191,14 @@ fn menu_paints_glass_panel_with_concentric_pill_rows() {
                 .find(|q| fill_is(q, hover.to_array()))
                 .expect("hovered row paints primary @ 16%");
             assert!(
-                (row_q.dst[3] - 48.0 * scale).abs() < EPS,
-                "row h48 at {scale}x"
+                (row_q.dst[3] - metric::menu::ROW * scale).abs() < EPS,
+                "row height at {scale}x"
             );
             for r in row_q.radii {
-                assert!((r - 24.0 * scale).abs() < EPS, "concentric r24 at {scale}x");
+                assert!(
+                    (r - metric::menu::ROW * 0.5 * scale).abs() < EPS,
+                    "concentric at {scale}x"
+                );
             }
             assert!(row_q.misc[1].abs() < EPS, "full-pill row smoothing 0");
         }
@@ -469,7 +476,7 @@ fn menu_open_submenu_parent_row_keeps_full_width() {
 // ── tooltip ──────────────────────────────────────────────────────────────────
 
 #[test]
-fn tooltip_is_32px_r12_glass_pill_with_blur_and_shadow() {
+fn tooltip_is_a_small_glass_pill_with_blur_and_shadow() {
     let mut text = TextEngine::new();
     for theme in [Theme::dark(), Theme::light()] {
         for scale in [1.0_f32, 1.75] {
@@ -487,12 +494,15 @@ fn tooltip_is_32px_r12_glass_pill_with_blur_and_shadow() {
             assert_eq!(frame.blur_rects.len(), 1, "tooltip blur at {scale}x");
             assert!((frame.blur_rects[0].radius - 12.0).abs() < EPS);
 
-            // Material quad: fill + top highlight, h32 r12.
+            // Material quad: fill + top highlight, tooltip height, r12.
             let pill = quads(&dl)
                 .into_iter()
                 .find(|q| q.misc[0] == KIND_TOP_HIGHLIGHT)
                 .expect("glass pill quad");
-            assert!((pill.dst[3] - 32.0 * scale).abs() < EPS, "h32 at {scale}x");
+            assert!(
+                (pill.dst[3] - metric::tooltip::HEIGHT * scale).abs() < EPS,
+                "height at {scale}x"
+            );
             for r in pill.radii {
                 assert!((r - 12.0 * scale).abs() < EPS, "r12 at {scale}x");
             }
@@ -546,15 +556,16 @@ fn toast_standard_paints_asymmetric_glass_card_with_wave_identity() {
             &mut dl,
         );
 
-        // Glass blur + the `.nc` asymmetric corners: rounded r24 everywhere
-        // except a tight 10px bottom-right (`Corners` order tl,tr,br,bl).
+        // Glass blur + the `.nc` asymmetric corners: the card radius everywhere
+        // except a tight bottom-right (`Corners` order tl,tr,br,bl).
         assert_eq!(frame.blur_rects.len(), 1, "toast blur at {scale}x");
-        assert!((frame.blur_rects[0].radius - 24.0).abs() < EPS);
+        assert!((frame.blur_rects[0].radius - metric::toast::RADIUS).abs() < EPS);
         let card = quads(&dl)
             .into_iter()
             .find(|q| q.misc[0] == KIND_TOP_HIGHLIGHT)
             .expect("glass card quad");
-        let expected = [24.0, 24.0, 10.0, 24.0].map(|r| r * scale);
+        let r = metric::toast::RADIUS;
+        let expected = [r, r, metric::toast::TAIL, r].map(|r| r * scale);
         for (got, want) in card.radii.iter().zip(expected.iter()) {
             assert!(
                 (got - want).abs() < EPS,
@@ -572,13 +583,13 @@ fn toast_standard_paints_asymmetric_glass_card_with_wave_identity() {
             "floating shadow"
         );
 
-        // 48px wave avatar + title/timestamp/body/initials glyphs.
+        // Wave avatar + title/timestamp/body/initials glyphs.
         assert!(
             quads(&dl)
                 .iter()
                 .any(|q| q.misc[0] == triton_engine::gpu::KIND_WAVE
-                    && (q.dst[2] - 48.0 * scale).abs() < EPS),
-            "48px wave avatar at {scale}x"
+                    && (q.dst[2] - metric::toast::IDENTITY * scale).abs() < EPS),
+            "wave avatar at {scale}x"
         );
         assert!(glyph_count(&dl) >= 10, "title + time + body + initials");
     }
@@ -701,12 +712,12 @@ fn toast_action_dismiss_and_activate_route_distinct_messages() {
         vec![Msg::Action("reply")]
     );
 
-    // Dismiss (the only 24px-tall interactive hit): `on_dismiss` fires and
+    // Dismiss (the only interactive hit that small): `on_dismiss` fires and
     // the card's `on_activate` must NOT.
     let d = frame
         .hits
         .iter()
-        .find(|h| (h.rect.h - 24.0).abs() < EPS && h.on_click.is_some())
+        .find(|h| (h.rect.h - metric::toast::DISMISS).abs() < EPS && h.on_click.is_some())
         .expect("dismiss button hit")
         .rect;
     assert_eq!(
@@ -770,7 +781,7 @@ fn toast_is_hovered_stays_true_over_dismiss_and_action_children() {
     let d = frame
         .hits
         .iter()
-        .find(|h| (h.rect.h - 24.0).abs() < EPS && h.on_click.is_some())
+        .find(|h| (h.rect.h - metric::toast::DISMISS).abs() < EPS && h.on_click.is_some())
         .expect("dismiss button hit")
         .rect;
     frame.dispatch_event(

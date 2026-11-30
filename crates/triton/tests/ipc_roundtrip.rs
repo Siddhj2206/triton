@@ -6,9 +6,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use triton::{
-    BackendMode, BarCommand, BarMode, IpcCommand, IpcResponse, IpcServer, OsdCommand, OsdPayload,
-    ShellEvent, ShellMessage, ShellStatusSnapshot, ThemeCommand, TritonShell, resolve_socket_path,
-    send_command,
+    BackendMode, BarCommand, BarMode, IpcCommand, IpcResponse, IpcServer, ShellEvent, ShellMessage,
+    ShellStatusSnapshot, ThemeCommand, TritonShell, resolve_socket_path, send_command,
 };
 use triton_design::color::Variant;
 use triton_engine::{AppCommand, HeadlessSession, event_channel};
@@ -67,7 +66,7 @@ fn dispatch_one(
 }
 
 #[test]
-fn round_trips_status_bar_and_osd_commands_over_unix_socket() {
+fn round_trips_status_bar_commands_over_unix_socket() {
     let runtime = TempRuntimeDir::new("ipc-roundtrip-bar-osd");
     let socket_path = runtime.socket_path();
 
@@ -126,38 +125,6 @@ fn round_trips_status_bar_and_osd_commands_over_unix_socket() {
     );
     assert!(matches!(resp, IpcResponse::Ok { .. }));
     assert_eq!(shell.state().bar_mode, BarMode::Hidden);
-
-    // 3. osd show -> osd hide
-    let (resp, cmds) = dispatch_one(
-        &socket_path,
-        &IpcCommand::Osd {
-            action: OsdCommand::Show {
-                payload: OsdPayload::Brightness { level: 0.5 },
-                output: None,
-            },
-        },
-        &mut shell,
-        &mut session,
-        &rx,
-    );
-    assert!(matches!(resp, IpcResponse::Ok { .. }));
-    assert!(shell.state().osd.is_some());
-    assert!(
-        cmds.iter()
-            .any(|c| matches!(c, AppCommand::ScheduleTimer { .. }))
-    );
-
-    let (resp, _) = dispatch_one(
-        &socket_path,
-        &IpcCommand::Osd {
-            action: OsdCommand::Hide,
-        },
-        &mut shell,
-        &mut session,
-        &rx,
-    );
-    assert!(matches!(resp, IpcResponse::Ok { .. }));
-    assert!(shell.state().osd.is_none());
 
     drop(server);
     assert!(!socket_path.exists(), "socket file cleaned up on drop");

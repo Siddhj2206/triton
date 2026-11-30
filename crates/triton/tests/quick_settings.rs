@@ -1,0 +1,455 @@
+//! Quick Settings on its popover host, driven through `HeadlessSession` at the
+//! `TritonShell` seam: open, interact, drill into pages, dismiss, unmount.
+
+use std::time::Duration;
+
+use triton::{
+    BackendMode, Page, PanelCommand, PanelKind, PanelView, ShellEvent, ShellMessage, SurfaceId,
+    SurfaceRole, TritonShell,
+};
+use triton_engine::{
+    HeadlessSession, InputEvent, Key, ShellApp, SurfaceKeyboard, SurfaceSize, SurfaceSpec,
+};
+use triton_services::{Command, Event, LinkState, MediaAction, Secret, Update, fake};
+
+type Session = HeadlessSession<ShellMessage>;
+
+const ROLE: SurfaceRole = SurfaceRole::Panel(PanelKind::QuickSettings);
+
+struct Rig {
+    shell: TritonShell,
+    session: Session,
+}
+
+impl Rig {
+    fn new() -> Self {
+        Self {
+            shell: TritonShell::new(BackendMode::Fake),
+            session: Session::new((1920.0, 1080.0), 1.0),
+        }
+    }
+
+    fn open() -> Self {
+        let mut rig = Self::new();
+        rig.command(PanelCommand::Show);
+        rig.render();
+        rig
+    }
+
+    fn event(&mut self, event: ShellEvent) {
+        let now = self.session.now();
+        let _ = self.shell.handle_event(event, now);
+    }
+
+    fn command(&mut self, action: PanelCommand) {
+        self.event(ShellEvent::Panel {
+            kind: PanelKind::QuickSettings,
+            action,
+            output: None,
+        });
+    }
+
+    fn update(&mut self, update: Update) {
+        self.event(ShellEvent::Service(Event::Update(update)));
+    }
+
+    fn panel(&self) -> Option<(SurfaceId, SurfaceSpec)> {
+        self.shell
+            .surfaces()
+            .into_iter()
+            .find(|(id, _)| id.role == ROLE)
+    }
+
+    /// Render a settled frame of the panel.
+    fn render(&mut self) {
+        // Twice: the first frame starts the entrance animations.
+        for _ in 0..2 {
+            self.session.advance(Duration::from_secs(1));
+            // A dismissed panel has no frame left to look at.
+            let Some((id, spec)) = self.panel() else {
+                return;
+            };
+            self.session
+                .render_surface(&mut self.shell, id, spec.sizing);
+        }
+    }
+
+    fn deliver(&mut self, messages: Vec<ShellMessage>) {
+        if messages.is_empty() {
+            return;
+        }
+        let (id, _) = self.panel().expect("panel mounted");
+        for message in messages {
+            let _ = self.shell.update(id, message, self.session.now());
+        }
+    }
+
+    /// Tap the node keyed `key` and redraw.
+    fn tap(&mut self, key: &str) {
+        let messages = self
+            .session
+            .tap_key(key)
+            .unwrap_or_else(|err| panic!("{key}: {err}"));
+        self.deliver(messages);
+        self.render();
+    }
+
+    fn press(&mut self, key: Key, utf8: Option<&str>) {
+        let messages = self.session.send_key(key, utf8);
+        self.deliver(messages);
+        self.render();
+    }
+
+    fn type_text(&mut self, value: &str) {
+        for c in value.chars() {
+            self.press(Key::Char(c), Some(&c.to_string()));
+        }
+    }
+
+    fn click_at(&mut self, x: f32, y: f32) {
+        let mut messages = self
+            .session
+            .dispatch(&InputEvent::PointerDown { x, y, button: 272 });
+        messages.extend(
+            self.session
+                .dispatch(&InputEvent::PointerUp { x, y, button: 272 }),
+        );
+        self.deliver(messages);
+    }
+
+    /// Open the sub-page behind the chevron of the tile keyed `tile`.
+    fn drill(&mut self, tile: &str) {
+        let rect = self.session.hit_rect(tile).expect(tile);
+        self.click_at(rect.x + rect.w - 22.0, rect.y + rect.h * 0.5);
+        self.render();
+    }
+
+    fn is_open(&self) -> bool {
+        self.panel()
+            .is_some_and(|(_, spec)| spec.keyboard == SurfaceKeyboard::Exclusive)
+    }
+
+    fn page(&self) -> Page {
+        match &self.shell.state().panel.as_ref().expect("panel").view {
+            PanelView::QuickSettings(view) => view.page,
+            _ => panic!("not quick settings"),
+        }
+    }
+
+    fn joining(&self) -> Option<String> {
+        match &self.shell.state().panel.as_ref()?.view {
+            PanelView::QuickSettings(view) => view.join.as_ref().map(|j| j.ssid.clone()),
+            _ => None,
+        }
+    }
+
+    fn sent(&self) -> &[Command] {
+        self.shell.sent_commands()
+    }
+
+    fn link(&self, ssid: &str) -> LinkState {
+        self.shell
+            .state()
+            .system
+            .network
+            .access_points
+            .iter()
+            .find(|ap| ap.ssid == ssid)
+            .expect("known network")
+            .state
+    }
+
+    fn tree(&mut self) -> String {
+        self.render();
+        self.session.tree_json()
+    }
+}
+
+#[test]
+fn open_panel_takes_the_whole_output_and_the_keyboard() {
+    let rig = Rig::open();
+    let (_, spec) = rig.panel().expect("panel mounted");
+    assert_eq!(spec.sizing, SurfaceSize::Stretch);
+    assert_eq!(spec.keyboard, SurfaceKeyboard::Exclusive);
+    assert!(!spec.shaped_input, "every click must reach the panel");
+    assert_eq!(spec.exclusive_zone, -1, "placed from the true screen edge");
+    assert_eq!(spec.namespace, "triton-quick-settings");
+}
+
+#[test]
+fn bar_status_pill_toggles_the_panel() {
+    let mut rig = Rig::new();
+    let (bar, _) = rig
+        .shell
+        .surfaces()
+        .into_iter()
+        .find(|(id, _)| id.role == SurfaceRole::Bar)
+        .expect("bar");
+    let now = rig.session.now();
+    let _ = rig.shell.update(bar, ShellMessage::StatusPillClicked, now);
+    assert!(rig.is_open());
+    let _ = rig.shell.update(bar, ShellMessage::StatusPillClicked, now);
+    assert!(!rig.is_open());
+}
+
+#[test]
+fn escape_and_outside_click_dismiss_but_clicks_inside_do_not() {
+    let mut rig = Rig::open();
+    // Bare panel area, between the title and the power button.
+    rig.click_at(1720.0, 64.0);
+    assert!(rig.is_open(), "a click on the panel keeps it open");
+
+    rig.click_at(400.0, 600.0);
+    assert!(!rig.is_open(), "a click outside dismisses");
+
+    let mut rig = Rig::open();
+    rig.press(Key::Escape, None);
+    assert!(!rig.is_open(), "Esc dismisses");
+}
+
+#[test]
+fn the_power_button_opens_the_power_menu() {
+    let mut rig = Rig::open();
+    // The panel is replaced, so there is no frame of it to redraw.
+    let messages = rig.session.tap_key("qs-power").expect("power button");
+    rig.deliver(messages);
+    let panel = rig.shell.state().panel.as_ref().expect("panel");
+    assert!(matches!(panel.view, triton::PanelView::PowerMenu(_)));
+}
+
+#[test]
+fn tiles_toggle_their_hardware() {
+    let mut rig = Rig::open();
+    for tile in ["qs-wifi", "qs-bluetooth", "qs-sound", "qs-night"] {
+        rig.tap(tile);
+    }
+    let system = &rig.shell.state().system;
+    assert!(!system.network.wifi_enabled);
+    assert!(system.bluetooth.powered);
+    assert!(system.audio.muted);
+    assert_eq!(system.night_light, Some(true));
+    assert!(rig.is_open());
+    for expected in [
+        Command::SetWifi(false),
+        Command::SetBluetooth(true),
+        Command::SetMuted(true),
+        Command::SetNightLight(true),
+    ] {
+        assert!(rig.sent().contains(&expected), "{expected:?}");
+    }
+    assert!(
+        rig.shell.state().osd.is_none(),
+        "the panel shows it already"
+    );
+}
+
+#[test]
+fn volume_slider_sets_level_and_unmutes() {
+    let mut rig = Rig::open();
+    rig.tap("qs-sound");
+    let track = rig.session.hit_rect("qs-volume").expect("volume slider");
+    rig.click_at(track.x + track.w * 0.25, track.y + track.h * 0.5);
+    assert_eq!(rig.shell.state().system.audio.volume, 25);
+    assert!(!rig.shell.state().system.audio.muted);
+}
+
+#[test]
+fn controls_without_hardware_are_not_shown() {
+    let mut rig = Rig::open();
+    let mut system = fake::state();
+    system.bluetooth.present = false;
+    system.audio.available = false;
+    rig.update(Update::Bluetooth(system.bluetooth));
+    rig.update(Update::Audio(system.audio));
+    rig.update(Update::Brightness(None));
+    rig.update(Update::NightLight(None));
+    rig.update(Update::Media(Vec::new()));
+    rig.render();
+    for key in [
+        "qs-bluetooth",
+        "qs-sound",
+        "qs-night",
+        "qs-brightness",
+        "qs-volume",
+        "qs-media-play",
+    ] {
+        assert!(rig.session.hit_rect(key).is_none(), "{key}");
+    }
+    assert!(rig.session.hit_rect("qs-wifi").is_some());
+}
+
+#[test]
+fn media_controls_drive_the_player() {
+    let mut rig = Rig::open();
+    let player = fake::state().media.remove(0);
+    rig.tap("qs-media-play");
+    assert!(
+        rig.sent()
+            .contains(&Command::Media(player.id, MediaAction::PlayPause))
+    );
+}
+
+#[test]
+fn saved_and_open_networks_connect_at_once() {
+    let mut rig = Rig::open();
+    rig.drill("qs-wifi");
+    assert_eq!(rig.page(), Page::Wifi);
+    assert!(rig.sent().contains(&Command::ScanWifi), "entry scans");
+
+    rig.tap("qs-net-Proteus");
+    assert_eq!(rig.joining(), None);
+    assert_eq!(rig.link("Proteus"), LinkState::Connected);
+
+    rig.tap("qs-disconnect");
+    assert_eq!(rig.link("Proteus"), LinkState::Idle);
+}
+
+#[test]
+fn secured_network_asks_for_a_password_and_reports_a_wrong_one() {
+    let mut rig = Rig::open();
+    rig.drill("qs-wifi");
+    rig.tap("qs-net-Nereid");
+    assert_eq!(rig.joining().as_deref(), Some("Nereid"));
+    assert_eq!(rig.link("Nereid"), LinkState::Idle);
+
+    rig.tap("qs-wifi-password");
+    rig.type_text("nope");
+    rig.press(Key::Enter, None);
+    assert!(rig.sent().contains(&Command::ConnectWifi {
+        ssid: "Nereid".to_owned(),
+        password: Some(Secret::new("nope")),
+    }));
+    assert!(rig.tree().contains("Wrong password"));
+    assert_eq!(rig.joining().as_deref(), Some("Nereid"), "prompt stays");
+
+    for _ in 0..4 {
+        rig.press(Key::BackSpace, None);
+    }
+    rig.type_text(fake::FAKE_PASSWORD);
+    rig.press(Key::Enter, None);
+    assert_eq!(rig.link("Nereid"), LinkState::Connected);
+    assert_eq!(rig.joining(), None, "prompt closes once connected");
+}
+
+#[test]
+fn the_typed_password_is_masked_and_never_in_the_tree() {
+    let mut rig = Rig::open();
+    rig.drill("qs-wifi");
+    rig.tap("qs-net-Nereid");
+    rig.tap("qs-wifi-password");
+    rig.type_text("hunter22");
+    assert!(!rig.tree().contains("hunter22"));
+    assert!(!format!("{:?}", rig.sent()).contains("hunter22"));
+}
+
+#[test]
+fn escape_steps_back_before_it_dismisses() {
+    let mut rig = Rig::open();
+    rig.drill("qs-wifi");
+    rig.tap("qs-net-Nereid");
+    rig.tap("qs-wifi-password");
+    rig.press(Key::Escape, None);
+    assert_eq!(rig.joining(), None, "first the prompt");
+    assert_eq!(rig.page(), Page::Wifi);
+
+    rig.press(Key::Escape, None);
+    assert_eq!(rig.page(), Page::Main, "then the page");
+    assert!(rig.is_open());
+
+    rig.press(Key::Escape, None);
+    assert!(!rig.is_open(), "then the panel");
+}
+
+#[test]
+fn forgetting_a_network_makes_it_ask_again() {
+    let mut rig = Rig::open();
+    rig.drill("qs-wifi");
+    rig.tap("qs-forget");
+    assert!(rig.sent().contains(&Command::ForgetWifi {
+        ssid: "Neptune".to_owned()
+    }));
+}
+
+#[test]
+fn wifi_off_explains_itself() {
+    let mut rig = Rig::open();
+    rig.drill("qs-wifi");
+    rig.tap("qs-wifi-switch");
+    assert!(rig.tree().contains("Wi-Fi is off"));
+}
+
+#[test]
+fn bluetooth_page_discovers_only_while_shown() {
+    let mut rig = Rig::open();
+    rig.tap("qs-bluetooth");
+    rig.drill("qs-bluetooth");
+    assert!(rig.sent().contains(&Command::SetDiscovery(true)));
+    let device = rig.shell.state().system.bluetooth.devices[0].id.clone();
+    rig.tap(&format!("qs-device-{device}"));
+    assert!(rig.sent().contains(&Command::ConnectDevice(device)));
+
+    rig.tap("qs-back");
+    assert_eq!(rig.sent().last(), Some(&Command::SetDiscovery(false)));
+}
+
+#[test]
+fn closing_the_panel_stops_discovery() {
+    let mut rig = Rig::open();
+    rig.tap("qs-bluetooth");
+    rig.drill("qs-bluetooth");
+    rig.command(PanelCommand::Hide);
+    assert_eq!(rig.sent().last(), Some(&Command::SetDiscovery(false)));
+}
+
+#[test]
+fn sound_page_switches_output_and_mutes_the_microphone() {
+    let mut rig = Rig::open();
+    rig.drill("qs-sound");
+    let other = rig
+        .shell
+        .state()
+        .system
+        .audio
+        .outputs
+        .iter()
+        .find(|d| !d.is_default)
+        .expect("second output")
+        .id
+        .clone();
+    rig.tap(&format!("qs-output-{other}"));
+    let output = rig.shell.state().system.audio.default_output();
+    assert_eq!(output.map(|d| d.id.clone()), Some(other));
+
+    rig.tap("qs-mic-mute");
+    assert!(rig.shell.state().system.audio.mic_muted);
+}
+
+#[test]
+fn outside_changes_raise_the_osd_only_while_the_panel_is_closed() {
+    let mut rig = Rig::new();
+    rig.update(Update::Brightness(Some(30)));
+    assert!(rig.shell.state().osd.is_some());
+
+    let mut rig = Rig::open();
+    rig.update(Update::Brightness(Some(30)));
+    assert!(rig.shell.state().osd.is_none());
+}
+
+#[test]
+fn dismissed_panel_lingers_while_it_leaves() {
+    let mut rig = Rig::open();
+    let (id, spec) = rig.panel().expect("panel mounted");
+    assert!(spec.linger, "the engine keeps it for the exit");
+    rig.command(PanelCommand::Hide);
+    assert!(rig.panel().is_none(), "dropped from the list at once");
+
+    rig.session.render_surface(&mut rig.shell, id, spec.sizing);
+    assert!(rig.session.has_mounted_presence());
+    for _ in 0..20 {
+        rig.session.advance(Duration::from_millis(100));
+        rig.session.render_surface(&mut rig.shell, id, spec.sizing);
+    }
+    assert!(!rig.session.has_mounted_presence(), "the exit settles");
+    let _ = rig.shell.on_surface_removed(id, rig.session.now());
+    assert!(rig.shell.state().panel.is_none());
+}

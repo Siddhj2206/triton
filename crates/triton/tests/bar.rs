@@ -5,12 +5,13 @@
 use std::time::Duration;
 
 use triton::bar::{
-    BAR_HIDE_DELAY, BAR_REVEAL_DELAY_DEFAULT, BAR_REVEAL_DELAY_FULLSCREEN, BarClock,
-    TIMER_BAR_CLOCK, bar_hide_timer_tag, bar_reveal_timer_tag,
+    BAR_HIDE_DELAY, BAR_REVEAL_DELAY_DEFAULT, BAR_REVEAL_DELAY_FULLSCREEN, TIMER_BAR_CLOCK,
+    bar_hide_timer_tag, bar_reveal_timer_tag,
 };
+use triton::clock::Clock;
 use triton::{
-    BackendMode, BarMode, FocusedWindow, ShellEvent, ShellMessage, StatusSummary, SurfaceRole,
-    TritonShell, WorkspaceInfo,
+    BackendMode, BarMode, FocusedWindow, NiriAction, ScreenCast, ShellEvent, ShellMessage,
+    SurfaceRole, TritonShell, WorkspaceInfo,
 };
 use triton_design::color::{Scheme, Variant};
 use triton_design::material::Material;
@@ -18,6 +19,7 @@ use triton_engine::gpu::DrawBatch;
 use triton_engine::{
     AppCommand, HeadlessSession, OutputInfo, ShellApp, SurfaceSize, event_channel,
 };
+use triton_services::{Battery, Event, Update};
 
 #[test]
 fn autohide_enforces_reveal_fullscreen_and_hide_delays_with_2px_edge() {
@@ -65,7 +67,7 @@ fn autohide_enforces_reveal_fullscreen_and_hide_delays_with_2px_edge() {
     session.render_surface(&mut shell, bar_id, bar_spec.sizing);
     assert_eq!(session.frame().blur_rects.len(), 0);
 
-    // Re-entering and letting 120ms elapse reveals the floating 56px Glass islands at y = 8px.
+    // Re-entering and letting 120ms elapse reveals the floating 36px Glass islands at y = 6px.
     let cmds = session.pointer_enter(&mut shell, bar_id, (960.0, 1.0));
     assert!(cmds.contains(&AppCommand::ScheduleTimer {
         tag: reveal_tag,
@@ -82,25 +84,35 @@ fn autohide_enforces_reveal_fullscreen_and_hide_delays_with_2px_edge() {
     session.render_surface(&mut shell, bar_id, bar_spec.sizing);
     assert_eq!(
         session.frame().blur_rects.len(),
-        2,
-        "revealed autohide bar must mount exactly two floating Glass islands"
+        3,
+        "a playing player adds the centre island to the other two"
     );
+    assert!(session.hit_rect("bar-island-centre-eDP-1").is_some());
     assert!(session.hit_rect("bar-island-left-eDP-1").is_some());
     assert!(session.hit_rect("bar-island-right-eDP-1").is_some());
     assert!(session.hit_rect("bar-island-center-eDP-1").is_none());
+    // The shadow gutter must not push the islands in from the screen edges.
+    let left = session.hit_rect("bar-island-left-eDP-1").unwrap();
+    let right = session.hit_rect("bar-island-right-eDP-1").unwrap();
+    assert!((left.x - 8.0).abs() < 1.0, "left island x={}", left.x);
+    assert!(
+        (right.x + right.w - 1912.0).abs() < 1.0,
+        "right island ends at {}",
+        right.x + right.w
+    );
     assert!(
         session.hit_rect("bar-title-eDP-1").is_some(),
         "focused window title should live inside the left Glass island"
     );
     for br in &session.frame().blur_rects {
         assert!(
-            (br.rect.y - 8.0).abs() < 1.0,
-            "floating island should be offset 8px from top edge, got y={}",
+            (br.rect.y - 6.0).abs() < 1.0,
+            "floating island should be offset 6px from top edge, got y={}",
             br.rect.y
         );
         assert!(
-            (br.rect.h - 56.0).abs() < 1.0,
-            "floating island should be 56px tall, got h={}",
+            (br.rect.h - 36.0).abs() < 1.0,
+            "floating island should be 36px tall, got h={}",
             br.rect.h
         );
     }
@@ -175,7 +187,7 @@ fn autohide_uses_300ms_delay_for_fullscreen_and_honors_configurable_normal_delay
 }
 
 #[test]
-fn pinned_mode_renders_56px_mica_strip_with_adaptive_bright_backdrop_and_hidden_unmounts() {
+fn pinned_mode_renders_36px_mica_strip_with_adaptive_bright_backdrop_and_hidden_unmounts() {
     let mut shell = TritonShell::new(BackendMode::Fake);
     let mut session = HeadlessSession::<ShellMessage>::new((1920.0, 1080.0), 1.0);
     let (tx, rx) = event_channel::<ShellEvent>();
@@ -188,8 +200,8 @@ fn pinned_mode_renders_56px_mica_strip_with_adaptive_bright_backdrop_and_hidden_
         .into_iter()
         .find(|(id, _)| id.role == SurfaceRole::Bar)
         .expect("bar mounted in Pinned");
-    assert_eq!(bar_spec.exclusive_zone, 56);
-    assert_eq!(bar_spec.sizing, SurfaceSize::Fixed(1920, 56));
+    assert_eq!(bar_spec.exclusive_zone, 36);
+    assert_eq!(bar_spec.sizing, SurfaceSize::Fixed(1920, 36));
     assert!(!bar_spec.shaped_input);
 
     // Base Dark Mica fill (luminance <= 0.6).
@@ -197,7 +209,7 @@ fn pinned_mode_renders_56px_mica_strip_with_adaptive_bright_backdrop_and_hidden_
     assert_eq!(session.frame().blur_rects.len(), 1);
     let blur = session.frame().blur_rects[0].rect;
     assert!((blur.w - 1920.0).abs() < 1.0);
-    assert!((blur.h - 56.0).abs() < 1.0);
+    assert!((blur.h - 36.0).abs() < 1.0);
 
     let base_mica = Material::Mica.fill_adaptive(&Scheme::DARK, Variant::Dark, false);
     let first_quad_alpha = first_bar_strip_fill_alpha(&session);
@@ -353,17 +365,17 @@ fn workspaces_and_edge_faded_title_compose_kit_and_update_live() {
     assert!(session.hit_rect("bar-ws-eDP-1-4").is_some());
     assert!(session.hit_rect("bar-ws-eDP-1-99").is_none());
 
-    // Active workspace pill is 56px wide; inactive is 40px wide.
+    // Active workspace pill is 36px wide; inactive is 24px wide.
     let ws1 = session.hit_rect("bar-ws-eDP-1-1").unwrap();
     let ws2 = session.hit_rect("bar-ws-eDP-1-2").unwrap();
     assert!(
-        (ws1.w - 56.0).abs() < 1.0,
-        "active pill should be 56px, got {}",
+        (ws1.w - 36.0).abs() < 1.0,
+        "active pill should be 36px, got {}",
         ws1.w
     );
     assert!(
-        (ws2.w - 40.0).abs() < 1.0,
-        "inactive pill should be 40px, got {}",
+        (ws2.w - 24.0).abs() < 1.0,
+        "inactive pill should be 24px, got {}",
         ws2.w
     );
 
@@ -375,7 +387,7 @@ fn workspaces_and_edge_faded_title_compose_kit_and_update_live() {
             DrawBatch::Glyphs {
                 edge_fade: Some(ef),
                 ..
-            } if ef.widths[0] > 0.0 && ef.widths[1] > 0.0
+            } if ef.widths[0] == 0.0 && ef.widths[1] > 0.0
         )
     });
     assert!(
@@ -385,7 +397,8 @@ fn workspaces_and_edge_faded_title_compose_kit_and_update_live() {
 
     // Clicking inactive workspace 2 emits FocusWorkspace(2) and updates active state.
     let msgs = session.tap_key("bar-ws-eDP-1-2").expect("click ws 2");
-    assert_eq!(msgs, vec![ShellMessage::FocusWorkspace(2)]);
+    // The pointer resting there is also what opens the preview.
+    assert_eq!(msgs.last(), Some(&ShellMessage::FocusWorkspace(2)));
     for msg in msgs {
         let _ = shell.update(bar_id, msg, session.now());
     }
@@ -412,8 +425,8 @@ fn clock_status_pill_and_notification_bell_align_to_minutes_and_update_live() {
     let (tx, rx) = event_channel::<ShellEvent>();
 
     // Anchor clock to 2026-01-15 14:32:17.250 UTC so delay to next minute is exact 42.750s.
-    let anchor_unix = 1_768_487_537_u64;
-    shell.set_bar_clock(BarClock::fixed(anchor_unix, 250_000_000, 0, session.now()));
+    let anchor_unix = 1_768_487_537_i64;
+    shell.set_bar_clock(Clock::fixed(anchor_unix, 250_000_000, 0, session.now()));
 
     let start_cmds = shell.on_start(session.now());
     assert!(start_cmds.contains(&AppCommand::ScheduleTimer {
@@ -422,15 +435,9 @@ fn clock_status_pill_and_notification_bell_align_to_minutes_and_update_live() {
     }));
 
     tx.send(ShellEvent::SetBarMode(BarMode::Pinned)).unwrap();
-    tx.send(ShellEvent::StatusUpdated(StatusSummary {
-        network_connected: true,
-        volume_percent: 72,
-        muted: false,
-        battery_percent: Some(88),
-        charging: false,
-        unread_notifications: 5,
-    }))
-    .unwrap();
+    for update in status_updates(72, 88) {
+        tx.send(ShellEvent::Service(Event::Update(update))).unwrap();
+    }
     let _ = session.drain_events(&mut shell, &rx, TritonShell::handle_event);
 
     let (bar_id, bar_spec) = shell
@@ -446,13 +453,9 @@ fn clock_status_pill_and_notification_bell_align_to_minutes_and_update_live() {
     assert!(tree.contains("14:32"), "expected clock 14:32 in tree_json");
     assert!(!shell.is_animating(bar_id, session.now()));
 
-    // Unread notification badge renders "5" on the bell.
+    assert!(!tree.contains("72%"), "the pill shows no volume number");
     assert!(session.hit_rect("bar-bell-eDP-1").is_some());
     assert!(session.hit_rect("bar-status-eDP-1").is_some());
-    assert!(
-        tree.contains("\"5\""),
-        "expected unread count 5 in tree_json"
-    );
 
     // Clicking status pill and notification bell emits their typed messages.
     assert_eq!(
@@ -478,27 +481,27 @@ fn clock_status_pill_and_notification_bell_align_to_minutes_and_update_live() {
         "expected clock to advance to 14:33"
     );
 
-    // Unread count > 99 clamps to "99+", and low battery updates live.
-    tx.send(ShellEvent::StatusUpdated(StatusSummary {
-        network_connected: true,
-        volume_percent: 50,
-        muted: false,
-        battery_percent: Some(10),
-        charging: false,
-        unread_notifications: 120,
-    }))
-    .unwrap();
+    // Hardware changes show up live.
+    for update in status_updates(50, 10) {
+        tx.send(ShellEvent::Service(Event::Update(update))).unwrap();
+    }
     let _ = session.drain_events(&mut shell, &rx, TritonShell::handle_event);
     session.render_surface(&mut shell, bar_id, bar_spec.sizing);
     let updated = session.tree_json();
-    assert!(
-        updated.contains("99+"),
-        "expected unread badge >99 to clamp to 99+"
-    );
-    assert!(
-        updated.contains("10%"),
-        "expected battery percentage to update to 10%"
-    );
+    assert!(updated.contains("10%"), "expected the new battery level");
+}
+
+fn status_updates(volume: u8, battery: u8) -> [Update; 2] {
+    let state = triton_services::fake::state();
+    let mut audio = state.audio;
+    audio.volume = volume;
+    let mut power = state.power;
+    power.battery = Some(Battery {
+        percent: battery,
+        charging: false,
+        seconds_left: None,
+    });
+    [Update::Audio(audio), Update::Power(power)]
 }
 
 #[test]
@@ -526,7 +529,7 @@ fn reduce_motion_swaps_bar_reveal_and_workspace_pill_springs_for_120ms_fades() {
     let _ = shell.on_timer(reveal_tag, session.now());
     assert!(shell.is_animating(bar_id, session.now()));
 
-    // Mid-fade at 60ms: islands are already at their final y=8px (no spatial slide)
+    // Mid-fade at 60ms: islands are already at their final y=6px (no spatial slide)
     // and opacity is ~0.5 (linear 120ms fade).
     session.advance(Duration::from_millis(60));
     session.render_surface(&mut shell, bar_id, bar_spec.sizing);
@@ -534,7 +537,7 @@ fn reduce_motion_swaps_bar_reveal_and_workspace_pill_springs_for_120ms_fades() {
         .hit_rect("bar-island-left-eDP-1")
         .expect("left island visible mid-fade");
     assert!(
-        (mid_left.y - 8.0).abs() < 1.0,
+        (mid_left.y - 6.0).abs() < 1.0,
         "reduce_motion must not slide islands vertically; got y={}",
         mid_left.y
     );
@@ -557,8 +560,8 @@ fn reduce_motion_swaps_bar_reveal_and_workspace_pill_springs_for_120ms_fades() {
     session.render_surface(&mut shell, bar_id, bar_spec.sizing);
     let ws2 = session.hit_rect("bar-ws-eDP-1-2").unwrap();
     assert!(
-        (ws2.w - 56.0).abs() < 0.5,
-        "workspace pill under reduce_motion should reach 56px by 120ms, got {}",
+        (ws2.w - 36.0).abs() < 0.5,
+        "workspace pill under reduce_motion should reach 36px by 120ms, got {}",
         ws2.w
     );
 }
@@ -606,11 +609,66 @@ fn first_bar_strip_fill_alpha(session: &HeadlessSession<ShellMessage>) -> f32 {
     for batch in &session.draw_list().batches {
         if let DrawBatch::Quads { instances, .. } = batch {
             for q in instances {
-                if q.dst[2] >= 1900.0 && (q.dst[3] - 56.0).abs() < 1.0 {
+                if q.dst[2] >= 1900.0 && (q.dst[3] - 36.0).abs() < 1.0 {
                     return q.fill[3];
                 }
             }
         }
     }
-    panic!("expected 1920x56 pinned bar strip quad in DrawList");
+    panic!("expected 1920x36 pinned bar strip quad in DrawList");
+}
+
+#[test]
+fn the_sharing_chip_stops_each_pipewire_session_once() {
+    let mut shell = TritonShell::new(BackendMode::Fake);
+    let session = HeadlessSession::<ShellMessage>::new((1920.0, 1080.0), 1.0);
+    let cast = |stream_id, session_id, stoppable| ScreenCast {
+        stream_id,
+        session_id,
+        stoppable,
+    };
+    let casts = vec![cast(1, 7, true), cast(2, 7, true), cast(3, 9, false)];
+    let _ = shell.handle_event(ShellEvent::CastsChanged(casts), session.now());
+    let (bar, _) = shell
+        .surfaces()
+        .into_iter()
+        .find(|(id, _)| id.role == SurfaceRole::Bar)
+        .expect("bar");
+    let _ = shell.update(bar, ShellMessage::StopSharing, session.now());
+    assert_eq!(shell.sent_actions(), [NiriAction::StopCast(7)]);
+}
+
+#[test]
+fn the_wheel_walks_workspaces_and_steps_the_volume() {
+    let mut shell = TritonShell::new(BackendMode::Fake);
+    let mut session = HeadlessSession::<ShellMessage>::new((1920.0, 1080.0), 1.0);
+    let _ = shell.handle_event(ShellEvent::SetBarMode(BarMode::Pinned), session.now());
+    let (bar, spec) = shell
+        .surfaces()
+        .into_iter()
+        .find(|(id, _)| id.role == SurfaceRole::Bar)
+        .expect("pinned bar mounted");
+    session.render_surface(&mut shell, bar, spec.sizing);
+    let active = |shell: &TritonShell| {
+        let mut all = shell.state().workspaces.iter();
+        all.find(|w| w.output == "eDP-1" && w.is_active)
+            .map(|w| w.idx)
+    };
+
+    let scroll = |shell: &mut TritonShell, session: &mut HeadlessSession<_>, key, by| {
+        for message in session.scroll_key(key, by).expect("scrolls") {
+            let _ = shell.update(bar, message, session.now());
+        }
+    };
+    // Half a notch does nothing; the other half moves one down.
+    scroll(&mut shell, &mut session, "bar-workspaces-eDP-1", 18.0);
+    assert_eq!(active(&shell), Some(1));
+    scroll(&mut shell, &mut session, "bar-workspaces-eDP-1", 18.0);
+    assert_eq!(active(&shell), Some(2));
+    scroll(&mut shell, &mut session, "bar-workspaces-eDP-1", -144.0);
+    assert_eq!(active(&shell), Some(1), "stops at the first");
+
+    let before = shell.state().system.audio.volume;
+    scroll(&mut shell, &mut session, "bar-status-eDP-1", -36.0);
+    assert_eq!(shell.state().system.audio.volume, before + 5);
 }

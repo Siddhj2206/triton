@@ -1,0 +1,363 @@
+//! The player popover under the bar's media pill: one player in full, and the
+//! others to switch to.
+
+use triton_design::color::STATE_LAYER;
+use triton_design::icon::{Icon, IconStyle};
+use triton_design::material::Material;
+use triton_design::metric;
+use triton_design::metric::media as m;
+use triton_design::shape::{RADII, SIZE};
+use triton_design::typography::TypeStyle;
+use triton_engine::{Edges, Element, Key, NodeKey, Rgba, ViewContext, box_, col, icon, row, text};
+use triton_kit::{
+    ButtonSize, ButtonTone, IconButton, ListFill, SliderOptions, SliderSurface, icon_button,
+    list_group, list_row, list_row_text, panel, slider, wavy_slider,
+};
+use triton_services::{MediaAction, MediaPlayer, Repeat};
+
+use super::{Card, Placement};
+use crate::keys::KeyPress;
+use crate::media::{self, MediaMsg, send};
+use crate::shell::ShellMessage;
+use crate::state::ShellState;
+
+/// Volume step for the arrow keys, in percent.
+const VOLUME_STEP: u8 = 5;
+
+/// What a key means while the popover has the keyboard.
+pub(crate) fn key_message(press: &KeyPress, player: &MediaPlayer) -> Option<MediaMsg> {
+    let id = || player.id.clone();
+    let volume = |up: bool| {
+        player.volume.map(|v| {
+            let next = if up {
+                v.saturating_add(VOLUME_STEP).min(100)
+            } else {
+                v.saturating_sub(VOLUME_STEP)
+            };
+            MediaMsg::Volume(id(), next)
+        })
+    };
+    match press.key {
+        Key::Space => Some(MediaMsg::Act(id(), MediaAction::PlayPause)),
+        Key::Left if player.can_previous => Some(MediaMsg::Act(id(), MediaAction::Previous)),
+        Key::Right if player.can_next => Some(MediaMsg::Act(id(), MediaAction::Next)),
+        Key::Up => volume(true),
+        Key::Down => volume(false),
+        _ => None,
+    }
+}
+
+pub(crate) fn card(state: &ShellState, ctx: &mut ViewContext<'_>) -> Card {
+    let theme = &state.theme;
+    let inner = m::WIDTH - 2.0 * m::PAD;
+    let mut body = col().gap(m::GAP);
+    if let Some(player) = state.media.current(&state.system.media) {
+        body = body.child(header(player, state));
+        if player.length_us > 0 {
+            body = body.child(progress(player, inner, state, ctx));
+        }
+        body = body.child(transport(player, state, ctx));
+        if let Some(volume) = player.volume {
+            body = body.child(volume_row(player, volume, inner, state, ctx));
+        }
+        if state.system.media.len() > 1 {
+            body = body.child(players(player, state, ctx));
+        }
+    }
+    let element = panel(Material::Glass, RADII.panel, theme)
+        .id(NodeKey::named("media-panel"))
+        .w(m::WIDTH)
+        .p(Edges::all(m::PAD))
+        .child(body);
+    Card {
+        element,
+        placement: Placement::TopCenter,
+        backdrop: ShellMessage::DismissPanel,
+        on_key: Box::new(|press: &KeyPress| {
+            Some(ShellMessage::Media(MediaMsg::Key(press.clone())))
+        }),
+    }
+}
+
+fn line(value: String, style: TypeStyle, color: Rgba) -> Element<ShellMessage> {
+    text(value, style, color).truncate()
+}
+
+fn header(player: &MediaPlayer, state: &ShellState) -> Element<ShellMessage> {
+    let theme = &state.theme;
+    let on = Rgba::from_color(theme.scheme.on_surface);
+    let quiet = Rgba::from_color(theme.scheme.on_surface_variant);
+    let by: Vec<&str> = [player.artist.as_str(), player.album.as_str()]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect();
+    let mut names =
+        col()
+            .flex_1()
+            .min_w(0.0)
+            .child(line(player.title.clone(), TypeStyle::HEADLINE_M, on));
+    if !by.is_empty() {
+        names = names.child(line(by.join(" · "), TypeStyle::BODY_M, on));
+    }
+    names = names.child(line(player.app.clone(), TypeStyle::BODY_S, quiet));
+    row()
+        .gap(m::GAP)
+        .items_center()
+        .child(media::art(player, m::ART, state))
+        .child(names)
+}
+
+/// The wavy bar, which seeks when the player can, over the two times.
+fn progress(
+    player: &MediaPlayer,
+    width: f32,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
+    let theme = &state.theme;
+    let quiet = Rgba::from_color(theme.scheme.on_surface_variant);
+    let position = state.media.position_us(player, ctx.now);
+    let fraction = (position as f64 / player.length_us.max(1) as f64) as f32;
+    let seek = NodeKey::named("media-seek");
+    // Still while paused, and while the handle is held.
+    let waving = player.playing && !ctx.interaction.is_pressed(seek);
+    let wave = wavy_slider(
+        NodeKey::named("media-wave"),
+        width,
+        metric::toast::PROGRESS_STROKE,
+        fraction,
+        waving,
+        theme,
+        ctx.anim,
+    );
+    let mut bar = box_()
+        .id(seek)
+        .w(width)
+        .h(SIZE.icon_m)
+        .justify_center()
+        .child(wave);
+    if player.can_seek {
+        let id = player.id.clone();
+        bar = bar.on_drag(move |x, _, rect| {
+            let at = ((x - rect.x) / rect.w.max(1.0)).clamp(0.0, 1.0);
+            ShellMessage::Media(MediaMsg::Seek(id.clone(), (at * 1000.0).round() as u16))
+        });
+    }
+    col().child(bar).child(
+        row()
+            .w_full()
+            .justify_between()
+            .child(text(media::clock(position), TypeStyle::BODY_S, quiet))
+            .child(text(
+                media::clock(player.length_us),
+                TypeStyle::BODY_S,
+                quiet,
+            )),
+    )
+}
+
+#[derive(Clone, Copy)]
+struct Control {
+    key: &'static str,
+    glyph: Icon,
+    toggled: bool,
+}
+
+fn control(
+    control: Control,
+    message: MediaMsg,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
+    icon_button(
+        &state.theme,
+        ctx.interaction,
+        ctx.anim,
+        IconButton {
+            key: NodeKey::named(control.key),
+            icon: control.glyph,
+            toggled: control.toggled,
+            tone: if control.toggled {
+                ButtonTone::Tonal
+            } else {
+                ButtonTone::Veil
+            },
+            size: ButtonSize::M,
+            disabled: false,
+            on_click: Some(send(message)),
+        },
+    )
+}
+
+/// Play, as a wave bigger than its neighbours.
+fn play_button(player: &MediaPlayer, state: &ShellState) -> Element<ShellMessage> {
+    let scheme = &state.theme.scheme;
+    let fill = Rgba::from_color(scheme.primary);
+    let ink = Rgba::from_color(scheme.on_primary);
+    let glyph = if player.playing {
+        Icon::Pause
+    } else {
+        Icon::PlayArrow
+    };
+    box_()
+        .id(NodeKey::named("media-play"))
+        .size(m::PLAY, m::PLAY)
+        .flex_shrink(0.0)
+        .items_center()
+        .justify_center()
+        .bg(fill)
+        .hover_bg(fill.over(ink, STATE_LAYER.hover))
+        .press_bg(fill.over(ink, STATE_LAYER.press))
+        .wave()
+        .on_click(send(MediaMsg::Act(
+            player.id.clone(),
+            MediaAction::PlayPause,
+        )))
+        .child(icon(glyph, IconStyle::Filled, SIZE.icon_l, ink))
+}
+
+fn transport(
+    player: &MediaPlayer,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
+    let id = || player.id.clone();
+    let mut controls = row().w_full().gap(m::GAP).items_center().justify_center();
+    if let Some(shuffle) = player.shuffle {
+        let spec = Control {
+            key: "media-shuffle",
+            glyph: Icon::Shuffle,
+            toggled: shuffle,
+        };
+        controls = controls.child(control(spec, MediaMsg::Shuffle(id()), state, ctx));
+    }
+    if player.can_previous {
+        let spec = Control {
+            key: "media-previous",
+            glyph: Icon::SkipPrevious,
+            toggled: false,
+        };
+        let message = MediaMsg::Act(id(), MediaAction::Previous);
+        controls = controls.child(control(spec, message, state, ctx));
+    }
+    controls = controls.child(play_button(player, state));
+    if player.can_next {
+        let spec = Control {
+            key: "media-next",
+            glyph: Icon::SkipNext,
+            toggled: false,
+        };
+        let message = MediaMsg::Act(id(), MediaAction::Next);
+        controls = controls.child(control(spec, message, state, ctx));
+    }
+    if let Some(repeat) = player.repeat {
+        let spec = Control {
+            key: "media-repeat",
+            glyph: if repeat == Repeat::One {
+                Icon::RepeatOne
+            } else {
+                Icon::Repeat
+            },
+            toggled: repeat != Repeat::Off,
+        };
+        controls = controls.child(control(spec, MediaMsg::Repeat(id()), state, ctx));
+    }
+    controls
+}
+
+fn volume_row(
+    player: &MediaPlayer,
+    volume: u8,
+    width: f32,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
+    let theme = &state.theme;
+    let id = player.id.clone();
+    row()
+        .gap(m::GAP)
+        .items_center()
+        .child(icon(
+            Icon::VolumeUp,
+            IconStyle::Outlined,
+            SIZE.icon_m,
+            theme.scheme.on_surface,
+        ))
+        .child(slider(
+            NodeKey::named("media-volume"),
+            f32::from(volume) / 100.0,
+            width - SIZE.icon_m - m::GAP,
+            SliderOptions {
+                surface: SliderSurface::OnGlass,
+                ..SliderOptions::default()
+            },
+            theme,
+            ctx.interaction,
+            ctx.anim,
+            move |value| {
+                let percent = (value.clamp(0.0, 1.0) * 100.0).round() as u8;
+                ShellMessage::Media(MediaMsg::Volume(id.clone(), percent))
+            },
+        ))
+}
+
+/// Every player, to pick which one the pill speaks for.
+fn players(
+    current: &MediaPlayer,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
+    let theme = &state.theme;
+    let rows: Vec<Element<ShellMessage>> = state
+        .system
+        .media
+        .iter()
+        .map(|player| {
+            let selected = player.id == current.id;
+            let sub: Vec<&str> = [player.artist.as_str(), player.app.as_str()]
+                .into_iter()
+                .filter(|part| !part.is_empty())
+                .collect();
+            let glyph = if player.playing {
+                Icon::Pause
+            } else {
+                Icon::PlayArrow
+            };
+            let toggle = icon_button(
+                theme,
+                ctx.interaction,
+                ctx.anim,
+                IconButton {
+                    key: NodeKey::named(&format!("media-row-play-{}", player.id)),
+                    icon: glyph,
+                    toggled: false,
+                    tone: ButtonTone::Text,
+                    size: ButtonSize::M,
+                    disabled: false,
+                    on_click: Some(send(MediaMsg::Act(
+                        player.id.clone(),
+                        MediaAction::PlayPause,
+                    ))),
+                },
+            );
+            list_row(
+                NodeKey::named(&format!("media-row-{}", player.id)),
+                ListFill::Veil,
+                selected,
+                theme,
+                Some(send(MediaMsg::Choose(player.id.clone()))),
+                [
+                    media::art(player, m::BAR_ART, state),
+                    box_().flex_1().min_w(0.0).child(list_row_text(
+                        &player.title,
+                        Some(&sub.join(" · ")),
+                        selected,
+                        theme,
+                    )),
+                    toggle,
+                ],
+            )
+        })
+        .collect();
+    list_group(ListFill::Veil, theme, rows)
+}

@@ -8,34 +8,49 @@ use std::process::ExitCode;
 use anyhow::{Context, Result};
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
-use triton::cli::USAGE;
+use triton::lock::LockError;
+use triton::locker::{LockerCommand, REFUSED_EXIT};
 use triton::{
     BackendMode, CliCommand, DaemonArgs, HeadlessArgs, IpcResponse, IpcServer, MsgArgs, NiriIpc,
     ShellEvent, ThemeSyncConfig, TritonShell, parse_args, resolve_socket_path, send_command,
 };
 use triton::{headless, niri_config, theme_pipeline};
-use triton_engine::{event_channel, run_with_events};
+use triton_engine::{EventSender, event_channel, run_with_events};
+
+/// Set by the nested dev session: live niri, pretend hardware.
+const FAKE_SERVICES_ENV: &str = "TRITON_FAKE_SERVICES";
 
 fn main() -> ExitCode {
     match run_cli() {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("triton: {err:#}");
-            ExitCode::FAILURE
+            // The shell does not restart a locker the compositor turned down.
+            if matches!(err.downcast_ref(), Some(LockError::Refused)) {
+                ExitCode::from(REFUSED_EXIT)
+            } else {
+                ExitCode::FAILURE
+            }
         }
     }
 }
 
 fn run_cli() -> Result<()> {
-    let command = parse_args(std::env::args().skip(1))?;
+    let command = parse_args(std::env::args_os().skip(1)).unwrap_or_else(|err| err.exit());
     match command {
-        CliCommand::Help => {
-            print!("{USAGE}");
-            Ok(())
-        }
         CliCommand::Msg(args) => run_msg(&args),
         CliCommand::Daemon(args) => run_daemon(&args),
         CliCommand::Headless(args) => run_headless(&args),
+        CliCommand::Greeter(options) => {
+            init_logging();
+            install_panic_hook();
+            triton::greeter::run(&options).context("login screen")
+        }
+        CliCommand::Lock { fake_auth } => {
+            init_logging();
+            install_panic_hook();
+            triton::lock::run(fake_auth).context("lock screen")
+        }
     }
 }
 
@@ -121,12 +136,40 @@ fn run_daemon(args: &DaemonArgs) -> Result<()> {
     // `WallpaperReady`/`WallpaperFailed` back into this same event loop.
     app.set_event_sender(event_tx.clone());
 
+    if args.backend == BackendMode::RealServices
+        && let Some(state_home) = triton_services::xdg::state_home()
+    {
+        app.set_history_path(state_home.join("triton/launcher.json"));
+        app.set_wallpaper_file(state_home.join("triton/wallpaper"));
+        app.set_dnd_file(state_home.join("triton/dnd"));
+    }
+    // After the wallpaper, whose colours the choices may build on.
+    if args.backend == BackendMode::RealServices
+        && let Some(config_home) = triton_services::xdg::config_home()
+    {
+        app.set_prefs_file(config_home.join("triton/config.kdl"));
+    }
+
     // ADR-0004: the only write the host `config.kdl` ever gets, and only under
     // `--real-services`. The fake dev backend never touches niri config, GTK
     // CSS, or host `gsettings`.
     if args.backend == BackendMode::RealServices {
         install_niri_config(&app);
         configure_theme_sync(&mut app);
+    }
+
+    if args.backend == BackendMode::RealServices {
+        if std::env::var_os(FAKE_SERVICES_ENV).is_some_and(|v| v == "1") {
+            info!("simulating system services");
+            app.simulate_services();
+        } else {
+            connect_services(&mut app, event_tx.clone());
+        }
+        // Simulated services must not check the real password either.
+        match LockerCommand::this_binary(app.simulates_services()) {
+            Ok(locker) => app.set_locker(locker),
+            Err(err) => error!(%err, "no lock screen: cannot find this binary"),
+        }
     }
 
     // Live niri IPC only under --real-services; default fake dev mode never
@@ -153,6 +196,24 @@ fn run_daemon(args: &DaemonArgs) -> Result<()> {
     Ok(())
 }
 
+/// Start the system services and report their events into the shell loop.
+///
+/// A failure leaves the shell running with the controls it cannot back hidden.
+fn connect_services(app: &mut TritonShell, events: EventSender<ShellEvent>) {
+    let config = triton_services::Config {
+        wayland_socket: triton_services::wayland_socket_from_env(),
+        has_locker: true,
+        ..triton_services::Config::default()
+    };
+    let sink = move |event| {
+        let _ = events.send(ShellEvent::Service(event));
+    };
+    match triton_services::spawn(config, sink) {
+        Ok(handle) => app.set_services(handle),
+        Err(err) => error!(%err, "system services failed to start"),
+    }
+}
+
 /// ADR-0004 one-time owned-config install at `--real-services` startup.
 ///
 /// A failure degrades blur/xray rules and niri-side colors; it never takes the
@@ -163,6 +224,8 @@ fn install_niri_config(app: &TritonShell) {
         return;
     };
     let state = app.state();
+    let config = config_dir.join("config.kdl");
+    let before = std::fs::read_to_string(&config).ok();
     match niri_config::install(
         &config_dir,
         &state.theme.scheme,
@@ -173,6 +236,13 @@ fn install_niri_config(app: &TritonShell) {
         Err(err) => {
             error!(dir = %config_dir.display(), error = %err, "owned niri config install failed");
         }
+    }
+    // An older niri would reject the include and keep the user from the desktop.
+    if let Some(before) = before
+        && !niri_config::niri_accepts(&config)
+        && let Err(err) = std::fs::write(&config, before)
+    {
+        error!(path = %config.display(), %err, "could not restore the niri config");
     }
 }
 

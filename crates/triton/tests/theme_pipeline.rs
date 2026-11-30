@@ -195,8 +195,8 @@ fn writes_gtk3_gtk4_css_and_niri_colors_atomically_into_explicit_config_root() {
 
     // Atomic write of GTK3/4 + niri colors.kdl under the explicit config root.
     let paths = sync_config_files(root, &dark, Variant::Dark).expect("sync config files");
-    assert_eq!(paths.gtk3, root.join("gtk-3.0").join("gtk.css"));
-    assert_eq!(paths.gtk4, root.join("gtk-4.0").join("gtk.css"));
+    assert_eq!(paths.gtk3, root.join("gtk-3.0").join("triton.css"));
+    assert_eq!(paths.gtk4, root.join("gtk-4.0").join("triton.css"));
     assert_eq!(
         paths.niri_colors,
         root.join("niri").join("triton").join("colors.kdl")
@@ -407,8 +407,8 @@ fn real_services_syncs_gtk_and_niri_files_while_fake_mode_writes_nothing() {
         session.now(),
     );
 
-    let gtk3_path = real_dir.path().join("gtk-3.0").join("gtk.css");
-    let gtk4_path = real_dir.path().join("gtk-4.0").join("gtk.css");
+    let gtk3_path = real_dir.path().join("gtk-3.0").join("triton.css");
+    let gtk4_path = real_dir.path().join("gtk-4.0").join("triton.css");
     let kdl_path = real_dir
         .path()
         .join("niri")
@@ -567,5 +567,22 @@ fn real_services_regenerates_layer_rules_on_bar_mode_and_variant_changes() {
             .next()
             .is_none(),
         "BackendMode::Fake must never write layer-rules.kdl"
+    );
+}
+
+#[test]
+fn the_users_gtk_css_is_imported_into_not_replaced() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let gtk_css = dir.path().join("gtk-4.0/gtk.css");
+    std::fs::create_dir_all(gtk_css.parent().unwrap()).expect("mkdir");
+    std::fs::write(&gtk_css, "window { color: red; }\n").expect("write");
+    let scheme = triton_engine::Theme::dark().scheme;
+
+    write_gtk_css(dir.path(), &scheme, Variant::Dark).expect("write");
+    write_gtk_css(dir.path(), &scheme, Variant::Dark).expect("write again");
+
+    assert_eq!(
+        std::fs::read_to_string(&gtk_css).expect("read"),
+        "@import url(\"triton.css\");\nwindow { color: red; }\n"
     );
 }

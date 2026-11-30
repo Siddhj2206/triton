@@ -54,22 +54,23 @@ pub use anim::{Animatable, Animator, Direction, Keyframes, Presence, Repeat, Tra
 pub use damage::{DamageRect, DamageTracker};
 pub use error::EngineError;
 pub use headless::{
-    HeadlessRenderer, HeadlessSession, Script, ScriptEvent, ScriptEventKind, ScriptOutcome,
-    ScriptTarget, encode_png, write_png,
+    CompositeLayer, HeadlessRenderer, HeadlessSession, Script, ScriptEvent, ScriptEventKind,
+    ScriptOutcome, ScriptTarget, composite_surfaces, encode_png, place_surface, write_png,
 };
 pub use image::{ImageData, ImageFit, ImageId, ImageStore, ImageStyle};
 pub use platform::{
-    AppCommand, EventReceiver, EventSender, OutputInfo, ShellApp, SurfaceAnchor, SurfaceKeyboard,
-    SurfaceLayer, SurfaceMetrics, SurfaceSize, SurfaceSpec, ViewContext, event_channel, run,
-    run_with_events,
+    AppCommand, EventReceiver, EventSender, OutputInfo, SessionLockEvent, ShellApp, SurfaceAnchor,
+    SurfaceKeyboard, SurfaceKind, SurfaceLayer, SurfaceMetrics, SurfaceSize, SurfaceSpec,
+    ViewContext, WindowSpec, event_channel, run, run_with_events,
 };
 pub use style::{Corners, DropShadow, Edges, FontSpec, Rect, Rgba, SubtreeTransform, Theme};
 pub use timer::TimerScheduler;
 pub use triton_design::motion::{Easing, Motion, Spring};
 pub use ui::{
-    BlurRect, BuiltFrame, Element, InputEvent, InteractionState, Key, LayoutTree, NodeFlags,
-    NodeInfo, NodeKey, NodeKind, PathContent, ScrollbarStyle, TextAlign, box_, col, icon, image,
-    path, polyline, row, text,
+    BlurRect, BuiltFrame, DragEvent, DragPhase, Element, InputEvent, InteractionState, Key,
+    LayoutTree, Modifiers, NodeFlags, NodeInfo, NodeKey, NodeKind, PathContent, PointerButton,
+    ScrollAlign, ScrollDelta, ScrollUpdate, ScrollbarStyle, TextAlign, TextOverflow, box_, col,
+    icon, image, path, polyline, row, text,
 };
 pub use vector::{
     ColorStop, FillRule, Gradient, GradientShape, LineCap, LineJoin, Paint, Path, Stroke,

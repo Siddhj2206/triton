@@ -1,0 +1,771 @@
+//! `TritonShell`: single-process `ShellApp` host with declarative
+//! `(SurfaceRole, OutputName)` surface reconciliation.
+//!
+//! This module holds the shell and its [`ShellApp`] face; the behaviour lives
+//! beside it: `events` intake, `ipc` commands, `panels`, the `system`
+//! services seam and `wallpaper`.
+
+mod events;
+mod ipc;
+mod lock;
+mod media;
+mod notifications;
+mod panels;
+mod prefs;
+mod preview;
+mod screenshot;
+mod settings;
+mod switcher;
+mod system;
+mod wallpaper;
+mod wheel;
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use triton_design::color::Scheme;
+use triton_engine::{
+    AppCommand, Element, EventSender, ImageStore, Modifiers, OutputInfo, ShellApp, SurfaceAnchor,
+    SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, box_,
+};
+use triton_services::{Command, PowerProfile, ServiceHandle};
+
+use crate::bar::BarController;
+use crate::clock::Clock;
+use crate::history::LaunchHistory;
+use crate::locker::{self, LockerCommand};
+use crate::media::MediaMsg;
+use crate::niri_ipc::{NiriAction, NiriActionSender};
+use crate::notifications::card::NotifyMsg;
+use crate::notifications::toasts;
+use crate::osd;
+use crate::panel::{
+    self, PanelKind, auth::AuthMsg, clipboard::ClipMsg, launcher::LauncherMsg, power::PowerMsg,
+    quick_settings::QsMessage, tray::TrayMsg, wallpapers::WallpaperMsg,
+};
+use crate::prefs::Prefs;
+use crate::preview::{self as peek, PreviewMsg};
+use crate::screenshot::{self as shot, ShotMsg};
+use crate::settings::{self as prefs_window, SettingsMsg};
+use crate::state::{
+    BackendMode, OutputKey, ShellEvent, ShellState, ShellStatusSnapshot, SurfaceRole,
+    SurfaceSummary, variant_as_str,
+};
+use crate::switcher::{self as switch, SwitcherMsg};
+use crate::theme_pipeline::ThemeSyncConfig;
+use crate::timer::TimerTag;
+use crate::wallpaper::{WallpaperSet, view_background};
+
+/// Timer tag for releasing outgoing wallpaper textures once a crossfade settles.
+pub const TIMER_WALLPAPER_SETTLE: u32 = TimerTag::WallpaperSettle.to_u32();
+
+/// Copyable surface identifier combining a [`SurfaceRole`] with a stable
+/// [`OutputKey`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SurfaceId {
+    pub role: SurfaceRole,
+    pub output: OutputKey,
+}
+
+/// UI interaction messages emitted by `triton-kit` widgets inside `TritonShell`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ShellMessage {
+    /// No-op placeholder message.
+    None,
+    /// User clicked a workspace pill in the Bar.
+    FocusWorkspace(u64),
+    /// The wheel over the Bar's workspaces, down being positive.
+    ScrollWorkspaces(f32),
+    /// The wheel over the Bar status pill, down being positive.
+    ScrollVolume(f32),
+    /// User clicked the Bar status pill.
+    StatusPillClicked,
+    /// User clicked the Bar notification bell.
+    NotificationBellClicked,
+    /// User clicked the Bar launcher button.
+    LauncherClicked,
+    /// User clicked the Bar's background apps button.
+    TrayClicked,
+    /// The stop button of the screen sharing chip.
+    StopSharing,
+    /// Interaction with the password prompt.
+    Auth(AuthMsg),
+    /// Interaction with the screenshot card.
+    Screenshot(ShotMsg),
+    /// Click outside the open panel, or `Esc`.
+    DismissPanel,
+    /// Interaction inside Quick Settings.
+    QuickSettings(QsMessage),
+    /// Interaction inside the launcher.
+    Launcher(LauncherMsg),
+    Clipboard(ClipMsg),
+    /// Interaction inside the background apps popover.
+    Tray(TrayMsg),
+    /// Interaction inside the wallpaper picker.
+    Wallpapers(WallpaperMsg),
+    /// The battery warning's button.
+    PowerSaver,
+    /// Interaction inside the power menu.
+    Power(PowerMsg),
+    /// Something done to a notification.
+    Notify(NotifyMsg),
+    /// Something done to a media player.
+    Media(MediaMsg),
+    /// The pointer over the workspace numbers or their preview.
+    Preview(PreviewMsg),
+    /// Something done in the window switcher.
+    Switcher(SwitcherMsg),
+    /// Something done in the Settings window.
+    Settings(SettingsMsg),
+}
+
+/// Main Triton desktop shell application implementing [`ShellApp`].
+#[derive(Debug)]
+pub struct TritonShell {
+    state: ShellState,
+    bar: BarController,
+    name_to_key: HashMap<String, OutputKey>,
+    key_to_name: HashMap<OutputKey, String>,
+    next_output_key: u32,
+    wallpapers: WallpaperSet,
+    event_sender: Option<EventSender<ShellEvent>>,
+    /// Non-blocking niri action dispatch (set only under `--real-services`).
+    niri_sink: Option<NiriActionSender>,
+    /// Live system services (set only under `--real-services`).
+    services: Option<ServiceHandle>,
+    /// No machine behind the controls: the shell answers its own commands.
+    simulated_services: bool,
+    /// How to start the lock screen, if this shell may.
+    locker: Option<LockerCommand>,
+    lock: locker::Watch,
+    /// What the fake backend was asked to do, for tests and scripts.
+    sent_commands: Vec<Command>,
+    sent_actions: Vec<NiriAction>,
+    keyboard_layout: Option<String>,
+    /// Scroll left over from the Bar's wheel targets.
+    workspace_wheel: wheel::Wheel,
+    volume_wheel: wheel::Wheel,
+    /// What of the workspace preview is under the pointer.
+    preview_hover: preview::Hover,
+    /// The brightness to go back to after idle dimming.
+    dimmed_from: Option<u8>,
+    /// The id of the last notification the shell raised itself.
+    own_notes: u32,
+    /// The lowest battery level warned about this discharge.
+    battery_warned: Option<u8>,
+    /// Where the toast stack is, while there is one.
+    toasts_output: Option<String>,
+    /// Where Do Not Disturb is remembered, and what it last held.
+    dnd_file: Option<(PathBuf, bool)>,
+    /// Where the user's choices are kept, and what it last held.
+    prefs_file: Option<(PathBuf, Prefs)>,
+    /// Where the chosen wallpaper is remembered.
+    wallpaper_file: Option<PathBuf>,
+    /// The colours to return to if a wallpaper preview is abandoned.
+    before_preview: Option<Scheme>,
+    /// The paused player's fade timer is running.
+    fade_armed: bool,
+    /// External desktop theme sync target (GTK3/4 `gtk.css`, `colors.kdl`,
+    /// `gsettings`). Only honored when `state.backend == BackendMode::RealServices`.
+    theme_sync: Option<ThemeSyncConfig>,
+}
+
+impl TritonShell {
+    /// Construct a new shell daemon in the given [`BackendMode`].
+    pub fn new(backend: BackendMode) -> Self {
+        let now = Instant::now();
+        let state = ShellState::for_backend(backend);
+        let mut shell = Self {
+            state,
+            bar: BarController::default(),
+            name_to_key: HashMap::new(),
+            key_to_name: HashMap::new(),
+            next_output_key: 1,
+            wallpapers: WallpaperSet::default(),
+            event_sender: None,
+            niri_sink: None,
+            services: None,
+            simulated_services: backend == BackendMode::Fake,
+            locker: None,
+            lock: locker::Watch::default(),
+            sent_commands: Vec::new(),
+            sent_actions: Vec::new(),
+            keyboard_layout: None,
+            workspace_wheel: wheel::Wheel::default(),
+            volume_wheel: wheel::Wheel::default(),
+            preview_hover: preview::Hover::default(),
+            dimmed_from: None,
+            battery_warned: None,
+            own_notes: 0,
+            toasts_output: None,
+            dnd_file: None,
+            prefs_file: None,
+            wallpaper_file: None,
+            before_preview: None,
+            fade_armed: false,
+            theme_sync: None,
+        };
+        let initial_outputs = shell.state.outputs.clone();
+        shell.sync_output_registry(&initial_outputs, now);
+        shell
+    }
+
+    /// Borrow the active [`BarController`].
+    pub fn bar(&self) -> &BarController {
+        &self.bar
+    }
+
+    /// Mutably borrow the active [`BarController`].
+    pub fn bar_mut(&mut self) -> &mut BarController {
+        &mut self.bar
+    }
+
+    /// Override the Bar clock (useful for deterministic headless testing).
+    pub fn set_bar_clock(&mut self, clock: Clock) {
+        self.bar.set_clock(clock);
+    }
+
+    /// Configure the normal (non-fullscreen) Autohide bar reveal delay.
+    pub fn set_bar_reveal_delay(&mut self, delay: Duration) {
+        self.bar.set_reveal_delay(delay);
+    }
+
+    /// Borrow the current [`ShellState`].
+    pub fn state(&self) -> &ShellState {
+        &self.state
+    }
+
+    /// Mutably borrow the current [`ShellState`].
+    pub fn state_mut(&mut self) -> &mut ShellState {
+        &mut self.state
+    }
+
+    /// Inject the niri action sink used to dispatch compositor actions
+    /// off the UI thread under `--real-services`.
+    pub fn set_niri_action_sink(&mut self, sink: NiriActionSender) {
+        self.niri_sink = Some(sink);
+    }
+
+    /// Current niri action sink, if live compositor integration is active.
+    pub fn niri_action_sink(&self) -> Option<&NiriActionSender> {
+        self.niri_sink.as_ref()
+    }
+
+    /// Connect the live system services. Ignored on the fake backend.
+    pub fn set_services(&mut self, services: ServiceHandle) {
+        if self.state.backend == BackendMode::RealServices {
+            self.services = Some(services);
+        }
+    }
+
+    /// Run against pretend hardware, whatever the backend. The nested dev
+    /// session uses this so a toggle there never reaches the real machine.
+    pub fn simulate_services(&mut self) {
+        self.simulated_services = true;
+        self.services = None;
+        self.state.system = triton_services::fake::state();
+        self.state
+            .media
+            .sync(&self.state.system.media, Instant::now());
+    }
+
+    pub fn simulates_services(&self) -> bool {
+        self.simulated_services
+    }
+
+    /// Remember launch counts in `path`, so frequent apps rank first.
+    pub fn set_history_path(&mut self, path: std::path::PathBuf) {
+        self.state.history = LaunchHistory::load(path);
+    }
+
+    /// Service commands the fake backend received, oldest first.
+    pub fn sent_commands(&self) -> &[Command] {
+        &self.sent_commands
+    }
+
+    /// Compositor actions the fake backend received, oldest first.
+    pub fn sent_actions(&self) -> &[NiriAction] {
+        &self.sent_actions
+    }
+
+    /// Configure external desktop theme syncing (GTK3/4 `gtk.css`,
+    /// `triton/colors.kdl`, and optionally `gsettings`). Only takes effect
+    /// when `self.state().backend == BackendMode::RealServices`.
+    pub fn set_theme_sync(&mut self, config: ThemeSyncConfig) {
+        self.theme_sync = Some(config);
+    }
+
+    /// Current external desktop theme sync configuration, if any.
+    pub fn theme_sync(&self) -> Option<&ThemeSyncConfig> {
+        self.theme_sync.as_ref()
+    }
+
+    /// Install the external event sender so wallpapers and pictures can be
+    /// decoded off-thread and delivered back as [`ShellEvent`]s.
+    pub fn set_event_sender(&mut self, sender: EventSender<ShellEvent>) {
+        self.event_sender = Some(sender);
+    }
+
+    /// Borrow the wallpaper registry (decoded cache + per-output fades).
+    pub fn wallpapers(&self) -> &WallpaperSet {
+        &self.wallpapers
+    }
+
+    /// Resolve an [`OutputKey`] back to its compositor output name.
+    pub fn output_name(&self, key: OutputKey) -> Option<&str> {
+        self.key_to_name.get(&key).map(String::as_str)
+    }
+
+    /// Resolve a [`SurfaceId`] to its `(SurfaceRole, OutputName)` pair.
+    pub fn surface_descriptor(&self, id: SurfaceId) -> Option<(SurfaceRole, &str)> {
+        self.output_name(id.output).map(|name| (id.role, name))
+    }
+
+    /// Build a serializable status snapshot for `triton msg status`.
+    pub fn status_snapshot(&self) -> ShellStatusSnapshot {
+        let active_surfaces = self
+            .surfaces()
+            .into_iter()
+            .filter_map(|(id, spec)| {
+                // A window has no output of its own to report.
+                let (role, output) = if id.role == SurfaceRole::Settings {
+                    (id.role, "")
+                } else {
+                    self.surface_descriptor(id)?
+                };
+                Some(SurfaceSummary {
+                    role: role.as_str().to_owned(),
+                    output: output.to_owned(),
+                    namespace: spec.namespace,
+                })
+            })
+            .collect();
+
+        let wallpaper = self
+            .state
+            .target_output_name()
+            .and_then(|out| self.state.wallpaper.path_for(out))
+            .or(self.state.wallpaper.default_path.as_ref())
+            .map(|p| p.display().to_string());
+
+        ShellStatusSnapshot {
+            backend: self.state.backend.as_str().to_owned(),
+            outputs: self.state.outputs.iter().map(|o| o.name.clone()).collect(),
+            focused_output: self.state.focused_output.clone(),
+            bar_mode: self.state.bar_mode,
+            variant: variant_as_str(self.state.theme.variant).to_owned(),
+            reduce_motion: self.state.reduce_motion,
+            osd_active: self.state.osd.as_ref().is_some_and(|o| o.visible),
+            active_surfaces,
+            wallpaper,
+            mean_luminance: self.state.wallpaper.mean_luminance,
+            bright_backdrop: self.state.wallpaper.is_bright_backdrop(),
+            workspace_count: self.state.workspaces.len(),
+            focused_window_title: self.state.focused_window.as_ref().map(|w| w.title.clone()),
+        }
+    }
+
+    /// The surface of `role` bound to the output called `output`.
+    fn surface_id(&self, role: SurfaceRole, output: &str) -> Option<SurfaceId> {
+        let &output = self.name_to_key.get(output)?;
+        Some(SurfaceId { role, output })
+    }
+
+    fn background_spec(output: &OutputInfo) -> SurfaceSpec {
+        SurfaceSpec {
+            namespace: SurfaceRole::Background.namespace().to_owned(),
+            layer: SurfaceLayer::Background,
+            anchor: SurfaceAnchor::TOP
+                | SurfaceAnchor::BOTTOM
+                | SurfaceAnchor::LEFT
+                | SurfaceAnchor::RIGHT,
+            margin: (0, 0, 0, 0),
+            keyboard: SurfaceKeyboard::None,
+            exclusive_zone: -1,
+            sizing: SurfaceSize::Stretch,
+            shaped_input: false,
+            output: Some(output.name.clone()),
+            ..SurfaceSpec::default()
+        }
+    }
+}
+
+impl TritonShell {
+    /// Forget what a surface that has finished leaving was showing.
+    fn surface_removed(&mut self, id: SurfaceId) -> Vec<AppCommand<SurfaceId>> {
+        let Some(output) = self.output_name(id.output).map(str::to_owned) else {
+            return Vec::new();
+        };
+        match id.role {
+            SurfaceRole::Osd => {
+                self.state.osd.take_if(|o| !o.visible && o.output == output);
+            }
+            SurfaceRole::Panel(kind) => {
+                self.state
+                    .panel
+                    .take_if(|p| !p.is_open() && p.kind() == kind && p.output == output);
+            }
+            SurfaceRole::Screenshot => {
+                if self
+                    .state
+                    .screenshot
+                    .take_if(|s| !s.open && s.output == output)
+                    .is_some()
+                {
+                    self.refresh_pictures();
+                }
+            }
+            SurfaceRole::Preview => {
+                self.state
+                    .preview
+                    .take_if(|p| !p.open && p.output == output);
+            }
+            SurfaceRole::Switcher => {
+                self.state
+                    .switcher
+                    .take_if(|s| !s.open && s.output == output);
+            }
+            SurfaceRole::Background
+            | SurfaceRole::Bar
+            | SurfaceRole::Toasts
+            | SurfaceRole::Settings
+            | SurfaceRole::Lock
+            | SurfaceRole::Greeter => {}
+        }
+        Vec::new()
+    }
+}
+
+impl ShellApp for TritonShell {
+    type SurfaceId = SurfaceId;
+    type Message = ShellMessage;
+
+    fn surfaces(&self) -> Vec<(Self::SurfaceId, SurfaceSpec)> {
+        let mut specs = Vec::new();
+        for output in &self.state.outputs {
+            let Some(&output_key) = self.name_to_key.get(&output.name) else {
+                continue;
+            };
+            specs.push((
+                SurfaceId {
+                    role: SurfaceRole::Background,
+                    output: output_key,
+                },
+                Self::background_spec(output),
+            ));
+            if let Some(bar_spec) = BarController::surface_spec(self.state.bar_mode, output) {
+                specs.push((
+                    SurfaceId {
+                        role: SurfaceRole::Bar,
+                        output: output_key,
+                    },
+                    bar_spec,
+                ));
+            }
+        }
+
+        // A dismissed surface is no longer listed; the engine keeps it while
+        // it leaves, then `on_surface_removed` drops its state.
+        if let Some(osd) = self.state.osd.as_ref().filter(|o| o.visible)
+            && let Some(id) = self.surface_id(SurfaceRole::Osd, &osd.output)
+        {
+            specs.push((id, osd::surface_spec(&osd.output)));
+        }
+
+        specs.extend(self.toast_surface());
+
+        if let Some(open) = self.state.preview.as_ref().filter(|p| p.open)
+            && let Some(id) = self.surface_id(SurfaceRole::Preview, &open.output)
+        {
+            specs.push((id, peek::surface_spec(&open.output)));
+        }
+
+        if let Some(shot) = self.state.screenshot.as_ref().filter(|s| s.open)
+            && let Some(id) = self.surface_id(SurfaceRole::Screenshot, &shot.output)
+        {
+            specs.push((id, shot::surface_spec(&shot.output)));
+        }
+
+        if let Some(open) = self.state.panel.as_ref().filter(|p| p.is_open())
+            && let Some(id) = self.surface_id(SurfaceRole::Panel(open.kind()), &open.output)
+        {
+            specs.push((id, panel::surface_spec(open)));
+        }
+
+        if let Some(open) = self.state.switcher.as_ref().filter(|s| s.open)
+            && let Some(id) = self.surface_id(SurfaceRole::Switcher, &open.output)
+        {
+            specs.push((id, switch::surface_spec(&open.output)));
+        }
+
+        if self.state.settings.is_some() {
+            specs.push((settings::WINDOW, prefs_window::surface_spec()));
+        }
+
+        specs
+    }
+
+    fn view(&self, id: Self::SurfaceId, ctx: &mut ViewContext<'_>) -> Element<Self::Message> {
+        // A surface lingering on another output has nothing left to show.
+        let here = |output: &str| self.output_name(id.output) == Some(output);
+        match id.role {
+            SurfaceRole::Background => {
+                view_background(&self.wallpapers, id.output, &self.state.theme, ctx.now)
+            }
+            SurfaceRole::Bar => {
+                let output_name = self.output_name(id.output).unwrap_or("");
+                self.bar.view(id, output_name, &self.state, ctx)
+            }
+            SurfaceRole::Osd => match self.state.osd.as_ref().filter(|o| here(&o.output)) {
+                Some(osd) => {
+                    let saver = self
+                        .state
+                        .system
+                        .power
+                        .profiles
+                        .contains(&PowerProfile::PowerSaver);
+                    let art = self
+                        .state
+                        .media
+                        .current(&self.state.system.media)
+                        .and_then(crate::media::art_key)
+                        .and_then(|key| self.state.pictures.get(&key));
+                    osd::view(
+                        osd,
+                        &self.state.theme,
+                        self.state.reduce_motion,
+                        saver,
+                        art,
+                        ctx,
+                    )
+                }
+                None => box_(),
+            },
+            SurfaceRole::Panel(kind) => match &self.state.panel {
+                Some(open) if open.kind() == kind && here(&open.output) => {
+                    panel::view(open, &self.state, ctx)
+                }
+                _ => box_(),
+            },
+            SurfaceRole::Toasts => toasts::view(&self.state, self.toast_top(id), ctx),
+            SurfaceRole::Screenshot => shot::view(&self.state, ctx),
+            SurfaceRole::Lock | SurfaceRole::Greeter => box_(),
+            SurfaceRole::Settings => match &self.state.settings {
+                Some(open) => prefs_window::view(open, &self.state, ctx),
+                None => box_(),
+            },
+            SurfaceRole::Switcher => match &self.state.switcher {
+                Some(open) if here(&open.output) => switch::view(open, &self.state, ctx),
+                _ => box_(),
+            },
+            SurfaceRole::Preview => match &self.state.preview {
+                Some(open) if here(&open.output) => peek::view(open, &self.state, ctx),
+                _ => box_(),
+            },
+        }
+    }
+
+    fn update(
+        &mut self,
+        id: Self::SurfaceId,
+        msg: Self::Message,
+        now: Instant,
+    ) -> Vec<AppCommand<Self::SurfaceId>> {
+        match msg {
+            ShellMessage::FocusWorkspace(ws_id) => {
+                let mut cmds = self.close_preview(now);
+                cmds.extend(self.focus_workspace(ws_id));
+                cmds
+            }
+            ShellMessage::Preview(msg) => self.update_preview(id, msg, now),
+            ShellMessage::Switcher(msg) => self.update_switcher(msg, now),
+            ShellMessage::ScrollWorkspaces(dy) => {
+                let steps = self.workspace_wheel.notches(dy);
+                self.walk_workspaces(id, steps)
+            }
+            ShellMessage::ScrollVolume(dy) => {
+                let steps = self.volume_wheel.notches(dy);
+                self.wheel_volume(steps, now)
+            }
+            ShellMessage::StatusPillClicked => {
+                let output = self.output_name(id.output).map(str::to_owned);
+                self.toggle_panel(PanelKind::QuickSettings, output, now)
+            }
+            ShellMessage::DismissPanel => self.close_panel(now),
+            ShellMessage::QuickSettings(msg) if id.role == SurfaceRole::Settings => {
+                self.update_settings_controls(msg, now)
+            }
+            ShellMessage::QuickSettings(msg) => self.update_quick_settings(msg, now),
+            ShellMessage::Settings(msg) => self.update_settings(msg, now),
+            ShellMessage::Launcher(msg) => self.update_launcher(msg, now),
+            ShellMessage::Clipboard(msg) => self.update_clipboard(msg, now),
+            ShellMessage::Tray(msg) => self.update_tray(msg, now),
+            ShellMessage::Wallpapers(msg) => self.update_wallpapers(msg, now),
+            ShellMessage::Screenshot(msg) => self.update_screenshot(msg),
+            ShellMessage::Auth(msg) => self.update_auth(msg, now),
+            ShellMessage::StopSharing => {
+                let mut sessions: Vec<u64> = self
+                    .state
+                    .casts
+                    .iter()
+                    .filter(|c| c.stoppable)
+                    .map(|c| c.session_id)
+                    .collect();
+                sessions.sort_unstable();
+                sessions.dedup();
+                for session in sessions {
+                    self.niri_action(NiriAction::StopCast(session));
+                }
+                Vec::new()
+            }
+            ShellMessage::TrayClicked => {
+                let output = self.output_name(id.output).map(str::to_owned);
+                self.toggle_panel(PanelKind::Tray, output, now)
+            }
+            ShellMessage::Power(msg) => self.update_power(msg, now),
+            ShellMessage::PowerSaver => {
+                let mut cmds = self.hide_osd();
+                let saver = Command::SetPowerProfile(PowerProfile::PowerSaver);
+                cmds.extend(self.send(saver, now));
+                cmds
+            }
+            ShellMessage::LauncherClicked => {
+                let output = self.output_name(id.output).map(str::to_owned);
+                self.toggle_panel(PanelKind::Launcher, output, now)
+            }
+            ShellMessage::Notify(msg) => self.update_notifications(msg, now),
+            ShellMessage::Media(msg) => self.update_media(Some(id), msg, now),
+            ShellMessage::NotificationBellClicked => {
+                let output = self.output_name(id.output).map(str::to_owned);
+                self.toggle_panel(PanelKind::Notifications, output, now)
+            }
+            ShellMessage::None => Vec::new(),
+        }
+    }
+
+    fn is_animating(&self, id: Self::SurfaceId, now: Instant) -> bool {
+        match id.role {
+            SurfaceRole::Background => self.wallpapers.is_animating(id.output, now),
+            SurfaceRole::Bar => self.bar.is_animating(id.output, now),
+            // Enter and exit run on the engine's animator.
+            SurfaceRole::Osd
+            | SurfaceRole::Preview
+            | SurfaceRole::Switcher
+            | SurfaceRole::Lock
+            | SurfaceRole::Greeter
+            | SurfaceRole::Settings
+            | SurfaceRole::Panel(_) => false,
+            SurfaceRole::Toasts => self.state.inbox.is_animating(now),
+            SurfaceRole::Screenshot => self
+                .state
+                .screenshot
+                .as_ref()
+                .is_some_and(crate::screenshot::Shot::is_counting),
+        }
+    }
+
+    fn on_start(&mut self, now: Instant) -> Vec<AppCommand<Self::SurfaceId>> {
+        self.scan_apps();
+        self.refresh_pictures();
+        self.bar.on_start(now)
+    }
+
+    fn on_outputs_changed(
+        &mut self,
+        outputs: &[OutputInfo],
+        now: Instant,
+    ) -> Vec<AppCommand<Self::SurfaceId>> {
+        self.reconcile_outputs(outputs, now)
+    }
+
+    fn on_close_requested(
+        &mut self,
+        id: Self::SurfaceId,
+        now: Instant,
+    ) -> Vec<AppCommand<Self::SurfaceId>> {
+        if id.role == SurfaceRole::Settings {
+            return self.close_settings(now);
+        }
+        Vec::new()
+    }
+
+    fn on_pointer_enter(
+        &mut self,
+        id: Self::SurfaceId,
+        _pos: (f32, f32),
+        now: Instant,
+    ) -> Vec<AppCommand<Self::SurfaceId>> {
+        if id.role == SurfaceRole::Screenshot {
+            return self.hold_screenshot(true, now);
+        }
+        let Some(output_name) = self.output_name(id.output).map(str::to_owned) else {
+            return Vec::new();
+        };
+        self.bar
+            .on_pointer_enter(id, &self.state, &output_name, now)
+    }
+
+    fn on_modifiers(
+        &mut self,
+        id: Self::SurfaceId,
+        modifiers: Modifiers,
+        now: Instant,
+    ) -> Vec<AppCommand<Self::SurfaceId>> {
+        if id.role == SurfaceRole::Switcher {
+            return self.switcher_modifiers(modifiers.alt, now);
+        }
+        if id.role == SurfaceRole::Panel(PanelKind::Clipboard) {
+            return self.update_clipboard(ClipMsg::Unmask(modifiers.alt), now);
+        }
+        Vec::new()
+    }
+
+    fn on_pointer_leave(
+        &mut self,
+        id: Self::SurfaceId,
+        now: Instant,
+    ) -> Vec<AppCommand<Self::SurfaceId>> {
+        if id.role == SurfaceRole::Screenshot {
+            return self.hold_screenshot(false, now);
+        }
+        self.bar.on_pointer_leave(id, &self.state, now)
+    }
+
+    fn sync_images(&mut self, images: &mut ImageStore) {
+        self.wallpapers.sync(images);
+        self.state.pictures.sync(images);
+    }
+
+    fn on_surface_removed(
+        &mut self,
+        id: Self::SurfaceId,
+        _now: Instant,
+    ) -> Vec<AppCommand<Self::SurfaceId>> {
+        self.surface_removed(id)
+    }
+
+    fn on_timer(&mut self, tag: u32, now: Instant) -> Vec<AppCommand<Self::SurfaceId>> {
+        let Some(timer_tag) = TimerTag::from_u32(tag) else {
+            return Vec::new();
+        };
+        match timer_tag {
+            TimerTag::WallpaperSettle => self.settle_wallpapers(now),
+            TimerTag::PowerCountdown => self.power_elapsed(now),
+            TimerTag::Toasts => self.toasts_elapsed(now),
+            TimerTag::MediaFade => self.media_faded(),
+            TimerTag::MediaTick => self.media_ticked(),
+            TimerTag::MediaAnnounce => self.announce_track(),
+            TimerTag::Paste => self.paste_keys(now),
+            TimerTag::ScreenshotHide => self.hide_screenshot(),
+            TimerTag::OsdHide => self.hide_osd(),
+            TimerTag::PreviewShow => self.open_preview(now),
+            TimerTag::PreviewHide => self.close_preview(now),
+            TimerTag::SwitcherShow => self.show_switcher(),
+            TimerTag::SwitcherSettle => self.commit_switcher(now),
+            TimerTag::BarClock | TimerTag::BarReveal(_) | TimerTag::BarHide(_) => {
+                self.bar.on_timer(tag, &self.state, now).unwrap_or_default()
+            }
+        }
+    }
+}
