@@ -191,18 +191,7 @@ fn pane_view(
         "settings-results".to_owned()
     } else {
         let page = settings.page;
-        let mut heading = col().child(text(
-            page.title(),
-            TypeStyle::HEADLINE_M,
-            theme.scheme.on_surface,
-        ));
-        if !page.subtitle().is_empty() {
-            heading = heading.child(text(
-                page.subtitle(),
-                TypeStyle::BODY_M,
-                theme.scheme.on_surface_variant,
-            ));
-        }
+        let heading = text(page.title(), TypeStyle::HEADLINE_M, theme.scheme.on_surface);
         column = column
             .child(heading)
             .children(pages::body(settings, state, width, ctx));
@@ -237,7 +226,7 @@ fn results(settings: &State, state: &ShellState) -> Element<ShellMessage> {
         return empty_state(
             Some(Icon::Search),
             "No settings found",
-            Some("Try another word"),
+            Some("Try a different search"),
             theme,
         );
     }

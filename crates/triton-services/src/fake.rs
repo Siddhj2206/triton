@@ -85,7 +85,7 @@ fn auth(prompt: &mut Option<AuthRequest>, serial: u64, answer: Option<&str>) {
     };
     if answer == Some("wrong") {
         request.failures += 1;
-        request.error = Some("That didn't work. Try again.".to_owned());
+        request.error = Some("Incorrect password. Try again.".to_owned());
     } else {
         *prompt = None;
     }

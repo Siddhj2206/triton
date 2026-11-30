@@ -73,7 +73,7 @@ fn layouts(
         }
         let mut setting = Setting::new(rules.name(layout)).control(buttons);
         if i == 0 && count > 1 {
-            setting = setting.subtitle("Used at login");
+            setting = setting.subtitle("Default");
         }
         rows.push(setting.build(state));
     }
@@ -106,7 +106,7 @@ fn add(
             ..Button::default()
         },
     );
-    let mut setting = Setting::new("Add a layout").control(control);
+    let mut setting = Setting::new("Add layout").control(control);
     if open {
         let theme = &state.theme;
         let field = search_field(
@@ -148,7 +148,7 @@ fn add(
                 .collect();
             below = below.child(if found.is_empty() {
                 text(
-                    "No layout by that name",
+                    "No matching layouts",
                     TypeStyle::BODY_S,
                     theme.scheme.on_surface_variant,
                 )
@@ -232,7 +232,7 @@ pub(super) fn body(
     let keyboard = Keyboard::of(&state.input, &state.system_layout);
     let mut page = Elements::new();
     if let Some(file) = &keyboard.keymap_file {
-        let row = Setting::new("Layouts come from a keymap file")
+        let row = Setting::new("Using a custom keymap file")
             .glyph(Icon::Description)
             .subtitle(file.clone())
             .build(state);
@@ -241,7 +241,7 @@ pub(super) fn body(
         page.push(layouts(settings, &keyboard, state, ctx));
         let mut rows = Elements::new();
         if keyboard.layouts.len() > 1 || !keyboard.chosen(Choice::Switching).is_empty() {
-            let title = "Switch layouts with";
+            let title = "Layout switching";
             rows.push(choose(
                 title,
                 Choice::Switching,
@@ -264,7 +264,7 @@ pub(super) fn body(
         "settings-repeat-delay",
         "Repeat delay",
         keyboard.repeat_delay,
-        format!("{} ms before a held key repeats", keyboard.repeat_delay),
+        format!("{} ms", keyboard.repeat_delay),
         DELAY_RANGE,
         Change::RepeatDelay,
         width,
@@ -275,7 +275,7 @@ pub(super) fn body(
         "settings-repeat-rate",
         "Repeat rate",
         keyboard.repeat_rate,
-        format!("{} times a second", keyboard.repeat_rate),
+        format!("{} per second", keyboard.repeat_rate),
         RATE_RANGE,
         Change::RepeatRate,
         width,
@@ -284,7 +284,7 @@ pub(super) fn body(
     );
     let on = keyboard.numlock;
     let numlock = send(change(Change::NumLock(!on)));
-    let numlock = Setting::new("Num Lock at start")
+    let numlock = Setting::new("Num Lock on startup")
         .control(toggle("settings-numlock", on, numlock, state, ctx))
         .build(state);
     page.push(group("Typing", [delay, rate, numlock], state));

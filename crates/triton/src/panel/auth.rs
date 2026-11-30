@@ -191,7 +191,7 @@ fn dialog(
     let (title, who) = if request.serial >= BLUETOOTH_PROMPTS {
         ("Pair a device", None)
     } else if request.user.is_empty() {
-        ("Password needed", None)
+        ("Password required", None)
     } else {
         (
             "Authentication required",

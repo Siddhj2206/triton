@@ -6,8 +6,8 @@ use crate::niri_input::{Input, Part};
 /// What pressing the touchpad does, by niri's `click-method`.
 pub const CLICK_METHODS: [(&str, &str); 3] = [
     ("", "Default"),
-    ("clickfinger", "By fingers"),
-    ("button-areas", "By area"),
+    ("clickfinger", "Finger count"),
+    ("button-areas", "Button areas"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -73,9 +73,9 @@ fn wanted(connection: &SettingsMap, setting: &str, hints: &[String]) -> Option<(
     let name = text(connection, "connection", "id").unwrap_or("this network");
     let ask = |key: &str| {
         let words = if setting == "vpn" {
-            format!("The VPN “{name}” needs a password.")
+            format!("Enter the password for the VPN “{name}”.")
         } else {
-            format!("The network “{name}” needs a password.")
+            format!("Enter the password for “{name}”.")
         };
         Some((key.to_owned(), words))
     };
@@ -175,7 +175,7 @@ impl Agent {
             prompt: "Password".to_owned(),
             echo: false,
             info: None,
-            error: (flags & REQUEST_NEW != 0).then(|| "That didn't work. Try again.".to_owned()),
+            error: (flags & REQUEST_NEW != 0).then(|| "Incorrect password. Try again.".to_owned()),
             failures: 0,
             busy: false,
         })));

@@ -239,7 +239,7 @@ fn entry_row(
     let id = key_id(&key);
     let from = match &entry.from {
         Origin::Shipped => None,
-        Origin::Yours => Some("Changed by you".to_owned()),
+        Origin::Yours => Some("Modified".to_owned()),
         Origin::File(file) => Some(file.clone()),
     };
     let mut setting = Setting::new(entry.bind.name()).control(keycaps(&key, state));
@@ -249,8 +249,7 @@ fn entry_row(
     if draft.open.as_ref() == Some(&id) {
         let below = if entry.fixed {
             note(
-                "Set after Triton's shortcuts in your config, so only that file can change it."
-                    .to_owned(),
+                "Defined later in your config. Edit that file to change it.".to_owned(),
                 state,
             )
         } else if let Some(recorder) = recorder(settings, state, ctx) {
@@ -388,7 +387,7 @@ pub(super) fn body(
                     .build(state)
             })
             .collect();
-        groups.push(group("Turned off", rows, state));
+        groups.push(group("Disabled", rows, state));
     }
     if !found {
         groups.extend(placeholder(Icon::Keyboard, "No shortcuts match", state));

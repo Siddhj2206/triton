@@ -205,7 +205,7 @@ impl Agent {
         #[zbus(header)] header: Header<'_>,
     ) -> Result<u32, AgentError> {
         let name = Self::device(conn, &header, &device).await?;
-        let message = format!("Enter the number “{name}” shows.");
+        let message = format!("Enter the passkey shown on “{name}”.");
         let typed = self
             .pairing
             .ask(device.as_str(), PromptKind::Password, message)
@@ -241,7 +241,7 @@ impl Agent {
     ) -> Result<(), AgentError> {
         let name = Self::device(conn, &header, &device).await?;
         let message = format!("Type this on “{name}”, then press Enter.");
-        let info = (entered > 0).then(|| format!("{entered} typed"));
+        let info = (entered > 0).then(|| format!("{entered} of 6 entered"));
         self.pairing
             .display(device.as_str(), passkey(number), message, info);
         Ok(())
@@ -255,7 +255,7 @@ impl Agent {
         #[zbus(header)] header: Header<'_>,
     ) -> Result<(), AgentError> {
         let name = Self::device(conn, &header, &device).await?;
-        let message = format!("Does “{name}” show this number?");
+        let message = format!("Confirm that “{name}” shows this code.");
         let kind = PromptKind::Confirm(Some(passkey(number)));
         self.pairing.ask(device.as_str(), kind, message).await?;
         Ok(())
@@ -282,7 +282,7 @@ impl Agent {
         #[zbus(header)] header: Header<'_>,
     ) -> Result<(), AgentError> {
         let name = Self::device(conn, &header, &device).await?;
-        let message = format!("Let “{name}” connect?");
+        let message = format!("Allow “{name}” to connect?");
         let kind = PromptKind::Confirm(None);
         self.pairing.ask(device.as_str(), kind, message).await?;
         Ok(())

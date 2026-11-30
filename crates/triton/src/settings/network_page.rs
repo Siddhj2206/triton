@@ -86,8 +86,8 @@ fn other(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Mes
         state,
         ctx,
     );
-    let mut setting = Setting::new("Another network")
-        .subtitle("Hidden, or signed in to with a name")
+    let mut setting = Setting::new("Join other network")
+        .subtitle("Hidden or enterprise network")
         .control(control);
     let Some(form) = form else {
         return setting.build(state);
@@ -146,7 +146,7 @@ fn other(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Mes
     let failed = form.sent.is_some() && state.system.network.failed_ssid == form.sent;
     if failed {
         below = below.child(text(
-            "Could not join. Check the name and password.",
+            "Connection failed. Check the name and password.",
             TypeStyle::BODY_S,
             state.theme.scheme.error,
         ));

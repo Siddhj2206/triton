@@ -294,7 +294,7 @@ fn displays(
         rows.push(
             Setting::new("Night light")
                 .glyph(Icon::Nightlight)
-                .subtitle("Warmer colors that are easier on the eyes")
+                .subtitle("Warmer screen colors")
                 .control(toggle("settings-night", on, msg, state, ctx))
                 .build(state),
         );
@@ -689,9 +689,9 @@ fn charge_limit(held: u8, state: &ShellState) -> Element<ShellMessage> {
 
 fn profile_row(profile: PowerProfile, active: bool, state: &ShellState) -> Element<ShellMessage> {
     let (title, about) = match profile {
-        PowerProfile::PowerSaver => ("Power saver", "Longer battery, less speed"),
-        PowerProfile::Balanced => ("Balanced", "The usual choice"),
-        PowerProfile::Performance => ("Performance", "More speed, more power"),
+        PowerProfile::PowerSaver => ("Power saver", "Longer battery life, lower performance"),
+        PowerProfile::Balanced => ("Balanced", "Standard performance"),
+        PowerProfile::Performance => ("Performance", "Higher performance, more power use"),
     };
     let scheme = &state.theme.scheme;
     let fill = Rgba::from_color(if active {
@@ -765,7 +765,7 @@ fn appearance(
             "Motion",
             [Setting::new("Reduce motion")
                 .glyph(Icon::Animation)
-                .subtitle("Short fades instead of movement")
+                .subtitle("Use fades instead of motion")
                 .control(motion)
                 .build(state)],
             state,
@@ -810,8 +810,8 @@ fn schedule(state: &ShellState, width: f32, ctx: &mut ViewContext<'_>) -> Elemen
         _ => (7 * 60, 19 * 60),
     };
     let options = [
-        (Schedule::Off, "By hand"),
-        (Schedule::Sun, "With the sun"),
+        (Schedule::Off, "Manual"),
+        (Schedule::Sun, "Sunset to sunrise"),
         (Schedule::Times { from, to }, "Set times"),
     ]
     .map(|(wanted, label)| {
@@ -819,14 +819,14 @@ fn schedule(state: &ShellState, width: f32, ctx: &mut ViewContext<'_>) -> Elemen
         (label.to_owned(), wanted == held, msg)
     });
     let mut rows = vec![
-        Setting::new("Switch")
+        Setting::new("Schedule")
             .below(choice("settings-schedule", options, state))
             .build(state),
     ];
     if matches!(held, Schedule::Times { .. }) {
         rows.push(time_of_day(
             "settings-light-at",
-            "Light from",
+            "Light mode starts",
             from,
             move |from| Schedule::Times { from, to },
             width,
@@ -835,7 +835,7 @@ fn schedule(state: &ShellState, width: f32, ctx: &mut ViewContext<'_>) -> Elemen
         ));
         rows.push(time_of_day(
             "settings-dark-at",
-            "Dark from",
+            "Dark mode starts",
             to,
             move |to| Schedule::Times { from, to },
             width,
@@ -843,7 +843,7 @@ fn schedule(state: &ShellState, width: f32, ctx: &mut ViewContext<'_>) -> Elemen
             ctx,
         ));
     }
-    group("Light and dark", rows, state)
+    group("Dark mode", rows, state)
 }
 
 /// The cursor and icon themes.
@@ -879,13 +879,13 @@ fn themes(
         )
     };
     let rows = [
-        list(ThemeList::Cursors, "Cursor", cursors.collect(), ctx),
+        list(ThemeList::Cursors, "Cursor theme", cursors.collect(), ctx),
         Setting::new("Cursor size")
             .below(choice("settings-cursor-size", sizes, state))
             .build(state),
-        list(ThemeList::Icons, "Icons", icons.collect(), ctx),
+        list(ThemeList::Icons, "Icon theme", icons.collect(), ctx),
     ];
-    group("Pointer and icons", rows, state)
+    group("Cursor and icons", rows, state)
 }
 
 /// The wallpaper, and the way to another.
@@ -991,11 +991,11 @@ fn bar(state: &ShellState) -> Elements {
     let choices = [
         (
             BarMode::Autohide,
-            "Reveal on edge",
-            "Shows when the pointer is at the top",
+            "Auto-hide",
+            "Show when the pointer reaches the top edge",
         ),
-        (BarMode::Pinned, "Pinned", "Always there, windows sit below"),
-        (BarMode::Hidden, "Hidden", "Only on its shortcut, Super+B"),
+        (BarMode::Pinned, "Pinned", "Always visible"),
+        (BarMode::Hidden, "Hidden", "Show with Super+B"),
     ];
     let cards = row().gap(m::ROW_GAP).children(
         choices
@@ -1085,7 +1085,7 @@ fn reveal_delay(state: &ShellState) -> Element<ShellMessage> {
         (label, ms == held, msg)
     });
     Setting::new("Reveal delay")
-        .subtitle("How long the pointer rests at the edge")
+        .subtitle("Delay before the bar appears")
         .below(choice("settings-delay", options, state))
         .build(state)
 }
@@ -1122,12 +1122,12 @@ fn screen_idle(state: &ShellState) -> Element<ShellMessage> {
     let mut rows = Elements::new();
     if state.system.brightness.is_some() {
         let options = DIM_CHOICES.map(|m| (label(m), m == dim, SettingsMsg::Idle(m, blank)));
-        let row = Setting::new("Dim the screen").below(choice("settings-dim", options, state));
+        let row = Setting::new("Dim screen").below(choice("settings-dim", options, state));
         rows.push(row.build(state));
     }
     let options = BLANK_CHOICES.map(|m| (label(m), m == blank, SettingsMsg::Idle(dim, m)));
-    let row = Setting::new("Turn the screen off")
-        .subtitle("Locks as it goes dark")
+    let row = Setting::new("Turn off screen")
+        .subtitle("Also locks the screen")
         .below(choice("settings-blank", options, state));
     rows.push(row.build(state));
     group("When idle", rows, state)
@@ -1140,7 +1140,7 @@ fn buttons(state: &ShellState) -> Element<ShellMessage> {
         let held = state.lid_suspends;
         let options = [(true, "Suspend"), (false, "Do nothing")]
             .map(|(on, label)| (label.to_owned(), on == held, SettingsMsg::LidSuspends(on)));
-        let row = Setting::new("Closing the lid").below(choice("settings-lid", options, state));
+        let row = Setting::new("Lid close").below(choice("settings-lid", options, state));
         rows.push(row.build(state));
     }
     let held = state.input.power_key;
@@ -1196,7 +1196,7 @@ fn notifications(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
     );
     let row = Setting::new("Do not disturb")
         .glyph(Icon::NotificationsOff)
-        .subtitle("Only urgent notifications pop up")
+        .subtitle("Only show urgent notifications")
         .control(switch)
         .build(state);
     vec![group("", [row], state)]
@@ -1208,7 +1208,7 @@ fn about(state: &ShellState) -> Elements {
     let facts = [
         ("Triton", env!("CARGO_PKG_VERSION")),
         ("Compositor", "niri"),
-        ("Your choices are kept in", "~/.config/triton/config.kdl"),
+        ("Settings file", "~/.config/triton/config.kdl"),
     ];
     let rows = facts
         .into_iter()

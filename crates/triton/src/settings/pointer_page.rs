@@ -133,8 +133,7 @@ pub(super) fn body(state: &ShellState, width: f32, ctx: &mut ViewContext<'_>) ->
         (label.to_owned(), id == touchpad.click_method, pick)
     });
     touch_rows.push(
-        Setting::new("Pressing the touchpad")
-            .subtitle("Which button a press is")
+        Setting::new("Click method")
             .below(choice("settings-click", methods, state))
             .build(state),
     );

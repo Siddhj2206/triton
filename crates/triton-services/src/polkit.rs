@@ -292,7 +292,7 @@ impl Agent {
                 }
                 Ok(Outcome::Rejected) => {
                     request.failures += 1;
-                    request.error = Some("That didn't work. Try again.".to_owned());
+                    request.error = Some("Incorrect password. Try again.".to_owned());
                 }
                 Err(err) => {
                     warn!(%err, "the polkit helper failed");

@@ -75,14 +75,6 @@ impl Page {
         }
     }
 
-    pub const fn subtitle(self) -> &'static str {
-        match self {
-            Self::Appearance => "Everything here applies as you change it.",
-            Self::Shortcuts => "What your keys do in niri.",
-            _ => "",
-        }
-    }
-
     /// The sidebar heading the page sits under.
     pub const fn group(self) -> &'static str {
         match self {
