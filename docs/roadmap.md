@@ -93,7 +93,7 @@ Every milestone ends with `mise run check` green (the gate is defined in `mise.t
 
 ### Next: a smaller, sturdier shell
 
-- **Half the shell.** `crates/triton/src` was about 20,400 lines of code (without comments, blanks and tests) on 30 November 2026. Get it down by removing duplication and hand-written code, not features.
+- **Size.** `crates/triton/src` is about 19,700 lines of code (without comments, blanks and tests), from 20,400. Replacing hand-written code with `clap` and `jiff` is done. Most of what is left is features, so halving it means removing some.
 - **Branches.** About 30 local branches are already contained in this one. `t3/niri-ipc-event-stream` holds only old merge commits. Two `t3` worktrees remain, one with uncommitted files. This branch is not pushed.
 - **Large files.** `triton-engine`'s `platform/mod.rs` and `ui/mod.rs` and the shell's `bar.rs` are worth splitting.
 
@@ -115,22 +115,22 @@ W2 and W3 were fixed from how Linux clocks and systemd cgroups behave, not from 
 Then:
 - Log into `niri-session` on a real machine and daily-drive it.
 - Try real PAM authentication in `triton lock`, and `triton greeter` under a real greetd.
-- Fix the engine gaps in `docs/engine-requests.md` that show on screen: lock is 1 s late, glyphs misplaced under scale, stale modifiers on keyboard enter.
+- Fix the engine gaps in `docs/engine-requests.md` that show on screen: lock is 1 s late, stale modifiers on keyboard enter.
 
 ### Then: robustness and daily-driver gaps (should have for 1.0)
 
-- **Recovery:** re-register and reconnect after polkit, BlueZ or a name owner restarts; show failed actions on screen; bound notification image and clipboard memory (W6, W7, W13).
-- **Integration:** `ActivationToken` on notification clicks, unit readiness and compositor binding, config reload that keeps hand edits, CLI cleanups (W9–W12).
+- Done: re-registering after polkit and BlueZ restarts, waiting for taken bus names, failed actions on screen, bounded image and clipboard memory, hand edits to settings kept, night light remembered, niri's default config left alone (W6, W7, W11–W13, part of F9).
+- **Integration:** `ActivationToken` on notification clicks, unit readiness, reloading hand edits while running (W9–W11).
 - **Network and devices:** NetworkManager secret agent, hidden and enterprise Wi-Fi, VPN, Bluetooth passkey pairing, removable drives (F5, W8, F6).
 - **Settings:** display configuration with confirm-or-revert, keyboard layouts, mouse and touchpad (F3, F4).
-- **Shell:** clock calendar popover, external and keyboard brightness (F7, F8).
+- **Shell:** clock calendar popover (needs a design board), external and keyboard brightness (F7, F8).
 - **Reach:** input method support (`text-input-v3`), accessibility baseline (F10, F11).
-- **Project:** `triton doctor`, CI, README and LICENSE (F12, F13).
+- **Project:** `triton doctor`, CI and a LICENSE file (F12, F13).
 
 ### Then: gaps in what exists
 
 - **Idle:** configurable dim and screen-off times; a warning fade before locking.
-- **Night light:** schedule, temperature, and remembering it across restarts.
+- **Night light:** schedule and temperature.
 - **Lock:** sender-only notifications, media, status icons, fingerprint, unlock animation.
 - **Greeter:** keyboard layout, fingerprint, machine status, the user's wallpaper and scheme, accessibility menu, second-factor prompts.
 - **Settings:** Windows, Mouse & touchpad, Apps and Users pages; keyboard layouts; shortcut editing with conflict detection; display arrangement; auto light/dark, custom accent, contrast, materials.

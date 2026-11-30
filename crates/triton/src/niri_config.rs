@@ -387,6 +387,12 @@ const BINDS: &[Bind] = &[
         overlay_title: None,
         action: Action::Niri("toggle-window-floating"),
     },
+    // The list of all of these.
+    Bind {
+        key: "Super+Slash",
+        overlay_title: None,
+        action: Action::Niri("show-hotkey-overlay"),
+    },
 ];
 
 /// The binds worth listing for the user: their keys, and what they do.
