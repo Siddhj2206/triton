@@ -30,7 +30,7 @@ use triton_design::material::Material;
 
 use crate::fs_util;
 use crate::panel::PanelKind;
-use crate::shortcuts::{Bind, Changes};
+use crate::shortcuts::{Bind, Changes, Config};
 use crate::state::{BarMode, SurfaceRole};
 
 /// Directory inside the niri config dir that Triton owns outright.
@@ -130,14 +130,14 @@ pub fn shipped_binds() -> Vec<Bind> {
 /// `Super+B` toggles the bar and `Super+V` opens clipboard history through
 /// `triton msg`; `Super+Shift+V` toggles niri's floating window mode natively.
 pub fn render_binds() -> String {
-    render_binds_with(&Changes::default())
+    render_binds_with(&Changes::default(), &Config::default())
 }
 
 /// Render `triton/binds.kdl` with the user's changes.
-pub fn render_binds_with(changes: &Changes) -> String {
+pub fn render_binds_with(changes: &Changes, config: &Config) -> String {
     let mut out = String::from(GENERATED_HEADER);
     out.push_str("binds {\n");
-    out.push_str(&changes.lines(&shipped_binds()));
+    out.push_str(&changes.lines(&shipped_binds(), config));
     out.push_str("}\n");
     // Alt+Tab is Triton's switcher, not niri's.
     out.push_str("recent-windows {\n    off\n}\n");
@@ -153,7 +153,8 @@ pub fn read_changes(config_dir: &Path) -> Changes {
 /// Keep these shortcut changes, if niri accepts the file they make.
 pub fn write_binds(config_dir: &Path, changes: &Changes) -> Result<(), NiriConfigError> {
     let owned = ensure_owned_dir(config_dir)?;
-    write_checked(&owned.join("binds.kdl"), &render_binds_with(changes))
+    let binds = render_binds_with(changes, &Config::read(config_dir));
+    write_checked(&owned.join("binds.kdl"), &binds)
 }
 
 /// Replace `path` only with something niri accepts: a file it refuses would
@@ -188,6 +189,7 @@ pub fn render_colors(scheme: &Scheme) -> String {
     format!(
         "{GENERATED_HEADER}\
 layout {{
+    background-color \"transparent\"
     focus-ring {{
         active-color \"{active}\"
         inactive-color \"{inactive}\"
@@ -212,6 +214,9 @@ layout {{
 }}
 overview {{
     backdrop-color \"{backdrop}\"
+    workspace-shadow {{
+        off
+    }}
 }}
 "
     )
@@ -245,6 +250,12 @@ pub fn render_layer_rules(variant: Variant, bar_mode: BarMode) -> String {
     .chain(panels);
 
     let mut out = String::from(GENERATED_HEADER);
+    // The wallpaper stays put behind the workspaces, and fills the overview.
+    let _ = write!(
+        out,
+        "layer-rule {{\n    match namespace=\"^{}$\"\n    place-within-backdrop true\n}}\n",
+        SurfaceRole::Background.namespace()
+    );
     for (namespace, material) in surfaces {
         render_layer_rule(&mut out, namespace, material, variant);
     }
@@ -276,7 +287,7 @@ pub fn write_owned_files(
     let owned = ensure_owned_dir(config_dir)?;
     atomic_write(&owned.join("index.kdl"), &render_index())?;
     // The user's shortcuts live in this file; carry them over.
-    let binds = render_binds_with(&read_changes(config_dir));
+    let binds = render_binds_with(&read_changes(config_dir), &Config::read(config_dir));
     atomic_write(&owned.join("binds.kdl"), &binds)?;
     atomic_write(&owned.join("window-rules.kdl"), &render_window_rules())?;
     atomic_write(&owned.join("colors.kdl"), &render_colors(scheme))?;

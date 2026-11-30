@@ -370,15 +370,22 @@ impl Changes {
     }
 
     /// The shipped binds with these changes, as the lines inside `binds { }`.
-    pub fn lines(&self, shipped: &[Bind]) -> String {
+    pub fn lines(&self, shipped: &[Bind], config: &Config) -> String {
+        let line = |bind: &Bind| {
+            let mut bind = bind.clone();
+            if let Some(key) = config.spelling(&bind.key) {
+                key.clone_into(&mut bind.key);
+            }
+            bind.line()
+        };
         let mut out = String::new();
         for bind in shipped {
             if self.kept(bind) {
-                out.push_str(&format!("    {}\n", bind.line()));
+                out.push_str(&format!("    {}\n", line(bind)));
             }
         }
         for bind in &self.yours {
-            out.push_str(&format!("    {}{YOURS}\n", bind.line()));
+            out.push_str(&format!("    {}{YOURS}\n", line(bind)));
         }
         for key in &self.removed {
             out.push_str(&format!("    {REMOVED}{key}\n"));
@@ -494,7 +501,9 @@ impl Config {
                     &mut config.before
                 };
                 for bind in section_binds(node) {
-                    into.retain(|(b, _)| !b.at(&bind.key));
+                    // Only the same spelling replaces: to niri `Mod+X` and
+                    // `Super+X` are two binds, and the first one wins.
+                    into.retain(|(b, _)| !b.key.eq_ignore_ascii_case(&bind.key));
                     into.push((bind, file.to_owned()));
                 }
             }
@@ -502,6 +511,15 @@ impl Config {
         });
         config.unread = unread;
         config
+    }
+
+    /// How the user's files spell these keys, if they bind them under
+    /// Triton's: only that spelling makes niri replace their bind.
+    pub fn spelling(&self, key: &str) -> Option<&str> {
+        self.before
+            .iter()
+            .find(|(bind, _)| bind.at(key))
+            .map(|(bind, _)| bind.key.as_str())
     }
 
     /// Every shortcut in force, and those turned off.
@@ -600,7 +618,7 @@ mod tests {
         let mut changes = Changes::default();
         changes.set(term.clone(), None, &shipped());
         changes.removed.push("Super+X".to_owned());
-        let again = Changes::parse(&changes.lines(&shipped()));
+        let again = Changes::parse(&changes.lines(&shipped(), &Config::default()));
         assert_eq!(again, changes);
     }
 
@@ -639,7 +657,11 @@ mod tests {
             ..power.bind.clone()
         };
         changes.set(moved, Some(&power), &shipped());
-        assert!(!changes.lines(&shipped()).contains("    Super+X {"));
+        assert!(
+            !changes
+                .lines(&shipped(), &Config::default())
+                .contains("    Super+X {")
+        );
         changes.reset("Super+P", &shipped());
         assert_eq!(changes, Changes::default());
     }
