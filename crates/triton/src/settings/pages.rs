@@ -15,7 +15,7 @@ use triton_kit::{
     Button, ButtonSize, ButtonTone, ListFill, SegmentedItem, SegmentedStyle, SliderOptions, button,
     empty_state, list_group, list_row, list_row_text, segmented, slider, switch,
 };
-use triton_services::PowerProfile;
+use triton_services::{AudioStream, Command, PowerProfile};
 
 use super::{DisplayMsg, Draft, Fit, Page, Picker, SettingsMsg, State, ThemeList};
 use crate::displays::{Display, Transform, refresh_label, resolution_label, scale_label};
@@ -56,6 +56,9 @@ pub(super) fn body(
         Page::Windows => super::manage_pages::windows(settings, state, width, ctx),
         Page::Apps => super::manage_pages::apps(settings, state, ctx),
         Page::Privacy => super::manage_pages::privacy(state, ctx),
+        Page::Users => super::system_pages::users(settings, state, ctx),
+        Page::DateTime => super::system_pages::date_time(settings, state, ctx),
+        Page::Region => super::system_pages::region(settings, state, ctx),
         Page::About => about(state),
     }
 }
@@ -729,10 +732,74 @@ fn sound(state: &ShellState, width: f32, ctx: &mut ViewContext<'_>) -> Elements 
         .control(toggle("settings-sound", !audio.muted, mute, state, ctx))
         .below(slider)
         .build(state);
-    vec![
+    let mut page = vec![
         group("", [row], state),
         sound_content(state, host(width), ctx),
-    ]
+    ];
+    if !audio.streams.is_empty() {
+        let rows: Elements = audio
+            .streams
+            .iter()
+            .map(|stream| app_volume(stream, width, state, ctx))
+            .collect();
+        page.push(group("Applications", rows, state));
+    }
+    if !state.alerts.is_empty() {
+        let held = state.alert.as_ref();
+        let none = ("None".to_owned(), held.is_none(), SettingsMsg::Alert(None));
+        let sounds = state.alerts.iter().map(|(name, path)| {
+            let msg = SettingsMsg::Alert(Some(path.clone()));
+            (name.clone(), held == Some(path), msg)
+        });
+        let choices = std::iter::once(none).chain(sounds).collect();
+        let row = Setting::new("Alert sound").below(options(choices, state));
+        page.push(group("", [row.build(state)], state));
+    }
+    page
+}
+
+/// One application's own level.
+fn app_volume(
+    stream: &AudioStream,
+    width: f32,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
+    let (index, muted) = (stream.index, stream.muted);
+    let volume = if muted { 0 } else { stream.volume.min(100) };
+    let level = slider(
+        NodeKey::named(&format!("settings-stream-{index}")),
+        f32::from(volume) / 100.0,
+        width - 2.0 * m::ROW_PAD,
+        SliderOptions::default(),
+        &state.theme,
+        ctx.interaction,
+        ctx.anim,
+        move |v| {
+            let percent = (v.clamp(0.0, 1.0) * 100.0).round() as u8;
+            let command = Command::SetStreamVolume(index, percent);
+            ShellMessage::Settings(SettingsMsg::Service(command))
+        },
+    );
+    let mute = switch(
+        NodeKey::named(&format!("settings-stream-mute-{index}")),
+        !muted,
+        false,
+        &state.theme,
+        ctx.interaction,
+        ctx.anim,
+        send(SettingsMsg::Service(Command::SetStreamMuted(index, !muted))),
+    );
+    let about = if muted {
+        "Muted".to_owned()
+    } else {
+        format!("{volume}%")
+    };
+    Setting::new(stream.app.clone())
+        .subtitle(about)
+        .control(mute)
+        .below(level)
+        .build(state)
 }
 
 fn power(state: &ShellState) -> Elements {

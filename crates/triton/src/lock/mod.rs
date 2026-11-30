@@ -32,6 +32,7 @@ use crate::clock::Clock;
 use crate::keys::KeyPress;
 use crate::locker::LOCKED_LINE;
 use crate::pictures;
+use crate::prefs::Prefs;
 use crate::theme_pipeline::extract_scheme;
 use crate::wallpaper_library;
 
@@ -405,7 +406,10 @@ pub fn run(fake_auth: bool) -> Result<(), LockError> {
         }
     });
     let now = Instant::now();
-    let mut app = LockApp::new(user, Clock::system(), now, check);
+    let mut clock = Clock::system();
+    clock.twelve_hour = triton_services::xdg::config_home()
+        .is_some_and(|dir| Prefs::load(&dir.join("triton/config.kdl")).twelve_hour);
+    let mut app = LockApp::new(user, clock, now, check);
     if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR") {
         app.watch_notes(crate::notice_apps::lock_file(runtime.as_ref()));
     }

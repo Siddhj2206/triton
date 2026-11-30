@@ -47,6 +47,8 @@ fn is_optimistic(command: &Command) -> bool {
             | Command::SetPowerProfile(_)
             | Command::SetOutput(_)
             | Command::SetInput(_)
+            | Command::SetStreamVolume(..)
+            | Command::SetStreamMuted(..)
     )
 }
 
@@ -100,6 +102,9 @@ fn battery_warning(warned: &mut Option<u8>, battery: Option<Battery>) -> Option<
 impl TritonShell {
     /// Ask the system to do something.
     pub(super) fn send(&mut self, command: Command, now: Instant) -> Commands {
+        if self.answered_drive(&command) {
+            return Vec::new();
+        }
         // Night light has hours; the switch is only part of it.
         if let Command::SetNightLight(on) = command {
             return self.switch_night(on);
@@ -205,10 +210,30 @@ impl TritonShell {
                 Vec::new()
             }
             Event::Woke => {
+                // The machine may have woken somewhere else.
+                if self.state.auto_zone {
+                    self.tell(Command::Locate);
+                }
                 let mut cmds = self.bar.woke(now);
                 cmds.extend(self.follow_schedule(now));
                 self.follow_night();
                 cmds
+            }
+            Event::PasswordChanged(changed) => {
+                if let Some(open) = &mut self.state.settings {
+                    open.system.password_changed(changed);
+                }
+                redraw()
+            }
+            Event::Located(latitude, longitude) => {
+                self.located(f64::from_bits(latitude), f64::from_bits(longitude));
+                Vec::new()
+            }
+            Event::DriveAdded { path, label } => self.drive_added(path, label, now),
+            Event::DriveRemoved(path) => self.drive_removed(&path, now),
+            Event::DriveMounted(mountpoint) => {
+                self.open_folder(mountpoint);
+                Vec::new()
             }
             Event::Failed(failure) => self.failed(&failure, now),
         }
@@ -228,6 +253,11 @@ impl TritonShell {
                 format!("Could not {what}")
             }
             Failure::Bluetooth(name) => format!("Could not connect {name}"),
+            Failure::Account => "Could not change the account".to_owned(),
+            Failure::Fingerprint => "Could not use the fingerprint reader".to_owned(),
+            Failure::Time => "Could not change the time settings".to_owned(),
+            Failure::Location => "Could not find the location".to_owned(),
+            Failure::Drive => "Could not use the drive".to_owned(),
         };
         self.system_note(summary, now)
     }
@@ -348,6 +378,10 @@ impl TritonShell {
         let serial = |s: &SystemState| s.prompt().map(|r| r.serial);
         if serial(&before) != serial(&self.state.system) {
             cmds.extend(self.auth_changed(now));
+        }
+        // The first reading: the zone may be out of date since last time.
+        if before.time.is_none() && self.state.system.time.is_some() && self.state.auto_zone {
+            self.tell(Command::Locate);
         }
         if before.tray != self.state.system.tray {
             cmds.extend(self.tray_changed(now));
@@ -499,6 +533,21 @@ impl TritonShell {
             && let PanelView::Wallpapers(view) = &panel.view
         {
             wanted.extend(view.pictures(&self.state));
+        }
+        let users = self
+            .state
+            .settings
+            .as_ref()
+            .is_some_and(|s| s.page == Page::Users);
+        if users && real {
+            let account = self.state.system.account.as_ref();
+            wanted.extend(
+                account
+                    .and_then(|a| a.icon.clone())
+                    .into_iter()
+                    .chain(self.state.faces.iter().cloned())
+                    .map(PictureKey::File),
+            );
         }
         // The fake backend never reads the host's icon theme.
         if !real {

@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+mod alert;
 mod backdrop;
 mod calc;
 pub mod clock;
@@ -17,6 +18,7 @@ mod fuzzy;
 mod history;
 mod ipc;
 mod keys;
+mod locale;
 pub mod lock;
 pub mod locker;
 mod media;

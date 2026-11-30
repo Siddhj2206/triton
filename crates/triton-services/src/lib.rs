@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+mod accounts;
 pub mod apps;
 mod audio;
 mod bluetooth;
@@ -17,6 +18,7 @@ mod charge;
 mod clipboard;
 mod dbus;
 pub mod defaults;
+mod drives;
 pub mod fake;
 pub mod greetd;
 mod history;
@@ -33,6 +35,7 @@ mod polkit;
 mod power;
 mod runtime;
 mod session;
+mod timedate;
 mod tray;
 mod wire;
 pub mod xdg;
@@ -41,11 +44,12 @@ pub use charge::ChargeControl;
 pub use history::{ClipContent, ClipEntry, History, SECRET_TTL};
 pub use idle::{Idle, IdleTimes};
 pub use model::{
-    AccessPoint, Audio, AudioDevice, AuthRequest, BLUETOOTH_PROMPTS, Battery, Bluetooth,
-    BluetoothDevice, CloseReason, Command, DeviceKind, Inhibitor, LinkState, MediaAction,
-    MediaPlayer, NETWORK_PROMPTS, Network, Notification, NotificationImage, NotificationTimeout,
-    Power, PowerProfile, PromptKind, Repeat, Secret, SessionAction, SessionCaps, SystemState,
-    TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency, Vpn, WifiSecurity,
+    AccessPoint, Account, Audio, AudioDevice, AudioStream, AuthRequest, BLUETOOTH_PROMPTS, Battery,
+    Bluetooth, BluetoothDevice, CloseReason, Command, DeviceKind, Enroll, Inhibitor, LinkState,
+    MediaAction, MediaPlayer, NETWORK_PROMPTS, Network, Notification, NotificationImage,
+    NotificationTimeout, Power, PowerProfile, PromptKind, Repeat, Secret, SessionAction,
+    SessionCaps, SystemState, TimeState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency,
+    Vpn, WifiSecurity,
 };
 pub use night_light::wayland_socket_from_env;
 pub use polkit::Helper as PolkitHelper;

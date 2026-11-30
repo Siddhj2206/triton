@@ -12,11 +12,16 @@ pub struct Clock {
     /// `None` reads the system clock and timezone each time, which keeps up with
     /// suspend (an `Instant` does not count time asleep) and clock changes.
     fixed: Option<(Timestamp, Instant, Offset)>,
+    /// `9:41 AM` rather than `09:41`.
+    pub twelve_hour: bool,
 }
 
 impl Clock {
     pub fn system() -> Self {
-        Self { fixed: None }
+        Self {
+            fixed: None,
+            twelve_hour: false,
+        }
     }
 
     /// `unix_secs` plus `subsec_nanos` at `now`, shown `utc_offset_secs` from UTC.
@@ -25,6 +30,7 @@ impl Clock {
         let offset = Offset::from_seconds(utc_offset_secs).unwrap_or(Offset::UTC);
         Self {
             fixed: Some((start, now, offset)),
+            twelve_hour: false,
         }
     }
 
@@ -52,9 +58,14 @@ impl Clock {
         self.read(now).hour().unsigned_abs()
     }
 
-    /// `09:41`.
+    /// `09:41`, or `9:41 AM`.
     pub fn format_time(&self, now: Instant) -> String {
-        self.read(now).strftime("%H:%M").to_string()
+        let form = if self.twelve_hour {
+            "%-I:%M %p"
+        } else {
+            "%H:%M"
+        };
+        self.read(now).strftime(form).to_string()
     }
 
     /// `Thu 01 Jan`.

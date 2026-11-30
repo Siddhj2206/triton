@@ -109,6 +109,9 @@ pub struct Prefs {
     pub lock_delay: u32,
     pub lock_on_suspend: bool,
     pub lock_notifications: bool,
+    pub twelve_hour: bool,
+    /// Keep the time zone where the machine is.
+    pub auto_zone: bool,
 }
 
 impl Default for Prefs {
@@ -131,6 +134,8 @@ impl Default for Prefs {
             lock_delay: 0,
             lock_on_suspend: true,
             lock_notifications: true,
+            twelve_hour: false,
+            auto_zone: false,
         }
     }
 }
@@ -273,11 +278,17 @@ impl Prefs {
                 *held = on;
             }
         }
+        if let Some(format) = text("clock", "format") {
+            prefs.twelve_hour = format == "12h";
+        }
+        if let Some(on) = value(&doc, "clock", "auto-zone").and_then(KdlValue::as_bool) {
+            prefs.auto_zone = on;
+        }
         prefs
     }
 
     /// Each choice as the file spells it.
-    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 22] {
+    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 24] {
         let mode = match self.variant {
             Variant::Dark => "dark",
             Variant::Light => "light",
@@ -339,6 +350,12 @@ impl Prefs {
                 "lock-notifications",
                 self.lock_notifications.into(),
             ),
+            (
+                "clock",
+                "format",
+                if self.twelve_hour { "12h" } else { "24h" }.into(),
+            ),
+            ("clock", "auto-zone", self.auto_zone.into()),
         ]
     }
 
@@ -404,6 +421,8 @@ mod tests {
             lock_delay: 60,
             lock_on_suspend: false,
             lock_notifications: false,
+            twelve_hour: true,
+            auto_zone: true,
         };
         prefs.save(&Prefs::default(), &path).expect("save");
         assert_eq!(Prefs::load(&path), prefs);

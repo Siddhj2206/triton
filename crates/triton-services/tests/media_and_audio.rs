@@ -145,6 +145,7 @@ case "$*" in
   "-f json list sinks") cat "$d/sinks" ;;
   "-f json list sources") echo '[{"index":2,"name":"mic","mute":false,"volume":{}}]' ;;
   "-f json list source-outputs") echo '[]' ;;
+  "-f json list sink-inputs") echo '[]' ;;
   get-default-sink) echo speakers ;;
   get-default-source) echo mic ;;
   *) echo "$*" >> "$d/writes" ;;

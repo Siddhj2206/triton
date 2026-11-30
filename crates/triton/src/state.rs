@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
+use crate::locale::Locales;
 use crate::niri_layout;
 use crate::notice_apps::NoticeApps;
 use serde::{Deserialize, Serialize};
@@ -336,6 +337,16 @@ pub struct ShellState {
     pub display_trial: Option<DisplayTrial>,
     /// A kept change still to be compared with what niri does.
     pub display_check: Option<DisplayCheck>,
+    pub twelve_hour: bool,
+    pub auto_zone: bool,
+    /// The time zones to choose from.
+    pub(crate) zones: Vec<String>,
+    /// The pictures offered for the account.
+    pub(crate) faces: Vec<PathBuf>,
+    pub(crate) locales: Locales,
+    /// The alert sounds to choose from, and the one chosen.
+    pub(crate) alerts: Vec<(String, PathBuf)>,
+    pub(crate) alert: Option<PathBuf>,
 }
 
 impl ShellState {
@@ -406,6 +417,13 @@ impl ShellState {
             layouts: Vec::new(),
             layout: 0,
             display_check: None,
+            twelve_hour: false,
+            auto_zone: false,
+            zones: Vec::new(),
+            faces: Vec::new(),
+            locales: Locales::default(),
+            alerts: Vec::new(),
+            alert: None,
         }
     }
 

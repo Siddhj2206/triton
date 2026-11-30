@@ -14,15 +14,18 @@ mod network_page;
 mod pages;
 mod pointer_page;
 mod shortcuts;
+mod system_draft;
+mod system_pages;
 mod view;
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use triton_design::color::Variant;
 use triton_engine::{Key, NodeKey, SurfaceSpec, WindowSpec};
 use triton_kit::TextInputState;
-use triton_services::PowerProfile;
 use triton_services::defaults::Kind;
+use triton_services::{Command, PowerProfile};
 
 pub use catalog::{Page, search};
 pub use displays::{DisplayMsg, Draft, Fit, Picker};
@@ -30,6 +33,7 @@ pub use keyboard::{Draft as KeyboardDraft, KeyboardMsg, Part as KeyboardPart};
 pub use network::{Draft as NetworkDraft, Form as WifiForm, NetworkMsg, Security, WifiField};
 pub(crate) use pages::hero_key;
 pub use shortcuts::{Draft as ShortcutDraft, Field, Form, ShortcutMsg, Taken, Target};
+pub use system_draft::{Draft as SystemDraft, Field as SystemField, SystemMsg};
 pub(crate) use view::{closes, nav_key, view};
 
 use crate::keys::KeyPress;
@@ -108,6 +112,15 @@ pub enum SettingsMsg {
     Apps(AppChoice),
     /// Open one of a page's pickers, or close it.
     Pick(Picking),
+    /// Users, Date & Time and Region.
+    System(SystemMsg),
+    /// A request a page makes of the system as it is.
+    Service(Command),
+    AutoZone(bool),
+    TwelveHour(bool),
+    /// The language, and the formats.
+    Locale(String, String),
+    Alert(Option<PathBuf>),
 }
 
 /// A picker on the Windows or Apps page.
@@ -135,6 +148,7 @@ pub struct State {
     pub list: Option<ThemeList>,
     pub network: NetworkDraft,
     pub picking: Option<Picking>,
+    pub system: SystemDraft,
 }
 
 impl State {
@@ -150,6 +164,7 @@ impl State {
             list: None,
             network: NetworkDraft::default(),
             picking: None,
+            system: SystemDraft::default(),
         }
     }
 

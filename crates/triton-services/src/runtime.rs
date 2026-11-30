@@ -15,8 +15,8 @@ use crate::idle::{self, Idle, IdleTimes};
 use crate::model::{BLUETOOTH_PROMPTS, NETWORK_PROMPTS};
 use crate::model::{Command, Notification, SessionAction, Update};
 use crate::{
-    audio, bluetooth, clipboard, media, network, network_agent, night_light, notifications, polkit,
-    power, session, tray,
+    accounts, audio, bluetooth, clipboard, drives, media, network, network_agent, night_light,
+    notifications, polkit, power, session, timedate, tray,
 };
 
 /// Commands queued per domain before new ones are dropped.
@@ -28,6 +28,13 @@ pub enum Failure {
     Session(SessionAction),
     /// Connecting the Bluetooth device of this name.
     Bluetooth(String),
+    /// Changing the name or picture.
+    Account,
+    Fingerprint,
+    /// Setting the time zone or network time.
+    Time,
+    Location,
+    Drive,
 }
 
 /// Something the services tell the shell.
@@ -51,6 +58,18 @@ pub enum Event {
     Woke,
     /// The user stopped, or started again, using the machine.
     Idle(Idle),
+    /// Whether the password was changed.
+    PasswordChanged(bool),
+    /// Latitude and longitude, as `f64` bits.
+    Located(u64, u64),
+    /// A filesystem on a removable drive appeared.
+    DriveAdded {
+        path: String,
+        label: String,
+    },
+    DriveRemoved(String),
+    /// Where [`Command::OpenDrive`] mounted it.
+    DriveMounted(String),
 }
 
 /// Where events are delivered. Cheap to clone into every task.
@@ -75,6 +94,8 @@ pub struct Config {
     /// Bus address; `None` uses the session default.
     pub session_bus: Option<String>,
     pub pactl: PathBuf,
+    /// What changes the user's password.
+    pub passwd: PathBuf,
     pub backlight_root: PathBuf,
     pub charge: ChargeControl,
     /// A screen locker is installed to answer logind's lock signal.
@@ -96,6 +117,7 @@ impl Default for Config {
             system_bus: None,
             session_bus: None,
             pactl: PathBuf::from("pactl"),
+            passwd: PathBuf::from("passwd"),
             backlight_root: PathBuf::from("/sys/class/backlight"),
             charge: ChargeControl::default(),
             has_locker: false,
@@ -137,6 +159,9 @@ enum Domain {
     Notifications,
     Tray,
     Polkit,
+    Accounts,
+    Time,
+    Drives,
 }
 
 fn domain(command: &Command) -> Domain {
@@ -152,7 +177,17 @@ fn domain(command: &Command) -> Domain {
         | Command::SetDiscovery(_)
         | Command::ConnectDevice(_)
         | Command::DisconnectDevice(_) => Domain::Bluetooth,
-        Command::SetVolume(_)
+        Command::SetRealName(_)
+        | Command::SetAvatar(_)
+        | Command::ChangePassword { .. }
+        | Command::EnrollFinger(_)
+        | Command::StopEnroll
+        | Command::DeleteFingers => Domain::Accounts,
+        Command::SetTimezone(_) | Command::SetNtp(_) | Command::Locate => Domain::Time,
+        Command::OpenDrive(_) | Command::EjectDrive(_) => Domain::Drives,
+        Command::SetStreamVolume(..)
+        | Command::SetStreamMuted(..)
+        | Command::SetVolume(_)
         | Command::SetMuted(_)
         | Command::SetMicVolume(_)
         | Command::SetMicMuted(_)
@@ -281,6 +316,26 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
             conn.clone(),
             config.charge,
             route(Domain::Power),
+            sink.clone(),
+        ));
+        // Our own files say who we are.
+        if let Ok(me) = std::fs::metadata("/proc/self") {
+            tokio::spawn(accounts::run(
+                conn.clone(),
+                std::os::unix::fs::MetadataExt::uid(&me),
+                config.passwd,
+                route(Domain::Accounts),
+                sink.clone(),
+            ));
+        }
+        tokio::spawn(timedate::run(
+            conn.clone(),
+            route(Domain::Time),
+            sink.clone(),
+        ));
+        tokio::spawn(drives::run(
+            conn.clone(),
+            route(Domain::Drives),
             sink.clone(),
         ));
         tokio::spawn(session::run(

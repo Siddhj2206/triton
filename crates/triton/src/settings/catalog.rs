@@ -20,11 +20,14 @@ pub enum Page {
     Notifications,
     Apps,
     Privacy,
+    Users,
+    DateTime,
+    Region,
     About,
 }
 
 impl Page {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 18] = [
         Self::Network,
         Self::Bluetooth,
         Self::Displays,
@@ -39,6 +42,9 @@ impl Page {
         Self::Notifications,
         Self::Apps,
         Self::Privacy,
+        Self::Users,
+        Self::DateTime,
+        Self::Region,
         Self::About,
     ];
 
@@ -59,6 +65,9 @@ impl Page {
             Self::Windows => "windows",
             Self::Apps => "apps",
             Self::Privacy => "privacy",
+            Self::Users => "users",
+            Self::DateTime => "date-time",
+            Self::Region => "region",
             Self::About => "about",
         }
     }
@@ -83,6 +92,9 @@ impl Page {
             Self::Windows => "Windows",
             Self::Apps => "Apps",
             Self::Privacy => "Privacy & Security",
+            Self::Users => "Users",
+            Self::DateTime => "Date & Time",
+            Self::Region => "Region & Language",
             Self::About => "About",
         }
     }
@@ -98,7 +110,12 @@ impl Page {
             | Self::Pointer
             | Self::Shortcuts => "DEVICES",
             Self::Appearance | Self::Bar | Self::Windows | Self::Notifications => "TRITON",
-            Self::Apps | Self::Privacy | Self::About => "SYSTEM",
+            Self::Apps
+            | Self::Privacy
+            | Self::Users
+            | Self::DateTime
+            | Self::Region
+            | Self::About => "SYSTEM",
         }
     }
 
@@ -118,6 +135,9 @@ impl Page {
             Self::Windows => Icon::WebAsset,
             Self::Apps => Icon::Apps,
             Self::Privacy => Icon::Lock,
+            Self::Users => Icon::Person,
+            Self::DateTime => Icon::Schedule,
+            Self::Region => Icon::Language,
             Self::About => Icon::Info,
         }
     }
@@ -249,6 +269,64 @@ const ENTRIES: &[Entry] = &[
         Page::Privacy,
     ),
     entry("Lock screen notifications", "privacy hide", Page::Privacy),
+    entry(
+        "Per-app volume",
+        "application mixer mute stream",
+        Page::Sound,
+    ),
+    entry("Alert sound", "bell beep event notification", Page::Sound),
+    entry(
+        "Natural scrolling and speed",
+        "touchpad two finger",
+        Page::Pointer,
+    ),
+    entry("Left-handed mouse", "primary button swap", Page::Pointer),
+    entry("Scroll method", "two finger edge touchpad", Page::Pointer),
+    entry(
+        "Click method",
+        "touchpad secondary right click areas",
+        Page::Pointer,
+    ),
+    entry("Dim screen", "idle brightness", Page::Power),
+    entry(
+        "Automatic suspend",
+        "sleep idle battery plugged",
+        Page::Power,
+    ),
+    entry("Variable refresh rate", "vrr adaptive sync", Page::Displays),
+    entry("Primary display", "main monitor", Page::Displays),
+    entry(
+        "Night light temperature",
+        "warm colour kelvin",
+        Page::Displays,
+    ),
+    entry(
+        "Night light schedule",
+        "sunset sunrise hours",
+        Page::Displays,
+    ),
+    entry("Cursor size", "pointer large", Page::Appearance),
+    entry("Name", "account user full real", Page::Users),
+    entry("Profile picture", "avatar photo face account", Page::Users),
+    entry("Password", "change sign in login", Page::Users),
+    entry(
+        "Fingerprints",
+        "fingerprint enrol unlock biometric",
+        Page::Users,
+    ),
+    entry("Time zone", "location automatic city", Page::DateTime),
+    entry(
+        "Automatic date and time",
+        "ntp network clock",
+        Page::DateTime,
+    ),
+    entry("Time format", "12 24 hour am pm clock", Page::DateTime),
+    entry("Language", "locale translation", Page::Region),
+    entry(
+        "Formats",
+        "region numbers dates currency units paper",
+        Page::Region,
+    ),
     entry("About Triton", "version configuration file", Page::About),
 ];
 

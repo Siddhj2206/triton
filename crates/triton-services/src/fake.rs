@@ -7,10 +7,11 @@ use std::time::{Duration, SystemTime};
 
 use crate::history::{ClipContent, ClipEntry, History};
 use crate::model::{
-    AccessPoint, Audio, AudioDevice, AuthRequest, Battery, Bluetooth, BluetoothDevice, Command,
-    DeviceKind, LinkState, MediaAction, MediaPlayer, Network, Notification, NotificationImage,
-    NotificationTimeout, Power, PowerProfile, PromptKind, Repeat, SessionCaps, SystemState,
-    TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency, Vpn, WifiSecurity,
+    AccessPoint, Account, Audio, AudioDevice, AudioStream, AuthRequest, Battery, Bluetooth,
+    BluetoothDevice, Command, DeviceKind, LinkState, MediaAction, MediaPlayer, Network,
+    Notification, NotificationImage, NotificationTimeout, Power, PowerProfile, PromptKind, Repeat,
+    SessionCaps, SystemState, TimeState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency,
+    Vpn, WifiSecurity,
 };
 
 /// The password the fake secure networks accept.
@@ -146,6 +147,18 @@ pub fn state() -> SystemState {
         network_auth: None,
         bluetooth_auth: None,
         blockers: Vec::new(),
+        account: Some(Account {
+            user: "ada".to_owned(),
+            name: "Ada Lovelace".to_owned(),
+            icon: None,
+            fingerprints: Some(vec!["right-index-finger".to_owned()]),
+        }),
+        enroll: None,
+        time: Some(TimeState {
+            zone: "Europe/London".to_owned(),
+            ntp: true,
+            can_ntp: true,
+        }),
     }
 }
 
@@ -378,6 +391,12 @@ fn initial_audio() -> Audio {
             device("headphones", "Headphones", false),
         ],
         inputs: vec![device("mic", "Internal microphone", true)],
+        streams: vec![AudioStream {
+            index: 1,
+            app: "Music".to_owned(),
+            volume: 80,
+            muted: false,
+        }],
         ..Audio::default()
     }
 }
@@ -461,7 +480,49 @@ pub fn apply(current: &SystemState, command: &Command) -> Vec<Update> {
         Command::SetPowerProfile(profile) => next.power.active_profile = Some(*profile),
         Command::SetChargeLimit(percent) => next.power.charge_limit = Some(*percent),
         Command::SetNightLight(on) => next.night_light = next.night_light.map(|_| *on),
-        Command::SetNightLightTemperature(_) | Command::ReleaseSleep => {}
+        Command::SetNightLightTemperature(_)
+        | Command::ReleaseSleep
+        | Command::ChangePassword { .. }
+        | Command::EnrollFinger(_)
+        | Command::StopEnroll
+        | Command::Locate
+        | Command::OpenDrive(_)
+        | Command::EjectDrive(_) => {}
+        Command::SetStreamVolume(index, volume) => {
+            if let Some(s) = next.audio.streams.iter_mut().find(|s| s.index == *index) {
+                s.volume = *volume;
+            }
+        }
+        Command::SetStreamMuted(index, muted) => {
+            if let Some(s) = next.audio.streams.iter_mut().find(|s| s.index == *index) {
+                s.muted = *muted;
+            }
+        }
+        Command::SetRealName(name) => {
+            if let Some(account) = &mut next.account {
+                account.name.clone_from(name);
+            }
+        }
+        Command::SetAvatar(path) => {
+            if let Some(account) = &mut next.account {
+                account.icon = (!path.is_empty()).then(|| path.into());
+            }
+        }
+        Command::DeleteFingers => {
+            if let Some(account) = &mut next.account {
+                account.fingerprints = account.fingerprints.as_ref().map(|_| Vec::new());
+            }
+        }
+        Command::SetTimezone(zone) => {
+            if let Some(time) = &mut next.time {
+                time.zone.clone_from(zone);
+            }
+        }
+        Command::SetNtp(on) => {
+            if let Some(time) = &mut next.time {
+                time.ntp = *on;
+            }
+        }
         Command::CopyClip(_)
         | Command::CopyText(_)
         | Command::PinClip(..)
@@ -540,6 +601,12 @@ fn diff(old: &SystemState, new: SystemState) -> Vec<Update> {
     }
     if old.night_light != new.night_light {
         updates.push(Update::NightLight(new.night_light));
+    }
+    if old.account != new.account {
+        updates.push(Update::Account(new.account));
+    }
+    if old.time != new.time {
+        updates.push(Update::Time(new.time));
     }
     if old.tray != new.tray {
         updates.push(Update::Tray(new.tray));

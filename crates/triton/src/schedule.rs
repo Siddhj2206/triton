@@ -102,6 +102,50 @@ fn sun(latitude: f64, longitude: f64, day_of_year: i16, offset_minutes: i32) -> 
     Some((local(hour), local(-hour)))
 }
 
+/// The time zones there are, by name.
+pub fn zones() -> Vec<String> {
+    let mut names: Vec<String> = zone_table()
+        .lines()
+        .filter_map(|line| line.split('\t').nth(2).filter(|_| !line.starts_with('#')))
+        .map(str::to_owned)
+        .collect();
+    names.push("UTC".to_owned());
+    names.sort();
+    names
+}
+
+fn zone_table() -> String {
+    ZONES
+        .iter()
+        .find_map(|path| std::fs::read_to_string(path).ok())
+        .unwrap_or_default()
+}
+
+/// The zone whose city is nearest.
+pub fn nearest_zone(latitude: f64, longitude: f64) -> Option<String> {
+    nearest(&zone_table(), latitude, longitude)
+}
+
+fn nearest(table: &str, latitude: f64, longitude: f64) -> Option<String> {
+    let away = |(lat, lon): (f64, f64)| {
+        let (a, b) = (latitude.to_radians(), lat.to_radians());
+        let turn = (longitude - lon).to_radians().cos();
+        (a.sin() * b.sin() + a.cos() * b.cos() * turn)
+            .clamp(-1.0, 1.0)
+            .acos()
+    };
+    table
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| {
+            let mut columns = line.split('\t');
+            let (_, place, name) = (columns.next()?, columns.next()?, columns.next()?);
+            Some((away(coordinates(place)?), name))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, name)| name.to_owned())
+}
+
 fn sun_here(now: &Zoned) -> Option<(u16, u16)> {
     let zone = TimeZone::system();
     let name = zone.iana_name()?;
@@ -129,6 +173,13 @@ mod tests {
         let (rise, set) = sun(latitude, longitude, 172, 60).expect("both");
         assert!(rise.abs_diff(4 * 60 + 43) <= 3, "{rise}");
         assert!(set.abs_diff(21 * 60 + 21) <= 3, "{set}");
+    }
+
+    #[test]
+    fn the_nearest_city_names_the_zone() {
+        let table = "GB\t+513030-0000731\tEurope/London\nIN\t+2232+08822\tAsia/Kolkata\n";
+        assert_eq!(nearest(table, 19.0, 72.8).as_deref(), Some("Asia/Kolkata"));
+        assert_eq!(nearest(table, 48.8, 2.3).as_deref(), Some("Europe/London"));
     }
 
     #[test]

@@ -1,0 +1,266 @@
+//! Users, date and time, language, the alert sound and removable drives.
+
+use std::path::PathBuf;
+use std::time::Instant;
+
+use tracing::warn;
+use triton_engine::AppCommand;
+use triton_services::{Command, Notification, xdg};
+
+use super::events::redraw;
+use super::{SurfaceId, TritonShell};
+use crate::locale::Locales;
+use crate::settings::{Page, SystemField, SystemMsg};
+use crate::state::BackendMode;
+use crate::{alert, schedule, themes};
+
+type Commands = Vec<AppCommand<SurfaceId>>;
+
+const FACES: &str = "/usr/share/pixmaps/faces";
+
+fn data_home() -> Option<PathBuf> {
+    std::env::var_os("XDG_DATA_HOME")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| xdg::home().map(|home| home.join(".local/share")))
+}
+
+fn faces() -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = std::fs::read_dir(FACES)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|e| e == "jpg" || e == "png"))
+        .collect();
+    found.sort();
+    found
+}
+
+impl TritonShell {
+    /// What a page needs from the host before it can show.
+    pub(super) fn read_system_page(&mut self, page: Page) {
+        match page {
+            Page::Users => self.state.faces = faces(),
+            Page::DateTime => self.state.zones = schedule::zones(),
+            Page::Region => {
+                if let Some(dir) = xdg::config_home() {
+                    self.state.locales = Locales::read(&dir);
+                }
+            }
+            Page::Sound => {
+                self.state.alerts = alert::installed();
+                self.state.alert = data_home().and_then(|dir| alert::chosen(&dir));
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn update_system(&mut self, msg: SystemMsg, now: Instant) -> Commands {
+        let held = self
+            .state
+            .system
+            .account
+            .as_ref()
+            .map_or("", |a| a.name.as_str());
+        let Some(open) = self.state.settings.as_mut() else {
+            return Vec::new();
+        };
+        let list = match msg {
+            SystemMsg::List(field) => Some(field),
+            _ => None,
+        };
+        let command = open.system.update(msg, held);
+        let focus = list.filter(|f| open.system.list == Some(*f));
+        let mut cmds = command.map_or_else(Vec::new, |c| self.send(c, now));
+        if let Some(field @ (SystemField::Zone | SystemField::Language | SystemField::Formats)) =
+            focus
+        {
+            let key = triton_engine::NodeKey::named(&format!("settings-{field:?}"));
+            cmds.push(AppCommand::Focus(super::settings::WINDOW, key));
+        }
+        cmds
+    }
+
+    pub(super) fn use_twelve_hour(&mut self, on: bool) {
+        self.state.twelve_hour = on;
+        let mut clock = *self.bar.clock();
+        clock.twelve_hour = on;
+        self.bar.set_clock(clock);
+    }
+
+    pub(super) fn set_twelve_hour(&mut self, on: bool) -> Commands {
+        self.use_twelve_hour(on);
+        if self.state.backend == BackendMode::RealServices {
+            let format = if on { "12h" } else { "24h" };
+            themes::set_gsettings("clock-format", format.to_owned());
+        }
+        self.remember_prefs();
+        redraw()
+    }
+
+    pub(super) fn set_auto_zone(&mut self, on: bool) -> Commands {
+        self.state.auto_zone = on;
+        if on {
+            if let Some(open) = &mut self.state.settings {
+                open.system.list = None;
+            }
+            self.tell(Command::Locate);
+        }
+        self.remember_prefs();
+        redraw()
+    }
+
+    /// GeoClue answered with where the machine is.
+    pub(super) fn located(&mut self, latitude: f64, longitude: f64) {
+        if !self.state.auto_zone {
+            return;
+        }
+        let Some(zone) = schedule::nearest_zone(latitude, longitude) else {
+            return;
+        };
+        if self
+            .state
+            .system
+            .time
+            .as_ref()
+            .is_some_and(|t| t.zone != zone)
+        {
+            self.tell(Command::SetTimezone(zone));
+        }
+    }
+
+    pub(super) fn set_locale(
+        &mut self,
+        language: String,
+        formats: String,
+        now: Instant,
+    ) -> Commands {
+        if let Some(open) = &mut self.state.settings {
+            open.system.list = None;
+        }
+        self.state.locales.language = language;
+        self.state.locales.formats = formats;
+        if self.state.backend == BackendMode::RealServices
+            && let Some(dir) = xdg::config_home()
+            && !self.state.locales.save(&dir)
+        {
+            return self.system_note("Could not save the language", now);
+        }
+        redraw()
+    }
+
+    pub(super) fn set_alert(&mut self, sound: Option<PathBuf>, now: Instant) -> Commands {
+        if self.state.backend == BackendMode::RealServices
+            && let Some(dir) = data_home()
+        {
+            if let Err(err) = alert::choose(&dir, sound.as_deref()) {
+                warn!(%err, "could not set the alert sound");
+                return self.system_note("Could not set the alert sound", now);
+            }
+            alert::announce(sound.as_deref());
+        }
+        self.state.alert = sound;
+        redraw()
+    }
+
+    pub(super) fn drive_added(&mut self, path: String, label: String, now: Instant) -> Commands {
+        // Counted with the shell's other notes.
+        self.own_notes = self.own_notes.wrapping_sub(1);
+        self.drive_notes.insert(self.own_notes, path);
+        let note = Notification {
+            id: self.own_notes,
+            app_name: "System".to_owned(),
+            summary: format!("{label} connected"),
+            actions: vec![
+                ("open".to_owned(), "Open".to_owned()),
+                ("eject".to_owned(), "Eject".to_owned()),
+            ],
+            ..Notification::default()
+        };
+        self.notified(note, now)
+    }
+
+    pub(super) fn drive_removed(&mut self, path: &str, now: Instant) -> Commands {
+        let gone: Vec<u32> = self
+            .drive_notes
+            .iter()
+            .filter(|(_, held)| *held == path)
+            .map(|(id, _)| *id)
+            .collect();
+        let mut cmds = Vec::new();
+        for id in gone {
+            self.drive_notes.remove(&id);
+            cmds.extend(self.withdrawn(id, now));
+        }
+        cmds
+    }
+
+    /// Whether `command` was about one of the drive notes, which are the
+    /// shell's own and never the notification service's.
+    pub(super) fn answered_drive(&mut self, command: &Command) -> bool {
+        match command {
+            Command::InvokeAction(id, key) => {
+                let Some(path) = self.drive_notes.get(id).cloned() else {
+                    return false;
+                };
+                match key.as_str() {
+                    "open" => self.tell(Command::OpenDrive(path)),
+                    "eject" => self.tell(Command::EjectDrive(path)),
+                    _ => {}
+                }
+                true
+            }
+            Command::CloseNotification(id, _) => self.drive_notes.remove(id).is_some(),
+            _ => false,
+        }
+    }
+
+    pub(super) fn open_folder(&self, mountpoint: String) {
+        if self.state.backend != BackendMode::RealServices {
+            return;
+        }
+        let spawned = std::thread::Builder::new()
+            .name("triton-open".to_owned())
+            .spawn(move || {
+                let status = std::process::Command::new("xdg-open")
+                    .arg(&mountpoint)
+                    .spawn()
+                    .and_then(|mut child| child.wait());
+                if let Err(err) = status {
+                    warn!(%err, "could not open the drive");
+                }
+            });
+        if let Err(err) = spawned {
+            warn!(%err, "no thread to open the drive");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use triton_services::{CloseReason, Event};
+
+    use super::*;
+
+    #[test]
+    fn a_drive_note_opens_and_ejects_without_the_notification_service() {
+        let now = Instant::now();
+        let mut shell = TritonShell::new(BackendMode::Fake);
+        shell.service_event(
+            Event::DriveAdded {
+                path: "/drive".to_owned(),
+                label: "Stick".to_owned(),
+            },
+            now,
+        );
+        let id = shell.own_notes;
+        shell.send(Command::InvokeAction(id, "eject".to_owned()), now);
+        shell.send(Command::CloseNotification(id, CloseReason::Dismissed), now);
+        assert_eq!(
+            shell.sent_commands(),
+            [Command::EjectDrive("/drive".to_owned())]
+        );
+        assert!(shell.drive_notes.is_empty());
+    }
+}

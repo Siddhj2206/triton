@@ -23,6 +23,9 @@ sed "s|@bindir@|$prefix/bin|" "$dist/triton.service" \
     >"$root$prefix/lib/systemd/user/triton.service"
 install -m644 "$dist/greetd/config.toml" "$dist/greetd/niri.kdl" \
     "$root$prefix/share/triton/greetd/"
+# GeoClue refuses applications it has not been told of; this lets Triton set
+# the time zone by location.
+install -Dm644 "$dist/geoclue.conf" "$root/etc/geoclue/conf.d/90-triton.conf"
 if [ -e "$root/etc/pam.d/triton-lock" ]; then
     echo "kept the existing $root/etc/pam.d/triton-lock"
 else

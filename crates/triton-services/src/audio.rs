@@ -11,7 +11,7 @@ use tokio::process::{Child, ChildStdout};
 use tokio::sync::mpsc;
 use tracing::{debug, warn};
 
-use crate::model::{Audio, AudioDevice, Command, Update};
+use crate::model::{Audio, AudioDevice, AudioStream, Command, Update};
 use crate::runtime::{Sink, drain_latest};
 
 /// Collect a burst of events (a volume drag) before re-reading.
@@ -80,11 +80,46 @@ impl Recorder {
     }
 }
 
+#[derive(Debug, Deserialize)]
+struct Player {
+    index: u32,
+    #[serde(default)]
+    mute: bool,
+    #[serde(default)]
+    volume: std::collections::BTreeMap<String, Channel>,
+    #[serde(default)]
+    properties: std::collections::BTreeMap<String, serde_json::Value>,
+}
+
+impl Player {
+    /// `None` for sounds that are not an application's, such as event sounds.
+    fn stream(&self) -> Option<AudioStream> {
+        let text = |key| self.properties.get(key).and_then(serde_json::Value::as_str);
+        if text("media.role") == Some("event") {
+            return None;
+        }
+        let loudest = self.volume.values().map(|c| c.value).max().unwrap_or(0);
+        Some(AudioStream {
+            index: self.index,
+            app: text("application.name")
+                .filter(|n| !n.is_empty())
+                .or_else(|| text("media.name"))
+                .unwrap_or("Application")
+                .to_owned(),
+            volume: (f64::from(loudest) * 100.0 / NORM)
+                .round()
+                .clamp(0.0, 255.0) as u8,
+            muted: self.mute,
+        })
+    }
+}
+
 /// The raw replies of one read.
 struct Listing<'a> {
     sinks: &'a [u8],
     sources: &'a [u8],
     recorders: &'a [u8],
+    players: &'a [u8],
     default_sink: &'a str,
     default_source: &'a str,
 }
@@ -93,6 +128,7 @@ fn parse(listing: &Listing<'_>) -> Result<Audio, serde_json::Error> {
     let sinks: Vec<Device> = serde_json::from_slice(listing.sinks)?;
     let sources: Vec<Device> = serde_json::from_slice(listing.sources)?;
     let recorders: Vec<Recorder> = serde_json::from_slice(listing.recorders)?;
+    let players: Vec<Player> = serde_json::from_slice(listing.players)?;
     let sink = sinks.iter().find(|d| d.name == listing.default_sink);
     let source = sources
         .iter()
@@ -120,6 +156,7 @@ fn parse(listing: &Listing<'_>) -> Result<Audio, serde_json::Error> {
             .filter(|d| !d.is_monitor())
             .map(|d| d.summary(listing.default_source))
             .collect(),
+        streams: players.iter().filter_map(Player::stream).collect(),
     })
 }
 
@@ -145,12 +182,14 @@ async fn read(pactl: &Path) -> Audio {
         let sinks = run_pactl(pactl, &["-f", "json", "list", "sinks"]).await?;
         let sources = run_pactl(pactl, &["-f", "json", "list", "sources"]).await?;
         let recorders = run_pactl(pactl, &["-f", "json", "list", "source-outputs"]).await?;
+        let players = run_pactl(pactl, &["-f", "json", "list", "sink-inputs"]).await?;
         let default_sink = run_pactl(pactl, &["get-default-sink"]).await?;
         let default_source = run_pactl(pactl, &["get-default-source"]).await?;
         parse(&Listing {
             sinks: &sinks,
             sources: &sources,
             recorders: &recorders,
+            players: &players,
             default_sink: String::from_utf8_lossy(&default_sink).trim(),
             default_source: String::from_utf8_lossy(&default_source).trim(),
         })
@@ -177,6 +216,18 @@ fn arguments(command: &Command) -> Option<[String; 3]> {
 
 async fn run_command(pactl: &Path, command: &Command) -> std::io::Result<()> {
     match command {
+        Command::SetStreamVolume(index, v) => {
+            let (index, v) = (index.to_string(), format!("{v}%"));
+            run_pactl(pactl, &["set-sink-input-volume", &index, &v])
+                .await
+                .map(drop)
+        }
+        Command::SetStreamMuted(index, muted) => {
+            let (index, muted) = (index.to_string(), if *muted { "1" } else { "0" });
+            run_pactl(pactl, &["set-sink-input-mute", &index, muted])
+                .await
+                .map(drop)
+        }
         Command::SetOutput(id) => run_pactl(pactl, &["set-default-sink", id]).await.map(drop),
         Command::SetInput(id) => run_pactl(pactl, &["set-default-source", id])
             .await
@@ -223,9 +274,15 @@ fn subscribe(pactl: &Path) -> std::io::Result<Subscription> {
 
 /// `true` for events that can change what is shown.
 fn is_relevant(line: &str) -> bool {
-    [" on sink ", " on source", " on server", " on card "]
-        .iter()
-        .any(|what| line.contains(what))
+    [
+        " on sink ",
+        " on sink-input ",
+        " on source",
+        " on server",
+        " on card ",
+    ]
+    .iter()
+    .any(|what| line.contains(what))
 }
 
 /// Next relevant event; `None` once the subscription ends.
@@ -321,6 +378,9 @@ mod tests {
             sinks: SINKS.as_bytes(),
             sources: SOURCES.as_bytes(),
             recorders: recorders.as_bytes(),
+            players: br#"[{"index":7,"properties":{"application.name":"Music"},
+                "volume":{"mono":{"value":32768}}},
+                {"index":8,"properties":{"media.role":"event"}}]"#,
             default_sink: "speakers",
             default_source: "mic",
         }
@@ -337,6 +397,11 @@ mod tests {
         assert_eq!(audio.outputs[1].label, "headset", "falls back to the name");
         assert!(audio.outputs[0].is_default);
         assert_eq!(audio.mic_app, None);
+        assert_eq!(audio.streams.len(), 1);
+        assert_eq!(
+            (audio.streams[0].app.as_str(), audio.streams[0].volume),
+            ("Music", 50)
+        );
     }
 
     #[test]

@@ -68,6 +68,7 @@ impl TritonShell {
         if page == Page::Apps {
             self.read_default_apps();
         }
+        self.read_system_page(page);
         let system = &self.state.system;
         let Some(open) = self.state.settings.as_mut() else {
             return Vec::new();
@@ -184,6 +185,19 @@ impl TritonShell {
                 self.close_pickers();
                 self.choose_app(choice, now)
             }
+            SettingsMsg::System(msg) => self.update_system(msg, now),
+            SettingsMsg::Service(command) => {
+                if matches!(command, triton_services::Command::SetTimezone(_))
+                    && let Some(open) = &mut self.state.settings
+                {
+                    open.system.list = None;
+                }
+                self.send(command, now)
+            }
+            SettingsMsg::AutoZone(on) => self.set_auto_zone(on),
+            SettingsMsg::TwelveHour(on) => self.set_twelve_hour(on),
+            SettingsMsg::Locale(language, formats) => self.set_locale(language, formats, now),
+            SettingsMsg::Alert(sound) => self.set_alert(sound, now),
             SettingsMsg::Pick(picking) => {
                 if let Some(open) = &mut self.state.settings {
                     open.picking = (open.picking != Some(picking)).then_some(picking);

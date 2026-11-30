@@ -68,12 +68,17 @@ dux-shell's `dms/*.kdl`.
   (`~/.config/autostart`). Still to try on the real session.
 - [x] **Privacy & security:** screen lock delay, lock on suspend. Still to
   try with a real suspend.
-- [ ] **Users:** name, avatar, password, fingerprint enrollment.
-- [ ] **Date & time, Region:** time zone (automatic), 12 or 24 hour,
-  language and formats.
-- [ ] **Sound:** per-app volume, alert sound.
-- [ ] **Settings search** finds every option, not only page names.
-- [ ] Removable drives: a notification on insert with Open and Eject.
+- [x] **Users:** name, avatar, password, fingerprint enrollment. Still to try
+  on the real session: changing the password and enrolling a finger.
+- [x] **Date & time, Region:** time zone (automatic), 12 or 24 hour,
+  language and formats. Automatic time zone needs `mise run install` (GeoClue
+  is told of Triton there); still to try on the real session. The greeter
+  stays 24-hour.
+- [x] **Sound:** per-app volume, alert sound. Still to hear on the real
+  session.
+- [x] **Settings search** finds every option, not only page names.
+- [x] Removable drives: a notification on insert with Open and Eject. Still to
+  try with a real drive.
 
 ## 2. Sign-in and the greeter
 

@@ -17,6 +17,7 @@ mod panels;
 mod policy;
 mod prefs;
 mod preview;
+mod region;
 mod screenshot;
 mod settings;
 mod shortcuts;
@@ -169,6 +170,8 @@ pub struct TritonShell {
     lock_notes: Option<PathBuf>,
     /// The id of the last notification the shell raised itself.
     own_notes: u32,
+    /// The drive each of the shell's notes offers to open or eject.
+    drive_notes: HashMap<u32, String>,
     /// The lowest battery level warned about this discharge.
     battery_warned: Option<u8>,
     /// Where the toast stack is, while there is one.
@@ -217,6 +220,7 @@ impl TritonShell {
             lock_notes: None,
             battery_warned: None,
             own_notes: 0,
+            drive_notes: HashMap::new(),
             toasts_output: None,
             dnd_file: None,
             prefs_file: None,

@@ -190,6 +190,46 @@ pub struct Audio {
     pub mic_app: Option<String>,
     pub outputs: Vec<AudioDevice>,
     pub inputs: Vec<AudioDevice>,
+    /// What is playing, application by application.
+    pub streams: Vec<AudioStream>,
+}
+
+/// One application's sound.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct AudioStream {
+    pub index: u32,
+    pub app: String,
+    pub volume: u8,
+    pub muted: bool,
+}
+
+/// The signed-in user.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Account {
+    pub user: String,
+    pub name: String,
+    pub icon: Option<std::path::PathBuf>,
+    /// Enrolled fingers, by fprintd's names; `None` without a reader.
+    pub fingerprints: Option<Vec<String>>,
+}
+
+/// Where enrolling a finger has got to.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Enroll {
+    pub finger: String,
+    pub passed: u32,
+    pub stages: u32,
+    /// The reader's last word, such as `enroll-swipe-too-short`.
+    pub status: String,
+    pub done: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TimeState {
+    pub zone: String,
+    /// Set from the network.
+    pub ntp: bool,
+    pub can_ntp: bool,
 }
 
 impl Audio {
@@ -461,6 +501,9 @@ pub struct SystemState {
     pub bluetooth_auth: Option<AuthRequest>,
     /// What blocks shutdown, as of the last [`Command::Refresh`].
     pub blockers: Vec<Inhibitor>,
+    pub account: Option<Account>,
+    pub enroll: Option<Enroll>,
+    pub time: Option<TimeState>,
 }
 
 /// Serials from here up are `NetworkManager`'s prompts, the rest polkit's.
@@ -531,6 +574,9 @@ pub enum Update {
     NetworkAuth(Option<AuthRequest>),
     BluetoothAuth(Option<AuthRequest>),
     Blockers(Vec<Inhibitor>),
+    Account(Option<Account>),
+    Enroll(Option<Enroll>),
+    Time(Option<TimeState>),
 }
 
 impl SystemState {
@@ -542,6 +588,9 @@ impl SystemState {
             changed
         }
         match update {
+            Update::Account(v) => set(&mut self.account, v),
+            Update::Enroll(v) => set(&mut self.enroll, v),
+            Update::Time(v) => set(&mut self.time, v),
             Update::Network(v) => set(&mut self.network, v),
             Update::Bluetooth(v) => set(&mut self.bluetooth, v),
             Update::Audio(v) => set(&mut self.audio, v),
@@ -580,6 +629,9 @@ pub enum SessionAction {
 impl Command {
     /// `true` when a newer command of the same kind makes this one pointless.
     pub fn supersedes(&self, older: &Self) -> bool {
+        if let (Self::SetStreamVolume(new, _), Self::SetStreamVolume(old, _)) = (self, older) {
+            return new == old;
+        }
         matches!(
             (self, older),
             (Self::SetVolume(_), Self::SetVolume(_))
@@ -648,6 +700,26 @@ pub enum Command {
         lid: bool,
     },
     SetNightLight(bool),
+    /// An application's volume, by stream index.
+    SetStreamVolume(u32, u8),
+    SetStreamMuted(u32, bool),
+    SetRealName(String),
+    /// A picture file, or empty for none.
+    SetAvatar(String),
+    ChangePassword {
+        old: Secret,
+        new: Secret,
+    },
+    EnrollFinger(String),
+    StopEnroll,
+    DeleteFingers,
+    SetTimezone(String),
+    SetNtp(bool),
+    /// Find where the machine is; the answer is [`crate::Event::Located`].
+    Locate,
+    /// Mount the filesystem at this `UDisks2` path.
+    OpenDrive(String),
+    EjectDrive(String),
     /// How warm night light is, in kelvin.
     SetNightLightTemperature(u32),
     /// Let logind sleep without waiting for a lock.
