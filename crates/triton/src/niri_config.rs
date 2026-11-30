@@ -27,6 +27,7 @@ use triton_design::material::Material;
 
 use crate::fs_util;
 use crate::panel::PanelKind;
+use crate::shortcuts::{Bind, Changes};
 use crate::state::{BarMode, SurfaceRole};
 
 /// Directory inside the niri config dir that Triton owns outright.
@@ -90,41 +91,76 @@ include optional=true \"outputs.kdl\"\n"
     )
 }
 
-/// Render `triton/binds.kdl`: the resolved board shortcuts.
+/// The shortcuts Triton ships with.
+pub fn shipped_binds() -> Vec<Bind> {
+    BINDS
+        .iter()
+        .map(|bind| {
+            let action = match bind.action {
+                Action::Spawn(argv) => {
+                    let args: String = argv.iter().map(|arg| format!(" \"{arg}\"")).collect();
+                    format!("spawn{args};")
+                }
+                Action::Niri(action) => format!("{action};"),
+            };
+            // Hardware keys work behind a lock screen too, and so does asking
+            // for the lock again, the way back if the lock screen has died.
+            let locked = bind.key.starts_with("XF86") || bind.key == "Super+Alt+L";
+            Bind {
+                title: bind.overlay_title.map(|title| Some(title.to_owned())),
+                options: if locked {
+                    "allow-when-locked=true".to_owned()
+                } else {
+                    String::new()
+                },
+                ..Bind::new(bind.key, action)
+            }
+        })
+        .collect()
+}
+
+/// Render `triton/binds.kdl` as Triton ships it.
 ///
 /// `Super+B` toggles the bar and `Super+V` opens clipboard history through
 /// `triton msg`; `Super+Shift+V` toggles niri's floating window mode natively.
 pub fn render_binds() -> String {
+    render_binds_with(&Changes::default())
+}
+
+/// Render `triton/binds.kdl` with the user's changes.
+pub fn render_binds_with(changes: &Changes) -> String {
     let mut out = String::from(GENERATED_HEADER);
     out.push_str("binds {\n");
-    for bind in BINDS {
-        out.push_str("    ");
-        out.push_str(bind.key);
-        // Hardware keys work behind a lock screen too, and so does asking for
-        // the lock again, the way back if the lock screen has died.
-        if bind.key.starts_with("XF86") || bind.key == "Super+Alt+L" {
-            out.push_str(" allow-when-locked=true");
-        }
-        if let Some(title) = bind.overlay_title {
-            let _ = write!(out, " hotkey-overlay-title=\"{title}\"");
-        }
-        match bind.action {
-            Action::Spawn(argv) => {
-                out.push_str(" { spawn");
-                for arg in argv {
-                    let _ = write!(out, " \"{arg}\"");
-                }
-                out.push_str("; }\n");
-            }
-            Action::Niri(action) => {
-                let _ = writeln!(out, " {{ {action}; }}");
-            }
-        }
-    }
+    out.push_str(&changes.lines(&shipped_binds()));
     out.push_str("}\n");
     // Alt+Tab is Triton's switcher, not niri's.
     out.push_str("recent-windows {\n    off\n}\n");
     out
+}
+
+/// The user's changes as `binds.kdl` holds them.
+pub fn read_changes(config_dir: &Path) -> Changes {
+    fs::read_to_string(config_dir.join(OWNED_DIR).join("binds.kdl"))
+        .map_or_else(|_| Changes::default(), |file| Changes::parse(&file))
+}
+
+/// Keep these shortcut changes, if niri accepts the file they make.
+pub fn write_binds(config_dir: &Path, changes: &Changes) -> Result<(), NiriConfigError> {
+    let owned = ensure_owned_dir(config_dir)?;
+    write_checked(&owned.join("binds.kdl"), &render_binds_with(changes))
+}
+
+/// Replace `path` only with something niri accepts: a file it refuses would
+/// take the whole config with it.
+fn write_checked(path: &Path, contents: &str) -> Result<(), NiriConfigError> {
+    let trial = path.with_extension("kdl.check");
+    atomic_write(&trial, contents)?;
+    let accepted = niri_accepts(&trial);
+    let _ = fs::remove_file(&trial);
+    if !accepted {
+        return Err(NiriConfigError::Rejected(path.to_path_buf()));
+    }
+    atomic_write(path, contents)
 }
 
 /// Render `triton/colors.kdl` from a [`Scheme`]: niri's accent, shadow, and
@@ -233,7 +269,9 @@ pub fn write_owned_files(
 ) -> Result<PathBuf, NiriConfigError> {
     let owned = ensure_owned_dir(config_dir)?;
     atomic_write(&owned.join("index.kdl"), &render_index())?;
-    atomic_write(&owned.join("binds.kdl"), &render_binds())?;
+    // The user's shortcuts live in this file; carry them over.
+    let binds = render_binds_with(&read_changes(config_dir));
+    atomic_write(&owned.join("binds.kdl"), &binds)?;
     atomic_write(&owned.join("window-rules.kdl"), &render_window_rules())?;
     atomic_write(&owned.join("colors.kdl"), &render_colors(scheme))?;
     atomic_write(
@@ -255,15 +293,7 @@ pub fn write_outputs(config_dir: &Path, displays: &[Display]) -> Result<(), Niri
     let path = owned.join("outputs.kdl");
     let before = fs::read_to_string(&path).unwrap_or_default();
     let after = displays::render(GENERATED_HEADER, displays, &before);
-    // A file niri refuses would take the whole config with it.
-    let trial = owned.join(".outputs.kdl.check");
-    atomic_write(&trial, &after)?;
-    let accepted = niri_accepts(&trial);
-    let _ = fs::remove_file(&trial);
-    if !accepted {
-        return Err(NiriConfigError::Rejected(path));
-    }
-    atomic_write(&path, &after)?;
+    write_checked(&path, &after)?;
     atomic_write(&owned.join("index.kdl"), &render_index())
 }
 
@@ -306,136 +336,128 @@ pub fn install(
 }
 
 /// Resolved board shortcuts rendered into `triton/binds.kdl`.
-const BINDS: &[Bind] = &[
-    Bind {
+const BINDS: &[Shipped] = &[
+    Shipped {
         key: "Super+X",
         overlay_title: Some("Triton: Power Menu"),
         action: Action::Spawn(&["triton", "msg", "panel", "power-menu"]),
     },
-    Bind {
+    Shipped {
         key: "Super+Space",
         overlay_title: Some("Triton: Launcher"),
         action: Action::Spawn(&["triton", "msg", "panel", "launcher"]),
     },
-    Bind {
+    Shipped {
         key: "Super+A",
         overlay_title: Some("Triton: Quick Settings"),
         action: Action::Spawn(&["triton", "msg", "panel", "quick-settings"]),
     },
-    Bind {
+    Shipped {
         key: "Super+N",
         overlay_title: Some("Triton: Notifications"),
         action: Action::Spawn(&["triton", "msg", "panel", "notifications"]),
     },
-    Bind {
+    Shipped {
         key: "Alt+Tab",
         overlay_title: Some("Triton: Switch Window"),
         action: Action::Spawn(&["triton", "msg", "switcher", "next"]),
     },
-    Bind {
+    Shipped {
         key: "Alt+Shift+Tab",
         overlay_title: None,
         action: Action::Spawn(&["triton", "msg", "switcher", "previous"]),
     },
-    Bind {
+    Shipped {
         key: "Alt+Grave",
         overlay_title: None,
         action: Action::Spawn(&["triton", "msg", "switcher", "same-app"]),
     },
-    Bind {
+    Shipped {
         key: "Super+Comma",
         overlay_title: Some("Triton: Settings"),
         action: Action::Spawn(&["triton", "msg", "settings"]),
     },
-    Bind {
+    Shipped {
         key: "Super+Alt+L",
         overlay_title: Some("Triton: Lock"),
         action: Action::Spawn(&["triton", "msg", "lock"]),
     },
-    Bind {
+    Shipped {
         key: "XF86AudioRaiseVolume",
         overlay_title: None,
         action: Action::Spawn(&["triton", "msg", "volume", "up"]),
     },
-    Bind {
+    Shipped {
         key: "XF86AudioLowerVolume",
         overlay_title: None,
         action: Action::Spawn(&["triton", "msg", "volume", "down"]),
     },
-    Bind {
+    Shipped {
         key: "XF86AudioMute",
         overlay_title: None,
         action: Action::Spawn(&["triton", "msg", "volume", "mute"]),
     },
-    Bind {
+    Shipped {
         key: "XF86AudioMicMute",
         overlay_title: None,
         action: Action::Spawn(&["triton", "msg", "mic-mute"]),
     },
-    Bind {
+    Shipped {
         key: "XF86MonBrightnessUp",
         overlay_title: None,
         action: Action::Spawn(&["triton", "msg", "brightness", "up"]),
     },
-    Bind {
+    Shipped {
         key: "XF86MonBrightnessDown",
         overlay_title: None,
         action: Action::Spawn(&["triton", "msg", "brightness", "down"]),
     },
-    Bind {
+    Shipped {
         key: "XF86AudioPlay",
         overlay_title: None,
         action: Action::Spawn(&["triton", "msg", "media", "play-pause"]),
     },
-    Bind {
+    Shipped {
         key: "XF86AudioNext",
         overlay_title: None,
         action: Action::Spawn(&["triton", "msg", "media", "next"]),
     },
-    Bind {
+    Shipped {
         key: "XF86AudioPrev",
         overlay_title: None,
         action: Action::Spawn(&["triton", "msg", "media", "previous"]),
     },
-    Bind {
+    Shipped {
         key: "Super+B",
         overlay_title: Some("Triton: Toggle Bar"),
         action: Action::Spawn(&["triton", "msg", "bar", "toggle"]),
     },
-    Bind {
+    Shipped {
         key: "Super+V",
         overlay_title: Some("Triton: Clipboard History"),
         action: Action::Spawn(&["triton", "msg", "panel", "clipboard"]),
     },
-    Bind {
+    Shipped {
         key: "Super+Shift+W",
         overlay_title: Some("Triton: Wallpapers"),
         action: Action::Spawn(&["triton", "msg", "panel", "wallpapers"]),
     },
-    Bind {
+    Shipped {
         key: "Super+Shift+V",
         overlay_title: None,
         action: Action::Niri("toggle-window-floating"),
     },
     // The list of all of these.
-    Bind {
+    Shipped {
         key: "Super+Slash",
         overlay_title: None,
         action: Action::Niri("show-hotkey-overlay"),
     },
 ];
 
-/// The binds worth listing for the user: their keys, and what they do.
-pub(crate) fn shortcuts() -> impl Iterator<Item = (&'static str, &'static str)> {
-    BINDS.iter().filter_map(|bind| {
-        let title = bind.overlay_title?;
-        Some((bind.key, title.strip_prefix("Triton: ").unwrap_or(title)))
-    })
-}
-
 /// One generated keybind line inside `binds { ... }`.
 #[derive(Debug)]
-struct Bind {
+struct Shipped {
     /// niri key syntax, e.g. `Super+Shift+V`.
     key: &'static str,
     /// Shown in niri's hotkey overlay (`Super+/`).

@@ -151,3 +151,30 @@ fn quick_settings_leads_to_it() {
             .is_some_and(triton::Panel::is_open)
     );
 }
+
+#[test]
+fn new_keys_are_recorded_with_niri_held_off() {
+    use triton::settings::ShortcutMsg;
+    use triton_engine::{AppCommand, Chord, Modifiers};
+
+    let mut rig = Rig::new();
+    rig.open(Some("shortcuts"));
+    let id = rig.window().expect("window open");
+    let msg = SettingsMsg::Shortcut(ShortcutMsg::Move("Super+X".to_owned()));
+    let msg = ShellMessage::Settings(msg);
+    let cmds = rig.shell.update(id, msg, rig.session.now());
+    assert!(cmds.contains(&AppCommand::RecordShortcut(Some(id))));
+
+    let chord = Chord {
+        key: "p".to_owned(),
+        modifiers: Modifiers {
+            logo: true,
+            ..Modifiers::default()
+        },
+    };
+    let cmds = rig.shell.on_chord(id, &chord, rig.session.now());
+    assert!(cmds.contains(&AppCommand::RecordShortcut(None)));
+    let yours = &rig.shell.state().bind_changes.yours;
+    assert_eq!(yours.len(), 1);
+    assert_eq!(yours[0].key, "Super+P");
+}

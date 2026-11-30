@@ -747,6 +747,8 @@ fn pump_commands(
                     }
                 }
                 AppCommand::SetReduceMotion(enabled) => session.set_reduce_motion(enabled),
+                // Nothing presses keys here.
+                AppCommand::RecordShortcut(_) => {}
                 AppCommand::ScrollIntoView(_, key) => session.scroll_into_view(key),
                 AppCommand::ScrollIntoViewAligned(_, key, align) => {
                     session.scroll_into_view_aligned(key, align);

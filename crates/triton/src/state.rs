@@ -22,6 +22,7 @@ use crate::osd::{OsdPayload, OsdState};
 use crate::panel::{Panel, PanelKind};
 use crate::pictures::Pictures;
 use crate::prefs::{Accent, Prefs, SuspendAfter};
+use crate::shortcuts;
 use crate::wallpaper::{BRIGHT_BACKDROP_THRESHOLD, WallpaperImage};
 use crate::wallpaper_library::{self, Wallpaper};
 
@@ -290,6 +291,10 @@ pub struct ShellState {
     pub night_light_wanted: bool,
     /// The Settings window, while it is open.
     pub settings: Option<crate::settings::State>,
+    /// The binds of the user's own niri files.
+    pub niri_binds: shortcuts::Config,
+    /// What the user changed about the shortcuts.
+    pub bind_changes: shortcuts::Changes,
     /// The screens, as niri last reported them.
     pub displays: Vec<Display>,
     /// A display change waiting to be kept.
@@ -342,6 +347,8 @@ impl ShellState {
                 Vec::new()
             },
             display_trial: None,
+            niri_binds: shortcuts::Config::default(),
+            bind_changes: shortcuts::Changes::default(),
             display_check: None,
         }
     }

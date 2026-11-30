@@ -135,6 +135,16 @@ pub struct Modifiers {
     pub caps_lock: bool,
 }
 
+/// A key pressed with its modifiers, named as keyboard shortcuts are written
+/// (see [`crate::AppCommand::RecordShortcut`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Chord {
+    /// The xkb name of the key's unshifted symbol: `a`, `1`, `comma`,
+    /// `Return`, `F5`, `XF86AudioMute`.
+    pub key: String,
+    pub modifiers: Modifiers,
+}
+
 /// Which pointer button a click came from (see [`Element::on_secondary_click`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PointerButton {

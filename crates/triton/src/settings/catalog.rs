@@ -70,7 +70,7 @@ impl Page {
     pub const fn subtitle(self) -> &'static str {
         match self {
             Self::Appearance => "Everything here applies as you change it.",
-            Self::Shortcuts => "What Triton binds in niri.",
+            Self::Shortcuts => "What your keys do in niri.",
             _ => "",
         }
     }

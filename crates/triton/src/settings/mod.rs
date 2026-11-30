@@ -5,7 +5,9 @@
 
 mod catalog;
 mod displays;
+mod keys_page;
 mod pages;
+mod shortcuts;
 mod view;
 
 use std::time::Duration;
@@ -18,6 +20,7 @@ use triton_services::PowerProfile;
 pub use catalog::{Page, search};
 pub use displays::{DisplayMsg, Draft, Fit, Picker};
 pub(crate) use pages::hero_key;
+pub use shortcuts::{Draft as ShortcutDraft, Field, Form, ShortcutMsg, Taken, Target};
 pub(crate) use view::{closes, nav_key, view};
 
 use crate::keys::KeyPress;
@@ -58,6 +61,7 @@ pub enum SettingsMsg {
     DoNotDisturb(bool),
     PowerProfile(PowerProfile),
     Display(DisplayMsg),
+    Shortcut(ShortcutMsg),
 }
 
 /// The open window.
@@ -71,6 +75,7 @@ pub struct State {
     pub(crate) controls: quick_settings::State,
     /// Display choices not yet applied.
     pub displays: Draft,
+    pub shortcuts: ShortcutDraft,
 }
 
 impl State {
@@ -81,6 +86,7 @@ impl State {
             browsing: false,
             controls: quick_settings::State::default(),
             displays: Draft::default(),
+            shortcuts: ShortcutDraft::default(),
         }
     }
 

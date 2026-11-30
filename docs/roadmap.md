@@ -30,11 +30,12 @@ dux-shell's `dms/*.kdl`.
   rotation, VRR, on/off; applied live, reverted after 20 s unless kept
   (GNOME); saved to `triton/outputs.kdl`. Still to try on the real session:
   the laptop screen, and a second monitor for the arrangement.
-- [ ] **Keyboard shortcuts:** every bind, from the user's config and Triton's,
+- [x] **Keyboard shortcuts:** every bind, from the user's config and Triton's,
   grouped and searchable; add a custom one (command or niri action), change
   one by pressing the new keys, remove, reset to default; warn on a conflict.
   Saved to `triton/binds.kdl`, which comes last, so it overrides a bind with
-  the same keys. Today the page is a read-only list of Triton's own binds.
+  the same keys. Still to try with a real keyboard: recording keys niri
+  already binds.
 - [ ] **Keyboard:** layouts (add, remove, order), switching shortcut, repeat
   delay and rate, Num Lock at start, Compose and Caps Lock options; saved to
   `triton/input.kdl`. Layout indicator in the bar when there is more than one.

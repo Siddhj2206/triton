@@ -12,15 +12,13 @@ use triton_engine::{
     image, row, text,
 };
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, KeycapStyle, ListFill, SegmentedItem, SegmentedStyle,
-    SliderOptions, button, empty_state, keycap, list_group, list_row, list_row_text, segmented,
-    slider, switch,
+    Button, ButtonSize, ButtonTone, ListFill, SegmentedItem, SegmentedStyle, SliderOptions, button,
+    empty_state, list_group, list_row, list_row_text, segmented, slider, switch,
 };
 use triton_services::PowerProfile;
 
 use super::{DisplayMsg, Draft, Fit, Page, Picker, SettingsMsg, State};
 use crate::displays::{Display, Transform, refresh_label, resolution_label, scale_label};
-use crate::niri_config;
 use crate::panel::quick_settings::{
     Host, QsMessage, bluetooth_content, sound_content, wifi_content,
 };
@@ -29,7 +27,7 @@ use crate::prefs::{ACCENTS, Accent, REVEAL_DELAYS, SUSPEND_CHOICES, SuspendAfter
 use crate::shell::ShellMessage;
 use crate::state::{BarMode, ShellState};
 
-type Elements = Vec<Element<ShellMessage>>;
+pub(super) type Elements = Vec<Element<ShellMessage>>;
 
 pub(super) fn body(
     settings: &State,
@@ -43,7 +41,7 @@ pub(super) fn body(
         Page::Displays => displays(settings, state, width, ctx),
         Page::Sound => sound(state, width, ctx),
         Page::Power => power(state),
-        Page::Shortcuts => shortcuts(state),
+        Page::Shortcuts => super::keys_page::body(settings, state, width, ctx),
         Page::Appearance => appearance(state, width, ctx),
         Page::Bar => bar(state),
         Page::Notifications => notifications(state, ctx),
@@ -51,7 +49,7 @@ pub(super) fn body(
     }
 }
 
-fn send(msg: SettingsMsg) -> impl Fn() -> ShellMessage + 'static {
+pub(super) fn send(msg: SettingsMsg) -> impl Fn() -> ShellMessage + 'static {
     move || ShellMessage::Settings(msg.clone())
 }
 
@@ -60,7 +58,7 @@ fn send(msg: SettingsMsg) -> impl Fn() -> ShellMessage + 'static {
 /// One setting: what it is on the left, its control on the right, anything
 /// wider underneath. [`group`] rounds it by its place.
 #[derive(Default)]
-struct Setting {
+pub(super) struct Setting {
     glyph: Option<Icon>,
     title: String,
     subtitle: Option<String>,
@@ -69,34 +67,34 @@ struct Setting {
 }
 
 impl Setting {
-    fn new(title: impl Into<String>) -> Self {
+    pub(super) fn new(title: impl Into<String>) -> Self {
         Self {
             title: title.into(),
             ..Self::default()
         }
     }
 
-    fn glyph(mut self, glyph: Icon) -> Self {
+    pub(super) fn glyph(mut self, glyph: Icon) -> Self {
         self.glyph = Some(glyph);
         self
     }
 
-    fn subtitle(mut self, subtitle: impl Into<String>) -> Self {
+    pub(super) fn subtitle(mut self, subtitle: impl Into<String>) -> Self {
         self.subtitle = Some(subtitle.into());
         self
     }
 
-    fn control(mut self, control: Element<ShellMessage>) -> Self {
+    pub(super) fn control(mut self, control: Element<ShellMessage>) -> Self {
         self.control = Some(control);
         self
     }
 
-    fn below(mut self, below: Element<ShellMessage>) -> Self {
+    pub(super) fn below(mut self, below: Element<ShellMessage>) -> Self {
         self.below = Some(below);
         self
     }
 
-    fn build(self, state: &ShellState) -> Element<ShellMessage> {
+    pub(super) fn build(self, state: &ShellState) -> Element<ShellMessage> {
         let theme = &state.theme;
         let mut line = row()
             .min_h(m::ROW_HEIGHT)
@@ -128,7 +126,7 @@ impl Setting {
 }
 
 /// A titled run of connected rows.
-fn group(
+pub(super) fn group(
     title: &str,
     rows: impl IntoIterator<Item = Element<ShellMessage>>,
     state: &ShellState,
@@ -145,7 +143,7 @@ fn group(
     el.child(list_group(ListFill::Container, theme, rows))
 }
 
-fn placeholder(glyph: Icon, title: &str, state: &ShellState) -> Elements {
+pub(super) fn placeholder(glyph: Icon, title: &str, state: &ShellState) -> Elements {
     vec![
         col()
             .py(m::PAD)
@@ -153,7 +151,7 @@ fn placeholder(glyph: Icon, title: &str, state: &ShellState) -> Elements {
     ]
 }
 
-fn toggle(
+pub(super) fn toggle(
     key: &'static str,
     on: bool,
     msg: impl Fn() -> ShellMessage + 'static,
@@ -651,18 +649,6 @@ fn profile_row(profile: PowerProfile, active: bool, state: &ShellState) -> Eleme
         .on_click(send(SettingsMsg::PowerProfile(profile)));
     row.visual.fill = Some(fill);
     row
-}
-
-fn shortcuts(state: &ShellState) -> Elements {
-    let theme = &state.theme;
-    let rows = niri_config::shortcuts().map(|(keys, title)| {
-        let caps = row().gap(m::HEADING_GAP).children(
-            keys.split('+')
-                .map(|key| keycap(key.to_owned(), KeycapStyle::Flat, theme)),
-        );
-        Setting::new(title).control(caps).build(state)
-    });
-    vec![group("", rows, state)]
 }
 
 // ── Triton ───────────────────────────────────────────────────────────────────

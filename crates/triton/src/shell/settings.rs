@@ -39,17 +39,23 @@ impl TritonShell {
     }
 
     pub(super) fn close_settings(&mut self, now: Instant) -> Commands {
+        let stop = self.stop_recording();
         let Some(mut open) = self.state.settings.take() else {
             return Vec::new();
         };
         let effects = open.controls.leave();
         let mut cmds = self.run_effects(effects, now);
+        cmds.extend(stop);
         self.refresh_pictures();
         cmds.push(AppCommand::RedrawAll);
         cmds
     }
 
     fn show_page(&mut self, page: Page, now: Instant) -> Commands {
+        let stop = self.stop_recording();
+        if page == Page::Shortcuts {
+            self.read_shortcuts();
+        }
         let system = &self.state.system;
         let Some(open) = self.state.settings.as_mut() else {
             return Vec::new();
@@ -65,6 +71,7 @@ impl TritonShell {
         };
         let effects = open.controls.update(QsMessage::Show(wanted), system);
         let mut cmds = self.run_effects(effects, now);
+        cmds.extend(stop);
         self.refresh_pictures();
         cmds.push(AppCommand::ScrollIntoView(WINDOW, nav_key(page)));
         if page == Page::Displays {
@@ -102,6 +109,7 @@ impl TritonShell {
             SettingsMsg::PowerProfile(profile) => {
                 self.send(triton_services::Command::SetPowerProfile(profile), now)
             }
+            SettingsMsg::Shortcut(msg) => self.update_shortcuts(msg, now),
             SettingsMsg::Display(msg) => {
                 let wanted = self
                     .state

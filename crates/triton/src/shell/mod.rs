@@ -16,6 +16,7 @@ mod prefs;
 mod preview;
 mod screenshot;
 mod settings;
+mod shortcuts;
 mod switcher;
 mod system;
 mod wallpaper;
@@ -29,8 +30,8 @@ use std::time::{Duration, Instant};
 
 use triton_design::color::Scheme;
 use triton_engine::{
-    AppCommand, Element, EventSender, ImageStore, Modifiers, OutputInfo, ShellApp, SurfaceAnchor,
-    SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, box_,
+    AppCommand, Chord, Element, EventSender, ImageStore, Modifiers, OutputInfo, ShellApp,
+    SurfaceAnchor, SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, box_,
 };
 use triton_services::{Command, PowerProfile, ServiceHandle};
 
@@ -710,6 +711,18 @@ impl ShellApp for TritonShell {
         };
         self.bar
             .on_pointer_enter(id, &self.state, &output_name, now)
+    }
+
+    fn on_chord(
+        &mut self,
+        id: Self::SurfaceId,
+        chord: &Chord,
+        now: Instant,
+    ) -> Vec<AppCommand<Self::SurfaceId>> {
+        if id.role == SurfaceRole::Settings {
+            return self.shortcut_chord(chord, now);
+        }
+        Vec::new()
     }
 
     fn on_modifiers(

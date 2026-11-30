@@ -25,6 +25,7 @@ triton-design.workspace = true
 # `system` exposes real `wl_proxy` pointers for EGL; `dlopen` loads
 # `libwayland-client.so.0` at runtime so zero `-devel` packages are required.
 wayland-client = { workspace = true, features = ["system", "dlopen"] }
+xkbcommon = { workspace = true, features = ["wayland"] }
 zeno = { workspace = true, features = ["eval", "std"] }
 
 [dev-dependencies]

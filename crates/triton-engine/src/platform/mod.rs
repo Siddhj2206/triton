@@ -41,12 +41,16 @@ use smithay_client_toolkit::reexports::protocols::ext::background_effect::v1::cl
 use smithay_client_toolkit::reexports::protocols::wp::fractional_scale::v1::client::{
     wp_fractional_scale_manager_v1, wp_fractional_scale_v1,
 };
+use smithay_client_toolkit::reexports::protocols::wp::keyboard_shortcuts_inhibit::zv1::client::{
+    zwp_keyboard_shortcuts_inhibit_manager_v1::{self, ZwpKeyboardShortcutsInhibitManagerV1},
+    zwp_keyboard_shortcuts_inhibitor_v1::{self, ZwpKeyboardShortcutsInhibitorV1},
+};
 use smithay_client_toolkit::reexports::protocols::wp::viewporter::client::{
     wp_viewport, wp_viewporter,
 };
 use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
 use smithay_client_toolkit::seat::keyboard::{
-    KeyEvent, KeyboardHandler, Keysym, Modifiers as XkbModifiers, RawModifiers,
+    KeyEvent, KeyboardHandler, Keymap, Keysym, Modifiers as XkbModifiers, RawModifiers,
 };
 use smithay_client_toolkit::seat::pointer::{
     AxisScroll, PointerEvent, PointerEventKind, PointerHandler,
@@ -67,6 +71,7 @@ use smithay_client_toolkit::shell::xdg::window::{
 };
 use smithay_client_toolkit::{delegate_registry, registry_handlers};
 use triton_design::shape::rounded_rect_bands;
+use xkbcommon::xkb;
 
 use crate::anim::Animator;
 use crate::damage::{DamageRect, DamageTracker};
@@ -78,7 +83,7 @@ use crate::platform::wl_egl::{EglWindow, WlEgl};
 use crate::text::TextEngine;
 use crate::timer::TimerScheduler;
 use crate::ui::{
-    BlurRect, BuiltFrame, Element, InputEvent, InteractionState, Key, LayoutTree, Modifiers,
+    BlurRect, BuiltFrame, Chord, Element, InputEvent, InteractionState, Key, LayoutTree, Modifiers,
     measure_tree,
 };
 
@@ -420,6 +425,11 @@ pub enum AppCommand<Id> {
     ResumeTimer(u32),
     /// Toggle global reduced-motion mode (swaps springs for 120 ms fades and disables shakes).
     SetReduceMotion(bool),
+    /// Record a keyboard shortcut on this surface: the compositor is asked to
+    /// leave its own shortcuts alone while the surface has the keyboard, and
+    /// each key pressed with what is held goes to [`ShellApp::on_chord`]
+    /// rather than to the UI. `None` ends it.
+    RecordShortcut(Option<Id>),
     /// Exit the event loop cleanly.
     Quit,
 }
@@ -494,6 +504,18 @@ pub trait ShellApp: 'static {
         &mut self,
         _id: Self::SurfaceId,
         _modifiers: Modifiers,
+        _now: Instant,
+    ) -> Vec<AppCommand<Self::SurfaceId>> {
+        Vec::new()
+    }
+
+    /// A key was pressed while recording a shortcut (see
+    /// [`AppCommand::RecordShortcut`]). Modifiers pressed alone are not
+    /// reported.
+    fn on_chord(
+        &mut self,
+        _id: Self::SurfaceId,
+        _chord: &Chord,
         _now: Instant,
     ) -> Vec<AppCommand<Self::SurfaceId>> {
         Vec::new()
@@ -815,6 +837,13 @@ struct Runtime<A: ShellApp> {
     lock: LockPhase,
     effect_state: BackgroundEffectState,
     fs_manager: Option<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1>,
+    inhibit_manager: Option<ZwpKeyboardShortcutsInhibitManagerV1>,
+    seat: Option<wl_seat::WlSeat>,
+    /// The surface recording a shortcut, and what holds the compositor off.
+    recording: Option<(A::SurfaceId, Option<ZwpKeyboardShortcutsInhibitorV1>)>,
+    /// To name a key by its unshifted symbol while recording.
+    keymap: Option<xkb::Keymap>,
+    layout: u32,
     viewporter: Option<wp_viewporter::WpViewporter>,
 
     egl: Egl,
@@ -871,6 +900,9 @@ impl<A: ShellApp> Runtime<A> {
                 GlobalData,
             )
             .ok();
+        let inhibit_manager = globals
+            .bind::<ZwpKeyboardShortcutsInhibitManagerV1, _, _>(qh, 1..=1, GlobalData)
+            .ok();
         let viewporter = globals
             .bind::<wp_viewporter::WpViewporter, _, _>(qh, 1..=1, GlobalData)
             .ok();
@@ -898,6 +930,11 @@ impl<A: ShellApp> Runtime<A> {
             lock: LockPhase::Unlocked,
             effect_state,
             fs_manager,
+            inhibit_manager,
+            seat: None,
+            recording: None,
+            keymap: None,
+            layout: 0,
             viewporter,
             egl,
             wl_egl,
@@ -981,7 +1018,28 @@ impl<A: ShellApp> Runtime<A> {
         self.flush_app_commands(cmds, qh, "output change");
     }
 
+    fn record_shortcut(&mut self, id: Option<A::SurfaceId>, qh: &QueueHandle<Self>) {
+        if let Some((_, Some(inhibitor))) = self.recording.take() {
+            inhibitor.destroy();
+        }
+        let Some(id) = id else {
+            return;
+        };
+        let inhibitor = match (&self.inhibit_manager, &self.seat, self.hosts.get(&id)) {
+            (Some(manager), Some(seat), Some(host)) => {
+                Some(manager.inhibit_shortcuts(host.wl_surface(), seat, qh, GlobalData))
+            }
+            _ => None,
+        };
+        self.recording = Some((id, inhibitor));
+    }
+
     fn destroy_surface(&mut self, id: A::SurfaceId) {
+        if self.recording.as_ref().is_some_and(|(r, _)| *r == id)
+            && let Some((_, Some(inhibitor))) = self.recording.take()
+        {
+            inhibitor.destroy();
+        }
         if let Some(host) = self.hosts.remove(&id) {
             let _ = self.egl.make_current(None);
             self.egl.destroy_surface(host.egl_surface);
@@ -1404,6 +1462,7 @@ impl<A: ShellApp> Runtime<A> {
                     self.timers.resume(tag, Instant::now());
                     self.rearm_timer(qh);
                 }
+                AppCommand::RecordShortcut(id) => self.record_shortcut(id, qh),
                 AppCommand::SetReduceMotion(enabled) => {
                     if self.reduce_motion != enabled {
                         self.reduce_motion = enabled;
@@ -2108,6 +2167,7 @@ impl<A: ShellApp> SeatHandler for Runtime<A> {
     ) {
         match capability {
             Capability::Keyboard if self.keyboard.is_none() => {
+                self.seat = Some(seat.clone());
                 if let Ok(kb) = self.seat_state.get_keyboard(qh, &seat, None) {
                     self.keyboard = Some(kb);
                 }
@@ -2209,6 +2269,22 @@ impl<A: ShellApp> KeyboardHandler for Runtime<A> {
         self.dispatch_ui_event(id, &ev, qh);
     }
 
+    fn update_keymap(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        keymap: Keymap<'_>,
+    ) {
+        let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+        self.keymap = xkb::Keymap::new_from_string(
+            &context,
+            keymap.as_string(),
+            xkb::KEYMAP_FORMAT_TEXT_V1,
+            xkb::KEYMAP_COMPILE_NO_FLAGS,
+        );
+    }
+
     fn update_modifiers(
         &mut self,
         _: &Connection,
@@ -2217,8 +2293,9 @@ impl<A: ShellApp> KeyboardHandler for Runtime<A> {
         _: u32,
         modifiers: XkbModifiers,
         _: RawModifiers,
-        _: u32,
+        layout: u32,
     ) {
+        self.layout = layout;
         let caps_changed = modifiers.caps_lock != self.modifiers.caps_lock;
         let changed = to_modifiers(modifiers) != to_modifiers(self.modifiers);
         self.modifiers = modifiers;
@@ -2242,10 +2319,44 @@ impl<A: ShellApp> KeyboardHandler for Runtime<A> {
 }
 
 impl<A: ShellApp> Runtime<A> {
+    /// The name of what the key says unshifted, preferring a Latin layout as
+    /// niri does when it matches a shortcut.
+    fn base_key_name(&self, event: &KeyEvent) -> String {
+        let code = xkb::Keycode::new(event.raw_code + 8);
+        let base = self.keymap.as_ref().and_then(|keymap| {
+            let level_0 = |layout| {
+                keymap
+                    .key_get_syms_by_level(code, layout, 0)
+                    .first()
+                    .copied()
+            };
+            let current = level_0(self.layout);
+            let latin = |sym: &Keysym| sym.raw() < 0x80 || sym.raw() >= 0xfd00;
+            current.filter(latin).or_else(|| {
+                (0..keymap.num_layouts_for_key(code))
+                    .filter_map(level_0)
+                    .find(latin)
+                    .or(current)
+            })
+        });
+        xkb::keysym_get_name(base.unwrap_or(event.keysym))
+    }
+
     fn handle_key_event(&mut self, event: KeyEvent, qh: &QueueHandle<Self>) {
         let Some(id) = self.keyboard_surface else {
             return;
         };
+        if self.recording.as_ref().is_some_and(|(r, _)| *r == id) {
+            if !event.keysym.is_modifier_key() {
+                let chord = Chord {
+                    key: self.base_key_name(&event),
+                    modifiers: to_modifiers(self.modifiers),
+                };
+                let cmds = self.app.on_chord(id, &chord, Instant::now());
+                self.flush_app_commands(cmds, qh, "chord");
+            }
+            return;
+        }
         let key = map_keysym(event.keysym, event.utf8.as_deref());
         let ev = InputEvent::KeyDown {
             key,
@@ -2448,6 +2559,30 @@ impl<A: ShellApp> Dispatch2<wp_fractional_scale_manager_v1::WpFractionalScaleMan
         _: &mut Runtime<A>,
         _: &wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
         _: wp_fractional_scale_manager_v1::Event,
+        _: &Connection,
+        _: &QueueHandle<Runtime<A>>,
+    ) {
+    }
+}
+
+impl<A: ShellApp> Dispatch2<ZwpKeyboardShortcutsInhibitManagerV1, Runtime<A>> for GlobalData {
+    fn event(
+        &self,
+        _: &mut Runtime<A>,
+        _: &ZwpKeyboardShortcutsInhibitManagerV1,
+        _: zwp_keyboard_shortcuts_inhibit_manager_v1::Event,
+        _: &Connection,
+        _: &QueueHandle<Runtime<A>>,
+    ) {
+    }
+}
+
+impl<A: ShellApp> Dispatch2<ZwpKeyboardShortcutsInhibitorV1, Runtime<A>> for GlobalData {
+    fn event(
+        &self,
+        _: &mut Runtime<A>,
+        _: &ZwpKeyboardShortcutsInhibitorV1,
+        _: zwp_keyboard_shortcuts_inhibitor_v1::Event,
         _: &Connection,
         _: &QueueHandle<Runtime<A>>,
     ) {
