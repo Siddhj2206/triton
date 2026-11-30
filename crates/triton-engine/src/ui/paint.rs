@@ -8,8 +8,8 @@ use super::frame::compute_scrollbar_geometry;
 use super::layout::TextMeasureContext;
 use super::{
     BLUR_OPACITY_THRESHOLD, BlurRect, BuiltFrame, Element, ElementContent, HitEntry,
-    InteractionState, NodeFlags, NodeInfo, NodeKey, NodeKind, PathContent, ScrollUpdate, TextAlign,
-    TextOverflow,
+    InteractionState, NodeFlags, NodeInfo, NodeKey, NodeKind, PathContent, ScrollAlign,
+    ScrollUpdate, TextAlign, TextOverflow,
 };
 use crate::gpu::{
     DrawList, EdgeFade, GlyphInstance, IMAGE_CLIP_ROUNDED, IMAGE_CLIP_WAVE, ImageInstance,
@@ -712,15 +712,16 @@ pub(super) fn paint_node<M>(
         && let Some(container) = elem.key
         && !interaction.scroll_into_view.is_empty()
     {
-        for &target in &interaction.scroll_into_view {
+        for &(target, align) in &interaction.scroll_into_view {
             let Some(rel) = descendant_rect(tree, node_id, &elem, target) else {
                 continue;
             };
             if elem.scrollable {
                 let next = reveal(
+                    align,
                     scroll_y,
-                    rel.y - layout.padding.top,
-                    rel.y + rel.h + layout.padding.bottom,
+                    (rel.y, rel.y + rel.h),
+                    (layout.padding.top, layout.padding.bottom),
                     local_rect.h,
                     (content_height - local_rect.h).max(0.0),
                 );
@@ -735,9 +736,10 @@ pub(super) fn paint_node<M>(
             }
             if elem.scrollable_x {
                 let next = reveal(
+                    align,
                     scroll_x,
-                    rel.x - layout.padding.left,
-                    rel.x + rel.w + layout.padding.right,
+                    (rel.x, rel.x + rel.w),
+                    (layout.padding.left, layout.padding.right),
                     local_rect.w,
                     (content_width - local_rect.w).max(0.0),
                 );
@@ -976,9 +978,21 @@ pub(super) fn paint_node<M>(
     }
 }
 
-/// The scroll offset nearest `current` that shows `[start, end)` inside a
-/// viewport of `extent`, clamped to `0..=max`.
-fn reveal(current: f32, start: f32, end: f32, extent: f32, max: f32) -> f32 {
+/// The scroll offset that shows `[start, end)` inside a viewport of `extent`
+/// as `align` asks, clamped to `0..=max`: nearest `current` with the
+/// container's `(before, after)` padding kept clear, or centred on the viewport.
+fn reveal(
+    align: ScrollAlign,
+    current: f32,
+    (start, end): (f32, f32),
+    (before, after): (f32, f32),
+    extent: f32,
+    max: f32,
+) -> f32 {
+    if align == ScrollAlign::Center {
+        return ((start + end - extent) / 2.0).clamp(0.0, max);
+    }
+    let (start, end) = (start - before, end + after);
     let next = if start < current {
         start
     } else if end > current + extent {

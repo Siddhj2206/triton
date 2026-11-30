@@ -69,8 +69,8 @@ pub use triton_design::motion::{Easing, Motion, Spring};
 pub use ui::{
     BlurRect, BuiltFrame, DragEvent, DragPhase, Element, InputEvent, InteractionState, Key,
     LayoutTree, Modifiers, NodeFlags, NodeInfo, NodeKey, NodeKind, PathContent, PointerButton,
-    ScrollDelta, ScrollUpdate, ScrollbarStyle, TextAlign, TextOverflow, box_, col, icon, image,
-    path, polyline, row, text,
+    ScrollAlign, ScrollDelta, ScrollUpdate, ScrollbarStyle, TextAlign, TextOverflow, box_, col,
+    icon, image, path, polyline, row, text,
 };
 pub use vector::{
     ColorStop, FillRule, Gradient, GradientShape, LineCap, LineJoin, Paint, Path, Stroke,

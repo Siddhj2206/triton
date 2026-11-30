@@ -266,6 +266,19 @@ pub enum TextAlign {
     End,
 }
 
+/// Where a scroll container puts an element it brings into view (see
+/// [`InteractionState::request_scroll_into_view_aligned`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ScrollAlign {
+    /// Move by the least amount that shows the element, padding included;
+    /// no motion when it is already visible.
+    #[default]
+    Nearest,
+    /// Put the element's centre at the viewport's centre, as far as the
+    /// content allows.
+    Center,
+}
+
 /// Persistent per-surface interaction state owned by the engine runtime.
 #[derive(Debug, Default)]
 pub struct InteractionState {
@@ -301,7 +314,7 @@ pub struct InteractionState {
     pub drag_origin: Option<(f32, f32)>,
     /// Elements to bring into view on the next paint (see
     /// [`InteractionState::request_scroll_into_view`]). Cleared once resolved.
-    pub scroll_into_view: Vec<NodeKey>,
+    pub scroll_into_view: Vec<(NodeKey, ScrollAlign)>,
 }
 
 impl InteractionState {
@@ -362,8 +375,17 @@ impl InteractionState {
     /// edge; no motion when it already is). Requests for keys not in the next
     /// frame are dropped.
     pub fn request_scroll_into_view(&mut self, key: NodeKey) {
-        if !self.scroll_into_view.contains(&key) {
-            self.scroll_into_view.push(key);
+        self.request_scroll_into_view_aligned(key, ScrollAlign::Nearest);
+    }
+
+    /// Like [`Self::request_scroll_into_view`], with a choice of where the
+    /// element lands. [`ScrollAlign::Center`] moves even when the element is
+    /// already visible. A later request for the same key replaces its alignment.
+    pub fn request_scroll_into_view_aligned(&mut self, key: NodeKey, align: ScrollAlign) {
+        if let Some(entry) = self.scroll_into_view.iter_mut().find(|(k, _)| *k == key) {
+            entry.1 = align;
+        } else {
+            self.scroll_into_view.push((key, align));
         }
     }
 

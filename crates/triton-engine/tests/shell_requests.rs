@@ -10,8 +10,9 @@ use triton_engine::text::TextEngine;
 
 use triton_engine::{
     CompositeLayer, DragEvent, DragPhase, Element, FontSpec, HeadlessSession, InputEvent, Key,
-    Modifiers, NodeKey, PointerButton, Rgba, ScrollDelta, Spring, SurfaceAnchor, SurfaceSize,
-    SurfaceSpec, TextOverflow, Transition, box_, col, composite_surfaces, place_surface, row, text,
+    Modifiers, NodeKey, PointerButton, Rgba, ScrollAlign, ScrollDelta, Spring, SurfaceAnchor,
+    SurfaceSize, SurfaceSpec, TextOverflow, Transition, box_, col, composite_surfaces,
+    place_surface, row, text,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -223,7 +224,50 @@ fn scroll_into_view_moves_by_the_least_amount_in_the_same_frame() {
     s.scroll_into_view(("row", 1));
     s.render(|_| list(10));
     assert_eq!(s.interaction().scroll_offset(NodeKey::named("list")), 40.0);
-    assert_eq!(s.interaction().scroll_into_view, Vec::<NodeKey>::new());
+    assert!(s.interaction().scroll_into_view.is_empty());
+}
+
+#[test]
+fn scroll_into_view_centred_puts_the_item_mid_viewport_within_the_content() {
+    let mut s = HeadlessSession::<Msg>::new((200.0, 60.0), 1.0);
+    // Item 1 (100..190) is fully visible at the start, so nearest stays put but
+    // centring moves.
+    s.render(|_| shelf());
+    s.scroll_into_view(("item", 1));
+    s.render(|_| shelf());
+    assert_eq!(
+        s.interaction().scroll_offset_x(NodeKey::named("shelf")),
+        0.0
+    );
+    s.scroll_into_view_aligned(("item", 1), ScrollAlign::Center);
+    s.render(|_| shelf());
+    assert_eq!(
+        s.interaction().scroll_offset_x(NodeKey::named("shelf")),
+        45.0
+    );
+    // Item 3 spans 300..390; centred in 200 px, the shelf starts at 245.
+    s.scroll_into_view_aligned(("item", 3), ScrollAlign::Center);
+    let frame = s.render(|_| shelf());
+    let item = frame.node_by_key(("item", 3).into()).unwrap().rect;
+    assert!((item.x + item.w / 2.0 - 100.0).abs() < 0.01, "{item:?}");
+    assert_eq!(
+        s.interaction().scroll_offset_x(NodeKey::named("shelf")),
+        245.0
+    );
+    // The ends clamp: the first item stays at the start, the last at the end.
+    s.scroll_into_view_aligned(("item", 0), ScrollAlign::Center);
+    s.render(|_| shelf());
+    assert_eq!(
+        s.interaction().scroll_offset_x(NodeKey::named("shelf")),
+        0.0
+    );
+    s.scroll_into_view_aligned(("item", 7), ScrollAlign::Center);
+    s.render(|_| shelf());
+    // 8 items of 90 with 10 gaps = 790 wide; max offset 590.
+    assert_eq!(
+        s.interaction().scroll_offset_x(NodeKey::named("shelf")),
+        590.0
+    );
 }
 
 fn shelf() -> Element<Msg> {

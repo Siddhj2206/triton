@@ -23,7 +23,7 @@ use crate::style::{Rect, Rgba};
 use crate::text::TextEngine;
 use crate::ui::{
     BuiltFrame, Element, InputEvent, InteractionState, Key, LayoutTree, Modifiers, NodeKey,
-    PointerButton,
+    PointerButton, ScrollAlign,
 };
 
 /// Default left mouse button code (Linux `BTN_LEFT`).
@@ -155,6 +155,13 @@ impl<M> HeadlessSession<M> {
     /// [`InteractionState::request_scroll_into_view`]).
     pub fn scroll_into_view(&mut self, key: impl Into<NodeKey>) {
         self.interaction.request_scroll_into_view(key.into());
+    }
+
+    /// [`Self::scroll_into_view`] with a choice of where the element lands (see
+    /// [`InteractionState::request_scroll_into_view_aligned`]).
+    pub fn scroll_into_view_aligned(&mut self, key: impl Into<NodeKey>, align: ScrollAlign) {
+        self.interaction
+            .request_scroll_into_view_aligned(key.into(), align);
     }
 
     /// Sync images from a [`ShellApp`] into this session's [`ImageStore`].

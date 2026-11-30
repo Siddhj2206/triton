@@ -41,7 +41,7 @@ assert!(session.frame().content_size.0 > 0.0);
 | Paint | `.bg(color)`, `.bg_gradient(g)` / `.fill(color or gradient)`, `.border(w, color)`, `.rounded(r)`, `.shadow(..)`, `.material(m, &theme)` |
 | Interaction | `.id(key)` + `.on_click(..)`, `.on_secondary_click(..)`, `.on_middle_click(..)`, `.on_drag(..)`, `.on_drag_gesture(..)`, `.on_hover(..)`, `.on_scroll(..)`, `.hoverable()`, `.focusable()` |
 | Keys | `.on_key(..)` (focusable), `.on_surface_key(..)` (surface-wide) |
-| Scrolling | `.scroll_y()`, `.scroll_x()`, `InteractionState::request_scroll_into_view` / `AppCommand::ScrollIntoView` |
+| Scrolling | `.scroll_y()`, `.scroll_x()`, `InteractionState::request_scroll_into_view` / `AppCommand::ScrollIntoView`, `ScrollAlign::Center` via the `_aligned` forms |
 | Pointer pass-through | `.input_transparent()` (subtree), `.input_opaque()` (blocks below) |
 | Long single-line text | `.truncate()` or `.text_overflow(TextOverflow::Fade(px))` |
 | Leaves | `text(..)`, `icon(..)`, `image(..)`, `path(..)`, `polyline(..)` |
@@ -126,7 +126,8 @@ fn view(show: bool, ctx: &mut ViewContext<'_>) -> Element<()> {
             .size(200.0, 48.0)
             .bg(Rgba::BLACK)
             .rounded(24.0)
-            .transform(SubtreeTransform::scaling(0.9 + 0.1 * p.progress).with_opacity(p.progress))
+            // `value` carries the spring's overshoot for the scale; `progress` is clamped for opacity.
+            .transform(SubtreeTransform::scaling(0.9 + 0.1 * p.value).with_opacity(p.progress))
     });
     col().child_opt(toast)
 }
@@ -383,6 +384,8 @@ assert_eq!(s.send_key_up(Key::Alt, Default::default()), [Msg::Released]);
 
 To follow a keyboard selection, ask for the selected row to be brought into view: `AppCommand::ScrollIntoView(surface, row_key)` from `update`, or `InteractionState::request_scroll_into_view` headless. On the next frame every scroll container around the row moves by the least amount that shows it, including the container's padding. Nothing moves if the row is already visible. The new offset applies to the same frame, and the wheel keeps working.
 
+To keep a selection centred instead (a shelf, a carousel), use `AppCommand::ScrollIntoViewAligned(surface, key, ScrollAlign::Center)` or `request_scroll_into_view_aligned`. The element's centre goes to the viewport's centre, clamped at the ends of the content, and it moves even when the element is already visible.
+
 ```rust
 use triton_engine::{HeadlessSession, NodeKey, box_, col};
 
@@ -416,7 +419,7 @@ assert!(frame.node_by_key("ssid".into()).unwrap().rect.w <= 176.5);
 
 `ShellApp::surfaces()` lists `SurfaceSpec`s. A spec is a layer surface by default. Two other `SurfaceKind`s exist:
 
-- **`SurfaceSpec::lock(namespace, output)`** creates an `ext-session-lock-v1` surface, one per output. Listing any lock surface locks the session, and the lock surfaces appear once the compositor confirms. The session unlocks when the last one leaves `surfaces()`. `ShellApp::on_session_lock` reports `Locked`, `Denied` (refused, the protocol is missing, or the compositor ended the lock) and `Unlocked`.
+- **`SurfaceSpec::lock(namespace, output)`** creates an `ext-session-lock-v1` surface, one per output. Listing any lock surface locks the session. The lock surfaces are created as soon as the lock is requested, so list one per output at once: the compositor confirms the lock (`Locked`) when every output has one drawn. The session unlocks when the last one leaves `surfaces()`. `ShellApp::on_session_lock` reports `Locked`, `Denied` (refused, the protocol is missing, or the compositor ended the lock) and `Unlocked`.
 - **`SurfaceSpec::window(WindowSpec { title, app_id, min_size }, size)`** creates a plain `xdg_toplevel` window. The compositor sizes it after the first configure. `ShellApp::on_close_requested` reports the close button; the window closes only when the app drops it.
 
 **Exit animations without bookkeeping.** Set `.lingering()` (`linger: true`) and drop the surface from `surfaces()` as soon as it is dismissed. The engine keeps it, still calling `view`, until every `ctx.anim.presence(..)` in it has finished exiting, then destroys it and calls `ShellApp::on_surface_removed`. The view only has to pass `visible = false` once the app state says closed. While it lingers the surface takes no pointer or keyboard input. Listing it again revives it mid-exit, and a 3 s cap reaps a view that never exits. `HeadlessSession::has_mounted_presence()` is the same test, for headless use.
@@ -446,7 +449,7 @@ assert_eq!(p.y - (b.y + b.h), 8.0); // gap between bar and panel
 
 - **`HeadlessSession`** runs layout, paint and animation with a virtual clock:
   - `render`, `advance(dt)`, `is_animating`;
-  - input: `tap_key("id")`, `click_key(key, PointerButton::Secondary)`, `hover_key`, `drag_key`, `scroll_key`, `scroll_x_key`, `send_key`, `send_key_up`, `scroll_into_view`;
+  - input: `tap_key("id")`, `click_key(key, PointerButton::Secondary)`, `hover_key`, `drag_key`, `scroll_key`, `scroll_x_key`, `send_key`, `send_key_up`, `scroll_into_view`, `scroll_into_view_aligned`;
   - scripts also take `"type": "scroll_x"` (`delta_x`), `"key_up"` (with `alt`/`ctrl`/`shift`/`logo` flags held afterwards) and `"button": "right" | "middle"`;
   - inspection: `frame().nodes` (semantic tree with rects, rotation, opacity, kinds) and `tree_json()`.
 - **`HeadlessRenderer`** renders through the real GPU shaders with no display: `render_rgba` gives pixels to assert on, `snap_png` writes a PNG to look at. See `crates/triton-engine/tests/vector_render.rs` for pixel assertions on rotation, gradients and paths.

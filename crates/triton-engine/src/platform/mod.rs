@@ -173,7 +173,8 @@ pub struct WindowSpec {
 /// State of the session lock, reported to [`ShellApp::on_session_lock`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionLockEvent {
-    /// The compositor locked the session; lock surfaces are being created.
+    /// The compositor locked the session. The lock surfaces already exist:
+    /// they are created as soon as the lock is requested.
     Locked,
     /// The compositor refused the lock (another locker holds it, or the
     /// protocol is missing), or ended a lock it had granted. The lock
@@ -404,6 +405,10 @@ pub enum AppCommand<Id> {
     /// surface `Id` just enough to show it, on the next frame (see
     /// [`InteractionState::request_scroll_into_view`]).
     ScrollIntoView(Id, crate::ui::NodeKey),
+    /// [`Self::ScrollIntoView`] with a choice of where the element lands, e.g.
+    /// [`crate::ui::ScrollAlign::Center`] to keep a selection centred (see
+    /// [`InteractionState::request_scroll_into_view_aligned`]).
+    ScrollIntoViewAligned(Id, crate::ui::NodeKey, crate::ui::ScrollAlign),
     /// Schedule a one-shot timer callback after `delay` with caller-defined `tag`.
     /// Re-scheduling an already-active `tag` refreshes its deadline.
     ScheduleTimer { tag: u32, delay: Duration },
@@ -479,8 +484,11 @@ pub trait ShellApp: 'static {
     }
 
     /// The keyboard modifiers changed while surface `id` has keyboard focus,
-    /// and once when it takes the keyboard (with the modifiers already held,
-    /// e.g. `Alt` still down from the `Alt+Tab` that opened a switcher).
+    /// and once when it takes the keyboard, with the modifiers held at that
+    /// moment (e.g. `Alt` still down from the `Alt+Tab` that opened a
+    /// switcher). That call comes from the `wl_keyboard.modifiers` event that
+    /// follows `enter`, so it is never stale, and it is made even when
+    /// nothing differs from what the engine last saw.
     /// [`InputEvent::KeyUp`] reports the releases themselves.
     fn on_modifiers(
         &mut self,
@@ -737,9 +745,20 @@ impl Role {
 enum LockPhase {
     Unlocked,
     /// `lock` sent; waiting for `locked` or `finished`. Holds the lock
-    /// object alive (dropping it destroys the request).
-    Pending(#[expect(dead_code, reason = "kept alive until the compositor answers")] SessionLock),
+    /// object alive (dropping it destroys the request). Lock surfaces are
+    /// created now: the compositor sends `locked` once each output has one.
+    Pending(SessionLock),
     Locked(SessionLock),
+}
+
+impl LockPhase {
+    /// The lock that lock surfaces are created on, once it has been requested.
+    fn session_lock(&self) -> Option<&SessionLock> {
+        match self {
+            Self::Unlocked => None,
+            Self::Pending(lock) | Self::Locked(lock) => Some(lock),
+        }
+    }
 }
 
 struct SurfaceHost<A: ShellApp> {
@@ -809,6 +828,9 @@ struct Runtime<A: ShellApp> {
     keyboard: Option<wl_keyboard::WlKeyboard>,
     pointer: Option<wl_pointer::WlPointer>,
     keyboard_surface: Option<A::SurfaceId>,
+    /// The keyboard just entered a surface and `on_modifiers` waits for the
+    /// `wl_keyboard.modifiers` that follows `enter` with what is held now.
+    report_modifiers_on_enter: bool,
     modifiers: XkbModifiers,
     loop_handle: LoopHandle<'static, Runtime<A>>,
     signal: LoopSignal,
@@ -887,6 +909,7 @@ impl<A: ShellApp> Runtime<A> {
             keyboard: None,
             pointer: None,
             keyboard_surface: None,
+            report_modifiers_on_enter: false,
             modifiers: XkbModifiers::default(),
             loop_handle,
             signal,
@@ -966,6 +989,7 @@ impl<A: ShellApp> Runtime<A> {
         }
         if self.keyboard_surface == Some(id) {
             self.keyboard_surface = None;
+            self.report_modifiers_on_enter = false;
         }
     }
 
@@ -1019,10 +1043,18 @@ impl<A: ShellApp> Runtime<A> {
             self.remove_surface(id, qh);
         }
 
+        // Ask for the lock before creating lock surfaces, so they are made on
+        // the pending lock rather than after `locked` (which the compositor
+        // only sends once every output has one, or after its own deadline).
+        let mut want_lock = desired
+            .iter()
+            .any(|(_, spec)| spec.kind == SurfaceKind::Lock);
+        if want_lock {
+            self.sync_lock(true, qh);
+        }
+
         // Create missing surfaces or update changed specs.
-        let mut want_lock = false;
         for (id, spec) in desired {
-            want_lock |= spec.kind == SurfaceKind::Lock;
             let needs_recreate = self.hosts.get(&id).is_some_and(|host| {
                 host.spec.output != spec.output
                     || host.spec.layer != spec.layer
@@ -1103,7 +1135,10 @@ impl<A: ShellApp> Runtime<A> {
     fn sync_lock(&mut self, want: bool, qh: &QueueHandle<Self>) {
         match (&self.lock, want) {
             (LockPhase::Unlocked, true) => match self.lock_state.lock(qh) {
-                Ok(lock) => self.lock = LockPhase::Pending(lock),
+                Ok(lock) => {
+                    tracing::debug!("session lock requested");
+                    self.lock = LockPhase::Pending(lock);
+                }
                 Err(e) => {
                     tracing::warn!(%e, "ext-session-lock-v1 unavailable; cannot lock");
                     let cmds = self
@@ -1176,8 +1211,8 @@ impl<A: ShellApp> Runtime<A> {
                 Role::Layer(layer)
             }
             SurfaceKind::Lock => {
-                let LockPhase::Locked(lock) = &self.lock else {
-                    // Created once the compositor confirms the lock.
+                let Some(lock) = self.lock.session_lock() else {
+                    // No lock requested (or it was denied): nothing to put it on.
                     return Ok(());
                 };
                 let Some(output) = target_output.or_else(|| self.output_state.outputs().next())
@@ -1341,6 +1376,14 @@ impl<A: ShellApp> Runtime<A> {
                 AppCommand::ScrollIntoView(id, key) => {
                     if let Some(host) = self.hosts.get_mut(&id) {
                         host.interaction.request_scroll_into_view(key);
+                        host.needs_redraw = true;
+                        queue_frame(host, qh);
+                    }
+                }
+                AppCommand::ScrollIntoViewAligned(id, key, align) => {
+                    if let Some(host) = self.hosts.get_mut(&id) {
+                        host.interaction
+                            .request_scroll_into_view_aligned(key, align);
                         host.needs_redraw = true;
                         queue_frame(host, qh);
                     }
@@ -2099,19 +2142,17 @@ impl<A: ShellApp> KeyboardHandler for Runtime<A> {
     fn enter(
         &mut self,
         _: &Connection,
-        qh: &QueueHandle<Self>,
+        _: &QueueHandle<Self>,
         _: &wl_keyboard::WlKeyboard,
         surface: &wl_surface::WlSurface,
         _: u32,
         _: &[u32],
         _: &[Keysym],
     ) {
+        // The modifiers held now arrive in the `modifiers` event the protocol
+        // sends right after `enter`; until then `self.modifiers` is stale.
         self.keyboard_surface = self.surface_id_for_wl(surface);
-        if let Some(id) = self.keyboard_surface {
-            let mods = to_modifiers(self.modifiers);
-            let cmds = self.app.on_modifiers(id, mods, Instant::now());
-            self.flush_app_commands(cmds, qh, "keyboard enter");
-        }
+        self.report_modifiers_on_enter = self.keyboard_surface.is_some();
     }
 
     fn leave(
@@ -2124,6 +2165,7 @@ impl<A: ShellApp> KeyboardHandler for Runtime<A> {
     ) {
         if self.keyboard_surface == self.surface_id_for_wl(surface) {
             self.keyboard_surface = None;
+            self.report_modifiers_on_enter = false;
         }
     }
 
@@ -2189,7 +2231,10 @@ impl<A: ShellApp> KeyboardHandler for Runtime<A> {
                 queue_frame(host, qh);
             }
         }
-        if changed && let Some(id) = self.keyboard_surface {
+        let entered = std::mem::take(&mut self.report_modifiers_on_enter);
+        if (changed || entered)
+            && let Some(id) = self.keyboard_surface
+        {
             let cmds = self.app.on_modifiers(id, mods, Instant::now());
             self.flush_app_commands(cmds, qh, "modifiers");
         }
@@ -2301,6 +2346,7 @@ fn scroll_delta_px(axis: AxisScroll) -> f32 {
 
 impl<A: ShellApp> SessionLockHandler for Runtime<A> {
     fn locked(&mut self, _conn: &Connection, qh: &QueueHandle<Self>, session_lock: SessionLock) {
+        tracing::debug!("session locked");
         self.lock = LockPhase::Locked(session_lock);
         let cmds = self
             .app
