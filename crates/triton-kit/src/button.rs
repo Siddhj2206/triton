@@ -10,6 +10,7 @@ use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::ShadowToken;
 use triton_design::metric;
+use triton_design::motion::PRESS_SCALE;
 use triton_design::motion::Spring;
 use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE, connected_corners};
 use triton_design::typography::TypeStyle;
@@ -187,17 +188,12 @@ impl<M> std::fmt::Debug for Button<M> {
     }
 }
 
-/// Animator channel salts — XOR keeps each widget's channel keys unique per
-/// `NodeKey` without the caller managing extra ids.
-const CORNER_SALT: u64 = 0xb770_c0de_0000_0001;
-
-/// `.t-btn` pill button: hover/press state layers, spring press
-/// corner-tightening to a squircle
-/// on `Spring::SPATIAL_FAST`, optional leading icon, and M3 disabled alphas.
+/// `.t-btn` pill button: hover/press state layers, a slight shrink while
+/// pressed, optional leading icon, and M3 disabled alphas.
 pub fn button<M: 'static>(
     theme: &Theme,
-    interaction: &InteractionState,
-    anim: &mut Animator,
+    _interaction: &InteractionState,
+    _anim: &mut Animator,
     spec: Button<M>,
 ) -> Element<M> {
     let h = spec.size.height();
@@ -213,18 +209,8 @@ pub fn button<M: 'static>(
         (bg, fg, outline)
     };
 
-    // Press morphs the pill into a squircle; release springs back.
     let rest = h * 0.5;
-    let target_r = if interaction.is_pressed(spec.key) {
-        metric::button::PRESS_RADIUS
-    } else {
-        rest
-    };
-    let corners = anim.corners(
-        NodeKey(spec.key.0 ^ CORNER_SALT),
-        Corners::all(target_r),
-        Spring::SPATIAL_FAST,
-    );
+    let corners = Corners::all(rest);
 
     let pad = if spec.tone == ButtonTone::Text {
         metric::button::PAD_TEXT // `.t-btn.text` is tight at every size
@@ -254,7 +240,8 @@ pub fn button<M: 'static>(
     if interactive {
         el = el
             .hover_bg(bg.over(fg, STATE_LAYER.hover))
-            .press_bg(bg.over(fg, STATE_LAYER.press));
+            .press_bg(bg.over(fg, STATE_LAYER.press))
+            .press_scale(PRESS_SCALE);
     }
     if let Some(click) = spec.on_click.filter(|_| !spec.disabled) {
         el = el.on_click(click);
@@ -307,7 +294,6 @@ impl<M> std::fmt::Debug for IconButton<M> {
 }
 
 const TOGGLE_SALT: u64 = 0xb770_c0de_0000_0002;
-const PRESS_SALT: u64 = 0xb770_c0de_0000_000d;
 
 /// `.t-ibtn` icon button: a circle at rest that morphs into a squircle when
 /// `toggled` (radius `diameter * 0.3`), flips
@@ -317,7 +303,7 @@ const PRESS_SALT: u64 = 0xb770_c0de_0000_000d;
 /// `Spring::SPATIAL_FAST` (the `.t-btn` press affordance).
 pub fn icon_button<M: 'static>(
     theme: &Theme,
-    interaction: &InteractionState,
+    _interaction: &InteractionState,
     anim: &mut Animator,
     spec: IconButton<M>,
 ) -> Element<M> {
@@ -327,12 +313,7 @@ pub fn icon_button<M: 'static>(
         f32::from(u8::from(spec.toggled)),
         Spring::SPATIAL,
     );
-    let press = anim.spring(
-        NodeKey(spec.key.0 ^ PRESS_SALT),
-        f32::from(u8::from(interaction.is_pressed(spec.key))),
-        Spring::SPATIAL_FAST,
-    );
-    let morph = p.max(press);
+    let morph = p;
 
     let (bg, fg, border) = if spec.disabled {
         let (container, content, outline) = disabled_colors(spec.tone, theme);
@@ -382,7 +363,8 @@ pub fn icon_button<M: 'static>(
     if !spec.disabled && spec.on_click.is_some() {
         el = el
             .hover_bg(bg.over(fg, STATE_LAYER.hover))
-            .press_bg(bg.over(fg, STATE_LAYER.press));
+            .press_bg(bg.over(fg, STATE_LAYER.press))
+            .press_scale(PRESS_SCALE);
     }
     if let Some(click) = spec.on_click.filter(|_| !spec.disabled) {
         el = el.on_click(click);
@@ -528,7 +510,8 @@ pub fn chip<M: 'static>(theme: &Theme, spec: Chip<M>) -> Element<M> {
     if selectable {
         el = el
             .hover_bg(bg.over(fg, STATE_LAYER.hover))
-            .press_bg(bg.over(fg, STATE_LAYER.press));
+            .press_bg(bg.over(fg, STATE_LAYER.press))
+            .press_scale(PRESS_SCALE);
     }
     if let Some(click) = spec.on_click {
         el = el.on_click(click);
@@ -543,6 +526,7 @@ pub fn chip<M: 'static>(theme: &Theme, spec: Chip<M>) -> Element<M> {
             .smoothing(0.0)
             .hover_bg(Rgba::TRANSPARENT.over(fg, STATE_LAYER.hover))
             .press_bg(Rgba::TRANSPARENT.over(fg, STATE_LAYER.press))
+            .press_scale(PRESS_SCALE)
             .on_click(dismiss)
             .child(icon(Icon::Close, IconStyle::Outlined, SIZE.icon_s, fg));
         el = el.child(close);
@@ -646,6 +630,8 @@ pub fn toggle_tile<M: 'static>(
 
     let mut texts = col()
         .flex_1()
+        // Without it a long line keeps the column as wide as itself.
+        .min_w(0.0)
         .child(text(spec.title, TypeStyle::LABEL_L, fg).truncate());
     if let Some(sub) = spec.subtitle {
         texts = texts.child(text(sub, TypeStyle::BODY_S, target_sub).truncate());
@@ -673,12 +659,14 @@ pub fn toggle_tile<M: 'static>(
         let chevron = box_()
             .id(NodeKey(spec.key.0 ^ TILE_CHEVRON_SALT))
             .size(metric::tile::DRILL, metric::tile::DRILL)
+            .flex_shrink(0.0)
             .items_center()
             .justify_center()
             .rounded(metric::tile::DRILL * 0.5)
             .smoothing(0.0)
             .hover_bg(Rgba::TRANSPARENT.over(fg, STATE_LAYER.hover))
             .press_bg(Rgba::TRANSPARENT.over(fg, STATE_LAYER.press))
+            .press_scale(PRESS_SCALE)
             .on_click(sub_page)
             .child(icon(
                 Icon::ChevronRight,
@@ -691,7 +679,8 @@ pub fn toggle_tile<M: 'static>(
     if spec.on_click.is_some() {
         el = el
             .hover_bg(bg.over(fg, STATE_LAYER.hover))
-            .press_bg(bg.over(fg, STATE_LAYER.press));
+            .press_bg(bg.over(fg, STATE_LAYER.press))
+            .press_scale(PRESS_SCALE);
     }
     if let Some(click) = spec.on_click {
         el = el.on_click(click);
@@ -812,6 +801,7 @@ pub fn segmented<M: 'static>(
             cell = cell
                 .hover_bg(bg.over(fg, STATE_LAYER.hover))
                 .press_bg(bg.over(fg, STATE_LAYER.press))
+                .press_scale(PRESS_SCALE)
                 .on_click(click);
         }
         cell
@@ -996,6 +986,7 @@ pub fn power_menu<M: 'static>(
             cell = cell
                 .hover_bg(bg.over(fg, STATE_LAYER.hover))
                 .press_bg(bg.over(fg, STATE_LAYER.press))
+                .press_scale(PRESS_SCALE)
                 .on_click(click);
         }
         cell

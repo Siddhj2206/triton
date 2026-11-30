@@ -208,15 +208,9 @@ fn exit_morph_keeps_surface_mounted_until_settled_then_unmounts() {
     let _ = show_osd(&mut shell, OsdPayload::Mic { muted: false }, session.now());
     let (id, spec) = osd_spec(&shell).expect("osd mounted");
 
-    // The entry morph runs on the engine's animator and settles.
+    // A key brought it up, so it is simply there.
     session.render_surface(&mut shell, id, spec.sizing);
-    assert!(session.is_animating());
-    session.advance(Duration::from_millis(900));
-    session.render_surface(&mut shell, id, spec.sizing);
-    assert!(
-        !session.is_animating(),
-        "entry spring settles well under a second"
-    );
+    assert!(!session.is_animating());
 
     session.advance(OSD_HOLD);
     let _ = shell.on_timer(TIMER_OSD_HIDE, session.now());

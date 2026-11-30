@@ -6,6 +6,7 @@
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric;
+use triton_design::motion::PRESS_SCALE;
 use triton_design::motion::Spring;
 use triton_design::shape::{CORNER_SMOOTHING, SIZE};
 use triton_design::typography::TypeStyle;
@@ -72,6 +73,7 @@ pub fn pill<M: 'static>(
         .bg(bg)
         .hover_bg(layered(bg, fg, STATE_LAYER.hover))
         .press_bg(layered(bg, fg, STATE_LAYER.press))
+        .press_scale(PRESS_SCALE)
         .on_click(on_click)
         .child(text(label, TypeStyle::WORKSPACE, fg))
 }
@@ -151,6 +153,7 @@ pub fn status_pill<M: 'static>(
         el = el
             .hover_bg(bg.over(fg, STATE_LAYER.hover))
             .press_bg(bg.over(fg, STATE_LAYER.press))
+            .press_scale(PRESS_SCALE)
             .on_click(click);
     }
     el
@@ -177,6 +180,7 @@ pub fn overflow_pill<M: 'static>(
         .bg(bg)
         .hover_bg(bg.over(fg, STATE_LAYER.hover))
         .press_bg(bg.over(fg, STATE_LAYER.press))
+        .press_scale(PRESS_SCALE)
         .on_click(on_click)
         .child(icon(Icon::Stacks, IconStyle::Outlined, SIZE.icon_s, fg))
         .child(text(format!("{hidden} more"), TypeStyle::LABEL_L, fg))

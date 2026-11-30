@@ -19,11 +19,11 @@ use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::{Material, ShadowToken};
 use triton_design::metric;
-use triton_design::motion::{Animated, Motion, Spring};
+use triton_design::motion::{Animated, Motion};
 use triton_design::shape::{RADII, SIZE, SPACE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{
-    AppCommand, DropShadow, Edges, Element, ImageStyle, NodeKey, OutputInfo, Rgba,
+    AppCommand, DragPhase, DropShadow, Edges, Element, ImageStyle, NodeKey, OutputInfo, Rgba,
     SubtreeTransform, SurfaceAnchor, SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec,
     TextOverflow, Theme, ViewContext, box_, icon, image, row, text,
 };
@@ -119,7 +119,7 @@ impl OutputBarState {
             held: false,
             reveal_anim: Animated::new(
                 0.0,
-                Motion::pick(Spring::SPATIAL, reduce_motion),
+                Motion::ENTER.or_reduced(reduce_motion),
                 REVEAL_EPSILON,
                 now,
             ),
@@ -228,7 +228,7 @@ impl BarController {
     /// Swap all per-output reveal animations between `Spring::SPATIAL` and the
     /// 120 ms reduced-motion fade without jumping.
     pub fn set_reduce_motion(&mut self, enabled: bool, now: Instant) {
-        let motion = Motion::pick(Spring::SPATIAL, enabled);
+        let motion = Motion::ENTER.or_reduced(enabled);
         for out in self.outputs.values_mut() {
             out.reveal_anim.set_motion(motion, now);
         }
@@ -382,7 +382,6 @@ impl BarController {
             | TimerTag::MediaAnnounce
             | TimerTag::ScreenshotHide
             | TimerTag::PreviewShow
-            | TimerTag::SwitcherShow
             | TimerTag::PreviewHide
             | TimerTag::Paste
             | TimerTag::DisplayRevert
@@ -1016,7 +1015,7 @@ fn view_tray_button(
         .panel
         .as_ref()
         .is_some_and(|p| p.is_open() && p.kind() == PanelKind::Tray && p.output == output_name);
-    Some(icon_button(
+    let button = icon_button(
         &state.theme,
         ctx.interaction,
         ctx.anim,
@@ -1033,7 +1032,13 @@ fn view_tray_button(
             disabled: false,
             on_click: Some(Box::new(|| ShellMessage::TrayClicked)),
         },
-    ))
+    );
+    let output = output_name.to_owned();
+    // The release says where the button is, just before the click itself.
+    Some(button.on_drag_gesture(move |drag| {
+        (drag.phase == DragPhase::End)
+            .then(|| ShellMessage::TrayButton(output.clone(), drag.rect.x + drag.rect.w * 0.5))
+    }))
 }
 
 /// Which keyboard layout is in use, while there is more than one.

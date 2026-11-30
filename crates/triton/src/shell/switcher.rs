@@ -8,8 +8,7 @@ use triton_engine::AppCommand;
 use super::{SurfaceId, TritonShell};
 use crate::locker::LockState;
 use crate::niri_ipc::NiriAction;
-use crate::switcher::{KeyAction, SWITCHER_DELAY, Switcher, SwitcherMsg, SwitcherStep, key_action};
-use crate::timer::TimerTag;
+use crate::switcher::{KeyAction, Switcher, SwitcherMsg, SwitcherStep, key_action};
 
 type Commands = Vec<AppCommand<SurfaceId>>;
 
@@ -36,11 +35,7 @@ impl TritonShell {
             window.focused_at = 1;
             self.state.windows.push(window);
         }
-        let cmds = self.switcher_step(SwitcherStep::Next, now);
-        if let Some(switcher) = &mut self.state.switcher {
-            switcher.shown = true;
-        }
-        cmds
+        self.switcher_step(SwitcherStep::Next, now)
     }
 
     /// One Alt+Tab: open on the window before this one, or move on.
@@ -86,13 +81,8 @@ impl TritonShell {
             windows,
             index,
             open: true,
-            shown: false,
         });
         self.refresh_pictures();
-        cmds.push(AppCommand::ScheduleTimer {
-            tag: TimerTag::SwitcherShow.to_u32(),
-            delay: SWITCHER_DELAY,
-        });
         cmds.push(AppCommand::RedrawAll);
         cmds
     }
@@ -103,16 +93,6 @@ impl TritonShell {
             Vec::new()
         } else {
             self.commit_switcher(now)
-        }
-    }
-
-    pub(super) fn show_switcher(&mut self) -> Commands {
-        match self.state.switcher.as_mut().filter(|s| s.open) {
-            Some(switcher) => {
-                switcher.shown = true;
-                vec![AppCommand::RedrawAll]
-            }
-            None => Vec::new(),
         }
     }
 
@@ -135,14 +115,7 @@ impl TritonShell {
             return Vec::new();
         };
         switcher.open = false;
-        // One that was never drawn has no exit to play.
-        if !switcher.shown {
-            self.state.switcher = None;
-        }
-        vec![
-            AppCommand::CancelTimer(TimerTag::SwitcherShow.to_u32()),
-            AppCommand::RedrawAll,
-        ]
+        vec![AppCommand::RedrawAll]
     }
 
     /// Drop windows that have closed from the row.

@@ -22,9 +22,10 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use triton_design::material::Material;
 use triton_design::metric;
+use triton_design::motion::Motion;
 use triton_engine::{
     Edges, Element, InputEvent, NodeKey, Rgba, SubtreeTransform, SurfaceAnchor, SurfaceKeyboard,
-    SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, col,
+    SurfaceLayer, SurfaceSize, SurfaceSpec, Transition, ViewContext, col,
 };
 use triton_services::{Command, SessionAction};
 
@@ -153,6 +154,8 @@ pub struct Panel {
     pub view: PanelView,
     /// `false` once dismissed: the surface lingers while the card leaves.
     pub(crate) open: bool,
+    /// A shortcut or `triton msg` did this: no motion.
+    pub(crate) by_key: bool,
 }
 
 /// What a panel asks the shell to do.
@@ -209,6 +212,7 @@ impl Panel {
             output,
             view: PanelView::new(kind),
             open: true,
+            by_key: false,
         }
     }
 
@@ -303,6 +307,9 @@ pub(crate) enum Placement {
     Fill,
     /// The whole output, left as it is; the card places its own parts.
     Screen,
+    /// Hung under a button of the bar, centred on it as far as the screen
+    /// allows.
+    Under { center: f32, width: f32 },
 }
 
 pub(crate) type CardKeys = Box<dyn Fn(&KeyPress) -> Option<ShellMessage>>;
@@ -344,7 +351,15 @@ fn frame(
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
-    let progress = presence::surface(ctx, "panel", panel.open);
+    // Nothing a key does is waited for, nor is search or history ever.
+    let instant =
+        panel.by_key || matches!(panel.kind(), PanelKind::Launcher | PanelKind::Clipboard);
+    let (enter, exit) = if instant {
+        (Transition::INSTANT, Transition::INSTANT)
+    } else {
+        (Motion::ENTER.into(), Motion::EXIT.into())
+    };
+    let progress = presence::surface_with(ctx, "panel", panel.open, enter, exit);
     let opacity = progress.clamp(0.0, 1.0);
     let Card {
         element,
@@ -352,25 +367,20 @@ fn frame(
         backdrop,
         on_key,
     } = card;
-    // Enter moves in from the anchor; exit and reduced motion only fade.
+    // Enter grows from what opened it; exit and reduced motion only fade.
     let transform = if state.reduce_motion || !panel.is_open() {
-        SubtreeTransform {
-            opacity,
-            ..SubtreeTransform::IDENTITY
-        }
+        SubtreeTransform::IDENTITY.with_opacity(opacity)
     } else {
-        let scale = metric::popover::ENTER_SCALE;
-        let rise = if matches!(placement, Placement::Fill | Placement::Screen) {
-            0.0
-        } else {
-            metric::popover::RISE
+        let from = metric::popover::ENTER_SCALE;
+        let (x, y) = match placement {
+            // Under the status area and the clock; dialogs grow in place.
+            Placement::TopRight => (0.8, 0.0),
+            Placement::TopCenter | Placement::Under { .. } => (0.5, 0.0),
+            _ => (0.5, 0.5),
         };
-        SubtreeTransform {
-            translate_y: (progress - 1.0) * rise,
-            scale: scale + (1.0 - scale) * progress,
-            opacity,
-            ..SubtreeTransform::IDENTITY
-        }
+        SubtreeTransform::scaling(from + (1.0 - from) * progress)
+            .from_origin(x, y)
+            .with_opacity(opacity)
     };
 
     let root = col().id(NodeKey::named("panel-backdrop")).w_full().h_full();
@@ -381,6 +391,13 @@ fn frame(
             0.0,
             0.0,
         )),
+        Placement::Under { center, width } => {
+            let side = metric::bar::SIDE;
+            let most = (ctx.logical_size.0 as f32 - width - side).max(side);
+            let left = (center - width * 0.5).round().clamp(side, most);
+            root.items_start()
+                .p(Edges::new(metric::popover::TOP, 0.0, 0.0, left))
+        }
         Placement::TopCenter => {
             root.items_center()
                 .p(Edges::new(metric::popover::TOP, 0.0, 0.0, 0.0))

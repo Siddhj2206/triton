@@ -91,12 +91,18 @@ pub(super) fn paint_node<M>(
         layout.size.height,
     );
 
-    let cx = local_rect.x + local_rect.w * 0.5;
-    let cy = local_rect.y + local_rect.h * 0.5;
-    let tf = if elem.visual.transform.is_identity() {
+    let mut own = elem.visual.transform;
+    if let Some(pressed_scale) = elem.visual.press_scale
+        && elem.key.is_some_and(|k| interaction.is_pressed(k))
+    {
+        own.scale *= pressed_scale;
+    }
+    let cx = local_rect.x + local_rect.w * own.origin[0];
+    let cy = local_rect.y + local_rect.h * own.origin[1];
+    let tf = if own.is_identity() {
         parent_tf
     } else {
-        parent_tf.compose_about(elem.visual.transform, cx, cy)
+        parent_tf.compose_about(own, cx, cy)
     };
     if tf.opacity <= 0.001 {
         // An entering surface starts out invisible: hold on to what it was

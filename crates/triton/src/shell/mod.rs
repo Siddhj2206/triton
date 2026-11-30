@@ -97,6 +97,8 @@ pub enum ShellMessage {
     LauncherClicked,
     /// User clicked the Bar's background apps button.
     TrayClicked,
+    /// Where the background apps button of an output is.
+    TrayButton(String, f32),
     /// The stop button of the screen sharing chip.
     StopSharing,
     /// The bar's keyboard layout, clicked.
@@ -554,14 +556,7 @@ impl ShellApp for TritonShell {
                         .current(&self.state.system.media)
                         .and_then(crate::media::art_key)
                         .and_then(|key| self.state.pictures.get(&key));
-                    osd::view(
-                        osd,
-                        &self.state.theme,
-                        self.state.reduce_motion,
-                        saver,
-                        art,
-                        ctx,
-                    )
+                    osd::view(osd, &self.state.theme, saver, art, ctx)
                 }
                 None => box_(),
             },
@@ -645,6 +640,10 @@ impl ShellApp for TritonShell {
                 for session in sessions {
                     self.niri_action(NiriAction::StopCast(session));
                 }
+                Vec::new()
+            }
+            ShellMessage::TrayButton(output, center) => {
+                self.state.tray_button = Some((output, center));
                 Vec::new()
             }
             ShellMessage::TrayClicked => {
@@ -805,7 +804,6 @@ impl ShellApp for TritonShell {
             TimerTag::OsdHide => self.hide_osd(),
             TimerTag::PreviewShow => self.open_preview(now),
             TimerTag::PreviewHide => self.close_preview(now),
-            TimerTag::SwitcherShow => self.show_switcher(),
             TimerTag::DisplayRevert => self.revert_displays(now),
             TimerTag::DisplayRead => {
                 self.read_displays();

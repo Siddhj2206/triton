@@ -252,6 +252,8 @@ pub struct DisplayCheck {
 /// Complete domain state owned by [`crate::TritonShell`].
 #[derive(Debug, Clone)]
 pub struct ShellState {
+    /// The background apps button last pressed: its output and middle.
+    pub tray_button: Option<(String, f32)>,
     pub backend: BackendMode,
     pub outputs: Vec<OutputInfo>,
     pub focused_output: Option<String>,
@@ -352,6 +354,7 @@ pub struct ShellState {
 impl ShellState {
     fn empty(backend: BackendMode) -> Self {
         Self {
+            tray_button: None,
             backend,
             outputs: Vec::new(),
             focused_output: None,

@@ -530,6 +530,8 @@ pub struct VisualStyle {
     pub fill_gradient: Option<Gradient>,
     pub hover_fill: Option<Rgba>,
     pub press_fill: Option<Rgba>,
+    /// How large the element and its subtree are while pressed.
+    pub press_scale: Option<f32>,
     pub border_color: Option<Rgba>,
     pub border_width: f32,
     pub top_highlight: Option<Rgba>,
@@ -550,6 +552,7 @@ impl Default for VisualStyle {
             fill_gradient: None,
             hover_fill: None,
             press_fill: None,
+            press_scale: None,
             border_color: None,
             border_width: 0.0,
             top_highlight: None,
@@ -1024,6 +1027,12 @@ impl<M> Element<M> {
 
     pub fn hover_bg(mut self, color: impl Into<Rgba>) -> Self {
         self.visual.hover_fill = Some(color.into());
+        self
+    }
+
+    /// Shrink to `scale` while pressed. Needs a key, as `press_bg` does.
+    pub fn press_scale(mut self, scale: f32) -> Self {
+        self.visual.press_scale = Some(scale);
         self
     }
 

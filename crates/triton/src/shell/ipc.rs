@@ -219,6 +219,9 @@ impl TritonShell {
         now: Instant,
     ) -> Reply {
         let cmds = self.panel_command(kind, action, output, now);
+        if let Some(panel) = self.state.panel.as_mut().filter(|p| p.kind() == kind) {
+            panel.by_key = true;
+        }
         let open = self
             .state
             .panel

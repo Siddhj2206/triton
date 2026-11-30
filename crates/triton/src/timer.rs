@@ -35,8 +35,6 @@ pub enum TimerTag {
     PreviewShow,
     /// The pointer has left the number and the preview.
     PreviewHide,
-    /// Alt has been held long enough for the switcher to show.
-    SwitcherShow,
     /// A display change was not kept in time.
     DisplayRevert,
     /// Read the screens again, once a change has settled.
@@ -67,7 +65,6 @@ impl TimerTag {
             Self::ScreenshotHide => 12,
             Self::PreviewShow => 14,
             Self::PreviewHide => 15,
-            Self::SwitcherShow => 16,
             Self::DisplayRevert => 18,
             Self::DisplayRead => 19,
             Self::DisplayCheck => 20,
@@ -92,7 +89,6 @@ impl TimerTag {
             12 => Some(Self::ScreenshotHide),
             14 => Some(Self::PreviewShow),
             15 => Some(Self::PreviewHide),
-            16 => Some(Self::SwitcherShow),
             18 => Some(Self::DisplayRevert),
             19 => Some(Self::DisplayRead),
             20 => Some(Self::DisplayCheck),

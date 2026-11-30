@@ -300,9 +300,23 @@ fn tile(app: &TrayItem, selected: bool, width: f32, state: &ShellState) -> Eleme
         )
 }
 
+/// How wide one app's cell is.
+fn cell_width() -> f32 {
+    ((m::WIDTH - 2.0 * m::PAD - (m::COLUMNS - 1.0) * m::GAP) / m::COLUMNS).floor()
+}
+
+/// The card is only as wide as its apps; a menu needs room for its lines.
+fn card_width(view: &State, state: &ShellState) -> f32 {
+    if view.menu.is_some() {
+        return m::WIDTH;
+    }
+    let across = state.system.tray.len().clamp(1, m::COLUMNS as usize) as f32;
+    2.0 * m::PAD + across * cell_width() + (across - 1.0) * m::GAP
+}
+
 fn grid(view: &State, state: &ShellState) -> Element<ShellMessage> {
     let columns = m::COLUMNS as usize;
-    let width = ((m::WIDTH - 2.0 * m::PAD - (m::COLUMNS - 1.0) * m::GAP) / m::COLUMNS).floor();
+    let width = cell_width();
     let mut rows = col().gap(m::GAP + m::LABEL_GAP);
     for (line, apps) in state.system.tray.chunks(columns).enumerate() {
         let mut cells = row().gap(m::GAP).items_start();
@@ -384,47 +398,34 @@ fn menu(view: &State, state: &ShellState) -> Element<ShellMessage> {
     )
 }
 
-fn heading(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
+/// Whose menu this is, and the way back to the apps.
+fn heading(app: &str, state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
     let theme = &state.theme;
-    let title = view
-        .menu
-        .as_deref()
-        .and_then(|id| item(state, id))
-        .map_or_else(|| "BACKGROUND APPS".to_owned(), |app| app.title.clone());
-    let back = view.menu.as_ref().map(|_| {
-        icon_button(
-            theme,
-            ctx.interaction,
-            ctx.anim,
-            IconButton {
-                key: NodeKey::named("tray-back"),
-                icon: Icon::ArrowBack,
-                toggled: false,
-                tone: ButtonTone::Text,
-                size: ButtonSize::S,
-                disabled: false,
-                on_click: Some(Box::new(|| send(TrayMsg::Back))),
-            },
-        )
-    });
-    // The heading is a label; an app's name is a title.
-    let style = if back.is_some() {
-        TypeStyle::LABEL_L
-    } else {
-        TypeStyle::LABEL_S
-    };
-    let inset = if back.is_some() { 0.0 } else { m::LABEL_GAP };
+    let title = item(state, app).map_or_else(String::new, |app| app.title.clone());
+    let back = icon_button(
+        theme,
+        ctx.interaction,
+        ctx.anim,
+        IconButton {
+            key: NodeKey::named("tray-back"),
+            icon: Icon::ArrowBack,
+            toggled: false,
+            tone: ButtonTone::Text,
+            size: ButtonSize::S,
+            disabled: false,
+            on_click: Some(Box::new(|| send(TrayMsg::Back))),
+        },
+    );
     row()
         .w_full()
         .gap(m::LABEL_GAP)
         .items_center()
-        .p(Edges::new(0.0, 0.0, 0.0, inset))
-        .child_opt(back)
+        .child(back)
         .child(
             row().flex_grow(1.0).min_w(0.0).child(
                 text(
                     title,
-                    style,
+                    TypeStyle::LABEL_L,
                     Rgba::from_color(theme.scheme.on_surface_variant),
                 )
                 .truncate(),
@@ -433,18 +434,19 @@ fn heading(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Eleme
 }
 
 pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Card {
-    let head = heading(view, state, ctx);
+    let head = view.menu.as_deref().map(|app| heading(app, state, ctx));
     let body = if view.menu.is_some() {
         menu(view, state)
     } else {
         grid(view, state)
     };
+    let width = card_width(view, state);
     let element = panel(Material::Glass, RADII.panel, &state.theme)
         .id(NodeKey::named("tray-panel"))
-        .w(m::WIDTH)
+        .w(width)
         .p(Edges::all(m::PAD))
         .gap(m::GAP)
-        .child(head)
+        .child_opt(head)
         .child(scroll_area(
             NodeKey::named("tray-body"),
             m::LIST_MAX,
@@ -459,9 +461,19 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
             // A scrolled child keeps its height.
             [body.flex_shrink(0.0)],
         ));
+    // Under its button, if that is how it was opened.
+    let placement = match &state.tray_button {
+        Some((output, center)) if Some(output.as_str()) == state.target_output_name() => {
+            Placement::Under {
+                center: *center,
+                width,
+            }
+        }
+        _ => Placement::TopRight,
+    };
     Card {
         element,
-        placement: Placement::TopRight,
+        placement,
         backdrop: ShellMessage::DismissPanel,
         on_key: Box::new(|press: &KeyPress| Some(send(TrayMsg::Key(press.clone())))),
     }

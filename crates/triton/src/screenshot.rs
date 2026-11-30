@@ -31,7 +31,7 @@ const GUTTER: f32 = 48.0;
 /// Tall enough for the card with a thumbnail.
 const EXTENT_H: u32 = 360;
 /// How far the card rises as it arrives.
-const RISE: f32 = 48.0;
+const RISE: f32 = 16.0;
 
 /// What the user did with the card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

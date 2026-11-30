@@ -3,8 +3,8 @@
 use std::time::{Duration, Instant};
 
 use triton::{
-    BackendMode, IpcCommand, NiriAction, SWITCHER_DELAY, ShellEvent, ShellMessage, SurfaceId,
-    SurfaceRole, SwitcherMsg, SwitcherStep, TimerTag, TritonShell, WindowInfo,
+    BackendMode, IpcCommand, NiriAction, ShellEvent, ShellMessage, SurfaceId, SurfaceRole,
+    SwitcherMsg, SwitcherStep, TritonShell, WindowInfo,
 };
 use triton_engine::{AppCommand, HeadlessSession, Key, Modifiers, ShellApp};
 
@@ -75,11 +75,6 @@ impl Rig {
         self.shell.on_modifiers(id, modifiers, Instant::now())
     }
 
-    fn fire(&mut self, tag: TimerTag, after: Duration) {
-        self.session.advance(after);
-        let _ = self.shell.on_timer(tag.to_u32(), self.session.now());
-    }
-
     fn msg(&mut self, msg: SwitcherMsg) {
         let id = self.surface().expect("switcher up");
         let msg = ShellMessage::Switcher(msg);
@@ -124,9 +119,7 @@ fn releasing_alt_goes_to_the_selected_window() {
     rig.step(SwitcherStep::Next);
     assert_eq!(rig.selected(), Some(2), "the one before this");
     rig.modifiers(ALT);
-    assert!(!rig.shows(2), "not drawn yet");
-    rig.fire(TimerTag::SwitcherShow, SWITCHER_DELAY);
-    assert!(rig.shows(2));
+    assert!(rig.shows(2), "drawn at once");
 
     rig.step(SwitcherStep::Next);
     assert_eq!(rig.selected(), Some(3));
@@ -141,13 +134,13 @@ fn releasing_alt_goes_to_the_selected_window() {
 }
 
 #[test]
-fn a_quick_tap_swaps_without_drawing() {
+fn a_quick_tap_swaps() {
     let mut rig = Rig::new();
     rig.step(SwitcherStep::Next);
     // Alt was already up when the surface took the keyboard.
     rig.modifiers(Modifiers::default());
     assert_eq!(rig.actions(), [NiriAction::FocusWindow(2)]);
-    assert!(rig.shell.state().switcher.is_none());
+    assert_eq!(rig.surface(), None);
 }
 
 #[test]
@@ -179,7 +172,6 @@ fn same_app_walks_only_that_application_and_clicks_choose() {
         rig.shell.state().switcher.as_ref().map(|s| &s.windows[..]),
         Some(&[1, 3][..])
     );
-    rig.fire(TimerTag::SwitcherShow, SWITCHER_DELAY);
     rig.msg(SwitcherMsg::Pick(1));
     assert_eq!(rig.actions(), [NiriAction::FocusWindow(1)]);
 }

@@ -86,7 +86,7 @@ pub use state::{
     BackendMode, BarMode, FocusedWindow, NetworkGlyph, OutputKey, ScreenCast, ShellEvent,
     ShellStatusSnapshot, StatusSummary, SurfaceRole, WindowInfo, WorkspaceInfo,
 };
-pub use switcher::{SWITCHER_DELAY, Switcher, SwitcherMsg, SwitcherStep};
+pub use switcher::{Switcher, SwitcherMsg, SwitcherStep};
 pub use theme_pipeline::{
     ThemeSyncConfig, apply_gsettings, extract_scheme, extract_source_color,
     gsettings_color_scheme_args, render_gtk3_css, render_gtk4_css, scheme_from_seed,

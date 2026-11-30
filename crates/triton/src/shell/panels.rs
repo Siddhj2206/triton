@@ -100,6 +100,7 @@ impl TritonShell {
                 // Reopening mid-exit turns the same surface around, afresh.
                 panel.view = PanelView::new(kind);
                 panel.open = true;
+                panel.by_key = false;
             }
             _ => {
                 cmds.extend(self.drop_panel(now));

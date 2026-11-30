@@ -16,13 +16,13 @@ use triton_design::color::Color;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::{Material, ShadowToken};
 use triton_design::metric;
-use triton_design::motion::Spring;
+use triton_design::motion::Motion;
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{
     DropShadow, Edges, Element, FontSpec, ImageId, ImageStyle, NodeKey, Rgba, SubtreeTransform,
-    SurfaceAnchor, SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec, Theme, ViewContext,
-    box_, col, icon, image, row, text,
+    SurfaceAnchor, SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec, Theme, Transition,
+    ViewContext, box_, col, icon, image, row, text,
 };
 use triton_kit::{
     Button, ButtonSize, ButtonTone, Progress, button, panel, shadow_gutter, wavy_progress,
@@ -153,7 +153,6 @@ pub fn surface_spec(output_name: &str) -> SurfaceSpec {
 pub fn view(
     state: &OsdState,
     theme: &Theme,
-    reduce_motion: bool,
     saver: bool,
     art: Option<ImageId>,
     ctx: &mut ViewContext<'_>,
@@ -165,31 +164,16 @@ pub fn view(
         end,
         interactive,
     } = payload_content(&state.payload, theme, saver, art, ctx);
-    // One pill: it reshapes in place when the payload changes.
-    let width = ctx.anim.spring_px(
-        NodeKey::named("osd-width"),
-        start + width + end,
-        Spring::SPATIAL_FAST,
+    // A key brought it up: it is there at once, and only fades away.
+    let width = start + width + end;
+    let progress = presence::surface_with(
+        ctx,
+        "osd",
+        state.visible,
+        Transition::INSTANT,
+        Motion::EXIT.into(),
     );
-
-    let progress = presence::surface(ctx, "osd", state.visible).clamp(0.0, 1.0);
-    // reduce_motion: 120 ms opacity fade only. Otherwise a spring morph —
-    // scale up and rise while fading in (the progress spring overshoots a
-    // touch, which reads as the settle).
-    let tf = if reduce_motion {
-        SubtreeTransform {
-            opacity: progress,
-            ..SubtreeTransform::IDENTITY
-        }
-    } else {
-        SubtreeTransform {
-            translate_x: 0.0,
-            translate_y: (1.0 - progress) * metric::osd::RISE,
-            scale: metric::osd::ENTER_SCALE + (1.0 - metric::osd::ENTER_SCALE) * progress,
-            opacity: progress,
-            ..SubtreeTransform::IDENTITY
-        }
-    };
+    let tf = SubtreeTransform::IDENTITY.with_opacity(progress);
 
     // The shadow gutter is deeper than the gap to the screen edge, so it hangs
     // off the bottom of the surface and the pill itself sits `osd::BOTTOM` up.

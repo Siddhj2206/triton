@@ -4,7 +4,8 @@ use std::time::Duration;
 
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric::quick_settings as m;
-use triton_design::motion::{Easing, Spring};
+use triton_design::motion::Easing;
+use triton_design::motion::Motion;
 use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
 use triton_engine::{
@@ -258,7 +259,7 @@ fn page(
 ) -> Element<ShellMessage> {
     let offset = ctx
         .anim
-        .animate_from(NodeKey::named(key), SLIDE, 0.0, Spring::SPATIAL);
+        .animate_from(NodeKey::named(key), SLIDE, 0.0, Motion::ENTER);
     let back = icon_action(
         "qs-back",
         Icon::ArrowBack,

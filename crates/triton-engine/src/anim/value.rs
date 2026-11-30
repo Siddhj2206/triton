@@ -178,6 +178,7 @@ impl Animatable for SubtreeTransform {
             scale: ch[2].max(0.0),
             opacity: ch[3].clamp(0.0, 1.0),
             rotate: ch[4],
+            origin: SubtreeTransform::IDENTITY.origin,
         }
     }
     fn epsilon(channel: usize) -> f32 {

@@ -24,13 +24,10 @@ fn effects_springs_never_overshoot() {
 }
 
 #[test]
-fn spatial_springs_overshoot_only_a_little() {
+fn spatial_springs_do_not_bounce() {
     for s in [Spring::SPATIAL_FAST, Spring::SPATIAL, Spring::SPATIAL_SLOW] {
-        let o = overshoot(s);
-        assert!(o < 0.10, "{s:?} overshot by {o}");
+        assert!(overshoot(s) <= 1e-4, "{s:?} overshot by {}", overshoot(s));
     }
-    // The fast spatial spring is the bouncy one.
-    assert!(overshoot(Spring::SPATIAL_FAST) > 0.01);
 }
 
 #[test]

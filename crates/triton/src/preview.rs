@@ -160,22 +160,15 @@ pub(crate) fn view(
     }
 
     let progress = presence::surface(ctx, "preview", preview.open);
-    let scale = popover::ENTER_SCALE;
-    let moves = preview.open && !state.reduce_motion;
-    let transform = SubtreeTransform {
-        translate_y: if moves {
-            (progress - 1.0) * popover::RISE
-        } else {
-            0.0
-        },
-        scale: if moves {
-            scale + (1.0 - scale) * progress
-        } else {
-            1.0
-        },
-        opacity: progress.clamp(0.0, 1.0),
-        ..SubtreeTransform::IDENTITY
+    let from = popover::ENTER_SCALE;
+    let scale = if preview.open && !state.reduce_motion {
+        from + (1.0 - from) * progress
+    } else {
+        1.0
     };
+    let transform = SubtreeTransform::scaling(scale)
+        .from_origin(0.2, 0.0)
+        .with_opacity(progress.clamp(0.0, 1.0));
 
     let card = panel(Material::Glass, RADII.panel, theme)
         .id(NodeKey::named("preview"))

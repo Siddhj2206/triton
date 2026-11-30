@@ -12,6 +12,9 @@ use std::time::{Duration, Instant};
 
 use crate::tokens;
 
+/// How large a button is while pressed: the touch is felt, not watched.
+pub const PRESS_SCALE: f32 = 0.97;
+
 /// A damped spring with unit mass.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Spring {
@@ -76,6 +79,8 @@ pub enum Easing {
 }
 
 impl Easing {
+    /// The curve for things entering and leaving.
+    pub const OUT_STRONG: Easing = Easing::CubicBezier(0.23, 1.0, 0.32, 1.0);
     pub const EASE: Easing = Easing::CubicBezier(0.25, 0.1, 0.25, 1.0);
     pub const EASE_IN: Easing = Easing::CubicBezier(0.42, 0.0, 1.0, 1.0);
     pub const EASE_OUT: Easing = Easing::CubicBezier(0.0, 0.0, 0.58, 1.0);
@@ -189,6 +194,17 @@ pub enum Motion {
 
 impl Motion {
     pub const REDUCED: Motion = Motion::Fade(Duration::from_millis(120));
+
+    /// A surface arriving under the pointer: quick off the mark.
+    pub const ENTER: Motion = Motion::Tween {
+        duration: Duration::from_millis(160),
+        easing: Easing::OUT_STRONG,
+    };
+    /// The same surface leaving, quicker than it came.
+    pub const EXIT: Motion = Motion::Tween {
+        duration: Duration::from_millis(110),
+        easing: Easing::OUT_STRONG,
+    };
 
     /// `spring`, or the 120 ms fade when the user asked for reduced motion.
     pub const fn pick(spring: Spring, reduce_motion: bool) -> Motion {

@@ -1,8 +1,6 @@
 //! The window switcher: Alt+Tab through the windows, most recently used first.
 //! niri hands out no pictures of windows, so each card is its icon and title.
 
-use std::time::Duration;
-
 use serde::{Deserialize, Serialize};
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
@@ -11,22 +9,16 @@ use triton_design::metric::switcher as m;
 use triton_design::shape::SPACE;
 use triton_design::typography::TypeStyle;
 use triton_engine::{
-    Element, ImageStyle, InputEvent, Key, NodeKey, Rgba, SubtreeTransform, SurfaceAnchor,
-    SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, box_, col, icon, image,
-    row, text,
+    Element, ImageStyle, InputEvent, Key, NodeKey, Rgba, SurfaceAnchor, SurfaceKeyboard,
+    SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, box_, col, icon, image, row, text,
 };
 use triton_kit::{Badge, badge, hint_bar, panel, shadow_gutter};
 use triton_services::apps;
 
 use crate::keys::KeyPress;
-use crate::presence;
 use crate::preview::icon_key;
 use crate::shell::ShellMessage;
 use crate::state::{ShellState, WindowInfo};
-
-/// How long Alt is held before the panel shows, so a quick Alt+Tab swaps
-/// windows without drawing anything.
-pub const SWITCHER_DELAY: Duration = Duration::from_millis(120);
 
 /// Which way Alt+Tab goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
@@ -46,8 +38,6 @@ pub struct Switcher {
     pub windows: Vec<u64>,
     pub index: usize,
     pub open: bool,
-    /// Alt has been held long enough for the panel to appear.
-    pub shown: bool,
 }
 
 impl Switcher {
@@ -147,22 +137,12 @@ pub(crate) fn view(
         .on_surface_key(|event: &InputEvent| {
             KeyPress::from_event(event).map(|p| ShellMessage::Switcher(SwitcherMsg::Key(p)))
         });
-    // A quick tap never draws anything.
-    if !switcher.shown {
+    // A key held for a moment: it is there or it is not.
+    if !switcher.open {
         return root;
     }
-    let progress = presence::surface(ctx, "switcher", switcher.open);
-    let scale = if state.reduce_motion {
-        1.0
-    } else {
-        m::ENTER_SCALE + (1.0 - m::ENTER_SCALE) * progress
-    };
     let card = body(switcher, state, width);
-    root.child(shadow_gutter(card).transform(SubtreeTransform {
-        scale,
-        opacity: progress.clamp(0.0, 1.0),
-        ..SubtreeTransform::IDENTITY
-    }))
+    root.child(shadow_gutter(card))
 }
 
 fn body(switcher: &Switcher, state: &ShellState, output_width: f32) -> Element<ShellMessage> {

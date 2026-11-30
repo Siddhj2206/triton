@@ -804,7 +804,11 @@ mod tests {
         let mut peak = 0.0_f32;
         for ms in (0..1500).step_by(8) {
             step(&mut anim, t0 + Duration::from_millis(ms), false);
-            let p = anim.presence("sheet", true, Spring::SPATIAL, Spring::SPATIAL);
+            let bouncy = Spring {
+                stiffness: 400.0,
+                damping_ratio: 0.6,
+            };
+            let p = anim.presence("sheet", true, bouncy, bouncy);
             anim.end_frame();
             assert!((0.0..=1.0).contains(&p.progress));
             assert_eq!(p.progress, p.value.clamp(0.0, 1.0));
@@ -812,7 +816,7 @@ mod tests {
         }
         assert!(
             peak > 1.0,
-            "the spatial spring should overshoot, peaked at {peak}"
+            "a bouncy spring should overshoot, peaked at {peak}"
         );
     }
 

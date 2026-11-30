@@ -6,8 +6,8 @@
 
 use std::time::{Duration, Instant};
 
-use triton_design::motion::{Animated, Motion, Spring};
-use triton_engine::ViewContext;
+use triton_design::motion::{Animated, Motion};
+use triton_engine::{Transition, ViewContext};
 
 /// Re-check cadence while an exit morph is in flight.
 pub(crate) const REAP_INTERVAL: Duration = Duration::from_millis(100);
@@ -15,7 +15,7 @@ pub(crate) const REAP_INTERVAL: Duration = Duration::from_millis(100);
 /// Settle epsilon for the presence channel (dimensionless `0.0..=1.0`).
 const EPSILON: f32 = 0.001;
 
-/// `0.0` (gone) to `1.0` (shown) on the spatial spring, or a 120 ms fade under
+/// `0.0` (gone) to `1.0` (shown), eased out, or a 120 ms fade under
 /// `reduce_motion`.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Presence(Animated);
@@ -45,20 +45,29 @@ impl Presence {
         self.0.set_motion(motion(reduce_motion), now);
     }
 
-    /// May overshoot 1.0 slightly; clamp for opacity.
     pub(crate) fn progress(&self, now: Instant) -> f32 {
         self.0.value(now)
     }
 }
 
 fn motion(reduce_motion: bool) -> Motion {
-    Motion::pick(Spring::SPATIAL, reduce_motion)
+    Motion::ENTER.or_reduced(reduce_motion)
 }
 
-/// How far in a surface is: `0.0` (gone) to `1.0` (shown), over by a little as
-/// the spring lands. A lingering surface stays until this has left.
+/// How far in a surface is: `0.0` (gone) to `1.0` (shown). A lingering surface
+/// stays until this has left.
 pub(crate) fn surface(ctx: &mut ViewContext<'_>, key: &'static str, shown: bool) -> f32 {
-    ctx.anim
-        .presence(key, shown, Spring::SPATIAL, Spring::SPATIAL)
-        .value
+    surface_with(ctx, key, shown, Motion::ENTER.into(), Motion::EXIT.into())
+}
+
+/// [`surface`] with its own way in and out: [`Transition::INSTANT`] for what a
+/// key opens, which should not be waited for.
+pub(crate) fn surface_with(
+    ctx: &mut ViewContext<'_>,
+    key: &'static str,
+    shown: bool,
+    enter: Transition,
+    exit: Transition,
+) -> f32 {
+    ctx.anim.presence(key, shown, enter, exit).value
 }

@@ -407,6 +407,9 @@ pub struct SubtreeTransform {
     pub opacity: f32,
     /// Clockwise rotation in radians.
     pub rotate: f32,
+    /// What `scale` holds still, as fractions of the element: `[0.5, 0.5]` is
+    /// the center, `[1.0, 0.0]` the top right corner.
+    pub origin: [f32; 2],
 }
 
 impl Default for SubtreeTransform {
@@ -422,6 +425,7 @@ impl SubtreeTransform {
         scale: 1.0,
         opacity: 1.0,
         rotate: 0.0,
+        origin: [0.5, 0.5],
     };
 
     /// A pure translation.
@@ -457,6 +461,12 @@ impl SubtreeTransform {
 
     pub const fn scaled(mut self, scale: f32) -> Self {
         self.scale *= scale;
+        self
+    }
+
+    /// Scale from this point of the element instead of its center.
+    pub const fn from_origin(mut self, x: f32, y: f32) -> Self {
+        self.origin = [x, y];
         self
     }
 
@@ -501,6 +511,7 @@ impl SubtreeTransform {
             scale: self.scale * child.scale,
             opacity: (self.opacity * child.opacity).clamp(0.0, 1.0),
             rotate: self.rotate + child.rotate,
+            origin: self.origin,
         }
     }
 

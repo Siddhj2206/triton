@@ -235,7 +235,8 @@ fn switch_click_toggles_and_thumb_springs_to_the_right() {
     let in_flight: Vec<QuadInstance> = quads(&dl)
         .into_iter()
         .filter(|q| {
-            q.dst[2] > THUMB_OFF && q.dst[2] < THUMB_ON && (q.dst[2] - q.dst[3]).abs() < EPS
+            // Snapped to whole pixels, so not quite square on the way.
+            q.dst[2] > THUMB_OFF && q.dst[2] < THUMB_ON && (q.dst[2] - q.dst[3]).abs() <= 1.0
         })
         .collect();
     assert!(!in_flight.is_empty(), "thumb diameter mid-morph");

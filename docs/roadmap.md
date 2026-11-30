@@ -99,7 +99,7 @@ dux-shell's `dms/*.kdl`.
 Once Settings, sign-in and the greeter are done. Every day on the real
 session will find bugs no nested session can.
 
-- [ ] `mise run install`. Switch over: `systemctl --user mask dms.service` (DMS
+- [x] `mise run install`. Switch over: `systemctl --user mask dms.service` (DMS
   starts through `niri.service.wants`), `systemctl --user enable
   triton.service`, log out and back in. Switch back: unmask `dms`, disable
   `triton`, and delete the `include optional=true "triton/index.kdl"` line at
@@ -108,6 +108,27 @@ session will find bugs no nested session can.
 - [ ] Real PAM in `triton lock`; suspend and resume; a shell restart while
   locked; and the greeter as the real login screen.
 - [ ] Fix what breaks, before anything below. Log each bug here as an item.
+  - [x] Super shortcuts do nothing: niri keeps a `Mod+` bind from the user's
+    files over Triton's `Super+` one.
+  - [ ] The overview has no wallpaper. The layer rule is in; not yet seen.
+  - [x] Panels and Alt+Tab wait and then move too slowly.
+  - [ ] Wallpaper picker: an always empty Triton tab, every picture on the
+    other, and a folder button that only opens Files. Do it as dux-shell does:
+    the folder of the current wallpaper, and browsing to another.
+  - [ ] Very large pictures fail to decode as wallpapers.
+  - [ ] Bar: intelligent autohide (stays unless a window takes its place), and
+    reveal as dux-shell does it.
+  - [ ] Lock screen takes many seconds to appear, and the finger does nothing.
+    The finger wait now runs in its own process, after the screen is locked;
+    to be tried on the real session.
+  - [x] Background apps popover: no large title, only as wide as its icons,
+    under its button rather than at the screen edge.
+  - [ ] GNOME and Qt apps do not take the shell's colours; callisto's matugen
+    templates show what to theme.
+  - [x] Quick Settings: a long device name runs out of the Sound tile and
+    pushes its arrow away.
+  - [x] Motion feels floaty: ease-out and short, nothing on keyboard actions,
+    no overshoot, popovers from their button, press feedback.
 
 ## 4. Shell basics
 

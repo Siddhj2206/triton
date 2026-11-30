@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric;
+use triton_design::motion::PRESS_SCALE;
 use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE};
 use triton_engine::anim::Animator;
 use triton_engine::gpu::{
@@ -305,146 +306,39 @@ fn button_click_dispatches_and_disabled_suppresses() {
 
 /// Rest radius of a default (M) button: a full pill.
 const REST_R: f32 = SIZE.control_m * 0.5;
-const PRESS_R: f32 = metric::button::PRESS_RADIUS;
 /// Corner radius of a toggled M icon button.
 const TOGGLED_R: f32 = 10.0;
 
-// ── button: press corner-tightening spring ───────────────────────────────────
-
-fn rest_radius(dl: &DrawList) -> f32 {
-    quads(dl)[0].2.radii[0]
-}
-
-fn held_button(interaction: &InteractionState, anim: &mut Animator) -> Element<Msg> {
-    button(
-        &Theme::dark(),
-        interaction,
-        anim,
-        Button {
-            key: "press".into(),
-            label: "Hold".into(),
-            on_click: Some(Box::new(|| Msg::Click("press"))),
-            ..Default::default()
-        },
-    )
-}
-
-fn press_frame(
-    interaction: &InteractionState,
-    anim: &mut Animator,
-    text: &mut TextEngine,
-    dl: &mut DrawList,
-) -> BuiltFrame<Msg> {
-    paint(
-        held_button(interaction, anim),
-        (200.0, 100.0),
-        1.0,
-        interaction,
-        text,
-        dl,
-    )
-}
+// ── button: press scale ──────────────────────────────────────────────────────
 
 #[test]
-fn button_press_springs_corners_to_press_radius() {
-    let mut text = TextEngine::new();
-    let mut dl = DrawList::default();
-    let mut interaction = InteractionState::default();
-    let mut anim = Animator::new();
-    let t0 = Instant::now();
-
-    // Frame 1: at rest the M button is a full pill.
-    anim.begin_frame(t0, false);
-    let frame = press_frame(&interaction, &mut anim, &mut text, &mut dl);
-    assert!((rest_radius(&dl) - REST_R).abs() < EPS, "rest pill");
-
-    // Pointer down → pressed → next frame retargets the corner spring at the press radius.
-    let r = hit_rect(&frame, "press");
-    frame.dispatch_event(
-        &InputEvent::PointerDown {
-            x: r.x + r.w * 0.5,
-            y: r.y + r.h * 0.5,
-            button: 272,
-        },
-        &mut interaction,
-    );
-    assert!(interaction.is_pressed("press".into()));
-
-    anim.begin_frame(t0 + Duration::from_millis(16), false);
-    press_frame(&interaction, &mut anim, &mut text, &mut dl);
-    anim.begin_frame(t0 + Duration::from_millis(60), false);
-    press_frame(&interaction, &mut anim, &mut text, &mut dl);
-    let mid = rest_radius(&dl);
-    assert!(
-        mid < REST_R && mid > PRESS_R,
-        "corners tightening mid-flight: {mid}"
-    );
-
-    // Settled: the active state is the pressed squircle.
-    anim.begin_frame(t0 + Duration::from_millis(900), false);
-    press_frame(&interaction, &mut anim, &mut text, &mut dl);
-    assert!(
-        (rest_radius(&dl) - PRESS_R).abs() < 0.3,
-        "pressed corners settle, got {}",
-        rest_radius(&dl)
-    );
-
-    // Release over the button → click fires and the pill springs back out.
-    let (msgs, _) = frame.dispatch_event(
-        &InputEvent::PointerUp {
-            x: r.x + r.w * 0.5,
-            y: r.y + r.h * 0.5,
-            button: 272,
-        },
-        &mut interaction,
-    );
-    assert_eq!(msgs, vec![Msg::Click("press")]);
-    // This frame retargets the spring; a later frame samples the settled pill.
-    anim.begin_frame(t0 + Duration::from_millis(1800), false);
-    press_frame(&interaction, &mut anim, &mut text, &mut dl);
-    anim.begin_frame(t0 + Duration::from_millis(2100), false);
-    press_frame(&interaction, &mut anim, &mut text, &mut dl);
-    assert!(
-        (rest_radius(&dl) - REST_R).abs() < 0.3,
-        "released pill returns to rest, got {}",
-        rest_radius(&dl)
-    );
-}
-
-#[test]
-fn button_press_morph_respects_reduce_motion() {
+fn a_pressed_button_shrinks_at_once_and_lets_go() {
     let mut text = TextEngine::new();
     let mut dl = DrawList::default();
     let mut interaction = InteractionState::default();
     let mut anim = Animator::new();
     let theme = Theme::dark();
-    let t0 = Instant::now();
 
-    let build = |interaction: &InteractionState, anim: &mut Animator| {
-        button(
+    let mut frame = |interaction: &InteractionState, dl: &mut DrawList| {
+        anim.begin_frame(Instant::now(), false);
+        let el = button(
             &theme,
             interaction,
-            anim,
+            &mut anim,
             Button {
                 key: "press".into(),
                 label: "Hold".into(),
                 on_click: Some(Box::new(|| Msg::Click("press"))),
                 ..Default::default()
             },
-        )
+        );
+        paint(el, (200.0, 100.0), 1.0, interaction, &mut text, dl)
     };
 
-    anim.begin_frame(t0, true);
-    let frame = paint(
-        build(&interaction, &mut anim),
-        (200.0, 100.0),
-        1.0,
-        &interaction,
-        &mut text,
-        &mut dl,
-    );
-    let r = hit_rect(&frame, "press");
-    frame.dispatch_event(
+    let first = frame(&interaction, &mut dl);
+    let rest = quads(&dl)[0].2.dst;
+    let r = hit_rect(&first, "press");
+    first.dispatch_event(
         &InputEvent::PointerDown {
             x: r.x + r.w * 0.5,
             y: r.y + r.h * 0.5,
@@ -452,32 +346,15 @@ fn button_press_morph_respects_reduce_motion() {
         },
         &mut interaction,
     );
-
-    // reduce_motion swaps the spring for a 120ms fade starting on the retarget
-    // frame; it has finished by the next sampled frame.
-    anim.begin_frame(t0 + Duration::from_millis(200), true);
-    paint(
-        build(&interaction, &mut anim),
-        (200.0, 100.0),
-        1.0,
-        &interaction,
-        &mut text,
-        &mut dl,
-    );
-    anim.begin_frame(t0 + Duration::from_millis(400), true);
-    paint(
-        build(&interaction, &mut anim),
-        (200.0, 100.0),
-        1.0,
-        &interaction,
-        &mut text,
-        &mut dl,
-    );
+    frame(&interaction, &mut dl);
+    let held = quads(&dl)[0].2.dst;
     assert!(
-        (rest_radius(&dl) - PRESS_R).abs() < EPS,
-        "reduce_motion reaches the press radius quickly, got {}",
-        rest_radius(&dl)
+        (held[2] - rest[2] * PRESS_SCALE).abs() < 0.1,
+        "{held:?} from {rest:?}"
     );
+
+    frame(&InteractionState::default(), &mut dl);
+    assert_eq!(quads(&dl)[0].2.dst, rest);
 }
 
 #[test]

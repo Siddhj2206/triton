@@ -23,7 +23,7 @@ Triton is a desktop shell, not a touch one. The boards' sizes are too large in r
 | Password prompt | `360` wide, pad `20`, gap `12` |
 | Screenshot card | `280` wide, thumbnail `140`, pad `14`, radius `20` |
 | Wallpaper picker | full width less `14` each side; thumbnails `160×96`; colours card `300` |
-| Background apps | `264` wide, tiles `44`, three across |
+| Background apps | as wide as its apps (a menu `264`), tiles `44`, three across at most |
 | Workspace preview | at least `240` wide, tiles `112×88`, pad `14` |
 | Power menu cell | `104`, focused `232` |
 | Settings window | `920×640`, minimum `560×440` |
@@ -42,10 +42,10 @@ Type, as size/line: display `36/44`, headline `28/32` and `22/26`, title `15/20`
 - **Notification cards:** the one tight corner is bottom right. The callisto board draws it bottom left; triton keeps its own.
 - **Toasts:** top right, the newest four with a count under them; `6 s` each; one is held while the pointer is over it or its reply is half typed; critical ones and those asking to stay never time out. They never take the keyboard unless one has a reply field, and never steal typing. Do Not Disturb lets only critical ones and incoming calls through, and survives a restart. An incoming call (category `call.incoming`) stays until answered, shows the caller's initials, and splits the width between Decline and Accept.
 - **Clipboard history:** search and All/Text/Images/Links/Pinned on the left, the selection in full on the right. Pinned entries sit first; the newest unpinned one starts selected. `Enter` pastes (the picker closes, then `Ctrl+V`, with Shift for terminals), `Shift+Enter` only copies, `Ctrl+P` pins, `Delete` removes, `Ctrl+Shift+Delete` clears after asking. Entries marked as passwords are masked, drain a ring for 30 s, paste once and cannot be pinned; holding `Alt` shows the selected one. History lives in memory only, so it ends with the session. Not built from the board: a Code filter, "Copy as file", retention settings.
-- **Background apps:** a `⋯` button beside the clock, only while an app is in the tray. Its popover is a grid of icons; clicking one activates it (or opens its menu, if that is all it has). A menu takes the grid's place, with submenus stepped into; `Esc` steps back, then closes. A right click or `Shift+Enter` opens an app's menu; a middle click is its second action. An app asking for attention gets a filled tile.
+- **Background apps:** a `⋯` button beside the clock, only while an app is in the tray. Its popover hangs under the button and is an untitled grid of icons; clicking one activates it (or opens its menu, if that is all it has). A menu takes the grid's place, with submenus stepped into; `Esc` steps back, then closes. A right click or `Shift+Enter` opens an app's menu; a middle click is its second action. An app asking for attention gets a filled tile.
 - **Privacy chips:** left of the clock, hidden with the bar. The microphone chip names the app recording. "Screen shared" shows while niri has a screencast, with a stop button for the ones niri can end (`PipeWire`, not wlr-screencopy). Not built: a camera chip and the recording chip.
 - **Idle:** after 4 minutes without input the backlight drops to 30%, after 5 the screens go off, and any input puts both back. Apps that inhibit idling (a playing video) hold both off. The session locks as the screens go off. The machine suspends after the idle time chosen on the Power page (15, 30 or 60 minutes, or never), set apart for battery (default 15) and plugged in (default never). The dim and screen-off times are fixed.
-- **Window switcher:** `Alt+Tab` and `Alt+Shift+Tab` walk the windows most recently used first, `` Alt+` `` only those of the focused app; releasing `Alt` goes there. The panel shows after 120 ms, so a quick tap swaps without drawing. A heading names the selection, then up to five cards with the selection kept in the middle, then key hints. `Q` closes, `F` floats, `Esc` or a click beside it cancels, a click on a card goes there. It replaces niri's recent-windows switcher, which is switched off. niri gives the shell no pictures of windows, so cards show the app icon. Not built: compact tiles for 9+ windows, type-to-find, private windows.
+- **Window switcher:** `Alt+Tab` and `Alt+Shift+Tab` walk the windows most recently used first, `` Alt+` `` only those of the focused app; releasing `Alt` goes there. The panel shows at once. A heading names the selection, then up to five cards with the selection kept in the middle, then key hints. `Q` closes, `F` floats, `Esc` or a click beside it cancels, a click on a card goes there. It replaces niri's recent-windows switcher, which is switched off. niri gives the shell no pictures of windows, so cards show the app icon. Not built: compact tiles for 9+ windows, type-to-find, private windows.
 - **Settings:** a floating `920×640` window of the shell itself (`Super+,`, the Quick Settings gear, the launcher, `triton msg settings [page]`): search and grouped pages in a `220` sidebar, one page beside it, taking turns under `760` wide. Typing searches, `Up`/`Down` change page, `Ctrl+W` closes. Pages: Network, Bluetooth, Displays, Sound, Power, Keyboard, Mouse & Touchpad, Shortcuts, Appearance, Bar & Shell, Notifications, About. A setting is shown only if something obeys it. Choices are written to `~/.config/triton/config.kdl`, and hand edits are kept. Not built from the board: auto light/dark, a custom accent, contrast, materials, and the Windows, Mouse, Apps and Users pages.
 - **Pairing prompt:** the password card, for Bluetooth: a PIN to type, a number to compare (Pair or Cancel), or a code to type on the device.
 - **Network:** the Wi-Fi list Quick Settings has; "Another network" to type one in (hidden or open, password, PEAP or TTLS), and a switch per saved VPN. An enterprise network in a list asks for user name and password. When NetworkManager needs a password it lacks, the password prompt asks for it. Not built: editing or adding VPNs, certificates, Ethernet settings.
@@ -112,24 +112,28 @@ In-shell shapes use Figma-style corner smoothing (`0.6`). Floating panels and wi
 | `list_outer` / `list_inner` | `16` / `4` | Grouped list outer ends vs. inner row joins |
 | `connected_end` / `connected_inner` | `16` / `4` | Connected button group outer ends vs. inner joins |
 
-## Motion & Springs
+## Motion
 
-Springs are the default for interactive state: anything the user drives or can interrupt (open/close, hover, press, drag, layout shifts). Spatial springs may overshoot slightly; effects springs are critically damped (`1.0`).
+Snappy and grounded. Motion has a job (feedback, where something came from, a state change) or it is cut.
 
-Fixed-curve tweens (`Transition::tween` with an `Easing`), keyframes and looping clocks are fine for choreography and decoration: staggered entrances, draw-on rings, spinners, pulses. They are also fine wherever a design specifies an exact duration and curve.
+- **Nothing a key does moves.** Launcher, clipboard history and the switcher are instant both ways; so is anything a shortcut or `triton msg` opens or closes, and the OSD on its way in.
+- **Under the pointer, surfaces ease out:** `Motion::ENTER` (160 ms) and `Motion::EXIT` (110 ms), `cubic-bezier(0.23, 1, 0.32, 1)`. Never ease in. Nothing takes over 300 ms.
+- **Popovers grow from their trigger** (scale `0.96`, origin at the button); dialogs stay centered. Never scale from zero.
+- **Buttons shrink to `0.97` while pressed.** No shape morph on press.
+- **Nothing overshoots.** Springs (for what can be interrupted: toggles, sliders, color states) are critically damped.
 
-Under `reduce_motion`, every transition (spring or tween) becomes a `120 ms` fade, delays are dropped, looping motion stops and finite keyframes jump to their end. The engine's `Animator` does this automatically.
+Under `reduce_motion`, every transition becomes a `120 ms` fade, delays are dropped, looping motion stops and finite keyframes jump to their end. The engine's `Animator` does this automatically.
 
 | Token | Stiffness | Damping Ratio | Use |
 |---|---|---|---|
-| `spatial_fast` | `800` | `0.6` | Snappy control state morphs, micro-interactions |
-| `spatial_default` | `380` | `0.8` | Panels opening, bar islands dropping in, layout shifts |
-| `spatial_slow` | `200` | `0.8` | Large surface transitions |
+| `spatial_fast` | `2400` | `1.0` | Snappy control state morphs, micro-interactions |
+| `spatial_default` | `1800` | `1.0` | Panels opening, bar islands dropping in, layout shifts |
+| `spatial_slow` | `900` | `1.0` | Large surface transitions |
 | `effects_fast` | `3800` | `1.0` | Quick opacity/color state layers (hover, press) |
-| `effects_default` | `1600` | `1.0` | Standard color and opacity transitions |
-| `effects_slow` | `800` | `1.0` | Scrims, crossfades |
+| `effects_default` | `2400` | `1.0` | Standard color and opacity transitions |
+| `effects_slow` | `1200` | `1.0` | Scrims, crossfades |
 
-Popovers enter from `16 px` toward their anchor at scale `0.96`; the OSD rises `16 px` at the same scale. Exits only fade.
+Exits only fade.
 
 ## Required Empty States Checklist
 
