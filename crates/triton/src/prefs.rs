@@ -171,9 +171,6 @@ impl Prefs {
         let delay = i128::try_from(self.reveal_delay.as_millis()).unwrap_or(120);
         set(&mut doc, "bar", "reveal-delay", delay.into());
 
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir)?;
-        }
         fs_util::atomic_write(path, &doc.to_string(), "prefs").map_err(|(_, _, err)| err)
     }
 }

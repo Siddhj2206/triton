@@ -109,11 +109,11 @@ The engine rewrite and several changes of direction left things behind. Inventor
 Nothing here has run as someone's real session yet. `docs/audits/dux-shell-2026-11.md` has the evidence and fixes; its item numbers are in brackets.
 
 Fix before the first real session:
-- Stop overwriting the user's GTK 3 and 4 `gtk.css`: write our own file and import it (W1).
+- ✅ GTK colours go in `triton.css`, which the user's `gtk.css` imports (W1).
 - Bar, lock and greeter clocks follow wall time across suspend, DST and timezone changes (W2).
 - A shell restart or crash must not strand a locked session (W3).
 - Audio resubscribes after PipeWire restarts (W4).
-- Atomic writes follow symlinks and keep file modes (W5).
+- ✅ Atomic writes follow symlinks and keep file modes (W5).
 - Suspend on idle, with battery and mains timeouts (F1).
 - An install path: binary, `triton.service`, PAM service, greetd files (F2).
 

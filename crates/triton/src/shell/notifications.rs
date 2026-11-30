@@ -77,10 +77,7 @@ impl TritonShell {
         }
         *held = dnd;
         let word = if dnd { "on" } else { "off" };
-        let made = file.parent().map_or(Ok(()), std::fs::create_dir_all);
-        if let Err(err) = made {
-            warn!(%err, "failed to remember do not disturb");
-        } else if let Err((op, path, err)) = fs_util::atomic_write(file, word, "dnd") {
+        if let Err((op, path, err)) = fs_util::atomic_write(file, word, "dnd") {
             warn!(op, path = %path.display(), %err, "failed to remember do not disturb");
         }
     }

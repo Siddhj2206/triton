@@ -161,12 +161,6 @@ pub(crate) fn save_choice(file: &Path, wallpaper: &Path) {
         warn!(path = %wallpaper.display(), "wallpaper path is not UTF-8; not remembered");
         return;
     };
-    if let Some(dir) = file.parent()
-        && let Err(err) = std::fs::create_dir_all(dir)
-    {
-        warn!(%err, "cannot remember the wallpaper");
-        return;
-    }
     let text = format!("{text}\n");
     if let Err((op, path, err)) = fs_util::atomic_write(file, &text, "wallpaper") {
         warn!(%err, op, path = %path.display(), "cannot remember the wallpaper");

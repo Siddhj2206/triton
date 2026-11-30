@@ -104,12 +104,6 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 fn save(path: &Path, text: &str) {
-    if let Some(dir) = path.parent()
-        && let Err(err) = std::fs::create_dir_all(dir)
-    {
-        warn!(%err, "cannot create the state directory");
-        return;
-    }
     if let Err((op, path, err)) = fs_util::atomic_write(path, text, "launcher.json") {
         warn!(%err, op, path = %path.display(), "cannot save launch history");
     }

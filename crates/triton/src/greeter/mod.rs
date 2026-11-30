@@ -272,12 +272,6 @@ impl GreeterApp {
             return;
         };
         let held = format!("{}\n{}\n", self.login(), session.id);
-        if let Some(parent) = file.parent()
-            && let Err(err) = std::fs::create_dir_all(parent)
-        {
-            warn!(%err, path = %parent.display(), "failed to remember who signed in");
-            return;
-        }
         if let Err((_, _, err)) = fs_util::atomic_write(file, &held, "greeter") {
             warn!(%err, path = %file.display(), "failed to remember who signed in");
         }
