@@ -98,6 +98,8 @@ fn run_effects(run: Run, state: &ShellState) -> Vec<Effect> {
         }
         Run::Command(ShellCommand::Service(command)) => Effect::Service(command),
         Run::Command(ShellCommand::ToggleTheme) => Effect::ToggleTheme,
+        // Opening the window dismisses the launcher.
+        Run::Command(ShellCommand::Settings) => return vec![Effect::OpenSettings],
         Run::Command(ShellCommand::Bar(mode)) => Effect::SetBarMode(mode),
         Run::Shell(line) => Effect::Niri(NiriAction::Spawn(vec!["sh".into(), "-c".into(), line])),
     };

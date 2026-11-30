@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use triton_design::color::{Scheme, Variant};
@@ -20,6 +20,7 @@ use crate::notifications::Inbox;
 use crate::osd::{OsdPayload, OsdState};
 use crate::panel::{Panel, PanelKind};
 use crate::pictures::Pictures;
+use crate::prefs::{Accent, Prefs};
 use crate::wallpaper::{BRIGHT_BACKDROP_THRESHOLD, WallpaperImage};
 use crate::wallpaper_library::{self, Wallpaper};
 
@@ -80,6 +81,8 @@ pub enum SurfaceRole {
     /// The lock screen. The shell never mounts it: `triton lock` is its own
     /// process, and the role is how headless snapshots ask for it.
     Lock,
+    /// The Settings window, an ordinary toplevel.
+    Settings,
     /// A popover or modal panel (`Layer::Overlay`).
     Panel(PanelKind),
 }
@@ -96,6 +99,7 @@ impl SurfaceRole {
             Self::Preview => "triton-preview",
             Self::Switcher => "triton-switcher",
             Self::Lock => "triton-lock",
+            Self::Settings => crate::settings::APP_ID,
             Self::Panel(kind) => kind.namespace(),
         }
     }
@@ -111,6 +115,7 @@ impl SurfaceRole {
             Self::Preview => "preview",
             Self::Switcher => "switcher",
             Self::Lock => "lock",
+            Self::Settings => "settings",
             Self::Panel(kind) => kind.as_str(),
         }
     }
@@ -257,6 +262,12 @@ pub struct ShellState {
     pub wallpaper: WallpaperState,
     pub theme: Theme,
     pub reduce_motion: bool,
+    /// Where the theme's colours come from.
+    pub accent: Accent,
+    /// How long the pointer rests at the top edge before the Bar shows.
+    pub reveal_delay: Duration,
+    /// The Settings window, while it is open.
+    pub settings: Option<crate::settings::State>,
 }
 
 impl ShellState {
@@ -292,6 +303,9 @@ impl ShellState {
             wallpaper: WallpaperState::default(),
             theme: Theme::dark(),
             reduce_motion: false,
+            accent: Accent::Wallpaper,
+            reveal_delay: Prefs::default().reveal_delay,
+            settings: None,
         }
     }
 

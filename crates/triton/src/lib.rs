@@ -34,6 +34,8 @@ pub mod cli;
 pub mod headless;
 pub mod niri_config;
 pub mod panel;
+pub mod prefs;
+pub mod settings;
 pub mod state;
 pub mod switcher;
 pub mod theme_pipeline;

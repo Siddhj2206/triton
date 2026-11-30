@@ -26,6 +26,7 @@ use crate::ipc::PanelCommand;
 use crate::lock::{LockApp, LockMsg};
 use crate::osd::OsdPayload;
 use crate::panel::PanelKind;
+use crate::settings::Page;
 use crate::shell::{SurfaceId, TritonShell};
 use crate::state::{BackendMode, BarMode, FAKE_OUTPUT, ShellEvent, SurfaceRole, variant_as_str};
 
@@ -61,6 +62,8 @@ pub struct HeadlessArgs {
     /// `--osd <volume|brightness|mic|layout|workspace|battery>`: canned payload
     /// shown while the `osd` surface renders.
     pub osd: Option<OsdPayload>,
+    /// `--page <name>`: the Settings page to render.
+    pub settings_page: Option<Page>,
     /// `--reveal`: simulate a hover on the Autohide reveal edge so the Bar
     /// islands are shown in snapshots.
     pub reveal: bool,
@@ -101,6 +104,7 @@ impl Default for HeadlessArgs {
             variants: Vec::new(),
             bar_mode: None,
             osd: None,
+            settings_page: None,
             reveal: false,
             scale: DEFAULT_SCALE,
             size: None,
@@ -552,6 +556,9 @@ fn setup_events(
     }
     if surfaces.contains(&SurfaceRole::Preview) {
         cmds.extend(app.sample_preview(now));
+    }
+    if surfaces.contains(&SurfaceRole::Settings) {
+        cmds.extend(app.open_settings(args.settings_page, now));
     }
     if surfaces.contains(&SurfaceRole::Switcher) {
         cmds.extend(app.sample_switcher(now));

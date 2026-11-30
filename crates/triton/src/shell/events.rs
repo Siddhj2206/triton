@@ -11,7 +11,6 @@ use triton_engine::{AppCommand, OutputInfo, Theme};
 use super::{SurfaceId, TritonShell};
 use crate::osd::{OsdPayload, OsdState};
 use crate::state::{BarMode, OutputKey, ShellEvent};
-use crate::theme_pipeline;
 use crate::timer::TimerTag;
 
 type Commands = Vec<AppCommand<SurfaceId>>;
@@ -113,7 +112,7 @@ impl TritonShell {
         }
     }
 
-    fn set_bar_mode(&mut self, mode: BarMode, now: Instant) -> Commands {
+    pub(super) fn set_bar_mode(&mut self, mode: BarMode, now: Instant) -> Commands {
         let changed = mode != self.state.bar_mode;
         self.state.set_bar_mode(mode);
         self.bar_mode_changed(changed, now)
@@ -126,11 +125,13 @@ impl TritonShell {
         let mut cmds = self.close_preview(now);
         cmds.extend(self.bar.on_mode_changed(self.state.bar_mode, now));
         cmds.push(AppCommand::RedrawAll);
+        self.remember_prefs();
         cmds
     }
 
-    fn set_reduce_motion(&mut self, enabled: bool, now: Instant) -> Commands {
+    pub(super) fn set_reduce_motion(&mut self, enabled: bool, now: Instant) -> Commands {
         self.state.reduce_motion = enabled;
+        self.remember_prefs();
         self.wallpapers.set_reduce_motion(enabled);
         self.bar.set_reduce_motion(enabled, now);
         self.state.inbox.set_reduce_motion(enabled, now);
@@ -146,12 +147,7 @@ impl TritonShell {
         let next_variant = variant.unwrap_or(self.state.theme.variant);
         let next_scheme = match scheme {
             Some(boxed) => *boxed,
-            None if next_variant != self.state.theme.variant => {
-                match self.state.wallpaper.active_image.as_ref() {
-                    Some(img) => theme_pipeline::extract_scheme(&img.data, next_variant),
-                    None => Scheme::reference(next_variant),
-                }
-            }
+            None if next_variant != self.state.theme.variant => self.scheme_for(next_variant),
             None => self.state.theme.scheme,
         };
         let scheme_changed = next_scheme != self.state.theme.scheme;
@@ -169,6 +165,7 @@ impl TritonShell {
         if variant_changed {
             self.sync_layer_rules();
         }
+        self.remember_prefs();
         redraw()
     }
 

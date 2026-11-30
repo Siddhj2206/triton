@@ -16,6 +16,8 @@ const ICON_SIDE: u32 = 80;
 const PREVIEW_SIDE: u32 = 768;
 /// Longest side of a wallpaper thumbnail: its width at twice the scale.
 const THUMB_SIDE: u32 = 320;
+/// Longest side of the wallpaper on the Appearance page, at twice the scale.
+const HERO_SIDE: u32 = 1440;
 /// Longest side of the screenshot card's picture.
 const SHOT_SIDE: u32 = 640;
 /// Refuse to decode absurd inputs.
@@ -42,6 +44,8 @@ pub enum PictureKey {
     TrayPixels(String, u64),
     /// The screenshot just taken.
     Shot(PathBuf),
+    /// The wallpaper in use, shown wide in Settings.
+    Hero(PathBuf),
     /// A wallpaper on the picker's shelf.
     Thumbnail(PathBuf),
     /// A stand-in wallpaper of the fake backend, drawn rather than read.
@@ -243,6 +247,7 @@ pub(crate) fn decode(key: PictureKey) -> Decoded {
         PictureKey::Icon(name) => icons::Theme::current()
             .lookup(name, ICON_SIDE)
             .and_then(|path| load(&path, ICON_SIDE)),
+        PictureKey::Hero(path) => load(path, HERO_SIDE),
         PictureKey::Thumbnail(path) => load(path, THUMB_SIDE),
         PictureKey::Shot(path) => load(path, SHOT_SIDE),
         PictureKey::Sample(index) => sample(*index),

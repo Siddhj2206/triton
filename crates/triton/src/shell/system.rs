@@ -24,6 +24,7 @@ use crate::notifications::card;
 use crate::osd::OsdPayload;
 use crate::panel::{PanelKind, PanelView};
 use crate::pictures::{self, PictureKey};
+use crate::settings::{self, Page};
 use crate::state::{BackendMode, ShellEvent};
 
 type Commands = Vec<AppCommand<SurfaceId>>;
@@ -367,6 +368,14 @@ impl TritonShell {
             }
         }
         wanted.extend(self.state.screenshot.as_ref().and_then(|s| s.picture(real)));
+        let appearance = self
+            .state
+            .settings
+            .as_ref()
+            .is_some_and(|s| s.page == Page::Appearance);
+        if appearance && real {
+            wanted.extend(settings::hero_key(&self.state));
+        }
         if let Some(panel) = &self.state.panel
             && let PanelView::Clipboard(view) = &panel.view
         {

@@ -149,6 +149,7 @@ pub(crate) enum Effect {
     Launched(String),
     ToggleTheme,
     SetBarMode(BarMode),
+    OpenSettings,
     /// Try a wallpaper on the desktop without keeping it.
     PreviewWallpaper(PathBuf),
     /// Set a wallpaper and remember it.

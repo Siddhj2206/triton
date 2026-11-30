@@ -262,9 +262,8 @@ impl TritonShell {
         self.state.wallpaper.mean_luminance = image.as_ref().map_or(0.0, |img| img.mean_luminance);
         self.state.wallpaper.active_image = image;
 
-        if image_changed && let Some(active) = &self.state.wallpaper.active_image {
-            let next_scheme =
-                theme_pipeline::extract_scheme(&active.data, self.state.theme.variant);
+        if image_changed && self.state.wallpaper.active_image.is_some() {
+            let next_scheme = self.scheme_for(self.state.theme.variant);
             if next_scheme != self.state.theme.scheme {
                 self.state.theme.scheme = next_scheme;
                 self.sync_external_theme();

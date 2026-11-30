@@ -20,6 +20,7 @@ pub(crate) enum ShellCommand {
     Session(SessionAction),
     Service(Command),
     ToggleTheme,
+    Settings,
     Bar(BarMode),
 }
 
@@ -244,6 +245,12 @@ fn commands(state: &ShellState) -> Vec<Row> {
             ShellCommand::ToggleTheme,
         )),
         night,
+        Some(shell(
+            "Settings",
+            "Preferences",
+            Icon::Settings,
+            ShellCommand::Settings,
+        )),
         Some(bar("Pin the bar", Icon::PushPin, BarMode::Pinned)),
         Some(bar("Autohide the bar", Icon::Toolbar, BarMode::Autohide)),
         Some(bar("Hide the bar", Icon::VisibilityOff, BarMode::Hidden)),

@@ -11,6 +11,7 @@ use crate::ipc::{
 };
 use crate::osd::OsdPayload;
 use crate::panel::PanelKind;
+use crate::settings::Page;
 use crate::state::{BackendMode, BarMode, SurfaceRole};
 use crate::switcher::SwitcherStep;
 
@@ -40,6 +41,7 @@ HEADLESS FLAGS (offscreen dev loop; always the fake backend, no Wayland):
     --variant <V>         dark | light | both (default: dark)
     --mode <MODE>         autohide | pinned | hidden (Bar mode during the run)
     --osd <KIND>          volume | brightness | mic | layout | workspace | battery | track
+    --page <NAME>         Settings page to show, such as appearance or bar
     --reveal              Simulate a hover on the Autohide reveal edge (shows islands)
     --scale <N>           Logical to physical scale (default: 1.75)
     --size <WxH>          Logical size of the dev output (default: 1920x1080)
@@ -73,6 +75,7 @@ MSG SUBCOMMANDS:
     theme reduce-motion <on|off>           Toggle reduced motion
     lock                                   Lock the session
     switcher <next|previous|same-app>      Alt+Tab through the windows
+    settings [page]                        Open Settings
     quit                                   Shut down the running daemon
 ";
 
@@ -305,6 +308,17 @@ fn parse_headless_flag(
             headless.reduce_motion = true;
             modifier();
         }
+        "--page" => {
+            let name_given = flag_value(i, tokens, inline, name)?;
+            headless.settings_page =
+                Some(
+                    Page::from_name(name_given).ok_or_else(|| CliError::InvalidValue {
+                        flag: "--page".to_owned(),
+                        value: name_given.to_owned(),
+                    })?,
+                );
+            modifier();
+        }
         "--reveal" => {
             headless.reveal = true;
             modifier();
@@ -343,6 +357,7 @@ fn parse_surface_flag(raw: &str) -> Result<Vec<SurfaceRole>, CliError> {
             SurfaceRole::Preview,
             SurfaceRole::Switcher,
             SurfaceRole::Lock,
+            SurfaceRole::Settings,
         ]),
         "bar" => Ok(vec![SurfaceRole::Bar]),
         "osd" => Ok(vec![SurfaceRole::Osd]),
@@ -351,6 +366,7 @@ fn parse_surface_flag(raw: &str) -> Result<Vec<SurfaceRole>, CliError> {
         "preview" => Ok(vec![SurfaceRole::Preview]),
         "switcher" => Ok(vec![SurfaceRole::Switcher]),
         "lock" => Ok(vec![SurfaceRole::Lock]),
+        "settings" => Ok(vec![SurfaceRole::Settings]),
         "wallpaper" | "background" => Ok(vec![SurfaceRole::Background]),
         other => PanelKind::from_name(other)
             .map(|kind| vec![SurfaceRole::Panel(kind)])
@@ -484,6 +500,12 @@ fn parse_msg_args(tokens: &[String]) -> Result<MsgArgs, CliError> {
             IpcCommand::Quit
         }
         "switcher" => parse_switcher_command(&rest[1..])?,
+        "settings" => {
+            ensure_no_extra(rest.get(2..).unwrap_or_default())?;
+            IpcCommand::Settings {
+                page: rest.get(1).cloned(),
+            }
+        }
         "bar" => parse_bar_command(&rest[1..])?,
         "osd" => parse_osd_command(&rest[1..])?,
         name if PanelKind::from_name(name).is_some() => {

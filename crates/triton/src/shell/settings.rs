@@ -1,0 +1,137 @@
+//! The Settings window: opening it, and doing what is chosen on its pages.
+
+use std::time::Instant;
+
+use triton_engine::AppCommand;
+
+use super::{SurfaceId, TritonShell};
+use crate::keys::KeyPress;
+use crate::panel::PanelKind;
+use crate::panel::quick_settings::{self, QsMessage};
+use crate::settings::{self, Page, SettingsMsg, closes, nav_key};
+use crate::state::{OutputKey, ShellEvent, SurfaceRole};
+
+type Commands = Vec<AppCommand<SurfaceId>>;
+
+/// The window belongs to the compositor to place, not to an output.
+pub(super) const WINDOW: SurfaceId = SurfaceId {
+    role: SurfaceRole::Settings,
+    output: OutputKey(0),
+};
+
+impl TritonShell {
+    /// Show the window on `page`, or where it was left.
+    pub(crate) fn open_settings(&mut self, page: Option<Page>, now: Instant) -> Commands {
+        let mut cmds = self.close_panel(now);
+        let first = self.state.settings.is_none();
+        let was = self
+            .state
+            .settings
+            .get_or_insert_with(settings::State::new)
+            .page;
+        // Opening the page runs what it starts, so a first open counts too.
+        let page = page.unwrap_or(was);
+        if first || page != was {
+            cmds.extend(self.show_page(page, now));
+        }
+        cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+
+    pub(super) fn close_settings(&mut self, now: Instant) -> Commands {
+        let Some(mut open) = self.state.settings.take() else {
+            return Vec::new();
+        };
+        let effects = open.controls.leave();
+        let mut cmds = self.run_effects(effects, now);
+        self.refresh_pictures();
+        cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+
+    fn show_page(&mut self, page: Page, now: Instant) -> Commands {
+        let system = &self.state.system;
+        let Some(open) = self.state.settings.as_mut() else {
+            return Vec::new();
+        };
+        open.page = page;
+        open.browsing = false;
+        open.query = triton_kit::TextInputState::new("");
+        // Scanning and discovery run only while their page is up.
+        let wanted = match page {
+            Page::Network => quick_settings::Page::Wifi,
+            Page::Bluetooth => quick_settings::Page::Bluetooth,
+            _ => quick_settings::Page::Main,
+        };
+        let effects = open.controls.update(QsMessage::Show(wanted), system);
+        let mut cmds = self.run_effects(effects, now);
+        self.refresh_pictures();
+        cmds.push(AppCommand::ScrollIntoView(WINDOW, nav_key(page)));
+        cmds
+    }
+
+    pub(super) fn update_settings(&mut self, msg: SettingsMsg, now: Instant) -> Commands {
+        let mut cmds = match msg {
+            SettingsMsg::Show(page) => self.show_page(page, now),
+            SettingsMsg::Browse => {
+                if let Some(open) = &mut self.state.settings {
+                    open.browsing = true;
+                    open.query = triton_kit::TextInputState::new("");
+                }
+                Vec::new()
+            }
+            SettingsMsg::Key(press, narrow) => self.settings_key(&press, narrow, now),
+            SettingsMsg::Variant(variant) => self.handle_event(
+                ShellEvent::ApplyTheme {
+                    scheme: None,
+                    variant: Some(variant),
+                    mean_luminance: None,
+                },
+                now,
+            ),
+            SettingsMsg::Accent(accent) => self.set_accent(accent),
+            SettingsMsg::ChooseWallpaper => self.open_panel(PanelKind::Wallpapers, None, now),
+            SettingsMsg::ReduceMotion(on) => self.set_reduce_motion(on, now),
+            SettingsMsg::BarMode(mode) => self.set_bar_mode(mode, now),
+            SettingsMsg::RevealDelay(delay) => self.set_reveal(delay),
+            SettingsMsg::DoNotDisturb(on) => self.set_dnd(on, now),
+            SettingsMsg::PowerProfile(profile) => {
+                self.send(triton_services::Command::SetPowerProfile(profile), now)
+            }
+        };
+        cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+
+    fn settings_key(&mut self, press: &KeyPress, narrow: bool, now: Instant) -> Commands {
+        if closes(press) {
+            return self.close_settings(now);
+        }
+        let Some(open) = self.state.settings.as_mut() else {
+            return Vec::new();
+        };
+        match open.key(press, narrow) {
+            Some(page) => self.show_page(page, now),
+            None => Vec::new(),
+        }
+    }
+
+    /// A control the window shares with Quick Settings.
+    pub(super) fn update_settings_controls(&mut self, msg: QsMessage, now: Instant) -> Commands {
+        let system = &self.state.system;
+        let Some(open) = self.state.settings.as_mut() else {
+            return Vec::new();
+        };
+        let effects = open.controls.update(msg, system);
+        let mut cmds = Vec::new();
+        for effect in effects {
+            match effect {
+                // The password field is in this window, not a panel.
+                crate::panel::Effect::Focus(key) => cmds.push(AppCommand::Focus(WINDOW, key)),
+                other => cmds.extend(self.run_effects(vec![other], now)),
+            }
+        }
+        cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+}

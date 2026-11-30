@@ -1,0 +1,243 @@
+//! What the user chose in Settings and elsewhere, kept in
+//! `triton/config.kdl`. Only the values the shell knows are written; the rest of
+//! the file, comments included, is left as it is.
+
+use std::fs;
+use std::io;
+use std::path::Path;
+use std::time::Duration;
+
+use kdl::{KdlDocument, KdlNode, KdlValue};
+use tracing::warn;
+use triton_design::color::{Color, Variant};
+
+use crate::fs_util;
+use crate::state::BarMode;
+
+/// Where the theme's colours come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Accent {
+    #[default]
+    Wallpaper,
+    /// A scheme grown from this `0xRRGGBB`.
+    Seed(u32),
+}
+
+/// The seed colours offered beside "From wallpaper".
+pub const ACCENTS: [(&str, u32); 5] = [
+    ("Planet", 0x2458C8),
+    ("Hull", 0xD8DEE8),
+    ("Rock", 0xC0552A),
+    ("Shadow", 0x1B2A4A),
+    ("Haze", 0x4FA3A5),
+];
+
+/// The reveal delays on offer, in milliseconds.
+pub const REVEAL_DELAYS: [u64; 4] = [0, 120, 250, 500];
+
+pub(crate) fn seed_color(seed: u32) -> Color {
+    let [_, r, g, b] = seed.to_be_bytes();
+    Color::from_rgb8(r, g, b)
+}
+
+fn parse_accent(text: &str) -> Option<Accent> {
+    if text == "wallpaper" {
+        return Some(Accent::Wallpaper);
+    }
+    let hex = text.strip_prefix('#').filter(|h| h.len() == 6)?;
+    u32::from_str_radix(hex, 16).ok().map(Accent::Seed)
+}
+
+fn accent_text(accent: Accent) -> String {
+    match accent {
+        Accent::Wallpaper => "wallpaper".to_owned(),
+        Accent::Seed(seed) => format!("#{seed:06X}"),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Prefs {
+    pub variant: Variant,
+    pub accent: Accent,
+    pub reduce_motion: bool,
+    pub bar_mode: BarMode,
+    pub reveal_delay: Duration,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            variant: Variant::Dark,
+            accent: Accent::Wallpaper,
+            reduce_motion: false,
+            bar_mode: BarMode::default(),
+            reveal_delay: Duration::from_millis(REVEAL_DELAYS[1]),
+        }
+    }
+}
+
+fn value<'a>(doc: &'a KdlDocument, section: &str, key: &str) -> Option<&'a KdlValue> {
+    doc.get(section)?.children()?.get(key)?.get(0)
+}
+
+fn set(doc: &mut KdlDocument, section: &str, key: &str, wanted: KdlValue) {
+    if doc.get(section).is_none() {
+        // Parsed rather than built, so that it is laid out like a hand's work.
+        let Ok(node) = KdlNode::parse(&format!("{section} {{\n}}\n")) else {
+            return;
+        };
+        doc.nodes_mut().push(node);
+    }
+    let Some(node) = doc.get_mut(section) else {
+        return;
+    };
+    let spelled = wanted.to_string();
+    let children = node.ensure_children();
+    if let Some(entry) = children.get_mut(key).and_then(|c| c.entry_mut(0)) {
+        if *entry.value() != wanted {
+            entry.set_value(wanted);
+            // The old spelling would otherwise be written back.
+            if let Some(format) = entry.format_mut() {
+                format.value_repr = spelled;
+            }
+        }
+    } else if let Ok(child) = KdlNode::parse(&format!("    {key} {spelled}\n")) {
+        children.nodes_mut().push(child);
+    }
+}
+
+impl Prefs {
+    /// What `path` holds over the defaults. A missing or broken file, or a
+    /// value that makes no sense, leaves the default.
+    pub fn load(path: &Path) -> Self {
+        let mut prefs = Self::default();
+        let Some(doc) = read(path).ok().flatten() else {
+            return prefs;
+        };
+        let text = |section, key| value(&doc, section, key).and_then(KdlValue::as_string);
+        match text("appearance", "mode") {
+            Some("dark") => prefs.variant = Variant::Dark,
+            Some("light") => prefs.variant = Variant::Light,
+            _ => {}
+        }
+        if let Some(accent) = text("appearance", "accent").and_then(parse_accent) {
+            prefs.accent = accent;
+        }
+        if let Some(on) = value(&doc, "appearance", "reduce-motion").and_then(KdlValue::as_bool) {
+            prefs.reduce_motion = on;
+        }
+        match text("bar", "mode") {
+            Some("autohide") => prefs.bar_mode = BarMode::Autohide,
+            Some("pinned") => prefs.bar_mode = BarMode::Pinned,
+            Some("hidden") => prefs.bar_mode = BarMode::Hidden,
+            _ => {}
+        }
+        let delay = value(&doc, "bar", "reveal-delay")
+            .and_then(KdlValue::as_integer)
+            .and_then(|ms| u64::try_from(ms).ok())
+            .filter(|ms| *ms <= 2000);
+        if let Some(ms) = delay {
+            prefs.reveal_delay = Duration::from_millis(ms);
+        }
+        prefs
+    }
+
+    /// Write these into `path`. A file that does not parse is left alone.
+    pub fn save(&self, path: &Path) -> io::Result<()> {
+        let mut doc = read(path)?.unwrap_or_default();
+        let mode = match self.variant {
+            Variant::Dark => "dark",
+            Variant::Light => "light",
+        };
+        let bar = match self.bar_mode {
+            BarMode::Autohide => "autohide",
+            BarMode::Pinned => "pinned",
+            BarMode::Hidden => "hidden",
+        };
+        set(&mut doc, "appearance", "mode", mode.into());
+        set(
+            &mut doc,
+            "appearance",
+            "accent",
+            accent_text(self.accent).into(),
+        );
+        set(
+            &mut doc,
+            "appearance",
+            "reduce-motion",
+            self.reduce_motion.into(),
+        );
+        set(&mut doc, "bar", "mode", bar.into());
+        let delay = i128::try_from(self.reveal_delay.as_millis()).unwrap_or(120);
+        set(&mut doc, "bar", "reveal-delay", delay.into());
+
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        fs_util::atomic_write(path, &doc.to_string(), "prefs").map_err(|(_, _, err)| err)
+    }
+}
+
+/// `Ok(None)` when there is no file; an error when it is not KDL.
+fn read(path: &Path) -> io::Result<Option<KdlDocument>> {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(err),
+    };
+    text.parse::<KdlDocument>().map(Some).map_err(|err| {
+        warn!(path = %path.display(), %err, "config is not valid KDL");
+        io::Error::new(io::ErrorKind::InvalidData, "config is not valid KDL")
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saved_choices_come_back() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("triton/config.kdl");
+        assert_eq!(Prefs::load(&path), Prefs::default());
+        let prefs = Prefs {
+            variant: Variant::Light,
+            accent: Accent::Seed(0xC0552A),
+            reduce_motion: true,
+            bar_mode: BarMode::Pinned,
+            reveal_delay: Duration::from_millis(250),
+        };
+        prefs.save(&path).expect("save");
+        assert_eq!(Prefs::load(&path), prefs);
+        Prefs::default().save(&path).expect("save again");
+        assert_eq!(Prefs::load(&path), Prefs::default());
+    }
+
+    #[test]
+    fn what_the_shell_does_not_know_is_kept() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("config.kdl");
+        let written =
+            "// mine\nappearance {\n    mode \"light\" // bright\n    font \"Inter\"\n}\nextra 1\n";
+        fs::write(&path, written).expect("write");
+        let mut prefs = Prefs::load(&path);
+        assert_eq!(prefs.variant, Variant::Light);
+        prefs.variant = Variant::Dark;
+        prefs.save(&path).expect("save");
+        let kept = fs::read_to_string(&path).expect("read");
+        for part in ["// mine", "// bright", "font \"Inter\"", "extra 1"] {
+            assert!(kept.contains(part), "{part} lost:\n{kept}");
+        }
+        assert_eq!(Prefs::load(&path), prefs, "{kept}");
+    }
+
+    #[test]
+    fn a_broken_file_is_not_overwritten() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("config.kdl");
+        fs::write(&path, "appearance {{{").expect("write");
+        assert_eq!(Prefs::load(&path), Prefs::default());
+        assert!(Prefs::default().save(&path).is_err());
+        assert_eq!(fs::read_to_string(&path).expect("read"), "appearance {{{");
+    }
+}

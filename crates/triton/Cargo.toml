@@ -15,6 +15,7 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+kdl.workspace = true
 pam-client2.workspace = true
 anyhow = { workspace = true, features = ["std"] }
 image = { workspace = true, features = ["png", "jpeg", "webp", "gif"] }

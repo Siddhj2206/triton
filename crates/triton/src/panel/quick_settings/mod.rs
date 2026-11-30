@@ -6,6 +6,8 @@
 
 mod pages;
 
+pub(crate) use pages::{Host, bluetooth_content, sound_content, wifi_content};
+
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::Material;
 use triton_design::metric::quick_settings as m;
@@ -63,6 +65,8 @@ pub enum QsMessage {
     Show(Page),
     /// Open the power menu.
     Power,
+    /// Open the Settings window.
+    Settings,
     ToggleWifi,
     ToggleBluetooth,
     ToggleMute,
@@ -100,8 +104,8 @@ impl State {
     pub(crate) fn update(&mut self, message: QsMessage, system: &SystemState) -> Vec<Effect> {
         match message {
             QsMessage::Show(page) => self.show(page, system),
-            // The shell opens the menu before this page sees it.
-            QsMessage::Power => Vec::new(),
+            // The shell handles these before this page sees them.
+            QsMessage::Power | QsMessage::Settings => Vec::new(),
             QsMessage::ToggleWifi => {
                 self.join = None;
                 vec![service(Command::SetWifi(!system.network.wifi_enabled))]
@@ -347,28 +351,34 @@ fn main_page(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMess
 /// Title and, on a machine with a battery, its charge and time left.
 fn header(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
     let theme = &state.theme;
-    let power = icon_button(
-        theme,
-        ctx.interaction,
-        ctx.anim,
-        IconButton {
-            key: NodeKey::named("qs-power"),
-            icon: Icon::PowerSettingsNew,
-            toggled: false,
-            tone: ButtonTone::Veil,
-            size: ButtonSize::M,
-            disabled: false,
-            on_click: Some(Box::new(message(QsMessage::Power))),
-        },
-    );
+    let mut button = |key: &'static str, glyph, msg| {
+        icon_button(
+            theme,
+            ctx.interaction,
+            ctx.anim,
+            IconButton {
+                key: NodeKey::named(key),
+                icon: glyph,
+                toggled: false,
+                tone: ButtonTone::Veil,
+                size: ButtonSize::M,
+                disabled: false,
+                on_click: Some(Box::new(message(msg))),
+            },
+        )
+    };
+    let settings = button("qs-settings", Icon::Settings, QsMessage::Settings);
+    let power = button("qs-power", Icon::PowerSettingsNew, QsMessage::Power);
     row()
         .h(SIZE.control_m)
+        .gap(m::TILE_GAP)
         .items_center()
         .child(row().flex_1().child(text(
             "Quick settings",
             TypeStyle::TITLE_L,
             theme.scheme.on_surface,
         )))
+        .child(settings)
         .child(power)
 }
 

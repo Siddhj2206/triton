@@ -13,6 +13,7 @@ use crate::ipc::{
 };
 use crate::osd::OsdPayload;
 use crate::panel::PanelKind;
+use crate::settings::Page;
 use crate::state::{BarMode, ShellEvent, variant_as_str};
 
 type Reply = (IpcResponse, Vec<AppCommand<SurfaceId>>);
@@ -53,6 +54,7 @@ impl TritonShell {
                 let cmds = self.switcher_step(step, now);
                 (IpcResponse::ok("switching"), cmds)
             }
+            IpcCommand::Settings { page } => self.ipc_settings(page.as_deref(), now),
             IpcCommand::Lock => {
                 let cmds = self.send(Command::Session(SessionAction::Lock), now);
                 (IpcResponse::ok("locking"), cmds)
@@ -63,6 +65,20 @@ impl TritonShell {
                 output,
             } => self.ipc_panel(panel, action, output, now),
             IpcCommand::Quit => (IpcResponse::ok("shutting down"), vec![AppCommand::Quit]),
+        }
+    }
+
+    fn ipc_settings(&mut self, name: Option<&str>, now: Instant) -> Reply {
+        let page = name.map(|name| Page::from_name(name).ok_or(name));
+        match page.transpose() {
+            Ok(page) => {
+                let cmds = self.open_settings(page, now);
+                (IpcResponse::ok("settings open"), cmds)
+            }
+            Err(name) => (
+                IpcResponse::error(format!("no settings page called {name}")),
+                Vec::new(),
+            ),
         }
     }
 

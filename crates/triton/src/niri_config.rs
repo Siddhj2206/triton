@@ -2,7 +2,7 @@
 //!
 //! Triton configures niri exclusively through generated files it owns under
 //! `<niri config dir>/triton/`: `index.kdl` (the entry point the user's
-//! `config.kdl` includes), `binds.kdl`, `colors.kdl`, and `layer-rules.kdl`.
+//! `config.kdl` includes), `binds.kdl`, `colors.kdl`, `layer-rules.kdl` and `window-rules.kdl`.
 //! The user's hand-written `config.kdl` is touched once at most — `install`
 //! appends a single `include optional=true "triton/index.kdl"` line — and every
 //! later mutation only regenerates owned files, which niri watches and
@@ -23,7 +23,6 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 use triton_design::color::{Color, Scheme, Variant, with_alpha};
 use triton_design::material::Material;
-use triton_design::shape::RADII;
 
 use crate::fs_util;
 use crate::panel::PanelKind;
@@ -81,6 +80,7 @@ pub fn render_index() -> String {
     format!(
         "{GENERATED_HEADER}\
 include optional=true \"layer-rules.kdl\"\n\
+include optional=true \"window-rules.kdl\"\n\
 include optional=true \"binds.kdl\"\n\
 include optional=true \"colors.kdl\"\n"
     )
@@ -173,8 +173,7 @@ overview {{
 /// Render `triton/layer-rules.kdl` from [`triton_design::MaterialSpec`] values.
 ///
 /// Each Triton layer-shell namespace gets `xray` from its material's spec
-/// (Mica `true`, Glass/Thick `false`), and floating materials also get a
-/// `geometry-corner-radius` + `shadow` matching their [`ShadowToken`]. Rule-side
+/// (Mica `true`, Glass/Thick `false`) and nothing else. Rule-side
 /// `blur` is never emitted: blur regions are submitted per-surface via
 /// `ext-background-effect-v1`, and rule blur would smear across transparent
 /// shadow gutters and quantize interior alpha (docs/research/niri-layer-blur-alpha.md).
@@ -204,7 +203,20 @@ pub fn render_layer_rules(variant: Variant, bar_mode: BarMode) -> String {
     out
 }
 
-/// Atomically write all four owned files under `<config_dir>/triton/`.
+/// Render `triton/window-rules.kdl`: Settings floats at its own size.
+pub fn render_window_rules() -> String {
+    let (width, height) = crate::settings::SIZE;
+    format!(
+        "{GENERATED_HEADER}window-rule {{\n    match app-id=\"^{}$\"\n    \
+         open-floating true\n    default-column-width {{ fixed {width}; }}\n    \
+         default-window-height {{ fixed {height}; }}\n    \
+         geometry-corner-radius {}\n    clip-to-geometry true\n}}\n",
+        crate::settings::APP_ID.replace('.', r"\\."),
+        triton_design::shape::RADII.panel,
+    )
+}
+
+/// Atomically write all five owned files under `<config_dir>/triton/`.
 ///
 /// Returns the owned directory. Creates `config_dir` (and parents) if missing.
 pub fn write_owned_files(
@@ -216,6 +228,7 @@ pub fn write_owned_files(
     let owned = ensure_owned_dir(config_dir)?;
     atomic_write(&owned.join("index.kdl"), &render_index())?;
     atomic_write(&owned.join("binds.kdl"), &render_binds())?;
+    atomic_write(&owned.join("window-rules.kdl"), &render_window_rules())?;
     atomic_write(&owned.join("colors.kdl"), &render_colors(scheme))?;
     atomic_write(
         &owned.join("layer-rules.kdl"),
@@ -300,6 +313,11 @@ const BINDS: &[Bind] = &[
         action: Action::Spawn(&["triton", "msg", "switcher", "same-app"]),
     },
     Bind {
+        key: "Super+Comma",
+        overlay_title: Some("Triton: Settings"),
+        action: Action::Spawn(&["triton", "msg", "settings"]),
+    },
+    Bind {
         key: "Super+Alt+L",
         overlay_title: Some("Triton: Lock"),
         action: Action::Spawn(&["triton", "msg", "lock"]),
@@ -371,6 +389,14 @@ const BINDS: &[Bind] = &[
     },
 ];
 
+/// The binds worth listing for the user: their keys, and what they do.
+pub(crate) fn shortcuts() -> impl Iterator<Item = (&'static str, &'static str)> {
+    BINDS.iter().filter_map(|bind| {
+        let title = bind.overlay_title?;
+        Some((bind.key, title.strip_prefix("Triton: ").unwrap_or(title)))
+    })
+}
+
 /// One generated keybind line inside `binds { ... }`.
 #[derive(Debug)]
 struct Bind {
@@ -390,26 +416,18 @@ enum Action {
 }
 
 /// Render one `layer-rule` block for a namespace styled with `material`.
+///
+/// No `shadow` or `geometry-corner-radius`: niri draws those around the whole
+/// layer surface, which is larger than anything Triton paints on it, and every
+/// surface already draws its own shadows.
 fn render_layer_rule(out: &mut String, namespace: &str, material: Material, variant: Variant) {
     out.push_str("layer-rule {\n");
     let _ = writeln!(out, "    match namespace=\"^{namespace}$\"");
-    if material.floats() {
-        let _ = writeln!(out, "    geometry-corner-radius {}", RADII.floating_window);
-    }
     if let Some(spec) = material.spec(variant)
         && let Some(xray) = spec.xray
     {
         out.push_str("    background-effect {\n");
         let _ = writeln!(out, "        xray {xray}");
-        out.push_str("    }\n");
-    }
-    if let Some(shadow) = material.shadow() {
-        out.push_str("    shadow {\n");
-        out.push_str("        on\n");
-        let _ = writeln!(out, "        softness {}", shadow.blur);
-        let _ = writeln!(out, "        spread {}", shadow.spread);
-        let _ = writeln!(out, "        offset x={} y={}", shadow.x, shadow.y);
-        let _ = writeln!(out, "        color \"{}\"", hex8(shadow.color));
         out.push_str("    }\n");
     }
     out.push_str("}\n");

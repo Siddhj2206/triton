@@ -170,6 +170,11 @@ pub enum IpcCommand {
     MicMute,
     /// Lock the session.
     Lock,
+    /// Open the Settings window, on a page if one is named.
+    Settings {
+        #[serde(default)]
+        page: Option<String>,
+    },
     /// An Alt+Tab.
     Switcher {
         step: SwitcherStep,

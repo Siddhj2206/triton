@@ -33,7 +33,7 @@ crates/triton-engine   (shell-agnostic Wayland + GLES3 UI engine: primitives, no
 crates/triton-kit      (shared Material 3 Futura component library, 0 D-Bus/tokio)
         │
         ▼
-Binaries: triton (with `triton lock`), triton-greeter, triton-settings
+Binaries: triton (with `triton lock`), triton-greeter
 ```
 
 | Crate | Status | Responsibility | Boundaries |
@@ -43,7 +43,6 @@ Binaries: triton (with `triton lock`), triton-greeter, triton-settings
 | `triton-kit` | **Done** | Shared Material 3 Futura components (inventory: `crates/triton-kit/src/lib.rs`) + interactive 6-section `showcase` (`--snap`/`--tree` + `mise run dev`) | `#![forbid(unsafe_code)]`; zero D-Bus, tokio, or niri IPC; tested headlessly |
 | `triton` | **Phase 1B done; compact redesign next** | Main shell daemon (bar, panels, OSD, notifications, launcher, clipboard, wallpaper, power, capture, polkit, idle, night light, theming, `triton msg` CLI) | Builds surfaces from `triton-kit` + engine layout; design values come from tokens, never hard-coded (ADR-0006) |
 | `triton lock` | **Done, first pass** (see `docs/design-spec.md`) | `ext-session-lock-v1` + PAM, a separate process of the `triton` binary (crash-isolated from the shell) | Reuses `triton-kit` login components; no D-Bus |
-| `triton-settings` | **Phase 3** | Floating `xdg-shell` settings app (920×640, Mica sidebar + Solid pane) | Reuses `triton-kit` controls/lists |
 | `triton-greeter` | **Phase 4** | Separate `greetd` login greeter | Reuses `triton-kit` login components |
 
 *(Extract a shared `triton-config` crate only when a second consumer—e.g. `triton-settings`—actually needs it, per `docs/rust-conventions.md` §3.)*
@@ -107,7 +106,7 @@ Two reasons: the engine gained a generic `Animator`, rotation, gradients, paths 
 ### Phase 1C — Interactive Surfaces on fake data ⏳ Next
 Every surface is built against the fake backend first, so engine and kit gaps show up before any service work. Gaps found are logged in `docs/engine-requests.md`.
 - ✅ **Popover host:** full-output overlay, outside click and `Esc` dismiss, exclusive keyboard, enter and exit, bar held open. Still written for Quick Settings; generalise it with the second panel.
-- ⏳ **Quick Settings** (done: title, battery, tiles, sliders; next: drill pages, footer, media row, empty states): 340 px r24 Glass panel (title, battery, settings; footer with All settings and power), up to 2×2 toggle tiles, sliders, in-place Wi-Fi/Bluetooth/Sound sub-pages, empty/offline states.
+- ⏳ **Quick Settings** (done: title, battery, settings button, tiles, sliders, drill pages, media row, empty states; next: footer): 340 px r24 Glass panel (title, battery, settings; footer with All settings and power), up to 2×2 toggle tiles, sliders, in-place Wi-Fi/Bluetooth/Sound sub-pages, empty/offline states.
 - **Launcher:** 720 px Thick Glass modal without scrim, fuzzy app/window/command (`>`) / math (`=`) search, scope chips, top-hit card, keycap footer, no-results state. Brings the desktop-entry lookup that also gives the bar real app icons.
 - ✅ **Notifications:** top-right toasts (newest 4, 6 s hover-pause, "N more" pill), inline reply and progress, grouped Notification Center (380 px), DND (`triton msg dnd`), empty state. The `org.freedesktop.Notifications` server feeds them. DND survives restarts. Incoming calls have their own card. Still to do: sender-only text on the lock screen.
 - **Power Menu:** connected button group (focused cell grows to labeled pill), keyboard nav (`←→`, `1–5`, `Enter`, `Esc`).
@@ -119,16 +118,18 @@ Every surface is built against the fake backend first, so engine and kit gaps sh
 ### Phase 1E — Session Security (Lock, Polkit, Idle, Night Light)
 - ✅ **Engine extension:** `ext-session-lock-v1` surfaces in `triton-engine::platform`.
 - ✅ **`triton lock`:** separate process using `triton-kit` auth components + PAM, blurred wallpaper, clock, wrong-password shake; started by the shell on request, logind, idle and sleep. Still to do: sender-only notifications, media, fingerprint. Real PAM authentication has not been tried on a session yet.
-- ✅ **Polkit agent** (`org.freedesktop.PolicyKit1.AuthenticationAgent`), **idle** (`ext-idle-notify-v1` dim → lock → suspend; ✅ dim, lock and screens off; no automatic suspend yet), **night light** (`wlr-gamma-control`) ✅ a fixed 4000 K warm-up from the Quick Settings tile and the launcher; a schedule and temperature wait for the Settings app.
+- ✅ **Polkit agent** (`org.freedesktop.PolicyKit1.AuthenticationAgent`), **idle** (`ext-idle-notify-v1` dim → lock → suspend; ✅ dim, lock and screens off; no automatic suspend yet), **night light** (`wlr-gamma-control`) ✅ a fixed 4000 K warm-up from the Quick Settings tile and the launcher; a schedule and temperature are still to do.
 
 **Phase 1 done when:** you can log into `niri-session` and daily-drive Triton end to end.
 
 ### Phase 2 — Complete Shell
 ✅ Media pill + popover (MPRIS), ✅ clipboard history (`Super+V`, sensitive masking + 30 s TTL), ✅ SNI tray popover with DBusMenu menus, ✅ post-capture screenshot card (capture itself is niri's own UI), ✅ wallpaper bottom-shelf picker, dynamic day/dusk/night sets, ✅ mic-in-use and screen-share chips, recording bar chip, ✅ rich notifications (inline reply, progress, call), ✅ 5 s cancellable power countdown on a wavy ring and a note naming logind shutdown inhibitors (`org.gnome.SessionManager` interception not built: Wayland has no list of unsaved documents), ✅ workspace preview popover (icon and title tiles).
 
-### Phase 3 — Settings (`triton-settings`)
-- **Engine extension:** add `xdg-shell` floating toplevel window support to `triton-engine::platform`.
-- **`crates/triton-settings`:** 920×640 floating window, Mica sidebar + Solid pane, global search, live apply, all 1.0 pages (Appearance, Bar & Shell, Windows, Keyboard with conflict detection, Mouse & touchpad, Displays with drag-to-arrange, Notifications, Sound, Network, Bluetooth, Power, Apps, About).
+### Phase 3 — Settings
+- ✅ **Engine extension:** `xdg-shell` floating toplevel window support to `triton-engine::platform`.
+- ✅ **Settings window:** part of the `triton` process rather than a `triton-settings` binary, so it shares the live state and services. 920×640 floating, sidebar and pane, search, live apply, kept in `triton/config.kdl`.
+- ✅ Pages: Appearance, Bar & Shell, Network, Bluetooth, Sound, Displays (brightness, night light), Power, Shortcuts (read only), Notifications, About.
+- Still to do: Windows, Mouse & touchpad, Apps, Users, keyboard layouts and shortcut editing with conflict detection, display arrangement.
 
 ### Phase 4 — Login (`triton-greeter`)
 - **`crates/triton-greeter`** under `greetd`: user picker (112 px selected wave avatar), session & keyboard pickers, fingerprint, power controls, shared wallpaper/scheme.

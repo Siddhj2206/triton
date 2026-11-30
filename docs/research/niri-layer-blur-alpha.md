@@ -120,3 +120,11 @@ a triton bug.
 - `crates/triton-ui/tests/wave_edge.rs` — `iced_test` snapshot of the real
   `wave_shape`; `WAVE_SNAPSHOT` sets the output path, `ICED_TEST_BACKEND` the
   renderer (tiny-skia only, since `triton_ui::Renderer` is tiny-skia).
+
+## Later: no rule-side radius or shadow either
+
+niri draws a layer rule's `shadow` and `geometry-corner-radius` around the
+whole layer surface. Triton's surfaces are larger than what they paint (the
+hidden autohide bar is a 144 px strip that paints nothing), so those rules left
+a rounded band over windows. The generated rules now carry only `xray`; every
+surface draws its own shadows.

@@ -1,0 +1,157 @@
+//! The Settings window: pages in a sidebar, one page beside it. In a narrow
+//! window the two take turns, and typing anywhere searches.
+//!
+//! A setting is shown only if something obeys it.
+
+mod catalog;
+mod pages;
+mod view;
+
+use std::time::Duration;
+
+use triton_design::color::Variant;
+use triton_engine::{Key, NodeKey, SurfaceSpec, WindowSpec};
+use triton_kit::TextInputState;
+use triton_services::PowerProfile;
+
+pub use catalog::{Page, search};
+pub(crate) use pages::hero_key;
+pub(crate) use view::{closes, nav_key, view};
+
+use crate::keys::KeyPress;
+use crate::panel::quick_settings;
+use crate::prefs::Accent;
+use crate::state::BarMode;
+
+/// Desktop-file id of the window, for window rules.
+pub const APP_ID: &str = "org.triton.Settings";
+pub(crate) const SIZE: (u32, u32) = (920, 640);
+const MIN_SIZE: (u32, u32) = (560, 440);
+
+pub(crate) fn surface_spec() -> SurfaceSpec {
+    SurfaceSpec::window(
+        WindowSpec {
+            title: "Settings".to_owned(),
+            app_id: APP_ID.to_owned(),
+            min_size: Some(MIN_SIZE),
+        },
+        SIZE,
+    )
+}
+
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum SettingsMsg {
+    Show(Page),
+    /// Back to the list of pages, in a narrow window.
+    Browse,
+    /// A key nothing else took, and whether the window is narrow.
+    Key(KeyPress, bool),
+    Variant(Variant),
+    Accent(Accent),
+    ChooseWallpaper,
+    ReduceMotion(bool),
+    BarMode(BarMode),
+    RevealDelay(Duration),
+    DoNotDisturb(bool),
+    PowerProfile(PowerProfile),
+}
+
+/// The open window.
+#[derive(Debug, Clone)]
+pub struct State {
+    pub page: Page,
+    pub query: TextInputState,
+    /// Narrow: the list of pages is up rather than a page.
+    pub browsing: bool,
+    /// Wi-Fi, Bluetooth and sound behave as they do in Quick Settings.
+    pub(crate) controls: quick_settings::State,
+}
+
+impl State {
+    pub(crate) fn new() -> Self {
+        Self {
+            page: Page::Appearance,
+            query: TextInputState::new(""),
+            browsing: false,
+            controls: quick_settings::State::default(),
+        }
+    }
+
+    pub fn searching(&self) -> bool {
+        !self.query.value.trim().is_empty()
+    }
+
+    /// What a key means to the window; the page to go to, if it names one.
+    pub(crate) fn key(&mut self, press: &KeyPress, narrow: bool) -> Option<Page> {
+        match press.key {
+            Key::Escape if self.searching() => self.query = TextInputState::new(""),
+            Key::Escape if narrow => self.browsing = true,
+            Key::Up | Key::Down if !self.searching() => {
+                let by = if press.key == Key::Up { -1 } else { 1 };
+                return Some(self.page.step(by));
+            }
+            Key::Enter => return search(&self.query.value).first().map(|hit| hit.page),
+            Key::Char('f' | 'F') if press.ctrl => self.browsing = narrow,
+            _ if press.ctrl => {}
+            _ => {
+                let empty = self.query.value.is_empty();
+                let _ = self.query.apply_key(&press.to_event());
+                // Typing shows results where a page would be.
+                if empty && !self.query.value.is_empty() {
+                    self.browsing = false;
+                }
+            }
+        }
+        None
+    }
+}
+
+pub(crate) fn search_key() -> NodeKey {
+    NodeKey::named("settings-search")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn press(key: Key, utf8: Option<&str>) -> KeyPress {
+        KeyPress {
+            key,
+            utf8: utf8.map(str::to_owned),
+            ctrl: false,
+            shift: false,
+        }
+    }
+
+    #[test]
+    fn typing_searches_and_enter_goes_to_the_first_hit() {
+        let mut state = State::new();
+        for letter in "dark".chars() {
+            let typed = letter.to_string();
+            state.key(&press(Key::Char(letter), Some(&typed)), false);
+        }
+        assert!(state.searching());
+        assert_eq!(
+            state.key(&press(Key::Enter, None), false),
+            Some(Page::Appearance)
+        );
+        assert_eq!(state.key(&press(Key::Escape, None), false), None);
+        assert!(!state.searching());
+    }
+
+    #[test]
+    fn arrows_walk_the_pages_and_stop_at_the_ends() {
+        let mut state = State::new();
+        assert_eq!(state.key(&press(Key::Down, None), false), Some(Page::Bar));
+        state.page = Page::Network;
+        assert_eq!(state.key(&press(Key::Up, None), false), Some(Page::Network));
+    }
+
+    #[test]
+    fn escape_brings_the_list_back_when_narrow() {
+        let mut state = State::new();
+        state.key(&press(Key::Escape, None), true);
+        assert!(state.browsing);
+    }
+}

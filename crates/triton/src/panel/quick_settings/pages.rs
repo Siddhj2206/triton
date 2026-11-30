@@ -27,15 +27,39 @@ const SLIDE: f32 = 24.0;
 
 type Rows = Vec<Element<ShellMessage>>;
 
-fn content_width() -> f32 {
-    m::WIDTH - 2.0 * m::PAD
+/// Where a page's controls are shown: the panel, or a Settings page.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Host {
+    pub width: f32,
+    /// Long lists scroll in place; otherwise whatever holds them does.
+    pub scrolls: bool,
+    pub fill: ListFill,
+    pub slider: SliderSurface,
 }
+
+const PANEL: Host = Host {
+    width: m::WIDTH - 2.0 * m::PAD,
+    scrolls: true,
+    fill: ListFill::Veil,
+    slider: SliderSurface::OnGlass,
+};
 
 pub(super) fn wifi(
     view: &State,
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
+    let (trailing, body) = wifi_content(view, state, PANEL, ctx);
+    page("qs-page-wifi", "Wi-Fi", trailing, body, &state.theme, ctx)
+}
+
+/// The Wi-Fi switch and scan button, and the networks.
+pub(crate) fn wifi_content(
+    view: &State,
+    state: &ShellState,
+    host: Host,
+    ctx: &mut ViewContext<'_>,
+) -> (Rows, Element<ShellMessage>) {
     let net = &state.system.network;
     let theme = &state.theme;
     let mut trailing = Vec::new();
@@ -77,22 +101,39 @@ pub(super) fn wifi(
         let mut rows = Rows::new();
         for ap in &net.access_points {
             let join = view.join.as_ref().filter(|j| j.ssid == ap.ssid);
-            rows.push(network_row(ap, state));
+            rows.push(network_row(ap, state, host.fill));
             if ap.state == LinkState::Connected {
                 rows.push(connected_actions(ap, theme, ctx));
             }
             if let Some(join) = join {
                 let failed = net.failed_ssid.as_ref() == Some(&ap.ssid) && !join.submitted;
-                rows.push(join_row(join, failed, theme, ctx));
+                rows.push(join_row(join, failed, host, theme, ctx));
             }
         }
-        list("qs-wifi-list", rows, theme, ctx)
+        list("qs-wifi-list", rows, host, theme, ctx)
     };
 
-    page("qs-page-wifi", "Wi-Fi", trailing, body, theme, ctx)
+    (trailing, body)
 }
 
 pub(super) fn bluetooth(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
+    let (trailing, body) = bluetooth_content(state, PANEL, ctx);
+    page(
+        "qs-page-bluetooth",
+        "Bluetooth",
+        trailing,
+        body,
+        &state.theme,
+        ctx,
+    )
+}
+
+/// The Bluetooth switch, and the devices.
+pub(crate) fn bluetooth_content(
+    state: &ShellState,
+    host: Host,
+    ctx: &mut ViewContext<'_>,
+) -> (Rows, Element<ShellMessage>) {
     let bt = &state.system.bluetooth;
     let theme = &state.theme;
     let trailing = vec![switch(
@@ -124,13 +165,34 @@ pub(super) fn bluetooth(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elemen
             theme,
         )
     } else {
-        let rows = bt.devices.iter().map(|d| device_row(d, theme)).collect();
-        list("qs-bluetooth-list", rows, theme, ctx)
+        let rows = bt
+            .devices
+            .iter()
+            .map(|d| device_row(d, theme, host.fill))
+            .collect();
+        list("qs-bluetooth-list", rows, host, theme, ctx)
     };
-    page("qs-page-bluetooth", "Bluetooth", trailing, body, theme, ctx)
+    (trailing, body)
 }
 
 pub(super) fn sound(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
+    let body = sound_content(state, PANEL, ctx);
+    page(
+        "qs-page-sound",
+        "Sound",
+        Vec::new(),
+        body,
+        &state.theme,
+        ctx,
+    )
+}
+
+/// The outputs and inputs to choose from, and the microphone's level.
+pub(crate) fn sound_content(
+    state: &ShellState,
+    host: Host,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
     let audio = &state.system.audio;
     let theme = &state.theme;
     let mut rows = Rows::new();
@@ -141,6 +203,7 @@ pub(super) fn sound(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<Sh
             Icon::Speaker,
             QsMessage::SelectOutput(device.id.clone()),
             theme,
+            host.fill,
         ));
     }
     let mut body = col().gap(m::GAP);
@@ -152,9 +215,13 @@ pub(super) fn sound(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<Sh
             theme,
         ));
     } else {
-        body = body
-            .child(section("Output", theme))
-            .child(list("qs-output-list", rows, theme, ctx));
+        body = body.child(section("Output", host, theme)).child(list(
+            "qs-output-list",
+            rows,
+            host,
+            theme,
+            ctx,
+        ));
     }
     if !audio.inputs.is_empty() {
         let rows = audio
@@ -167,15 +234,16 @@ pub(super) fn sound(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<Sh
                     Icon::Mic,
                     QsMessage::SelectInput(device.id.clone()),
                     theme,
+                    host.fill,
                 )
             })
             .collect();
         body = body
-            .child(section("Input", theme))
-            .child(list("qs-input-list", rows, theme, ctx))
-            .child(mic_level(state, ctx));
+            .child(section("Input", host, theme))
+            .child(list("qs-input-list", rows, host, theme, ctx))
+            .child(mic_level(state, host, ctx));
     }
-    page("qs-page-sound", "Sound", Vec::new(), body, theme, ctx)
+    body
 }
 
 /// Back, title and the page's own controls above `body`, sliding in.
@@ -249,24 +317,33 @@ fn placeholder(glyph: Icon, title: &str, subtitle: &str, theme: &Theme) -> Eleme
         .child(empty_state(Some(glyph), title, Some(subtitle), theme))
 }
 
-fn section(title: &str, theme: &Theme) -> Element<ShellMessage> {
-    text(
+/// The name over a list, as whatever holds it names its groups.
+fn section(title: &str, host: Host, theme: &Theme) -> Element<ShellMessage> {
+    if host.scrolls {
+        return text(
+            title.to_uppercase(),
+            TypeStyle::LABEL_S,
+            theme.scheme.on_surface_variant,
+        );
+    }
+    row().px(m::PAD).child(text(
         title.to_owned(),
-        TypeStyle::LABEL_S,
-        theme.scheme.on_surface_variant,
-    )
+        TypeStyle::LABEL_L,
+        theme.scheme.primary,
+    ))
 }
 
 /// A grouped list that scrolls only once it outgrows the panel.
 fn list(
     key: &'static str,
     rows: Rows,
+    host: Host,
     theme: &Theme,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
     let estimate = rows.len() as f32 * SIZE.list_row_min;
-    let group = list_group(ListFill::Veil, theme, rows);
-    if estimate <= m::LIST_MAX {
+    let group = list_group(host.fill, theme, rows);
+    if !host.scrolls || estimate <= m::LIST_MAX {
         return group;
     }
     scroll_area(
@@ -297,6 +374,7 @@ fn entry(
     selected: bool,
     action: QsMessage,
     theme: &Theme,
+    fill: ListFill,
 ) -> Element<ShellMessage> {
     let color = Rgba::from_color(if selected {
         theme.scheme.on_secondary_container
@@ -315,7 +393,7 @@ fn entry(
     children.extend(trail.map(glyph));
     list_row(
         key,
-        ListFill::Veil,
+        fill,
         selected,
         theme,
         Some(Box::new(message(action))),
@@ -332,7 +410,7 @@ fn signal_icon(strength: u8) -> Icon {
     }
 }
 
-fn network_row(ap: &AccessPoint, state: &ShellState) -> Element<ShellMessage> {
+fn network_row(ap: &AccessPoint, state: &ShellState, fill: ListFill) -> Element<ShellMessage> {
     let failed = state.system.network.failed_ssid.as_ref() == Some(&ap.ssid);
     let status = match ap.state {
         LinkState::Connected => Some("Connected"),
@@ -356,6 +434,7 @@ fn network_row(ap: &AccessPoint, state: &ShellState) -> Element<ShellMessage> {
         connected,
         QsMessage::SelectNetwork(ap.ssid.clone()),
         &state.theme,
+        fill,
     )
 }
 
@@ -395,6 +474,7 @@ fn connected_actions(
 fn join_row(
     join: &Join,
     failed: bool,
+    host: Host,
     theme: &Theme,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
@@ -436,7 +516,7 @@ fn join_row(
             translate_x: offset,
             ..SubtreeTransform::IDENTITY
         })
-        .child(row().w(content_width() - 2.0 * m::GAP).child(field))
+        .child(row().w(host.width - 2.0 * m::GAP).child(field))
 }
 
 fn kind_icon(kind: DeviceKind) -> Icon {
@@ -451,7 +531,7 @@ fn kind_icon(kind: DeviceKind) -> Icon {
     }
 }
 
-fn device_row(device: &BluetoothDevice, theme: &Theme) -> Element<ShellMessage> {
+fn device_row(device: &BluetoothDevice, theme: &Theme, fill: ListFill) -> Element<ShellMessage> {
     let connected = device.state == LinkState::Connected;
     let status = match (device.state, device.battery) {
         (LinkState::Connected, Some(battery)) => format!("Connected · {battery}%"),
@@ -469,6 +549,7 @@ fn device_row(device: &BluetoothDevice, theme: &Theme) -> Element<ShellMessage> 
         connected,
         QsMessage::ToggleDevice(device.id.clone()),
         theme,
+        fill,
     )
 }
 
@@ -478,6 +559,7 @@ fn audio_row(
     glyph: Icon,
     action: QsMessage,
     theme: &Theme,
+    fill: ListFill,
 ) -> Element<ShellMessage> {
     entry(
         NodeKey::named(&format!("{prefix}-{}", device.id)),
@@ -488,10 +570,11 @@ fn audio_row(
         device.is_default,
         action,
         theme,
+        fill,
     )
 }
 
-fn mic_level(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
+fn mic_level(state: &ShellState, host: Host, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
     let audio = &state.system.audio;
     let theme = &state.theme;
     let glyph = if audio.mic_muted {
@@ -507,13 +590,13 @@ fn mic_level(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMess
         theme,
         ctx,
     );
-    let width = content_width() - SIZE.control_s - m::GAP;
+    let width = host.width - SIZE.control_s - m::GAP;
     row().gap(m::GAP).items_center().child(mute).child(slider(
         NodeKey::named("qs-mic"),
         f32::from(audio.mic_volume.min(100)) / 100.0,
         width,
         SliderOptions {
-            surface: SliderSurface::OnGlass,
+            surface: host.slider,
             ..SliderOptions::default()
         },
         theme,

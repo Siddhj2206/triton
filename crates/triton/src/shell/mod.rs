@@ -11,8 +11,10 @@ mod lock;
 mod media;
 mod notifications;
 mod panels;
+mod prefs;
 mod preview;
 mod screenshot;
+mod settings;
 mod switcher;
 mod system;
 mod wallpaper;
@@ -41,8 +43,10 @@ use crate::panel::{
     self, PanelKind, auth::AuthMsg, clipboard::ClipMsg, launcher::LauncherMsg, power::PowerMsg,
     quick_settings::QsMessage, tray::TrayMsg, wallpapers::WallpaperMsg,
 };
+use crate::prefs::Prefs;
 use crate::preview::{self as peek, PreviewMsg};
 use crate::screenshot::{self as shot, ShotMsg};
+use crate::settings::{self as prefs_window, SettingsMsg};
 use crate::state::{
     BackendMode, OutputKey, ShellEvent, ShellState, ShellStatusSnapshot, SurfaceRole,
     SurfaceSummary, variant_as_str,
@@ -112,6 +116,8 @@ pub enum ShellMessage {
     Preview(PreviewMsg),
     /// Something done in the window switcher.
     Switcher(SwitcherMsg),
+    /// Something done in the Settings window.
+    Settings(SettingsMsg),
 }
 
 /// Main Triton desktop shell application implementing [`ShellApp`].
@@ -150,6 +156,8 @@ pub struct TritonShell {
     toasts_output: Option<String>,
     /// Where Do Not Disturb is remembered, and what it last held.
     dnd_file: Option<(PathBuf, bool)>,
+    /// Where the user's choices are kept, and what it last held.
+    prefs_file: Option<(PathBuf, Prefs)>,
     /// Where the chosen wallpaper is remembered.
     wallpaper_file: Option<PathBuf>,
     /// The colours to return to if a wallpaper preview is abandoned.
@@ -189,6 +197,7 @@ impl TritonShell {
             battery_warned: None,
             toasts_output: None,
             dnd_file: None,
+            prefs_file: None,
             wallpaper_file: None,
             before_preview: None,
             fade_armed: false,
@@ -316,7 +325,12 @@ impl TritonShell {
             .surfaces()
             .into_iter()
             .filter_map(|(id, spec)| {
-                let (role, output) = self.surface_descriptor(id)?;
+                // A window has no output of its own to report.
+                let (role, output) = if id.role == SurfaceRole::Settings {
+                    (id.role, "")
+                } else {
+                    self.surface_descriptor(id)?
+                };
                 Some(SurfaceSummary {
                     role: role.as_str().to_owned(),
                     output: output.to_owned(),
@@ -412,6 +426,7 @@ impl TritonShell {
             SurfaceRole::Background
             | SurfaceRole::Bar
             | SurfaceRole::Toasts
+            | SurfaceRole::Settings
             | SurfaceRole::Lock => {}
         }
         Vec::new()
@@ -480,6 +495,10 @@ impl ShellApp for TritonShell {
             specs.push((id, switch::surface_spec(&open.output)));
         }
 
+        if self.state.settings.is_some() {
+            specs.push((settings::WINDOW, prefs_window::surface_spec()));
+        }
+
         specs
     }
 
@@ -528,6 +547,10 @@ impl ShellApp for TritonShell {
             SurfaceRole::Toasts => toasts::view(&self.state, self.toast_top(id), ctx),
             SurfaceRole::Screenshot => shot::view(&self.state, ctx),
             SurfaceRole::Lock => box_(),
+            SurfaceRole::Settings => match &self.state.settings {
+                Some(open) => prefs_window::view(open, &self.state, ctx),
+                None => box_(),
+            },
             SurfaceRole::Switcher => match &self.state.switcher {
                 Some(open) if here(&open.output) => switch::view(open, &self.state, ctx),
                 _ => box_(),
@@ -566,7 +589,11 @@ impl ShellApp for TritonShell {
                 self.toggle_panel(PanelKind::QuickSettings, output, now)
             }
             ShellMessage::DismissPanel => self.close_panel(now),
+            ShellMessage::QuickSettings(msg) if id.role == SurfaceRole::Settings => {
+                self.update_settings_controls(msg, now)
+            }
             ShellMessage::QuickSettings(msg) => self.update_quick_settings(msg, now),
+            ShellMessage::Settings(msg) => self.update_settings(msg, now),
             ShellMessage::Launcher(msg) => self.update_launcher(msg, now),
             ShellMessage::Clipboard(msg) => self.update_clipboard(msg, now),
             ShellMessage::Tray(msg) => self.update_tray(msg, now),
@@ -622,6 +649,7 @@ impl ShellApp for TritonShell {
             | SurfaceRole::Preview
             | SurfaceRole::Switcher
             | SurfaceRole::Lock
+            | SurfaceRole::Settings
             | SurfaceRole::Panel(_) => false,
             SurfaceRole::Toasts => self.state.inbox.is_animating(now),
             SurfaceRole::Screenshot => self
@@ -644,6 +672,17 @@ impl ShellApp for TritonShell {
         now: Instant,
     ) -> Vec<AppCommand<Self::SurfaceId>> {
         self.reconcile_outputs(outputs, now)
+    }
+
+    fn on_close_requested(
+        &mut self,
+        id: Self::SurfaceId,
+        now: Instant,
+    ) -> Vec<AppCommand<Self::SurfaceId>> {
+        if id.role == SurfaceRole::Settings {
+            return self.close_settings(now);
+        }
+        Vec::new()
     }
 
     fn on_pointer_enter(

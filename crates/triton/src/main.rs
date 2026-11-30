@@ -143,6 +143,12 @@ fn run_daemon(args: &DaemonArgs) -> Result<()> {
         app.set_wallpaper_file(state_home.join("triton/wallpaper"));
         app.set_dnd_file(state_home.join("triton/dnd"));
     }
+    // After the wallpaper, whose colours the choices may build on.
+    if args.backend == BackendMode::RealServices
+        && let Some(config_home) = triton_services::xdg::config_home()
+    {
+        app.set_prefs_file(config_home.join("triton/config.kdl"));
+    }
 
     // ADR-0004: the only write the host `config.kdl` ever gets, and only under
     // `--real-services`. The fake dev backend never touches niri config, GTK

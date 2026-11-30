@@ -231,6 +231,7 @@ impl TritonShell {
                         None => AppCommand::CancelTimer(tag),
                     });
                 }
+                Effect::OpenSettings => cmds.extend(self.open_settings(None, now)),
                 Effect::Notify(msg) => cmds.extend(self.update_notifications(msg, now)),
                 Effect::SetBarMode(mode) => {
                     cmds.extend(self.handle_event(ShellEvent::SetBarMode(mode), now));
@@ -445,6 +446,9 @@ impl TritonShell {
     }
 
     pub(super) fn update_quick_settings(&mut self, msg: QsMessage, now: Instant) -> Commands {
+        if msg == QsMessage::Settings {
+            return self.open_settings(None, now);
+        }
         if msg == QsMessage::Power {
             let mut cmds = self.open_power(SessionAction::Lock, now);
             cmds.push(AppCommand::RedrawAll);
