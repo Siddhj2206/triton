@@ -36,7 +36,6 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Errors returned by the IPC socket server or client.
 #[derive(Debug, Error)]
-#[non_exhaustive]
 pub enum IpcError {
     #[error("neither --socket, {SOCKET_ENV_VAR}, nor XDG_RUNTIME_DIR is set")]
     NoRuntimeDir,
@@ -55,7 +54,6 @@ pub enum IpcError {
 /// Bar control subcommands for `triton msg bar`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-#[non_exhaustive]
 pub enum BarCommand {
     Autohide,
     Pinned,
@@ -66,7 +64,6 @@ pub enum BarCommand {
 /// OSD control subcommands for `triton msg osd`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "kebab-case")]
-#[non_exhaustive]
 pub enum OsdCommand {
     Show {
         payload: OsdPayload,
@@ -79,7 +76,6 @@ pub enum OsdCommand {
 /// Theme control subcommands for `triton msg theme`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "kebab-case")]
-#[non_exhaustive]
 pub enum ThemeCommand {
     Dark,
     Light,
@@ -90,7 +86,6 @@ pub enum ThemeCommand {
 /// Open/close subcommands for a panel, e.g. `triton msg quick-settings`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "kebab-case")]
-#[non_exhaustive]
 pub enum PanelCommand {
     Show,
     Hide,
@@ -100,7 +95,6 @@ pub enum PanelCommand {
 /// `triton msg media`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-#[non_exhaustive]
 pub enum MediaKey {
     PlayPause,
     Next,
@@ -110,7 +104,6 @@ pub enum MediaKey {
 /// `triton msg volume` and `brightness`: what a hardware key does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "step", rename_all = "kebab-case")]
-#[non_exhaustive]
 pub enum LevelKey {
     Up,
     Down,
@@ -124,7 +117,6 @@ pub enum LevelKey {
 /// `triton msg dnd`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-#[non_exhaustive]
 pub enum DndCommand {
     On,
     Off,
@@ -134,7 +126,6 @@ pub enum DndCommand {
 /// Structured command sent from `triton msg` to the running daemon.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "kebab-case")]
-#[non_exhaustive]
 pub enum IpcCommand {
     Status,
     Bar {

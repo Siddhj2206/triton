@@ -42,7 +42,6 @@ const GENERATED_HEADER: &str =
 
 /// Errors produced while writing owned files or installing the include line.
 #[derive(Debug, Error)]
-#[non_exhaustive]
 pub enum NiriConfigError {
     /// A filesystem operation failed; `path` is the file or directory involved.
     #[error("{op} failed for {}: {source}", path.display())]
@@ -177,7 +176,7 @@ overview {{
 /// (Mica `true`, Glass/Thick `false`) and nothing else. Rule-side
 /// `blur` is never emitted: blur regions are submitted per-surface via
 /// `ext-background-effect-v1`, and rule blur would smear across transparent
-/// shadow gutters and quantize interior alpha (docs/research/niri-layer-blur-alpha.md).
+/// shadow gutters and quantize interior alpha (see "Known Risks" in docs/roadmap.md).
 ///
 /// `bar_mode` selects the bar's material: `Pinned` is a Mica strip while
 /// `Autohide` is floating Glass islands; `Hidden` leaves the (unmounted) Glass

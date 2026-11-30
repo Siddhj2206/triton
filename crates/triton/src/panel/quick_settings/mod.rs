@@ -31,7 +31,6 @@ use crate::state::ShellState;
 
 /// Which page of the panel is showing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum Page {
     #[default]
     Main,
@@ -60,7 +59,6 @@ pub struct State {
 
 /// Interaction messages from the panel.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum QsMessage {
     Show(Page),
     /// Open the power menu.

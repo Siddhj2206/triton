@@ -140,7 +140,6 @@ impl OutputInfo {
 
 /// What kind of Wayland surface a [`SurfaceSpec`] asks for.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum SurfaceKind {
     /// A `zwlr_layer_shell_v1` surface (bars, panels, OSDs). Every layout
     /// field of the spec applies.
@@ -173,7 +172,6 @@ pub struct WindowSpec {
 
 /// State of the session lock, reported to [`ShellApp::on_session_lock`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum SessionLockEvent {
     /// The compositor locked the session; lock surfaces are being created.
     Locked,
@@ -395,7 +393,6 @@ impl fmt::Debug for ViewContext<'_> {
 
 /// Commands an app may return from [`ShellApp::update`] or [`ShellApp::on_timer`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum AppCommand<Id> {
     /// Request a redraw on a specific surface.
     Redraw(Id),
@@ -974,7 +971,6 @@ impl<A: ShellApp> Runtime<A> {
         self.apply_commands(cmds, qh);
     }
 
-    #[allow(clippy::too_many_lines)]
     fn sync_surfaces(&mut self, qh: &QueueHandle<Self>) -> Result<(), EngineError> {
         let desired = self.app.surfaces();
         let desired_ids: Vec<A::SurfaceId> = desired.iter().map(|(id, _)| *id).collect();
@@ -1124,7 +1120,6 @@ impl<A: ShellApp> Runtime<A> {
         }
     }
 
-    #[allow(clippy::too_many_lines)]
     fn create_surface(
         &mut self,
         id: A::SurfaceId,

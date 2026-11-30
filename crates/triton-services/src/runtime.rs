@@ -22,7 +22,6 @@ const QUEUE: usize = 64;
 
 /// Something the services tell the shell.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum Event {
     Update(Update),
     /// A notification arrived, or replaced one with the same id.

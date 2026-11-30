@@ -35,7 +35,6 @@ const RISE: f32 = 48.0;
 
 /// What the user did with the card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum ShotMsg {
     Open,
     ShowFolder,

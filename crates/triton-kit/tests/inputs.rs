@@ -290,7 +290,7 @@ fn text_input_keyboard_routes_events_and_caret_tracks_cursor() {
     let (msgs, _dirty) = frame.dispatch_event(&ev, &mut interaction);
     assert_eq!(msgs, vec![Msg::Input(ev.clone())]);
 
-    // The app applies the event (showcase pattern), then repaints.
+    // The app applies the event, then repaints.
     assert_eq!(state.apply_key(&ev), Some(TextInputAction::Changed));
     assert_eq!(state.value, "é");
     assert_eq!(state.cursor, "é".len());

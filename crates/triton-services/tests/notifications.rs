@@ -1,12 +1,7 @@
 //! The notification server, driven the way a client drives it.
 
 // Fake D-Bus objects take `self` and unwrap by design.
-#![allow(
-    clippy::unused_self,
-    clippy::unwrap_used,
-    clippy::needless_pass_by_value,
-    clippy::too_many_lines
-)]
+#![allow(clippy::unwrap_used)]
 
 mod common;
 

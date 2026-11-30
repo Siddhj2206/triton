@@ -2,10 +2,6 @@
 //! submenu support, the floating Glass [`tooltip`], and the Material 3 Futura
 //! [`toast_card`] notification family with dismiss routing and a hover-pause
 //! hook for auto-dismiss timers.
-//!
-//! Metrics come from `triton-design` tokens and the board reference
-//! (`references/Triton Shell-project/{Containers,Notifications,Controls,
-//! Materials}.dc.html`: `.mi`, `.nc`, `.b`, the "tooltip · glass" swatch).
 
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
@@ -73,7 +69,6 @@ impl<M> std::fmt::Debug for Menu<M> {
 
 /// One row of a [`menu`]: either an interactive [`MenuItem`] or a
 /// [`Separator`](MenuEntry::Separator) hairline between sections.
-#[non_exhaustive]
 pub enum MenuEntry<M> {
     Item(MenuItem<M>),
     /// 1px [`divider`] in the on-glass tone, inset like the board's
@@ -291,7 +286,6 @@ const TOAST_PROGRESS_SALT: u64 = 0x746f_615f_7072_6f67; // "toa_prog"
 
 /// Visual family of a [`toast_card`] (Notifications board card types).
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum ToastVariant {
     /// Glass fill, `on_surface` / `on_surface_variant` content — auto-dismiss
     /// timing is the caller's timer.
@@ -307,7 +301,6 @@ pub enum ToastVariant {
 /// Optional leading identity element of a [`toast_card`] (the `.hx`
 /// wave avatar for contacts or a `.t-ic` app icon disc).
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum ToastIdentity {
     /// Contact initials on a 9-lobe `tertiary_container` Wave.
     Initials(String),
@@ -328,7 +321,6 @@ pub enum ToastIdentity {
 
 /// Emphasis of a [`ToastAction`] button (`.b.pf` / `.b.pt` / `.b.pe` / `.b.pg`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum ToastActionTone {
     /// `primary`/`on_primary` — the high-emphasis reply/accept action.
     #[default]

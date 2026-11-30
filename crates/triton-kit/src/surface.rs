@@ -1,8 +1,5 @@
 //! Surface and layout primitives: material panels, islands, cards, scrims,
 //! dialogs, dividers, empty states, grouped lists, and scroll containers.
-//!
-//! Numbers come from `triton-design` tokens and the board reference
-//! (`references/Triton Shell-project/triton/components.css`, `.t-*` classes).
 
 use triton_design::color::{Color, STATE_LAYER};
 use triton_design::icon::{Icon, IconStyle};
@@ -225,7 +222,6 @@ pub fn dialog<M: 'static>(theme: &Theme, spec: Dialog<M>) -> Element<M> {
 
 /// Hairline axis for a [`divider`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum Orientation {
     /// `w_full` × `1px` horizontal rule.
     Horizontal,
@@ -235,7 +231,6 @@ pub enum Orientation {
 
 /// Hairline tone for a [`divider`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum DividerStyle {
     /// `outline_variant` — the standard 1px divider on solid surfaces.
     Standard,
@@ -291,7 +286,6 @@ pub fn empty_state<M>(
 
 /// Row fill for [`list_group`] and [`list_row`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum ListFill {
     /// `surface_container` — a list on a plain reading surface (`.t-li`).
     Container,

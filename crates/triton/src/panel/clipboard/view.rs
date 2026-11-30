@@ -327,7 +327,6 @@ fn stage(clip: &ClipEntry, unmasked: bool, state: &ShellState) -> Element<ShellM
                 .max_w(PREVIEW_WIDTH - 2.0 * m::PAD),
             ),
         },
-        _ => stage,
     }
 }
 

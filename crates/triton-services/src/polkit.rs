@@ -3,7 +3,6 @@
 //! checks the answer, so the shell never decides who is authorised.
 
 // zbus names every parameter it is handed, and its macro reads the unused ones.
-#![allow(clippy::used_underscore_binding)]
 
 use std::collections::{HashMap, HashSet};
 use std::os::unix::fs::MetadataExt as _;
@@ -320,10 +319,6 @@ impl Agent {
 }
 
 // zbus names the parameters it is handed, used or not.
-#[allow(
-    clippy::used_underscore_binding,
-    reason = "the interface macro reads them"
-)]
 #[interface(name = "org.freedesktop.PolicyKit1.AuthenticationAgent")]
 impl Agent {
     #[allow(

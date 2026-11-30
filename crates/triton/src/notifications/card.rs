@@ -21,7 +21,6 @@ type KeyHandler = Box<dyn Fn(&InputEvent) -> Option<ShellMessage>>;
 
 /// What the user did with notifications.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum NotifyMsg {
     /// Click on the card itself.
     Activate(u32),

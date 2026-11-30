@@ -4,7 +4,7 @@ Status: accepted, November 2026.
 
 ## Context
 
-Triton draws in several processes (`triton`, `triton-lock`, `triton-greeter`, `triton-settings`) and themes things it doesn't draw (GTK 3 and 4 apps through generated CSS, niri through generated rules for blur, radius and colors). The design canvas is about 90% final and already ships its values as `tokens.json`. If each process or generator restates colors, radii, alphas or springs, they drift, and every drift is a visible inconsistency.
+Triton draws in several processes (the shell, `triton lock`, `triton greeter`) and themes things it doesn't draw (GTK 3 and 4 apps through generated CSS, niri through generated rules for blur, radius and colors). The design canvas is about 90% final and already ships its values as `tokens.json`. If each process or generator restates colors, radii, alphas or springs, they drift, and every drift is a visible inconsistency.
 
 ## Decision
 

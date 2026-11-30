@@ -84,7 +84,6 @@ MSG SUBCOMMANDS:
 
 /// Errors produced while parsing CLI arguments.
 #[derive(Debug, Error, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum CliError {
     #[error("unknown argument: {0}")]
     UnknownArgument(String),

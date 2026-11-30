@@ -118,7 +118,6 @@ pub struct State {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum PowerMsg {
     Key(KeyPress),
     /// A choice was clicked.

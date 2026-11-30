@@ -1,12 +1,7 @@
 //! MPRIS against a fake player, and audio against a fake `pactl`.
 
 // Fake D-Bus objects take `self` and unwrap by design.
-#![allow(
-    clippy::unused_self,
-    clippy::unwrap_used,
-    clippy::needless_pass_by_value,
-    clippy::too_many_lines
-)]
+#![allow(clippy::unwrap_used)]
 
 mod common;
 

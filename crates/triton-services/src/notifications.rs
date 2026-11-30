@@ -285,7 +285,6 @@ impl Server {
         Ok(())
     }
 
-    #[allow(clippy::unused_self, reason = "D-Bus methods take the object")]
     fn get_capabilities(&self) -> Vec<&'static str> {
         vec![
             "actions",
@@ -296,7 +295,6 @@ impl Server {
         ]
     }
 
-    #[allow(clippy::unused_self, reason = "D-Bus methods take the object")]
     fn get_server_information(&self) -> (&'static str, &'static str, &'static str, &'static str) {
         ("Triton", "Triton", env!("CARGO_PKG_VERSION"), "1.2")
     }

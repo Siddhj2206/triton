@@ -183,7 +183,6 @@ impl TritonShell {
                 warn!(?action, "session action failed");
                 Vec::new()
             }
-            _ => Vec::new(),
         }
     }
 

@@ -40,7 +40,6 @@ pub(crate) fn surface_spec() -> SurfaceSpec {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum SettingsMsg {
     Show(Page),
     /// Back to the list of pages, in a narrow window.

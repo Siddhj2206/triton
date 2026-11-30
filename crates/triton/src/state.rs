@@ -62,7 +62,6 @@ pub enum BarMode {
 
 /// Declarative surface roles reconciled per connected output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-#[non_exhaustive]
 pub enum SurfaceRole {
     /// Per-output background wallpaper surface (`Layer::Background`).
     Background,
@@ -473,7 +472,6 @@ pub struct ShellStatusSnapshot {
 /// External typed events delivered into `TritonShell` via
 /// `triton_engine::EventSender<ShellEvent>`.
 #[derive(Debug)]
-#[non_exhaustive]
 pub enum ShellEvent {
     /// Structured IPC command from `triton msg` with a one-shot reply channel.
     Ipc {

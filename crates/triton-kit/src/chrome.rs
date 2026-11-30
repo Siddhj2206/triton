@@ -2,10 +2,6 @@
 //! [`status_pill`] / [`overflow_pill`] bar chrome, the `.t-ic` [`icon_disc`],
 //! the Wave [`wave_avatar`], notification [`badge`]s, [`keycap`]s, and the
 //! keyboard [`hint_bar`] footer grammar.
-//!
-//! Numbers come from `triton-design` tokens and the board reference
-//! (`references/Triton Shell-project/triton/components.css`, `.ws`/`.stat`/
-//! `.t-ic`/`.hx`/`.bd`/`.t-kbd`/`.kc` classes).
 
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
@@ -94,7 +90,6 @@ fn layered(bg: Rgba, ink: Rgba, opacity: f32) -> Rgba {
 /// Severity tone of a `.stat` bar status pill ("blue fine, rust off, red
 /// urgent" — `BarStates` board). Color swaps animate through `anim`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum PillStatus {
     /// Unadorned `veil`/`on_surface` — the quiet resting state on Glass.
     Neutral,
@@ -252,7 +247,6 @@ pub fn wave_avatar_image<M>(id: ImageId, style: ImageStyle, diameter: f32) -> El
 
 /// Unread marker attached to a host element's top-right corner.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub enum Badge {
     /// Small `tertiary` dot ringed of the parent surface color so it
     /// reads through whatever the host paints underneath.
@@ -317,7 +311,6 @@ pub fn badged<M>(host: Element<M>, kind: Badge, theme: &Theme) -> Element<M> {
 
 /// Visual treatment of a [`keycap`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum KeycapStyle {
     /// `.t-kbd` flat: JetBrains Mono with an inset 1px border.
     Flat,

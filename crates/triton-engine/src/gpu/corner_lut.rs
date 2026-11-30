@@ -70,10 +70,6 @@ pub fn bake_smooth_corner_lut(smoothing: f32) -> Vec<u8> {
 ///
 /// The resulting points have monotonically non-increasing `x` and monotonically
 /// non-decreasing `y`.
-#[expect(
-    clippy::many_single_char_names,
-    reason = "the figma-squircle construction names its lengths p, a, b, c, d and r"
-)]
 fn sample_corner_polyline(s: f32) -> Vec<(f32, f32)> {
     let r = 1.0_f32;
     let p = 1.0 + s;

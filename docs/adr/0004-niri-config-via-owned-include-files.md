@@ -8,12 +8,11 @@ The settings app exists so users never hand-edit niri's or triton's config. But 
 
 ## Decision
 
-Triton writes `~/.config/niri/triton/*.kdl` (one file per topic: layout, input, outputs, binds, window rules, animations, colors) behind an `index.kdl`, and appends exactly one line to the end of the user's `config.kdl`: `include optional=true "triton/index.kdl"`. That append is the only write the user's file ever gets: the shell performs it once at startup (`niri_config::install`), and every later mutation — the settings app included — only regenerates files under `triton/`, which niri already watches and live-reloads. The generated files are deterministic renders, so no staged-validate/swap/rollback transaction is needed; `niri validate -c` remains the dev-time oracle for checking a render. Reading a user's hand-written values (provenance) uses the `kdl` document model read-only. The only in-place edit of the user's file, besides the include line, is an explicit "take over" that disables a conflicting node with KDL slashdash. Triton's own `config.kdl` is edited by patching the parsed `kdl` document, so its comments survive.
+Triton writes `~/.config/niri/triton/*.kdl`, one file per topic (binds, window rules, layer rules, colors) behind an `index.kdl`, and appends one line to the end of the user's `config.kdl`: `include optional=true "triton/index.kdl"`. That append is the only write the user's file ever gets (`niri_config::install`); every later change, the settings window's included, regenerates files under `triton/`, which niri watches and reloads. The renders are deterministic, so there is no staged validate, swap and rollback; `niri validate -c` checks a render during development. Triton's own `config.kdl` is edited by patching the parsed document, so comments survive.
 
 ## Consequences
 
-- The user's file is touched once and reversibly; our files are regenerated freely, so no comment preservation is needed where we write.
-- Because includes are positional and ours is last, settings made in the app win over earlier hand-written values; values the user writes after the include win over ours, and the app detects and shows that.
-- niri's semantics (merging, defaults) are not re-implemented; `niri validate` is the oracle. Since triton only ever writes files it owns, "a change" is one atomic rename per file — there is nothing to roll back.
-- Requires niri 26.04 or later for `optional=true`; older niri would need a plain `include`.
-- Open item for the first spike: confirm that `kdl` 6.x round-trips a slashdashed node verbatim, otherwise "take over" is a span-based text edit.
+- The user's file is touched once and reversibly; our files are regenerated freely.
+- Includes are positional and ours is last, so Triton's settings win over earlier hand-written values, and values written after the include win over Triton's.
+- niri's semantics are not re-implemented, and each change is one atomic rename.
+- Requires niri 26.04 or later for `optional=true`.

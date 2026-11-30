@@ -4,7 +4,6 @@ use thiserror::Error;
 
 /// Errors returned by the Wayland/EGL/GLES3 engine.
 #[derive(Debug, Error)]
-#[non_exhaustive]
 pub enum EngineError {
     /// Failed to connect to the Wayland display or initialize globals.
     #[error("wayland initialization failed: {0}")]

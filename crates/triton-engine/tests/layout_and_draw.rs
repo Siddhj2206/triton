@@ -408,7 +408,6 @@ fn nested_clip_intersects_parent_and_child_scissors() {
 // ── 5. Hit-testing: hover, press, click, leave, and visual state fills ───────
 
 #[test]
-#[allow(clippy::too_many_lines)]
 fn hit_testing_hover_press_state_transitions_and_state_fills() {
     let mut text = TextEngine::new();
     let mut draw_list = DrawList::default();

@@ -40,7 +40,7 @@ Binaries: triton (with `triton lock` and `triton greeter`)
 |---|---|---|---|
 | `triton-design` | **Done** | Generated constants from `tokens.json`, `Color`, `Scheme`, `Material`, `Spring`, `Wave`, embedded fonts | Zero runtime dependencies |
 | `triton-engine` | **Done** (see `docs/engine-guide.md`) | SCTK 0.21 + calloop + dynamic EGL/GLES3 SDF renderer, Figma 256×256 corner LUT, 9-lobe wave SDF, analytic capsule/polyline SDF, Gaussian `erfc` shadows, textured image pass, `LayerCache` FBOs, `EGL_BUFFER_AGE_KHR` damage, single-commit vsync pacing, retained Taffy layout tree, generic `Animator` (springs, cubic-Bézier tweens, stagger, presence, keyframes, clocks), subtree rotation, linear/radial/conic gradients, Bézier `Path` + `path()` element (fill/stroke/dash/trim/morph/SVG data, cached coverage masks), `etagere` LRU glyph atlas, `TimerScheduler`, `StableExtent`, plus Rune-style headless dev loop (`NodeInfo`/`tree_json`, `HeadlessSession` + JSON `Script`, `Egl::headless` → offscreen PNG) | No styled (Material) components — those live in the kit; `unsafe` only for FFI in `platform/`, `gpu/` and `text/` uploads |
-| `triton-kit` | **Done** | Shared Material 3 Futura components (inventory: `crates/triton-kit/src/lib.rs`) + interactive 6-section `showcase` (`--snap`/`--tree` + `mise run dev`) | `#![forbid(unsafe_code)]`; zero D-Bus, tokio, or niri IPC; tested headlessly |
+| `triton-kit` | **Done** | Shared Material 3 Futura components (inventory: `crates/triton-kit/src/lib.rs`) | `#![forbid(unsafe_code)]`; zero D-Bus, tokio, or niri IPC; tested headlessly |
 | `triton` | **Surfaces and services built; not yet daily-driven** | Main shell daemon (bar, panels, OSD, notifications, launcher, clipboard, wallpaper, power, switcher, Settings, polkit, idle, night light, theming, `triton msg` CLI) | Builds surfaces from `triton-kit` + engine layout; design values come from tokens, never hard-coded (ADR-0006) |
 | `triton-services` | **Done, first pass** | System integrations on one services thread (D-Bus and Wayland), the fake and real backends behind one seam, the greetd protocol | No UI |
 | `triton lock` | **Done, first pass** (see `docs/design-spec.md`) | `ext-session-lock-v1` + PAM, a separate process of the `triton` binary (crash-isolated from the shell) | Reuses `triton-kit` login components; no D-Bus |
@@ -80,7 +80,7 @@ Every milestone ends with `mise run check` green (the gate is defined in `mise.t
 | Phase | What landed |
 |---|---|
 | 0 Foundations | `triton-design`, `triton-engine`, `triton-kit`, design audit of the 30 boards |
-| 1A Components | The kit, its showcase, the headless dev loop and the nested-niri runner |
+| 1A Components | The kit, the headless dev loop and the nested-niri runner |
 | 1B Daemon | Surface reconciliation, niri IPC, `triton msg`, owned niri config, bar, OSD, wallpaper and colour pipeline, `triton.service` |
 | 1R Compact redesign | Compact tokens, engine `Animator`/rotation/paths adopted, exit animations, scrolling and text cutting in the engine |
 | 1C Surfaces | Popover host, Quick Settings, launcher (apps, windows, `>` commands, `=` maths), notification toasts and center with DND, power menu |
@@ -161,4 +161,4 @@ Screen recording and its bar chip, screenshot markup editor, camera chip, user t
 - **Window live previews** depend on a niri release carrying `ext-image-copy-capture` toplevel (merged upstream post-26.04); icon-card fallback is designed in.
 - **Audio native deps:** prefer native `libpipewire` / `libpulse` via `nx` when starting Phase 1D. Shelling out to `wpctl`/`pactl` off the hot path (named thread, on user action or event) is an acceptable fallback.
 - **Light-scheme hexes** in `tokens.json` are hand-picked; regenerate via `material-colors` in Phase 1B and verify contrast against the boards.
-- **Blur correctness:** never set rule-side `blur true` (or combine `geometry-corner-radius` with rule-side blur) on Triton `layer-rule` blocks — `blur true` forces niri to blur the entire rectangular layer surface including transparent shadow gutters, overriding `ext-background-effect-v1`. Use only `xray false` in niri `layer-rule` and let `triton-engine` submit shaped rounded blur regions via `ext-background-effect-v1` directly (see `dev/nested/niri.kdl` and `docs/research/niri-layer-blur-alpha.md`).
+- **Blur correctness:** never set rule-side `blur true` (or combine `geometry-corner-radius` with rule-side blur) on Triton `layer-rule` blocks — `blur true` forces niri to blur the entire rectangular layer surface including transparent shadow gutters, overriding `ext-background-effect-v1`. Use only `xray false` in niri `layer-rule` and let `triton-engine` submit shaped rounded blur regions via `ext-background-effect-v1` directly (see `dev/nested/niri.kdl`).

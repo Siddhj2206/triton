@@ -27,10 +27,7 @@ impl Wheel {
         let notches = (self.0 / NOTCH).trunc();
         self.0 -= notches * NOTCH;
         // A scroll step is a handful of notches at most.
-        #[allow(clippy::cast_possible_truncation)]
-        {
-            notches as i32
-        }
+        notches as i32
     }
 }
 

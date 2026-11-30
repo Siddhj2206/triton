@@ -181,7 +181,6 @@ pub fn switch<M: 'static>(
 
 /// Checked-ness of a [`checkbox`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum CheckState {
     Unchecked,
     Checked,
@@ -369,7 +368,6 @@ pub fn radio<M: 'static>(
 
 /// Value behavior of a [`slider`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum SliderMode {
     /// Free `0.0..=1.0` values.
     Continuous,
@@ -381,7 +379,6 @@ pub enum SliderMode {
 
 /// Inactive-track treatment of a [`slider`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum SliderSurface {
     /// `surface_container_highest` — standard slider on opaque surfaces.
     Standard,

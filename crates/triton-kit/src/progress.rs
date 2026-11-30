@@ -32,7 +32,6 @@ const LEVEL_BAR_SALT: u64 = 0x6c76_6c5f_6261_7200; // "lvl_bar"
 
 /// Fill mode for [`wavy_progress`].
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub enum Progress {
     /// Determinate fill `0.0..=1.0`. The wave lies flat up to a tenth and
     /// from 95%.
@@ -324,7 +323,6 @@ pub fn wavy_ring<M>(
 
 /// Drive mode for [`level_meter`].
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub enum MeterMode {
     /// Spring toward the given `0.0..=1.0` levels per bar (e.g. real capture
     /// or playback volume fed in per frame).

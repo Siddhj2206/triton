@@ -29,7 +29,6 @@ const GENERATED_CSS_HEADER: &str =
 
 /// Errors produced by the live theming pipeline when writing config files.
 #[derive(Debug, Error)]
-#[non_exhaustive]
 pub enum ThemePipelineError {
     /// A filesystem operation failed; `path` is the file or directory involved.
     #[error("{op} failed for {}: {source}", path.display())]

@@ -653,7 +653,6 @@ fn rect_center(r: Rect) -> (f32, f32) {
 
 /// Pointer location target in a [`ScriptEvent`].
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum ScriptTarget {
     /// Element key or slash-separated key path (e.g. `"slider/knob"`).
     Key(String),
@@ -663,7 +662,6 @@ pub enum ScriptTarget {
 
 /// Payload of a single timestamped event in a [`Script`].
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum ScriptEventKind {
     Tap {
         target: ScriptTarget,
@@ -750,7 +748,6 @@ impl Script {
     }
 }
 
-#[allow(clippy::too_many_lines)]
 fn parse_script_event(item: &serde_json::Value, idx: usize) -> Result<ScriptEvent, EngineError> {
     let t = item
         .get("t")

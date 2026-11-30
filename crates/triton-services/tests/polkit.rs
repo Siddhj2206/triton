@@ -2,12 +2,7 @@
 //! real password is ever involved.
 
 // Fake D-Bus objects take `self` and unwrap by design.
-#![allow(
-    clippy::unused_self,
-    clippy::unwrap_used,
-    clippy::needless_pass_by_value,
-    clippy::used_underscore_binding
-)]
+#![allow(clippy::unwrap_used)]
 
 mod common;
 

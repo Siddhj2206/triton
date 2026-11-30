@@ -38,7 +38,6 @@ pub(crate) fn kind(entry: &ClipEntry) -> Kind {
                 Kind::Text
             }
         }
-        _ => Kind::Text,
     }
 }
 
@@ -112,7 +111,6 @@ pub(crate) fn title(entry: &ClipEntry) -> String {
             };
             line.chars().take(TITLE).collect()
         }
-        _ => String::new(),
     }
 }
 

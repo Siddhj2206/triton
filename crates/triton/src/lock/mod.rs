@@ -42,7 +42,6 @@ pub const UNLOCK_GRACE: Duration = Duration::from_millis(200);
 const FAKE_PASSWORD: &str = "triton";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum LockMsg {
     Key(KeyPress),
     Submit,
@@ -51,14 +50,12 @@ pub enum LockMsg {
 
 /// What reaches the lock from other threads.
 #[derive(Debug)]
-#[non_exhaustive]
 pub enum LockEvent {
     Verdict(Verdict),
     Wallpaper(Box<(ImageData, Theme)>),
 }
 
 #[derive(Debug, Error)]
-#[non_exhaustive]
 pub enum LockError {
     #[error("cannot tell whose session this is")]
     NoUser,
@@ -307,7 +304,6 @@ impl ShellApp for LockApp {
                 }
                 vec![AppCommand::Quit]
             }
-            _ => Vec::new(),
         }
     }
 

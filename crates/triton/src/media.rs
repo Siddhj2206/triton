@@ -24,7 +24,6 @@ pub const PAUSE_FADE: Duration = Duration::from_mins(2);
 
 /// What the user asked of a player.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum MediaMsg {
     /// Open or close the player popover.
     Open,

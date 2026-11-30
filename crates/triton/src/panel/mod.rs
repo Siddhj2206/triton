@@ -38,7 +38,6 @@ use crate::wallpaper_library::Choice;
 /// Which panel; also names its layer surface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-#[non_exhaustive]
 pub enum PanelKind {
     QuickSettings,
     Launcher,
@@ -115,7 +114,6 @@ impl PanelKind {
 
 /// What a panel remembers between frames.
 #[derive(Debug, Clone)]
-#[non_exhaustive]
 pub enum PanelView {
     QuickSettings(quick_settings::State),
     Launcher(launcher::State),

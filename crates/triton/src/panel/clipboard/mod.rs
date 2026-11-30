@@ -17,7 +17,6 @@ use crate::state::ShellState;
 
 /// Which entries are listed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum ClipFilter {
     #[default]
     All,
@@ -71,7 +70,6 @@ pub struct State {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum ClipMsg {
     Key(KeyPress),
     /// Select the match at this place; a second time pastes it.

@@ -103,10 +103,6 @@ mod outline {
         a.distance(b) < 0.01
     }
 
-    #[expect(
-        clippy::many_single_char_names,
-        reason = "x, y, w, h is the box; s the smoothing"
-    )]
     /// Every segment starts where the previous one ended, and the outline closes.
     fn continuous(x: f32, y: f32, w: f32, h: f32, radii: [f32; 4], s: f32) {
         let o = outline(x, y, w, h, radii, s);

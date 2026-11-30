@@ -58,7 +58,6 @@ type OutputSizes = HashMap<String, (f64, f64)>;
 
 /// Errors returned when establishing or using the niri IPC connection.
 #[derive(Debug, Error)]
-#[non_exhaustive]
 pub enum NiriIpcError {
     /// `$NIRI_SOCKET` is unset or empty — not running inside niri.
     #[error("{NIRI_SOCKET_ENV} is not set; is triton running inside a niri session?")]
@@ -78,7 +77,6 @@ pub enum NiriIpcError {
 /// clicks a workspace pill in the Bar. Dispatch is non-blocking: actions are
 /// queued for the dedicated niri action worker.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum NiriAction {
     /// Focus a workspace by its stable niri workspace id.
     FocusWorkspace(u64),

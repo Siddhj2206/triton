@@ -3,11 +3,10 @@
 //! [`password_field`] with masked dots, reveal toggle, submit disc, Caps Lock
 //! warning, and the wrong-password [`trigger_password_shake`].
 //!
-//! Metrics come from `triton-design` tokens and the board reference
-//! (`references/Triton Shell-project/triton/components.css`, `.t-field`;
-//! `Lock.dc.html`; the Launcher `.hx` mode disc). Every field follows the same
-//! focus grammar: a `2px` `primary` ring while focused (`error` when an error
-//! is present), and a subtle `outline_variant` hairline at rest.
+//!
+//! Every field follows the same focus grammar: a `2px` `primary` ring while
+//! focused (`error` when an error is present), and a subtle `outline_variant`
+//! hairline at rest.
 
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
@@ -50,7 +49,6 @@ impl Default for TextInputState {
 
 /// Actions produced by [`TextInputState::apply_key`] keyboard handling.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum TextInputAction {
     Changed,
     Submit,
@@ -398,7 +396,6 @@ pub fn text_input<M: 'static>(
 /// Which launcher grammar a [`search_field`] is querying — drives the leading
 /// Wave disc glyph and tint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum SearchMode {
     /// Free-text app/setting search.
     #[default]

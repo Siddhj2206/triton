@@ -78,7 +78,6 @@ impl From<u64> for NodeKey {
 
 /// Interactive event payload produced by pointer and keyboard interaction.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum InputEvent {
     PointerMove {
         x: f32,
@@ -127,10 +126,6 @@ pub enum InputEvent {
 
 /// Keyboard modifiers held at a moment (see [`InteractionState::modifiers`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "one flag per modifier, mirroring xkb"
-)]
 pub struct Modifiers {
     pub ctrl: bool,
     pub shift: bool,
@@ -222,7 +217,6 @@ pub struct ScrollDelta {
 
 /// Normalized keyboard keys exposed to safe UI code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum Key {
     Escape,
     Enter,
@@ -582,10 +576,6 @@ pub struct PathContent {
 /// hit-test regions automatically.
 #[must_use]
 #[derive(Debug)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat per-element flags are the builder API; a state machine would obscure them"
-)]
 pub struct Element<M> {
     pub key: Option<NodeKey>,
     pub layout: Style,

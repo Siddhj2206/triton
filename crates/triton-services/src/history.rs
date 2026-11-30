@@ -12,7 +12,6 @@ pub const SECRET_TTL: Duration = Duration::from_secs(30);
 
 /// What an entry holds.
 #[derive(Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum ClipContent {
     Text(Arc<str>),
     Image {
@@ -74,7 +73,6 @@ fn png_size(png: &[u8]) -> Option<(u32, u32)> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct ClipEntry {
     pub id: u64,
     pub content: ClipContent,

@@ -2,11 +2,9 @@
 //! [`chip`], Quick Settings [`toggle_tile`], connected [`segmented`] groups,
 //! and the expanding [`power_menu`] row.
 //!
-//! Metrics come from `triton-design` tokens and the board reference
-//! (`references/Triton Shell-project/triton/components.css`, `.t-btn`,
-//! `.t-ibtn`, `.t-chip`, `.t-seg`; `Main.dc.html` `.tile`; `Power.dc.html`
-//! `.btn`). All state morphs run through the caller's [`Animator`], so
-//! `reduce_motion` degrades every one of them to the standard 120ms fade.
+//!
+//! All state morphs run through the caller's [`Animator`], so `reduce_motion`
+//! degrades every one of them to the standard 120ms fade.
 
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
@@ -25,7 +23,6 @@ use triton_engine::ui::{
 
 /// Visual emphasis of a [`button`], [`icon_button`], or [`segmented`] cell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum ButtonTone {
     /// `primary`/`on_primary` — the single high-emphasis action (`.t-btn`).
     #[default]
@@ -49,7 +46,6 @@ pub enum ButtonTone {
 
 /// Triton control height token for [`button`] and [`icon_button`] (`SIZE.control_*`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum ButtonSize {
     /// `control_s`.
     S,
@@ -398,7 +394,6 @@ pub fn icon_button<M: 'static>(
 
 /// Behavior of a [`chip`]: selectable filter or read-only status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum ChipKind {
     /// Selectable filter chip: `outline` hairline at rest, fills
     /// `secondary_container`/`on_secondary_container` and shows a check when
@@ -708,7 +703,6 @@ pub fn toggle_tile<M: 'static>(
 
 /// Look of a [`segmented`] group (`.t-seg`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum SegmentedStyle {
     /// Cells on `surface_container_high`, `connected_end` outer radii.
     #[default]
@@ -834,7 +828,6 @@ pub fn segmented<M: 'static>(
 
 /// Compact-cell fill of a [`power_menu`] action (Power board `--pc/--sc/--tc`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum PowerCellTone {
     /// `primary_container`/`on_primary_container` — the default first action.
     Primary,

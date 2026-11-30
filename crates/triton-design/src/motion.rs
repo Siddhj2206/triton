@@ -32,10 +32,6 @@ impl Spring {
 
     /// Displacement from the target and velocity after `t` seconds, starting from
     /// displacement `x0` and velocity `v0`. Closed form, so it is exact for any `t`.
-    #[expect(
-        clippy::many_single_char_names,
-        reason = "the textbook damped-oscillator notation is clearer than long names"
-    )]
     pub fn solve(self, x0: f32, v0: f32, t: f32) -> (f32, f32) {
         let w0 = self.stiffness.max(0.0).sqrt();
         let z = self.damping_ratio.max(0.0);

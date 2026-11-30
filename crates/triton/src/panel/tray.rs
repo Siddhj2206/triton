@@ -34,7 +34,6 @@ pub struct State {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum TrayMsg {
     Key(KeyPress),
     /// A tile was clicked.

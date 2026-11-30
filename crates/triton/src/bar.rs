@@ -992,7 +992,7 @@ fn status_fg(status: PillStatus, theme: &Theme) -> Rgba {
         PillStatus::Primary => theme.scheme.on_primary_container,
         PillStatus::Attention => theme.scheme.on_tertiary_container,
         PillStatus::Urgent => theme.scheme.on_error_container,
-        PillStatus::Neutral | _ => theme.scheme.on_surface,
+        PillStatus::Neutral => theme.scheme.on_surface,
     };
     Rgba::from_color(color)
 }

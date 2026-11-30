@@ -13,10 +13,6 @@ const CLICK_SLOP: f32 = 4.0;
 // ── laid-out tree & hit testing ──────────────────────────────────────────────
 
 /// One interactive hit target extracted automatically during layout/paint.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat hit-test capability flags mirror Element flags"
-)]
 pub struct HitEntry<M> {
     pub key: Option<NodeKey>,
     /// Unrotated placed rectangle (logical surface px); see [`Self::rotation`].
@@ -141,7 +137,6 @@ impl<M> std::fmt::Debug for HitEntry<M> {
 
 /// Content kind recorded for a laid-out node in [`BuiltFrame::nodes`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum NodeKind {
     Container,
     Text(String),
@@ -153,10 +148,6 @@ pub enum NodeKind {
 
 /// Capability and visual flags recorded for a laid-out node in [`BuiltFrame::nodes`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat semantic inspector flags mirror Element flags"
-)]
 pub struct NodeFlags {
     pub scrollable: bool,
     pub scrollable_x: bool,
@@ -329,7 +320,6 @@ impl<M> BuiltFrame<M> {
     /// Dispatch an [`InputEvent`] against the laid-out hit tree, updating
     /// `interaction` and returning any emitted app messages plus whether a redraw
     /// is required.
-    #[allow(clippy::too_many_lines)]
     pub fn dispatch_event(
         &self,
         event: &InputEvent,

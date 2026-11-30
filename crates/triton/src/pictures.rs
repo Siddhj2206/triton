@@ -25,7 +25,6 @@ const MAX_SOURCE_SIDE: u32 = 8192;
 const MAX_SVG_BYTES: u64 = 2 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum PictureKey {
     File(PathBuf),
     /// A themed application icon name, or an absolute path.

@@ -42,7 +42,6 @@ impl std::fmt::Debug for State {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum AuthMsg {
     Key(KeyPress),
     Submit,

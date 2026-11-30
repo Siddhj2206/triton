@@ -47,7 +47,6 @@ enum Response {
 }
 
 #[derive(Debug, Error)]
-#[non_exhaustive]
 pub enum LoginError {
     #[error("wrong password")]
     Refused,

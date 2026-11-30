@@ -76,7 +76,6 @@ pub struct Gpu {
 impl Gpu {
     /// Compile GLES3 shaders and allocate unit quad + instance VBOs.
     /// Requires a current GLES3 context on the calling thread.
-    #[allow(clippy::too_many_lines)]
     pub fn new(gl: glow::Context) -> Result<Self, EngineError> {
         // SAFETY: Valid GLES3 context is current; all objects are checked for errors.
         unsafe {
@@ -497,7 +496,6 @@ impl Gpu {
     /// `clip_damage` intersects every batch's scissor for partial-damage
     /// repaints; offscreen FBO sub-renders always pass `None` (they repaint the
     /// full cached layer texture on a cache miss).
-    #[allow(clippy::too_many_lines)]
     fn render_batches(
         &mut self,
         target_fbo: Option<glow::Framebuffer>,

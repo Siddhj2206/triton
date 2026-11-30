@@ -22,7 +22,6 @@ const AGENT_PATH: &str = "/org/triton/bluez_agent";
 struct Agent;
 
 #[interface(name = "org.bluez.Agent1")]
-#[allow(clippy::unused_self, reason = "D-Bus methods take the object")]
 impl Agent {
     fn release(&self) {}
     fn cancel(&self) {}

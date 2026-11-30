@@ -19,7 +19,6 @@ pub(crate) use view::card;
 
 /// Which kinds of result are listed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum Scope {
     #[default]
     All,
@@ -50,7 +49,6 @@ pub struct State {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum LauncherMsg {
     Key(KeyPress),
     /// Run an action of a result; action 0 is the default.

@@ -99,7 +99,6 @@ impl Watcher {
         Ok(())
     }
 
-    #[allow(clippy::unused_self, reason = "D-Bus methods take the object")]
     fn register_status_notifier_host(&self, service: &str) {
         debug!(service, "another tray host registered");
     }
@@ -109,13 +108,11 @@ impl Watcher {
         lock(&self.items).iter().map(Address::id).collect()
     }
 
-    #[allow(clippy::unused_self, reason = "D-Bus properties take the object")]
     #[zbus(property)]
     fn is_status_notifier_host_registered(&self) -> bool {
         true
     }
 
-    #[allow(clippy::unused_self, reason = "D-Bus properties take the object")]
     #[zbus(property)]
     fn protocol_version(&self) -> i32 {
         0

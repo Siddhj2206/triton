@@ -49,17 +49,6 @@ run = [
   "cargo test --workspace --doc",
 ]
 
-[tasks.showcase]
-description = "Run the triton-kit showcase example (needs a Wayland session)"
-run = "cargo run -p triton-kit --example showcase"
-
-[tasks.install]
-description = "Build a release and install it (asks for sudo; see dist/install.sh)"
-run = [
-  "cargo build --release -p triton",
-  "sudo sh dist/install.sh",
-]
-
 # ── isolated dev session ─────────────────────────────────────────────────────
 # Runs the real `triton` shell inside a NESTED niri window: private session bus
 # (dbus-run-session), private XDG_RUNTIME_DIR, scratch HOME/XDG dirs, and
@@ -77,17 +66,6 @@ if command -v dbus-run-session >/dev/null 2>&1; then
   RUNNER="env REPO=$PWD TRITON_NESTED_PRIVATE_BUS=1 dbus-run-session --"
 fi
 $RUNNER sh dev/nested/session.sh "$PWD/target/debug/triton" --real-services
-"""
-
-[tasks."dev:showcase"]
-description = "Nested niri dev session running the triton-kit showcase gallery (isolated)"
-run = """
-cargo build -p triton-kit --example showcase
-RUNNER="env REPO=$PWD"
-if command -v dbus-run-session >/dev/null 2>&1; then
-  RUNNER="env REPO=$PWD TRITON_NESTED_PRIVATE_BUS=1 dbus-run-session --"
-fi
-$RUNNER sh dev/nested/session.sh "$PWD/target/debug/examples/showcase"
 """
 
 [tasks.msg]
@@ -116,11 +94,3 @@ podman run --rm --security-opt label=disable -v "$PWD:/work" -w /work \
   -v "$(readlink -f target/fonts-src):/cache" -e FONTS_CACHE=/cache \
   localhost/triton-fonts:latest python3 -I dev/fonts/build.py
 """
-
-# ── board rendering ─────────────────────────────────────────────────────────
-# dev/boards/: headless Chromium renders a design board (.dc.html) at 2x for
-# visual reference. Live triton surfaces run in the isolated session (`mise run dev`).
-
-[tasks."boards:image"]
-description = "Build the board-render container (headless Chromium)"
-run = "podman build -t localhost/triton-boards:latest dev/boards"

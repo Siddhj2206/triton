@@ -1,6 +1,6 @@
 # Rust conventions
 
-Rules for code in this repo, each with a one-line **why**. They describe the repo as it is. Things we plan but have not built are listed at the end under "Planned" and are not rules yet. Target: a long-running desktop process where resident memory and idle CPU matter, on Rust 1.100 and edition 2024.
+How code in this repo is written, each rule with a one-line **why**. A rule that gets in the way of good code is wrong: change it here. Target: a long-running desktop process where resident memory and idle CPU matter, on Rust 1.100 and edition 2024.
 
 **The gate is `mise run check`**, defined in `mise.toml`:
 
@@ -49,7 +49,7 @@ The real manifest is the root `Cargo.toml`; read it rather than a copy here.
   - A missing *styled component* belongs in the kit.
   - Neither needs special permission.
 - **Keep module interfaces small.** A module's interface is a few items re-exported at its root; everything else is `pub(crate)` or private. Why: callers and tests depend only on the interface.
-- **`#[non_exhaustive]` goes on event, command and error enums that cross a crate boundary.** Why: adding a variant must not silently break downstream matches.
+- **No `#[non_exhaustive]`.** Every crate here is built together, and a wildcard arm hides the variant someone forgot. Match exhaustively.
 - **Don't add a trait with a single implementation just to mock it.** Introduce one when a real second implementation exists. An example today: services run on a fake backend unless `--real-services` is passed.
 
 ## 4. Naming
@@ -75,16 +75,12 @@ The real manifest is the root `Cargo.toml`; read it rather than a copy here.
 - **UI is tested headlessly.** `HeadlessSession` covers layout, paint, animation and input with a virtual clock. `HeadlessRenderer` renders through the real shaders to pixels or PNG with no display. Assert on `frame().nodes` / `tree_json()` for structure and on pixels for rendering.
 - **No sleeping in tests or code; time and randomness are arguments.** `ctx.now` and `HeadlessSession::advance`.
 - **Never test against the real session.** D-Bus work uses a private bus; the nested dev session isolates everything (AGENTS.md).
-- **UI changes are also verified by looking:** `mise run snap` / `dev` / `dev:showcase`.
+- **UI changes are also verified by looking:** `mise run snap` / `mise run dev`.
 
 ## 8. Formatting and linting
 
 - **`rustfmt.toml`:** stable options only (`use_field_init_shorthand`, `use_try_shorthand`).
-- **Workspace clippy:**
-  - `all` + `pedantic` as warnings, made errors by `-D warnings`.
-  - The pedantic lints that fight UI and pixel math are allowed centrally in `Cargo.toml`.
-  - Restriction lints we want: `dbg_macro`, `todo`, `unwrap_used`.
-- **Quiet a pedantic lint locally when needed.** If one fires on code that is clear as written, use `#[allow(clippy::<lint>, reason = "...")]` on the item; don't restructure code just to satisfy it. If the same lint keeps firing across the codebase for no benefit, propose allowing it in `Cargo.toml`.
+- **Workspace clippy is the default `all` set**, made errors by `-D warnings`, plus `dbg_macro`, `todo` and `unwrap_used`. Why: `pedantic` made code worse to satisfy it.
 - **`disallowed_methods`** (`clippy.toml`) bans `thread::sleep`, `Command::output` and `Command::status` to protect idle CPU and the event loop.
   - A legitimate use takes `#[expect(clippy::disallowed_methods, reason = "...")]`.
   - Shelling out (`gsettings`, `pactl`, `wpctl`) is fine off the hot path: spawn on a named thread or detached (see `theme_pipeline::apply_gsettings`).
@@ -104,13 +100,3 @@ The repo builds dependencies at `opt-level = 2` even in dev (`[profile.dev.packa
 - **Use bounded queues; coalesce latest-wins state at the sender.** Why: a growing queue is a memory leak.
 - **Files we own are written atomically** (temp file in the same directory, then rename). Why: niri and our own watchers reload whatever they see.
 
-## Planned (not rules yet)
-
-Adopt these when the code that needs them lands, and update this file in the same change.
-
-- A tokio `current_thread` runtime for D-Bus services (zbus), with `clippy::await_holding_lock` and `large_futures` enabled at that point.
-- `cargo deny` (licences: MIT-compatible, no GPL/AGPL; no openssl) and `cargo machete` as mise tasks.
-- `insta` snapshots if structured-data tests (rendered KDL, surface plans) outgrow plain assertions.
-- `kdl` (v2 document model) for reading users' hand-written niri config read-only (ADR-0004 provenance).
-- Release profile tuning (`lto`, `codegen-units = 1`, `panic = "unwind"` so one crashing service doesn't take the shell down). Measure binary size and RSS when it's added.
-- A `triton-settings` binary, if Settings ever needs to outlive the shell. The lock and login screens are subcommands of `triton`.

@@ -1,41 +1,45 @@
 # Triton
 
-A desktop shell for the niri compositor, built on a 4-layer Rust stack: `triton-design` (zero-dep tokens), `triton-engine` (SCTK + EGL/GLES3 + Taffy), `triton-kit` (shared Material 3 Futura components), and the shell binaries, with `triton-services` (system integrations over D-Bus and friends; no UI) beside them. Architecture and design references live in `docs/adr/`, `docs/design-spec.md`, `docs/roadmap.md`, and `docs/rust-conventions.md`.
+A desktop shell for the niri compositor, in Rust. It means to be a complete daily
+shell without being bloated: if GNOME Shell or `gnome-control-center` does it and
+niri does not, Triton does it; if a GNOME app does it, Triton does not.
 
-Before working on any surface or component, open its design board in `../callisto/references/<Name>.dc.html` and look at it rendered, then read the QML that implements it (`../callisto/shell/triton/surfaces/`, `patterns/`, `tokens/Metrics.qml`) and `../callisto/docs/design/surfaces/`. `../callisto` is read only. Build what they show, and compare your snapshot with them side by side before calling it done. A summary such as `docs/design-spec.md` is not a substitute.
+Layers, one way only: `triton-design` (tokens) → `triton-engine` (Wayland + GLES3
+UI) → `triton-kit` (shared components) → `triton` (the shell, lock and login
+screen), with `triton-services` (D-Bus, Wayland and other integrations; no UI)
+beside them.
 
-Before writing UI code, read `docs/engine-guide.md`: the engine's mental model, animation, transforms (incl. rotation), gradients, vector paths, performance rules and headless testing. Its examples are doctests, so they match the current API.
+| Read | For |
+|---|---|
+| `docs/roadmap.md` | what exists and what is next |
+| `docs/design-spec.md` | what each surface does, and the design decisions |
+| `docs/engine-guide.md` | before writing UI code; its examples are doctests |
+| `docs/rust-conventions.md` | how the code is written |
+| `docs/adr/`, `GLOSSARY.md` | decisions and terms |
 
-## Development loop
+## Design
 
-Everything runs through mise. Run `mise tasks` to see the full list.
+Before building or changing a surface, look at its board in `design/boards/`
+rendered, and compare your snapshot with it side by side before calling it done.
+`docs/design-spec.md` wins where it differs from a board.
+
+## Development
+
+Everything runs through mise (`mise tasks` lists it).
 
 | Task | What it does |
 |---|---|
-| `mise run setup` | One time: installs native libraries with `nx` (the nix frontend; Fedora Atomic has no -devel packages) |
-| `mise run build` | Build all crates |
-| `mise run check` | fmt check, clippy with `-D warnings`, tests. Must pass before you call work done |
-| `mise run dev` | Launch `triton --real-services` inside an isolated nested-niri child session (`target/nested-niri`; scratch `HOME`/`XDG_*`, private `XDG_RUNTIME_DIR`, `GSETTINGS_BACKEND=memory`, `unset NIRI_SOCKET`) — live niri IPC and `triton/*.kdl` live-reload stay strictly inside the child. System services (Wi-Fi, audio, power) are simulated there (`TRITON_FAKE_SERVICES=1`), so nothing reaches the real machine; the lock screen takes the password `triton` there |
-| `mise run dev:showcase` | Same isolated session running the `triton-kit` showcase gallery |
-| `mise run msg -- ...` | Forward `triton msg` to the nested session's private socket (`target/nested-niri/runtime/triton.sock`) — e.g. `mise run msg -- status`, `mise run msg -- osd volume 70` |
-| `mise run snap -- <args>` | Headless `triton` snapshot: `mise run snap -- target/snap --surface all`, `--tree <path|->`, `--script <file>`, `--surface`, `--variant`, `--mode`, `--osd`, `--reveal`, `--scale`, `--size`, `--reduce-motion`, `--transparent`, `--composite` (the whole output: the surface in place over the Bar) |
+| `mise run setup` | Once: native libraries through `nx` (Fedora Atomic has no -devel packages) |
+| `mise run check` | fmt, clippy with `-D warnings`, tests. Must pass before work is done |
+| `mise run dev` | `triton --real-services` in an isolated nested niri (`target/nested-niri`): scratch `HOME` and `XDG_*`, private runtime directory and settings. System services are simulated there; the lock screen takes the password `triton` |
+| `mise run msg -- ...` | `triton msg` to that session |
+| `mise run snap -- <dir> --surface <name>` | headless PNG of a surface; `--help` lists the other flags |
 
-`cargo run -p triton-services --example probe` reads the real hardware without changing anything.
+Never run `triton` against the real session: it would collide with the running
+shell and could touch the real `~/.config/niri`. `cargo run -p triton-services
+--example probe` reads the real hardware without changing anything.
 
-Never run triton directly against the real session. It would collide with the user's running shell and could touch the real `~/.config/niri`. The nested session keeps every write — including `--real-services` `gsettings` calls — inside `target/nested-niri`. For millisecond offscreen iteration without a compositor, use the headless flags: `triton --snap out.png --surface osd`, `triton --tree - --mode pinned`, `triton --script events.json --snap out.png` (always the fake dev backend).
+Native libraries: `nx add <pkg>`. nx gives no pkg-config files, so add a
+link-only `.pc` to `dev/pkgconfig/` when a crate probes for one.
 
-Native libraries: install with `nx add <pkg>`. nx provides libraries but not their pkg-config files, so add a link-only `.pc` file to `dev/pkgconfig/` when a crate probes for one. `mise.toml` sets `PKG_CONFIG_PATH` and `LIBRARY_PATH`.
-
-## Agent skills
-
-### Issue tracker
-
-Issues live in GitHub Issues for Siddhj2206/triton, used through the `gh` CLI. See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-Default vocabulary: needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix. See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+Issues are in GitHub (`Siddhj2206/triton`, through `gh`).

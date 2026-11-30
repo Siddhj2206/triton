@@ -1441,8 +1441,6 @@ dependencies = [
 name = "triton-kit"
 version = "0.1.0"
 dependencies = [
- "tracing",
- "tracing-subscriber",
  "triton-design",
  "triton-engine",
 ]

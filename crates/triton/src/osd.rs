@@ -50,7 +50,6 @@ const OSD_EXTENT_H: u32 = 168;
 /// Typed payload displayed by the morph-in-place OSD pill.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
-#[non_exhaustive]
 pub enum OsdPayload {
     Volume {
         level: f32,

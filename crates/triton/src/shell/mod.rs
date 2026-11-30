@@ -69,7 +69,6 @@ pub struct SurfaceId {
 
 /// UI interaction messages emitted by `triton-kit` widgets inside `TritonShell`.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum ShellMessage {
     /// No-op placeholder message.
     None,

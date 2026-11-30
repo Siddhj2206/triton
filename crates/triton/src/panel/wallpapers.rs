@@ -32,7 +32,6 @@ pub struct State {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum WallpaperMsg {
     Key(KeyPress),
     /// Try this one on; a second time keeps it.

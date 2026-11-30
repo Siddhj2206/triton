@@ -5,7 +5,6 @@ use triton_design::icon::Icon;
 use crate::fuzzy;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum Page {
     Network,
     Bluetooth,

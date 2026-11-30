@@ -51,7 +51,6 @@ pub struct AccessPoint {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-#[allow(clippy::struct_excessive_bools, reason = "independent hardware flags")]
 pub struct Network {
     /// A network service is answering.
     pub available: bool,
@@ -154,7 +153,6 @@ pub struct AudioDevice {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-#[allow(clippy::struct_excessive_bools, reason = "independent hardware flags")]
 pub struct Audio {
     pub available: bool,
     /// Default output volume in percent; may exceed 100 when boosted.
@@ -224,10 +222,6 @@ pub struct Power {
     pub active_profile: Option<PowerProfile>,
 }
 
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "mirrors the MPRIS properties"
-)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MediaPlayer {
     /// Opaque identifier passed back in commands.
@@ -348,7 +342,6 @@ impl CloseReason {
 
 /// What the session lets the user do; unavailable entries are not shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[allow(clippy::struct_excessive_bools, reason = "independent capabilities")]
 pub struct SessionCaps {
     pub lock: bool,
     pub suspend: bool,
@@ -462,7 +455,6 @@ pub struct AuthRequest {
 
 /// A change reported by a service.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum Update {
     Network(Network),
     Bluetooth(Bluetooth),
@@ -537,7 +529,6 @@ impl Command {
 
 /// A request from the shell to a service.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum Command {
     /// The app's main action, by item id.
     TrayActivate(String),

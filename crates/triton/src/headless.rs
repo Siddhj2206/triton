@@ -41,7 +41,7 @@ pub const DEFAULT_SETTLE_MS: u64 = 800;
 /// Deterministic wall clock for snapshots (Wed 15 Oct 2025, 09:41 UTC).
 const SNAPSHOT_UNIX_SECS: u64 = 1_760_521_260;
 
-/// Flat backdrops behind `--snap` PNGs (matches the showcase renderer).
+/// Flat backdrops behind `--snap` PNGs.
 const BACKDROP_DARK: Rgba = Rgba::new(0.11, 0.12, 0.15, 1.0);
 const BACKDROP_LIGHT: Rgba = Rgba::new(0.84, 0.86, 0.90, 1.0);
 
@@ -119,7 +119,6 @@ impl Default for HeadlessArgs {
 
 /// Errors produced by the headless dev runner.
 #[derive(Debug, Error)]
-#[non_exhaustive]
 pub enum HeadlessError {
     /// Engine-level failure (EGL init, script parse, layout).
     #[error("headless engine error: {0}")]

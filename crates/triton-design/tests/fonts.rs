@@ -155,7 +155,7 @@ fn every_requested_weight_has_an_exact_face() {
             "{role:?}"
         );
     }
-    // components.css uses 400, 500 and 600 for UI text and 600 for key caps.
+    // The design uses 400, 500 and 600 for UI text and 600 for key caps.
     assert_eq!(
         weights(&fonts::GOOGLE_SANS_FLEX),
         BTreeSet::from([400, 500, 600])

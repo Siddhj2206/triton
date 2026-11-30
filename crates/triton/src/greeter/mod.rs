@@ -39,7 +39,6 @@ const NAMESPACE: &str = "triton-greeter";
 const DEMO_PASSWORD: &str = "triton";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum GreeterMsg {
     /// A key for the password, or one nothing else took.
     Key(KeyPress),
@@ -57,7 +56,6 @@ pub enum GreeterMsg {
 
 /// What reaches the greeter from other threads.
 #[derive(Debug)]
-#[non_exhaustive]
 pub enum GreeterEvent {
     /// How an attempt ended; the error says why it failed.
     Outcome(Result<(), String>),
@@ -88,7 +86,6 @@ impl PowerAction {
 }
 
 #[derive(Debug, Error)]
-#[non_exhaustive]
 pub enum GreeterError {
     #[error("GREETD_SOCK is not set: run this from greetd, or with --demo")]
     NoGreetd,

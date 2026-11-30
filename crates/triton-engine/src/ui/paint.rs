@@ -61,7 +61,6 @@ impl Inherited {
     };
 }
 
-#[allow(clippy::too_many_lines)]
 pub(super) fn paint_node<M>(
     pc: &mut PaintCtx<'_>,
     node_id: NodeId,
@@ -1102,7 +1101,6 @@ struct PathJob<'a> {
     regions: (Option<ScissorRect>, Option<EdgeFade>),
 }
 
-#[allow(clippy::many_single_char_names, clippy::too_many_lines)]
 fn emit_path_mask(
     pc: &mut PaintCtx<'_>,
     job: &PathJob<'_>,
