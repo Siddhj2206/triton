@@ -43,11 +43,11 @@ pub mod switcher;
 pub mod theme_pipeline;
 mod wallpaper_library;
 
-pub use cli::{CliCommand, CliError, DaemonArgs, MsgArgs, parse_args};
+pub use cli::{CliCommand, DaemonArgs, MsgArgs, parse_args};
 pub use headless::HeadlessArgs;
 pub use ipc::{
-    BarCommand, DndCommand, IpcCommand, IpcResponse, IpcServer, LevelKey, MediaKey, OsdCommand,
-    PanelCommand, ThemeCommand, resolve_socket_path, send_command,
+    BarCommand, DndCommand, IpcCommand, IpcResponse, IpcServer, LevelKey, MediaKey, PanelCommand,
+    ThemeCommand, resolve_socket_path, send_command,
 };
 pub use keys::KeyPress;
 pub use media::{Media, MediaMsg, PAUSE_FADE};

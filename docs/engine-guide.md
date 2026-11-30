@@ -450,7 +450,7 @@ assert_eq!(p.y - (b.y + b.h), 8.0); // gap between bar and panel
   - scripts also take `"type": "scroll_x"` (`delta_x`), `"key_up"` (with `alt`/`ctrl`/`shift`/`logo` flags held afterwards) and `"button": "right" | "middle"`;
   - inspection: `frame().nodes` (semantic tree with rects, rotation, opacity, kinds) and `tree_json()`.
 - **`HeadlessRenderer`** renders through the real GPU shaders with no display: `render_rgba` gives pixels to assert on, `snap_png` writes a PNG to look at. See `crates/triton-engine/tests/vector_render.rs` for pixel assertions on rotation, gradients and paths.
-- **From the CLI:** `mise run snap -- target/snap --surface all` and `--tree -` for the shell's real surfaces; `mise run dev` for a live nested niri session.
+- **From the CLI:** `mise run snap -- target/snap --all` and `--tree -` for the shell's real surfaces; `mise run dev` for a live nested niri session.
 
 ## Gotchas
 

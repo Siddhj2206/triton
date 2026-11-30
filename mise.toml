@@ -80,7 +80,7 @@ cargo run -q -p triton -- msg --socket "$SOCKET"
 """
 
 [tasks.snap]
-description = "Headless offscreen PNG snapshot of triton surfaces (e.g. `mise run snap -- target/snap --surface all`)"
+description = "Headless offscreen PNG snapshot of triton surfaces (e.g. `mise run snap -- target/snap --all`)"
 run = "cargo run -q -p triton -- --snap"
 
 # ── assets ───────────────────────────────────────────────────────────────────

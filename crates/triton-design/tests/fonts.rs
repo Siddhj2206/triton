@@ -81,7 +81,7 @@ fn filled_and_outlined_are_different_drawings() {
     );
 }
 
-/// The names code asks for must be the names in the files, or iced silently falls back.
+/// The names code asks for must be the names in the files, or text silently falls back.
 #[test]
 fn family_names_match_the_files() {
     for f in fonts::JOST {

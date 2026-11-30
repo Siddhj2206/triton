@@ -22,6 +22,7 @@ use triton_engine::{
 };
 
 use crate::bar::BarClock;
+use crate::cli;
 use crate::greeter::{GreeterApp, GreeterMsg};
 use crate::ipc::PanelCommand;
 use crate::lock::{LockApp, LockMsg};
@@ -45,54 +46,72 @@ const SNAPSHOT_UNIX_SECS: u64 = 1_760_521_260;
 const BACKDROP_DARK: Rgba = Rgba::new(0.11, 0.12, 0.15, 1.0);
 const BACKDROP_LIGHT: Rgba = Rgba::new(0.84, 0.86, 0.90, 1.0);
 
-/// Parsed `--snap`/`--tree`/`--script` dev flags (see [`crate::cli::parse_args`]).
-#[derive(Debug, Clone, PartialEq)]
+/// Offscreen dev loop: the fake backend, no Wayland.
+#[derive(Debug, Clone, PartialEq, clap::Args)]
+#[command(next_help_heading = "Headless dev loop")]
+#[group(skip)]
+#[command(group = clap::ArgGroup::new("target").multiple(true))]
 pub struct HeadlessArgs {
-    /// `--snap <FILE.png|DIR>`: write offscreen EGL PNG snapshot(s).
+    /// Write PNG snapshot(s) to a file or directory.
+    #[arg(long, group = "target", conflicts_with_all = ["real_services", "socket"])]
     pub snap: Option<PathBuf>,
-    /// `--tree <FILE.json|DIR|->`: write semantic tree JSON (`-` = stdout).
+    /// Write the semantic tree as JSON to a file, directory or `-`.
+    #[arg(long, group = "target", conflicts_with_all = ["real_services", "socket"])]
     pub tree: Option<PathBuf>,
-    /// `--script <FILE.json>`: replay a timestamped input-event script.
+    /// Replay a timestamped input-event script.
+    #[arg(long, group = "target", conflicts_with_all = ["real_services", "socket"])]
     pub script: Option<PathBuf>,
-    /// `--surface <bar|osd|quick-settings|wallpaper|all>` (repeatable; default `bar`).
+    /// Surface to render; repeatable [default: bar].
+    #[arg(long = "surface", value_parser = cli::surface_role, requires = "target")]
     pub surfaces: Vec<SurfaceRole>,
-    /// `--variant <dark|light|both>` (default `dark`).
+    /// Render every surface.
+    #[arg(long, requires = "target", conflicts_with = "surfaces")]
+    pub all: bool,
+    /// dark or light; repeatable [default: dark].
+    #[arg(long = "variant", value_parser = cli::variant, requires = "target")]
     pub variants: Vec<Variant>,
-    /// `--mode <autohide|pinned|hidden>`: Bar mode during the run.
+    /// Bar mode during the run.
+    #[arg(long = "mode", requires = "target")]
     pub bar_mode: Option<BarMode>,
-    /// `--osd <volume|brightness|mic|layout|workspace|battery>`: canned payload
-    /// shown while the `osd` surface renders.
+    /// What the `osd` surface shows: volume, muted, brightness, mic, layout,
+    /// workspace, battery or track.
+    #[arg(long, value_parser = cli::osd_sample, requires = "target")]
     pub osd: Option<OsdPayload>,
-    /// `--page <name>`: the Settings page to render.
+    /// Settings page to render.
+    #[arg(long = "page", value_parser = settings_page, requires = "target")]
     pub settings_page: Option<Page>,
-    /// `--reveal`: simulate a hover on the Autohide reveal edge so the Bar
-    /// islands are shown in snapshots.
+    /// Hover the Autohide reveal edge so the Bar shows.
+    #[arg(long, requires = "target")]
     pub reveal: bool,
-    /// `--scale <N>`: logical→physical scale (default [`DEFAULT_SCALE`]).
+    /// Logical to physical scale.
+    #[arg(long, value_parser = cli::scale, default_value_t = DEFAULT_SCALE, requires = "target")]
     pub scale: f32,
-    /// `--size <WxH>`: logical size of the dev output
-    /// (default: 1920x1080).
+    /// Logical size of the output, as WIDTHxHEIGHT [default: 1920x1080].
+    #[arg(long, value_parser = cli::size, requires = "target")]
     pub size: Option<(u32, u32)>,
-    /// `--settle <MS>`: virtual settle budget before output
-    /// (default [`DEFAULT_SETTLE_MS`]).
+    /// Virtual milliseconds to settle before writing.
+    #[arg(long = "settle", default_value_t = DEFAULT_SETTLE_MS, requires = "target")]
     pub settle_ms: u64,
-    /// `--reduce-motion`: 120 ms linear fades instead of springs.
+    /// Short linear fades instead of springs.
+    #[arg(long, requires = "target")]
     pub reduce_motion: bool,
-    /// `--transparent`: keep alpha in PNGs instead of a flat backdrop.
+    /// Keep alpha in PNGs instead of a flat backdrop.
+    #[arg(long, requires = "target")]
     pub transparent: bool,
-    /// `--composite`: what `--snap` captures.
-    pub capture: Capture,
+    /// Snap the whole output: the surface in place over the Bar.
+    #[arg(long, requires = "target")]
+    pub composite: bool,
 }
 
-/// What a `--snap` PNG shows.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Capture {
-    /// The surface alone, at its own size.
-    #[default]
-    Surface,
-    /// The whole output: the surface where the compositor would put it, with
-    /// the Bar under it.
-    Output,
+impl HeadlessArgs {
+    /// Whether anything asks for a headless run.
+    pub fn has_target(&self) -> bool {
+        self.snap.is_some() || self.tree.is_some() || self.script.is_some()
+    }
+}
+
+fn settings_page(name: &str) -> Result<Page, String> {
+    Page::from_name(name).ok_or_else(|| format!("no settings page called {name}"))
 }
 
 impl Default for HeadlessArgs {
@@ -102,6 +121,7 @@ impl Default for HeadlessArgs {
             tree: None,
             script: None,
             surfaces: Vec::new(),
+            all: false,
             variants: Vec::new(),
             bar_mode: None,
             osd: None,
@@ -112,10 +132,33 @@ impl Default for HeadlessArgs {
             settle_ms: DEFAULT_SETTLE_MS,
             reduce_motion: false,
             transparent: false,
-            capture: Capture::Surface,
+            composite: false,
         }
     }
 }
+
+/// Everything `--all` renders.
+const EVERY_SURFACE: [SurfaceRole; 19] = [
+    SurfaceRole::Background,
+    SurfaceRole::Bar,
+    SurfaceRole::Osd,
+    SurfaceRole::Panel(PanelKind::QuickSettings),
+    SurfaceRole::Panel(PanelKind::Launcher),
+    SurfaceRole::Panel(PanelKind::PowerMenu),
+    SurfaceRole::Toasts,
+    SurfaceRole::Screenshot,
+    SurfaceRole::Panel(PanelKind::Notifications),
+    SurfaceRole::Panel(PanelKind::Media),
+    SurfaceRole::Panel(PanelKind::Clipboard),
+    SurfaceRole::Panel(PanelKind::Tray),
+    SurfaceRole::Panel(PanelKind::Wallpapers),
+    SurfaceRole::Panel(PanelKind::Auth),
+    SurfaceRole::Preview,
+    SurfaceRole::Switcher,
+    SurfaceRole::Lock,
+    SurfaceRole::Greeter,
+    SurfaceRole::Settings,
+];
 
 /// Errors produced by the headless dev runner.
 #[derive(Debug, Error)]
@@ -166,7 +209,9 @@ pub fn run(args: &HeadlessArgs) -> Result<HeadlessReport, HeadlessError> {
     } else {
         args.variants.clone()
     };
-    let surfaces = if args.surfaces.is_empty() {
+    let surfaces = if args.all {
+        EVERY_SURFACE.to_vec()
+    } else if args.surfaces.is_empty() {
         vec![SurfaceRole::Bar]
     } else {
         dedup_roles(&args.surfaces)
@@ -221,8 +266,13 @@ pub fn run(args: &HeadlessArgs) -> Result<HeadlessReport, HeadlessError> {
                     session.advance(until - session.now());
                 }
             }
-            let (id, spec) =
-                find_surface(&app, role).ok_or(HeadlessError::SurfaceNotMounted(role.as_str()))?;
+            let Some((id, spec)) = find_surface(&app, role) else {
+                // `--all` takes what can be up together.
+                if args.all {
+                    continue;
+                }
+                return Err(HeadlessError::SurfaceNotMounted(role.as_str()));
+            };
 
             // A stretched surface takes the output, not the last one's size.
             session.set_size(session_size(args));
@@ -448,7 +498,7 @@ fn snap(
     renderer: &mut HeadlessRenderer,
     out: &Path,
 ) -> Result<(), HeadlessError> {
-    if args.capture == Capture::Output && shot.id.role != SurfaceRole::Bar {
+    if args.composite && shot.id.role != SurfaceRole::Bar {
         return snap_output(args, shot, app, session, renderer, out);
     }
     renderer.snap_png_with_backdrop(session, backdrop(args, shot.variant), out)?;

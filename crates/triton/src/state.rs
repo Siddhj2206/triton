@@ -51,7 +51,7 @@ impl BackendMode {
 }
 
 /// Top bar presentation mode (design spec: Autohide, Pinned, Hidden).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, clap::ValueEnum)]
 #[serde(rename_all = "kebab-case")]
 pub enum BarMode {
     #[default]

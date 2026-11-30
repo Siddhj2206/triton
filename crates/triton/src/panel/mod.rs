@@ -36,7 +36,19 @@ use crate::state::{BarMode, ShellState};
 use crate::wallpaper_library::Choice;
 
 /// Which panel; also names its layer surface.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    Serialize,
+    Deserialize,
+    clap::ValueEnum,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum PanelKind {
     QuickSettings,
@@ -45,6 +57,7 @@ pub enum PanelKind {
     Notifications,
     /// The media player popover.
     #[serde(rename = "player")]
+    #[value(name = "player")]
     Media,
     /// Clipboard history.
     Clipboard,

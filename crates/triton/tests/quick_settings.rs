@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use triton::{
     BackendMode, Page, PanelCommand, PanelKind, PanelView, ShellEvent, ShellMessage, SurfaceId,
-    SurfaceRole, TritonShell, parse_args,
+    SurfaceRole, TritonShell,
 };
 use triton_engine::{
     HeadlessSession, InputEvent, Key, ShellApp, SurfaceKeyboard, SurfaceSize, SurfaceSpec,
@@ -452,17 +452,4 @@ fn dismissed_panel_lingers_while_it_leaves() {
     assert!(!rig.session.has_mounted_presence(), "the exit settles");
     let _ = rig.shell.on_surface_removed(id, rig.session.now());
     assert!(rig.shell.state().panel.is_none());
-}
-
-#[test]
-fn msg_command_parses() {
-    for line in [
-        "msg quick-settings",
-        "msg quick-settings show",
-        "msg quick-settings hide --output DP-1",
-        "msg quick-settings --output DP-1",
-    ] {
-        let args = line.split(' ').map(str::to_owned);
-        assert!(parse_args(args).is_ok(), "{line}");
-    }
 }

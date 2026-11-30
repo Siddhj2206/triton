@@ -32,7 +32,7 @@ pub const JETBRAINS_MONO: [&[u8]; 3] = [
 pub const SYMBOLS: &[u8] = font!("TritonSymbols.ttf");
 pub const SYMBOLS_FILLED: &[u8] = font!("TritonSymbols-Filled.ttf");
 
-/// Every font, for iced's `Settings::fonts` or `font::load`.
+/// Every font, to load into the text engine.
 pub const ALL: [&[u8]; 11] = [
     JOST[0],
     JOST[1],

@@ -5,7 +5,7 @@ Status: active, 30 November 2026. Every planned surface exists; what is left is 
 This document is the single orientation map for every session: **what exists today, how the crates fit together, what we build next, and in what order.**
 For exact visual tokens, materials, radii, springs, and resolved board conflicts, see `docs/design-spec.md`. For coding standards, see `docs/rust-conventions.md`. For architecture decisions, see `docs/adr/` (especially ADR-0006 and ADR-0008).
 
-*(Note: The retired iced implementation is archived untouched on branch `archive/iced-shell`. We are architecting Triton cleanly from scratch on `triton-engine`.)*
+*(Note: The retired iced implementation is archived untouched on branch `archive/iced-shell`. Triton is built on its own `triton-engine`.)*
 
 ---
 
@@ -91,17 +91,10 @@ Every milestone ends with `mise run check` green (the gate is defined in `mise.t
 | 4 Login | `triton greeter` under greetd: user and session pickers, power controls, `--demo` |
 | 5 (part) | Alt+Tab window switcher |
 
-### Next: clean up the repository
+### Next: a smaller, sturdier shell
 
-The engine rewrite and several changes of direction left things behind. Inventory taken 30 November 2026; nothing has been removed yet.
-
-- **Two sets of design boards.** `references/Triton Shell-project/` (41 files, 1.7 MB) differs from `../callisto/references/`, which `AGENTS.md` says to build from. Kit doc comments still cite the old copy. Keep one, preferably inside this repository, since the build instructions now depend on a sibling checkout.
-- **Pre-engine research.** `docs/research/` holds about 1,100 lines on Vulkan, software rendering and other stacks. `niri-layer-blur-alpha.md` mixes iced-era spikes (examples that no longer exist) with rules that still apply; keep the rules.
-- **Old audit.** `docs/audits/dux-shell-and-noctalia.md` describes the iced build; `dux-shell-2026-11.md` supersedes it and lists which of its items were lost in the rewrite.
-- **iced wording in code.** `triton-design` (`material.rs`, `shape.rs`, `fonts.rs`, `tests/fonts.rs`) still talks about iced.
-- **Stale rules.** `docs/rust-conventions.md` lists the tokio services runtime as planned; it exists.
-- **Unused tooling.** Check whether the `dev/boards` Chromium container and its `boards:*` mise tasks are still used.
-- **Branches.** About 30 local branches are already contained in this one, `t3/niri-ipc-event-stream` is not (check it), two `t3` worktrees remain (one with uncommitted files), and this branch is far ahead of `master` and not pushed.
+- **Half the shell.** `crates/triton/src` was about 20,400 lines of code (without comments, blanks and tests) on 30 November 2026. Get it down by removing duplication and hand-written code, not features.
+- **Branches.** About 30 local branches are already contained in this one. `t3/niri-ipc-event-stream` holds only old merge commits. Two `t3` worktrees remain, one with uncommitted files. This branch is not pushed.
 - **Large files.** `triton-engine`'s `platform/mod.rs` and `ui/mod.rs` and the shell's `bar.rs` are worth splitting.
 
 ### Next: make it a daily driver

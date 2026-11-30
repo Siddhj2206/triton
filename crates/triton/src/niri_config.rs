@@ -280,22 +280,22 @@ const BINDS: &[Bind] = &[
     Bind {
         key: "Super+X",
         overlay_title: Some("Triton: Power Menu"),
-        action: Action::Spawn(&["triton", "msg", "power-menu", "toggle"]),
+        action: Action::Spawn(&["triton", "msg", "panel", "power-menu"]),
     },
     Bind {
         key: "Super+Space",
         overlay_title: Some("Triton: Launcher"),
-        action: Action::Spawn(&["triton", "msg", "launcher", "toggle"]),
+        action: Action::Spawn(&["triton", "msg", "panel", "launcher"]),
     },
     Bind {
         key: "Super+A",
         overlay_title: Some("Triton: Quick Settings"),
-        action: Action::Spawn(&["triton", "msg", "quick-settings", "toggle"]),
+        action: Action::Spawn(&["triton", "msg", "panel", "quick-settings"]),
     },
     Bind {
         key: "Super+N",
         overlay_title: Some("Triton: Notifications"),
-        action: Action::Spawn(&["triton", "msg", "notifications", "toggle"]),
+        action: Action::Spawn(&["triton", "msg", "panel", "notifications"]),
     },
     Bind {
         key: "Alt+Tab",
@@ -340,7 +340,7 @@ const BINDS: &[Bind] = &[
     Bind {
         key: "XF86AudioMicMute",
         overlay_title: None,
-        action: Action::Spawn(&["triton", "msg", "mic", "mute"]),
+        action: Action::Spawn(&["triton", "msg", "mic-mute"]),
     },
     Bind {
         key: "XF86MonBrightnessUp",
@@ -375,12 +375,12 @@ const BINDS: &[Bind] = &[
     Bind {
         key: "Super+V",
         overlay_title: Some("Triton: Clipboard History"),
-        action: Action::Spawn(&["triton", "msg", "clipboard"]),
+        action: Action::Spawn(&["triton", "msg", "panel", "clipboard"]),
     },
     Bind {
         key: "Super+Shift+W",
         overlay_title: Some("Triton: Wallpapers"),
-        action: Action::Spawn(&["triton", "msg", "wallpapers"]),
+        action: Action::Spawn(&["triton", "msg", "panel", "wallpapers"]),
     },
     Bind {
         key: "Super+Shift+V",
@@ -496,4 +496,19 @@ fn hex8(color: Color) -> String {
         channel(color.b),
         channel(color.a)
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A bind that does not parse is a key that does nothing.
+    #[test]
+    fn every_default_bind_parses() {
+        for bind in BINDS {
+            if let Action::Spawn(["triton", args @ ..]) = bind.action {
+                assert!(crate::parse_args(args.iter().copied()).is_ok(), "{args:?}");
+            }
+        }
+    }
 }

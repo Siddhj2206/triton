@@ -10,12 +10,12 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use crate::switcher::SwitcherStep;
+use clap::{Subcommand, ValueEnum};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tracing::{debug, warn};
 use triton_engine::EventSender;
 
-use crate::osd::OsdPayload;
 use crate::panel::PanelKind;
 use crate::state::ShellEvent;
 
@@ -51,8 +51,8 @@ pub enum IpcError {
     ChannelClosed,
 }
 
-/// Bar control subcommands for `triton msg bar`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// `triton msg bar`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
 #[serde(rename_all = "kebab-case")]
 pub enum BarCommand {
     Autohide,
@@ -61,31 +61,32 @@ pub enum BarCommand {
     Toggle,
 }
 
-/// OSD control subcommands for `triton msg osd`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "action", rename_all = "kebab-case")]
-pub enum OsdCommand {
-    Show {
-        payload: OsdPayload,
-        #[serde(default)]
-        output: Option<String>,
-    },
-    Hide,
-}
-
-/// Theme control subcommands for `triton msg theme`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// `triton msg theme`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Subcommand)]
 #[serde(tag = "action", rename_all = "kebab-case")]
 pub enum ThemeCommand {
     Dark,
     Light,
+    /// Between dark and light.
+    #[command(name = "toggle")]
     ToggleVariant,
-    ReduceMotion { enabled: bool },
+    ReduceMotion {
+        #[arg(value_parser = on_off, action = clap::ArgAction::Set)]
+        enabled: bool,
+    },
 }
 
-/// Open/close subcommands for a panel, e.g. `triton msg quick-settings`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "action", rename_all = "kebab-case")]
+fn on_off(raw: &str) -> Result<bool, String> {
+    match raw {
+        "on" => Ok(true),
+        "off" => Ok(false),
+        _ => Err("expected on or off".to_owned()),
+    }
+}
+
+/// What to do with a panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
+#[serde(rename_all = "kebab-case")]
 pub enum PanelCommand {
     Show,
     Hide,
@@ -93,7 +94,7 @@ pub enum PanelCommand {
 }
 
 /// `triton msg media`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
 #[serde(rename_all = "kebab-case")]
 pub enum MediaKey {
     PlayPause,
@@ -114,8 +115,23 @@ pub enum LevelKey {
     },
 }
 
+/// `up`, `down`, `mute` or a percentage.
+fn level_key(raw: &str) -> Result<LevelKey, String> {
+    match raw {
+        "up" => Ok(LevelKey::Up),
+        "down" => Ok(LevelKey::Down),
+        "mute" => Ok(LevelKey::Mute),
+        other => other
+            .parse()
+            .ok()
+            .filter(|value| *value <= 100)
+            .map(|value| LevelKey::Set { value })
+            .ok_or_else(|| "expected up, down, mute or 0 to 100".to_owned()),
+    }
+}
+
 /// `triton msg dnd`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
 #[serde(rename_all = "kebab-case")]
 pub enum DndCommand {
     On,
@@ -123,59 +139,76 @@ pub enum DndCommand {
     Toggle,
 }
 
-/// Structured command sent from `triton msg` to the running daemon.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// What `triton msg` asks of the running shell.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Subcommand)]
 #[serde(tag = "cmd", rename_all = "kebab-case")]
 pub enum IpcCommand {
+    /// What the shell is showing.
     Status,
-    Bar {
-        action: BarCommand,
-    },
-    Osd {
-        action: OsdCommand,
-    },
-    Wallpaper {
-        path: PathBuf,
+    /// Open or close a panel.
+    Panel {
+        #[arg(value_enum)]
+        panel: PanelKind,
+        #[arg(value_enum, default_value = "toggle")]
+        action: PanelCommand,
+        /// Output to open it on [default: the focused one].
+        #[arg(long)]
         #[serde(default)]
         output: Option<String>,
     },
-    Theme {
-        action: ThemeCommand,
-    },
-    Dnd {
-        action: DndCommand,
-    },
-    /// A media key.
-    Media {
-        action: MediaKey,
-    },
-    /// A volume key.
-    Volume {
-        action: LevelKey,
-    },
-    /// A brightness key.
-    Brightness {
-        action: LevelKey,
-    },
-    /// Mute or unmute the microphone.
-    MicMute,
-    /// Lock the session.
-    Lock,
-    /// Open the Settings window, on a page if one is named.
+    /// Open the Settings window.
     Settings {
         #[serde(default)]
         page: Option<String>,
     },
-    /// An Alt+Tab.
+    /// Lock the session.
+    Lock,
+    /// Alt+Tab through the windows.
     Switcher {
+        #[arg(value_enum)]
         step: SwitcherStep,
     },
-    Panel {
-        panel: PanelKind,
-        action: PanelCommand,
+    /// The volume keys.
+    Volume {
+        #[arg(value_parser = level_key)]
+        action: LevelKey,
+    },
+    /// The brightness keys.
+    Brightness {
+        #[arg(value_parser = level_key)]
+        action: LevelKey,
+    },
+    /// Mute or unmute the microphone.
+    MicMute,
+    /// The media keys.
+    Media {
+        #[arg(value_enum)]
+        action: MediaKey,
+    },
+    /// Do not disturb.
+    Dnd {
+        #[arg(value_enum, default_value = "toggle")]
+        action: DndCommand,
+    },
+    /// Set the wallpaper.
+    Wallpaper {
+        path: PathBuf,
+        /// Output to set it on [default: all].
+        #[arg(long)]
         #[serde(default)]
         output: Option<String>,
     },
+    /// Switch between dark and light, or reduce motion.
+    Theme {
+        #[command(subcommand)]
+        action: ThemeCommand,
+    },
+    /// Change the Bar mode.
+    Bar {
+        #[arg(value_enum)]
+        action: BarCommand,
+    },
+    /// Shut the shell down.
     Quit,
 }
 

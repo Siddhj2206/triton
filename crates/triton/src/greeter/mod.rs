@@ -94,10 +94,13 @@ pub enum GreeterError {
 }
 
 /// How to start the greeter.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, clap::Args)]
 pub struct GreeterOptions {
     /// Made-up people and a pretend greetd, to try the screen out.
+    #[arg(long)]
     pub demo: bool,
+    /// Picture behind the login card.
+    #[arg(long)]
     pub wallpaper: Option<PathBuf>,
 }
 

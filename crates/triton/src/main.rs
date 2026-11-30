@@ -8,7 +8,6 @@ use std::process::ExitCode;
 use anyhow::{Context, Result};
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
-use triton::cli::USAGE;
 use triton::lock::LockError;
 use triton::locker::{LockerCommand, REFUSED_EXIT};
 use triton::{
@@ -37,12 +36,8 @@ fn main() -> ExitCode {
 }
 
 fn run_cli() -> Result<()> {
-    let command = parse_args(std::env::args().skip(1))?;
+    let command = parse_args(std::env::args_os().skip(1)).unwrap_or_else(|err| err.exit());
     match command {
-        CliCommand::Help => {
-            print!("{USAGE}");
-            Ok(())
-        }
         CliCommand::Msg(args) => run_msg(&args),
         CliCommand::Daemon(args) => run_daemon(&args),
         CliCommand::Headless(args) => run_headless(&args),

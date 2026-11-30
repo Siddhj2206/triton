@@ -15,6 +15,7 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+clap.workspace = true
 kdl.workspace = true
 pam-client2.workspace = true
 anyhow = { workspace = true, features = ["std"] }

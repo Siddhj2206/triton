@@ -79,7 +79,7 @@ pub const SIZE: Size = tokens::SIZE;
 
 /// Per-corner radii for item `index` of `count` in a grouped list: outer corners on
 /// the ends, inner corners between rows. Order: top-left, top-right, bottom-right,
-/// bottom-left (iced's `border::Radius` order).
+/// bottom-left.
 pub fn list_corners(index: usize, count: usize) -> [f32; 4] {
     let (o, i) = (RADII.list_outer, RADII.list_inner);
     let top = if index == 0 { o } else { i };

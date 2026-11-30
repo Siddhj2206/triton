@@ -32,7 +32,7 @@ pub const SWITCHER_DELAY: Duration = Duration::from_millis(120);
 pub const SWITCHER_SETTLE: Duration = Duration::from_millis(30);
 
 /// Which way Alt+Tab goes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
 #[serde(rename_all = "kebab-case")]
 pub enum SwitcherStep {
     Next,

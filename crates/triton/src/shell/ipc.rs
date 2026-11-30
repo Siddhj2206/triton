@@ -8,8 +8,7 @@ use triton_services::{Command, MediaAction, SessionAction};
 
 use super::{SurfaceId, TritonShell};
 use crate::ipc::{
-    BarCommand, DndCommand, IpcCommand, IpcResponse, LevelKey, MediaKey, OsdCommand, PanelCommand,
-    ThemeCommand,
+    BarCommand, DndCommand, IpcCommand, IpcResponse, LevelKey, MediaKey, PanelCommand, ThemeCommand,
 };
 use crate::osd::OsdPayload;
 use crate::panel::PanelKind;
@@ -35,7 +34,6 @@ impl TritonShell {
         match command {
             IpcCommand::Status => self.ipc_status(),
             IpcCommand::Bar { action } => self.ipc_bar(action, now),
-            IpcCommand::Osd { action } => self.ipc_osd(action, now),
             IpcCommand::Wallpaper { path, output } => {
                 let display = path.display().to_string();
                 let cmds = self.handle_event(ShellEvent::SetWallpaper { path, output }, now);
@@ -100,24 +98,6 @@ impl TritonShell {
         let cmds = self.handle_event(event, now);
         let mode = self.state.bar_mode;
         (IpcResponse::ok(format!("bar mode set to {mode:?}")), cmds)
-    }
-
-    fn ipc_osd(&mut self, action: OsdCommand, now: Instant) -> Reply {
-        match action {
-            OsdCommand::Show { payload, output } => {
-                let cmds = self.handle_event(ShellEvent::ShowOsd { payload, output }, now);
-                let response = if self.state.osd.is_some() {
-                    IpcResponse::ok("osd shown")
-                } else {
-                    IpcResponse::error("no connected output for osd")
-                };
-                (response, cmds)
-            }
-            OsdCommand::Hide => {
-                let cmds = self.handle_event(ShellEvent::HideOsd, now);
-                (IpcResponse::ok("osd hidden"), cmds)
-            }
-        }
     }
 
     fn ipc_theme(&mut self, action: ThemeCommand, now: Instant) -> Reply {
@@ -189,6 +169,9 @@ impl TritonShell {
     }
 
     fn ipc_brightness(&mut self, key: LevelKey, now: Instant) -> Reply {
+        if key == LevelKey::Mute {
+            return (IpcResponse::error("brightness has no mute"), Vec::new());
+        }
         let Some(level) = self.state.system.brightness else {
             return (IpcResponse::error("no backlight"), Vec::new());
         };
