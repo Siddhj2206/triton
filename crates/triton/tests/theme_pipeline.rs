@@ -207,13 +207,13 @@ fn writes_gtk3_gtk4_css_and_niri_colors_atomically_into_explicit_config_root() {
     let kdl = std::fs::read_to_string(&paths.niri_colors).expect("read colors.kdl");
 
     let primary_hex = hex6(dark.primary);
-    let surface_hex = hex6(dark.surface);
     assert!(gtk3.contains(&format!(
         "@define-color theme_selected_bg_color {primary_hex};"
     )));
-    assert!(gtk3.contains(&format!("@define-color theme_bg_color {surface_hex};")));
+    let window_hex = hex6(dark.surface_container_low);
+    assert!(gtk3.contains(&format!("@define-color theme_bg_color {window_hex};")));
     assert!(gtk4.contains(&format!("@define-color accent_bg_color {primary_hex};")));
-    assert!(gtk4.contains(&format!("@define-color window_bg_color {surface_hex};")));
+    assert!(gtk4.contains(&format!("@define-color window_bg_color {window_hex};")));
     assert!(kdl.contains(&primary_hex));
 
     // No temp files left behind in any target directory.
@@ -240,7 +240,7 @@ fn writes_gtk3_gtk4_css_and_niri_colors_atomically_into_explicit_config_root() {
     assert_eq!(gtk3_path, paths.gtk3);
     assert!(gtk4_light.contains(&format!(
         "@define-color window_bg_color {};",
-        hex6(light.surface)
+        hex6(light.surface_container_low)
     )));
     assert_ne!(gtk4, gtk4_light);
 }
@@ -439,7 +439,7 @@ fn real_services_syncs_gtk_and_niri_files_while_fake_mode_writes_nothing() {
     let gtk4_light = std::fs::read_to_string(&gtk4_path).expect("read light gtk4");
     let kdl_light = std::fs::read_to_string(&kdl_path).expect("read light colors.kdl");
     assert!(gtk4_light.contains(&hex6(expected_light.primary)));
-    assert!(gtk4_light.contains(&hex6(expected_light.surface)));
+    assert!(gtk4_light.contains(&hex6(expected_light.surface_container_low)));
     assert!(kdl_light.contains(&hex6(expected_light.primary)));
 
     // Fake dev mode must NEVER write desktop config files even if configured.

@@ -1,11 +1,12 @@
 //! Wallpaper targets and decodes, plus the theme outputs derived from them.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
 use std::time::Instant;
 
 use tracing::warn;
+use triton_design::color::Variant;
 use triton_engine::AppCommand;
 use triton_services::xdg;
 
@@ -14,6 +15,7 @@ use crate::niri_config;
 use crate::panel::PanelView;
 use crate::state::{BackendMode, OutputKey, ShellEvent};
 use crate::theme_pipeline;
+use crate::themes;
 use crate::wallpaper::{WallpaperImage, crossfade_duration};
 use crate::wallpaper_library::{self, Choice, Folder};
 
@@ -294,6 +296,14 @@ impl TritonShell {
                 error = %err,
                 "failed to sync GTK/niri theme files"
             );
+        }
+        // GTK 3 only reads the shell's colours through adw-gtk3.
+        if cfg.apply_gsettings && Path::new("/usr/share/themes/adw-gtk3").is_dir() {
+            let theme = match self.state.theme.variant {
+                Variant::Dark => "adw-gtk3-dark",
+                Variant::Light => "adw-gtk3",
+            };
+            themes::set_gsettings("gtk-theme", theme.to_owned());
         }
         if cfg.apply_gsettings
             && let Err(err) =

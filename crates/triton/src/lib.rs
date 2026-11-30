@@ -52,6 +52,7 @@ pub mod settings;
 pub mod shortcuts;
 pub mod state;
 pub mod switcher;
+mod theme_apps;
 pub mod theme_pipeline;
 mod themes;
 mod wallpaper_library;

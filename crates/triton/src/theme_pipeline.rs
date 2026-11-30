@@ -242,15 +242,15 @@ pub fn render_gtk4_css(scheme: &Scheme, variant: Variant) -> String {
     });
     let success_bg = hex6(scheme.tertiary);
     let success_fg = hex6(scheme.on_tertiary);
-    let window_bg = hex6(scheme.surface);
+    let window_bg = hex6(scheme.surface_container_low);
     let window_fg = hex6(scheme.on_surface);
-    let view_bg = hex6(scheme.surface_container_lowest);
+    let view_bg = hex6(scheme.surface_container_low);
     let view_fg = hex6(scheme.on_surface);
     let headerbar_bg = hex6(scheme.surface_container_low);
     let headerbar_fg = hex6(scheme.on_surface);
     let headerbar_border = hex6(scheme.outline_variant);
-    let headerbar_backdrop = hex6(scheme.surface);
-    let card_bg = hex6(scheme.surface_container);
+    let headerbar_backdrop = hex6(scheme.surface_container_low);
+    let card_bg = hex6(scheme.surface_container_high);
     let card_fg = hex6(scheme.on_surface);
     let dialog_bg = hex6(scheme.surface_container_high);
     let dialog_fg = hex6(scheme.on_surface);
@@ -258,8 +258,8 @@ pub fn render_gtk4_css(scheme: &Scheme, variant: Variant) -> String {
     let popover_fg = hex6(scheme.on_surface);
     let sidebar_bg = hex6(scheme.surface_container_low);
     let sidebar_fg = hex6(scheme.on_surface);
-    let sidebar_backdrop = hex6(scheme.surface);
-    let secondary_sidebar_bg = hex6(scheme.surface_container);
+    let sidebar_backdrop = hex6(scheme.surface_container_low);
+    let secondary_sidebar_bg = hex6(scheme.surface_container_low);
     let secondary_sidebar_fg = hex6(scheme.on_surface);
     let shade = rgba_css(match variant {
         Variant::Dark => ShadowToken::FLOATING.color,
@@ -320,14 +320,14 @@ pub fn render_gtk3_css(scheme: &Scheme, variant: Variant) -> String {
         Variant::Dark => hex6(scheme.primary),
         Variant::Light => hex6(scheme.on_primary_container),
     };
-    let bg = hex6(scheme.surface);
+    let bg = hex6(scheme.surface_container_low);
     let fg = hex6(scheme.on_surface);
-    let base = hex6(scheme.surface_container_lowest);
+    let base = hex6(scheme.surface_container_low);
     let insensitive_bg = hex6(scheme.surface_container_low);
     let insensitive_fg = hex6(scheme.on_surface_variant);
     let border = hex6(scheme.outline_variant);
     let headerbar_bg = hex6(scheme.surface_container_low);
-    let card_bg = hex6(scheme.surface_container);
+    let card_bg = hex6(scheme.surface_container_high);
     let popover_bg = hex6(scheme.surface_container_high);
     let warning = hex6(scheme.signal_warn);
     let error = hex6(scheme.error);
@@ -374,6 +374,7 @@ pub fn render_gtk3_css(scheme: &Scheme, variant: Variant) -> String {
 /// Our colours, in a file of our own beside the user's `gtk.css`.
 const GTK_COLORS: &str = "triton.css";
 const GTK_IMPORT: &str = "@import url(\"triton.css\");";
+const DMS_IMPORT: &str = "dank-colors.css";
 
 /// Write the colours to `gtk-{3,4}.0/triton.css` under `config_root` and see
 /// that each `gtk.css` imports them. Returns the two colour files.
@@ -400,6 +401,24 @@ fn ensure_import(gtk_css: &Path) -> Result<(), ThemePipelineError> {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(err) => return Err(ThemePipelineError::io("read", gtk_css)(err)),
     };
+    // dux-shell's colours, imported after ours, would win over them.
+    let outranked = existing.find(GTK_COLORS).is_some_and(|ours| {
+        existing
+            .find(DMS_IMPORT)
+            .is_some_and(|theirs| theirs > ours)
+    });
+    if outranked {
+        let kept: String = existing
+            .split_inclusive('\n')
+            .filter(|line| line.trim() != GTK_IMPORT)
+            .collect();
+        let at = kept.find(DMS_IMPORT).map_or(0, |at| {
+            kept[at..].find('\n').map_or(kept.len(), |end| at + end + 1)
+        });
+        let (before, after) = kept.split_at(at);
+        let newline = if before.ends_with('\n') { "" } else { "\n" };
+        return atomic_write(gtk_css, &format!("{before}{newline}{GTK_IMPORT}\n{after}"));
+    }
     if existing.contains(GTK_COLORS) {
         return Ok(());
     }
@@ -419,6 +438,8 @@ pub fn sync_config_files(
     variant: Variant,
 ) -> Result<ThemeSyncPaths, ThemePipelineError> {
     let (gtk3, gtk4) = write_gtk_css(config_root, scheme, variant)?;
+    crate::theme_apps::write(config_root, scheme)
+        .map_err(|(op, path, source)| ThemePipelineError::Io { op, path, source })?;
     let niri_colors = niri_config::write_colors(&config_root.join("niri"), scheme)?;
     Ok(ThemeSyncPaths {
         gtk3,
