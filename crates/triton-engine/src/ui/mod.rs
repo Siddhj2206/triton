@@ -409,7 +409,8 @@ impl InteractionState {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BlurRect {
     pub rect: Rect,
-    pub radius: f32,
+    /// Corner radii: `tl, tr, br, bl`.
+    pub radii: [f32; 4],
 }
 
 /// Scrollbar appearance for a `scroll_y()` container.

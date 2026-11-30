@@ -569,13 +569,13 @@ fn glass_and_thick_panels_collect_blur_and_input_rects_while_solid_only_collects
     // Only Glass and Thick request compositor blur (Solid has no blur spec).
     assert_eq!(frame.blur_rects.len(), 2);
     assert_eq!(frame.blur_rects[0].rect, Rect::new(12.0, 12.0, 100.0, 80.0));
-    assert_approx(frame.blur_rects[0].radius, 20.0, "glass blur radius");
+    assert_approx(frame.blur_rects[0].radii[0], 20.0, "glass blur radius");
 
     assert_eq!(
         frame.blur_rects[1].rect,
         Rect::new(128.0, 12.0, 120.0, 80.0)
     );
-    assert_approx(frame.blur_rects[1].radius, 24.0, "thick blur radius");
+    assert_approx(frame.blur_rects[1].radii[0], 24.0, "thick blur radius");
 
     // All three panels capture Wayland input regions (logical surface px).
     assert_eq!(frame.input_rects.len(), 3);
@@ -583,7 +583,7 @@ fn glass_and_thick_panels_collect_blur_and_input_rects_while_solid_only_collects
         frame.input_rects[2].rect,
         Rect::new(264.0, 12.0, 80.0, 80.0)
     );
-    assert_approx(frame.input_rects[2].radius, 12.0, "solid input radius");
+    assert_approx(frame.input_rects[2].radii[0], 12.0, "solid input radius");
 
     // Glass and Thick also emit KIND_TOP_HIGHLIGHT quads; Solid emits KIND_FILL.
     let quads = collect_quads(&draw_list);

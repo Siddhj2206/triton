@@ -136,6 +136,8 @@ session will find bugs no nested session can.
     templates show what to theme.
   - [ ] GTK apps look flat: no two tones as dux-shell had, no blur as callisto
     had. Both are in; to be seen on the real session.
+  - [x] Notification popups: the blur rounded the tight bottom-right corner
+    off. Not yet seen.
   - [x] Greeter and niri messages show on the console around sign-in; they go
     to `journalctl -t triton-greeter` now. Not yet seen.
   - [x] Quick Settings: a long device name runs out of the Sound tile and

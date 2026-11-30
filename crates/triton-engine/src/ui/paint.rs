@@ -186,7 +186,7 @@ pub(super) fn paint_node<M>(
                 if !clipped.is_empty() && !covered {
                     frame.blur_rects.push(BlurRect {
                         rect: clipped,
-                        radius: br.radius * tf.scale,
+                        radii: br.radii.map(|r| r * tf.scale),
                     });
                 }
             }
@@ -198,7 +198,7 @@ pub(super) fn paint_node<M>(
             if !clipped.is_empty() && !covered {
                 frame.input_rects.push(BlurRect {
                     rect: clipped,
-                    radius: br.radius * tf.scale,
+                    radii: br.radii.map(|r| r * tf.scale),
                 });
             }
         }
@@ -410,7 +410,11 @@ pub(super) fn paint_node<M>(
     // smear content below at full compositor blur strength), clipped to any
     // enclosing clip_rect (so scrolled-off materials never leak blur outside
     // their viewport), and deduplicated when an ancestor already registered blur.
-    let blur_r = elem.visual.radii.max_clamped(local_rect.w, local_rect.h) * tf.scale;
+    let blur_radii = elem
+        .visual
+        .radii
+        .clamped(local_rect.w, local_rect.h)
+        .map(|r| r * tf.scale);
     let clipped_screen_rect = clip_rect.map_or(screen_rect, |c| screen_rect.intersect(c));
     let covered_by_blur_ancestor =
         blur_ancestor.is_some_and(|a| rect_contains(a, clipped_screen_rect));
@@ -421,7 +425,7 @@ pub(super) fn paint_node<M>(
     if emitted_blur {
         frame.blur_rects.push(BlurRect {
             rect: clipped_screen_rect,
-            radius: blur_r,
+            radii: blur_radii,
         });
     }
     let covered_by_input_ancestor =
@@ -433,7 +437,7 @@ pub(super) fn paint_node<M>(
     if emitted_input {
         frame.input_rects.push(BlurRect {
             rect: clipped_screen_rect,
-            radius: blur_r,
+            radii: blur_radii,
         });
     }
     let child_blur_ancestor = if emitted_blur {

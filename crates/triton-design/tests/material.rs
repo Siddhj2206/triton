@@ -171,3 +171,17 @@ mod outline {
         assert!(pts.iter().all(|p| p.y >= -0.01));
     }
 }
+
+#[test]
+fn a_tight_corner_stays_tight_in_the_blur_region() {
+    let bands = triton_design::shape::rounded_rect_bands(100, 80, [20.0, 20.0, 4.0, 20.0]);
+    let right = |row: i32| {
+        let (x, _, w, _) = *bands
+            .iter()
+            .find(|(_, y, _, h)| (*y..y + h).contains(&row))
+            .expect("band");
+        100 - x - w
+    };
+    assert!(right(0) > 10, "{bands:?}");
+    assert!(right(79) <= 3, "{bands:?}");
+}

@@ -279,7 +279,7 @@ impl<M> BuiltFrame<M> {
                 "y": b.rect.y,
                 "w": b.rect.w,
                 "h": b.rect.h,
-                "radius": b.radius,
+                "radii": b.radii,
             })
         };
         let nodes: Vec<serde_json::Value> = self

@@ -1955,7 +1955,7 @@ fn update_blur_region(
             let oy = br.rect.y.round() as i32;
             let w = br.rect.w.round().max(1.0) as u32;
             let h = br.rect.h.round().max(1.0) as u32;
-            for (bx, by, bw, bh) in rounded_rect_bands(w, h, br.radius) {
+            for (bx, by, bw, bh) in rounded_rect_bands(w, h, br.radii) {
                 region.add(ox + bx, oy + by, bw, bh);
             }
         }
@@ -1982,7 +1982,7 @@ fn update_input_region(
             let oy = br.rect.y.floor() as i32;
             let w = br.rect.w.ceil().max(1.0) as u32;
             let h = br.rect.h.ceil().max(1.0) as u32;
-            for (bx, by, bw, bh) in rounded_rect_bands(w, h, br.radius) {
+            for (bx, by, bw, bh) in rounded_rect_bands(w, h, br.radii) {
                 region.add(ox + bx, oy + by, bw, bh);
             }
         }

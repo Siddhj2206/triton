@@ -130,12 +130,6 @@ impl Corners {
         let max_r = (w.min(h) * 0.5).max(0.0);
         self.0.map(|r| r.clamp(0.0, max_r))
     }
-
-    /// Representative single radius for Wayland `wl_region` blur/input banding.
-    pub fn max_clamped(self, w: f32, h: f32) -> f32 {
-        let c = self.clamped(w, h);
-        c[0].max(c[1]).max(c[2]).max(c[3])
-    }
 }
 
 impl From<f32> for Corners {

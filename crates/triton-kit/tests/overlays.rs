@@ -135,7 +135,7 @@ fn menu_paints_glass_panel_with_concentric_pill_rows() {
 
             // One Glass blur region with the menu radius.
             assert_eq!(frame.blur_rects.len(), 1, "glass panel blur at {scale}x");
-            assert!((frame.blur_rects[0].radius - metric::menu::RADIUS).abs() < EPS);
+            assert!((frame.blur_rects[0].radii[0] - metric::menu::RADIUS).abs() < EPS);
 
             // Panel quad: material fill + top highlight.
             let panel_q = quads(&dl)
@@ -492,7 +492,7 @@ fn tooltip_is_a_small_glass_pill_with_blur_and_shadow() {
 
             // Glass blur region with the pill's r12 corner.
             assert_eq!(frame.blur_rects.len(), 1, "tooltip blur at {scale}x");
-            assert!((frame.blur_rects[0].radius - 12.0).abs() < EPS);
+            assert!((frame.blur_rects[0].radii[0] - 12.0).abs() < EPS);
 
             // Material quad: fill + top highlight, tooltip height, r12.
             let pill = quads(&dl)
@@ -559,7 +559,7 @@ fn toast_standard_paints_asymmetric_glass_card_with_wave_identity() {
         // Glass blur + the `.nc` asymmetric corners: the card radius everywhere
         // except a tight bottom-right (`Corners` order tl,tr,br,bl).
         assert_eq!(frame.blur_rects.len(), 1, "toast blur at {scale}x");
-        assert!((frame.blur_rects[0].radius - metric::toast::RADIUS).abs() < EPS);
+        assert!((frame.blur_rects[0].radii[0] - metric::toast::RADIUS).abs() < EPS);
         let card = quads(&dl)
             .into_iter()
             .find(|q| q.misc[0] == KIND_TOP_HIGHLIGHT)
