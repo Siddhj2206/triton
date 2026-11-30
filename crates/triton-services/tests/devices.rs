@@ -480,6 +480,7 @@ fn logind_can_lock_and_waits_for_the_lock_before_sleeping() {
     assert!(logged("locked-hint true"));
 
     sleep(false);
+    seen.until_event("waking", |e| *e == Event::Woke);
     eventually("delay taken again", || {
         count("inhibit sleep Triton delay") == 2
     });

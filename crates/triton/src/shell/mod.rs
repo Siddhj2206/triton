@@ -176,7 +176,7 @@ impl TritonShell {
         let state = ShellState::for_backend(backend);
         let mut shell = Self {
             state,
-            bar: BarController::new(now),
+            bar: BarController::default(),
             name_to_key: HashMap::new(),
             key_to_name: HashMap::new(),
             next_output_key: 1,

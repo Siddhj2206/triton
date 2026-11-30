@@ -237,8 +237,11 @@ impl Locking {
                 self.sleeping = sleeping;
                 if sleeping {
                     sink.event(Event::SleepPending);
-                } else if self.delay.is_none() {
-                    self.delay = sleep_delay(conn).await;
+                } else {
+                    sink.event(Event::Woke);
+                    if self.delay.is_none() {
+                        self.delay = sleep_delay(conn).await;
+                    }
                 }
             }
             _ => {}

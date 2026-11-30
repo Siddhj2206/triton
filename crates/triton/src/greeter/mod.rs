@@ -468,6 +468,7 @@ impl ShellApp for GreeterApp {
         if tag != TIMER_CLOCK {
             return Vec::new();
         }
+        self.clock.refresh();
         let mut cmds = self.on_start(now);
         cmds.push(AppCommand::RedrawAll);
         cmds
@@ -575,13 +576,7 @@ pub fn run(options: &GreeterOptions) -> Result<(), GreeterError> {
         )
     };
 
-    let mut app = GreeterApp::new(
-        people,
-        found,
-        BarClock::system(Instant::now()),
-        sign_in,
-        power,
-    );
+    let mut app = GreeterApp::new(people, found, BarClock::system(), sign_in, power);
     if let Some(state) = triton_services::xdg::state_home() {
         app.remember_in(state.join("triton/greeter"));
     }

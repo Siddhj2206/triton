@@ -37,6 +37,8 @@ pub enum Event {
     /// The machine is about to sleep, and waits (briefly) for
     /// [`Command::Locked`].
     SleepPending,
+    /// It woke up again.
+    Woke,
     /// The user stopped, or started again, using the machine.
     Idle(Idle),
 }

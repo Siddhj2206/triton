@@ -178,6 +178,7 @@ impl TritonShell {
                 self.sleep_pending();
                 Vec::new()
             }
+            Event::Woke => self.bar.woke(now),
             Event::SessionActionFailed(action) => {
                 warn!(?action, "session action failed");
                 Vec::new()

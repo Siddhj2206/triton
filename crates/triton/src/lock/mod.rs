@@ -315,6 +315,7 @@ impl ShellApp for LockApp {
         match tag {
             TIMER_QUIT => vec![AppCommand::Quit],
             TIMER_CLOCK => {
+                self.clock.refresh();
                 let mut cmds = self.on_start(now);
                 cmds.push(AppCommand::RedrawAll);
                 cmds
@@ -368,7 +369,7 @@ pub fn run(fake_auth: bool) -> Result<(), LockError> {
         }
     });
     let now = Instant::now();
-    let mut app = LockApp::new(user, BarClock::system(now), now, check);
+    let mut app = LockApp::new(user, BarClock::system(), now, check);
     // Whoever started the lock is waiting to hear that it holds.
     app.on_locked(Box::new(|| {
         // Nobody listening is fine.

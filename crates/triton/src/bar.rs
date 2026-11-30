@@ -102,60 +102,61 @@ impl Default for BarConfig {
     }
 }
 
-/// Deterministic wall-clock source anchored to a monotonic [`Instant`].
-///
-/// Advances strictly from the `now: Instant` argument so headless tests can
-/// verify exact minute-boundary scheduling and live formatting without sleeping.
+/// The time since the Unix epoch.
+fn since_epoch() -> Duration {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+}
+
+/// The wall clock: the system's, or for tests one that starts at a given moment
+/// and advances with the [`Instant`] passed in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BarClock {
-    anchor_unix_secs: u64,
-    anchor_subsec_nanos: u32,
+    /// `None` reads the system clock each time, which keeps up with suspend
+    /// (an `Instant` does not count time asleep) and with clock changes.
+    fixed: Option<(Duration, Instant)>,
     utc_offset_secs: i64,
-    anchor: Instant,
 }
 
 impl BarClock {
-    /// Anchor the clock to the current [`SystemTime`] at `now`, resolving the
-    /// system's local timezone offset from `$TZ` or `/etc/localtime`.
-    pub fn system(now: Instant) -> Self {
-        let since_epoch = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or(Duration::ZERO);
-        let unix_secs = since_epoch.as_secs();
-        let utc_offset_secs = local_utc_offset_secs(i64::try_from(unix_secs).unwrap_or(i64::MAX));
-        Self {
-            anchor_unix_secs: unix_secs,
-            anchor_subsec_nanos: since_epoch.subsec_nanos(),
-            utc_offset_secs,
-            anchor: now,
-        }
+    /// The system's clock and timezone.
+    pub fn system() -> Self {
+        let mut clock = Self {
+            fixed: None,
+            utc_offset_secs: 0,
+        };
+        clock.refresh();
+        clock
     }
 
     /// Construct a deterministic clock anchored at a specific Unix timestamp
     /// (plus `subsec_nanos` and signed `utc_offset_secs`) at `now`.
     pub fn fixed(unix_secs: u64, subsec_nanos: u32, utc_offset_secs: i64, now: Instant) -> Self {
         Self {
-            anchor_unix_secs: unix_secs,
-            anchor_subsec_nanos: subsec_nanos % 1_000_000_000,
+            fixed: Some((Duration::new(unix_secs, subsec_nanos % 1_000_000_000), now)),
             utc_offset_secs,
-            anchor: now,
+        }
+    }
+
+    /// Look the timezone offset up again, from `$TZ` or `/etc/localtime`:
+    /// summer time and a change of zone move it. Does nothing to a fixed clock.
+    pub fn refresh(&mut self) {
+        if self.fixed.is_none() {
+            let secs = since_epoch().as_secs();
+            self.utc_offset_secs = local_utc_offset_secs(i64::try_from(secs).unwrap_or(i64::MAX));
         }
     }
 
     /// Return `(local_unix_secs, subsec_nanos)` at `now`.
     fn wall_parts(&self, now: Instant) -> (i64, u32) {
-        let elapsed = now.saturating_duration_since(self.anchor);
-        let total_nanos = u64::from(self.anchor_subsec_nanos) + u64::from(elapsed.subsec_nanos());
-        let carry_secs = total_nanos / 1_000_000_000;
-        let subsec_nanos = (total_nanos % 1_000_000_000) as u32;
-        let utc_secs = self
-            .anchor_unix_secs
-            .saturating_add(elapsed.as_secs())
-            .saturating_add(carry_secs);
-        let local_secs = i64::try_from(utc_secs)
+        let utc = self.fixed.map_or_else(since_epoch, |(at_start, started)| {
+            at_start.saturating_add(now.saturating_duration_since(started))
+        });
+        let local_secs = i64::try_from(utc.as_secs())
             .unwrap_or(i64::MAX)
             .saturating_add(self.utc_offset_secs);
-        (local_secs, subsec_nanos)
+        (local_secs, utc.subsec_nanos())
     }
 
     /// Exact duration until the next `:00.000` minute boundary.
@@ -285,16 +286,18 @@ pub struct BarController {
     outputs: HashMap<OutputKey, OutputBarState>,
 }
 
-impl BarController {
-    /// Create a new controller with default Autohide timings and system clock.
-    pub fn new(now: Instant) -> Self {
+impl Default for BarController {
+    /// Default Autohide timings and the system clock.
+    fn default() -> Self {
         Self {
             config: BarConfig::default(),
-            clock: BarClock::system(now),
+            clock: BarClock::system(),
             outputs: HashMap::new(),
         }
     }
+}
 
+impl BarController {
     /// Borrow the active [`BarConfig`].
     pub fn config(&self) -> &BarConfig {
         &self.config
@@ -308,6 +311,14 @@ impl BarController {
     /// Borrow the active [`BarClock`].
     pub fn clock(&self) -> &BarClock {
         &self.clock
+    }
+
+    /// After a sleep: the time has jumped, so draw it and re-aim the timer.
+    pub(crate) fn woke(&mut self, now: Instant) -> Vec<AppCommand<SurfaceId>> {
+        self.clock.refresh();
+        let mut cmds = self.on_start(now);
+        cmds.push(AppCommand::RedrawAll);
+        cmds
     }
 
     /// Override the [`BarClock`] (for deterministic tests or timezone updates).
@@ -480,6 +491,7 @@ impl BarController {
     ) -> Option<Vec<AppCommand<SurfaceId>>> {
         match TimerTag::from_u32(tag)? {
             TimerTag::BarClock => {
+                self.clock.refresh();
                 let mut cmds = vec![AppCommand::ScheduleTimer {
                     tag: TimerTag::BarClock.to_u32(),
                     delay: self.clock.delay_until_next_minute(now),
