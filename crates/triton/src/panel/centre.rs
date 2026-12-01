@@ -1,7 +1,7 @@
 //! The centre panel: one card under the bar's clock, showing the player, the
 //! calendar or the weather, and changing shape as it is switched between them.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::time::Duration;
 
 use jiff::civil::Date;
@@ -10,7 +10,7 @@ use jiff::{Timestamp, ToSpan};
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::Icon;
 use triton_design::material::Material;
-use triton_design::metric::agenda::{DOT, DOT_INSET};
+use triton_design::metric::agenda::{DOT, DOT_GAP, DOT_INSET, DOTS, PLUS, PLUS_LINE};
 use triton_design::metric::centre as m;
 use triton_design::motion::Spring;
 use triton_design::typography::TypeStyle;
@@ -289,12 +289,12 @@ fn calendar(
         (Some(&from), Some(&to)) => {
             agenda::marked(&state.system.calendars, &TimeZone::system(), from, to)
         }
-        _ => HashSet::new(),
+        _ => HashMap::new(),
     };
     let weeks = col().children(days.chunks(7).map(|week| {
         row().children(
             week.iter()
-                .map(|&day| day_cell(view, day, marked.contains(&day), cell, state)),
+                .map(|&day| day_cell(view, day, marked.get(&day), cell, state)),
         )
     }));
 
@@ -306,12 +306,29 @@ fn calendar(
     (left, right)
 }
 
+/// The mark for more events on a day than it has dots for.
+fn plus(ink: Rgba) -> Element<ShellMessage> {
+    let bar = |w: f32, h: f32| {
+        box_()
+            .absolute()
+            .inset_xy((PLUS - w) * 0.5, (PLUS - h) * 0.5)
+            .size(w, h)
+            .rounded(PLUS_LINE * 0.5)
+            .bg(ink)
+    };
+    box_()
+        .size(PLUS, PLUS)
+        .child(bar(PLUS, PLUS_LINE))
+        .child(bar(PLUS_LINE, PLUS))
+}
+
 /// Today is filled with primary, a picked day squares off, the days of the
-/// months either side are faint, and a dot marks a day with something on.
+/// months either side are faint, and a dot in its calendar's color marks each
+/// event on a day, a few at most and a plus for the rest.
 fn day_cell(
     view: &State,
     day: Date,
-    marked: bool,
+    events: Option<&Vec<usize>>,
     width: f32,
     state: &ShellState,
 ) -> Element<ShellMessage> {
@@ -340,17 +357,32 @@ fn day_cell(
     } else {
         m::DAY * 0.5
     };
-    let dot = marked.then(|| {
-        box_()
-            .absolute()
-            .inset_xy((m::DAY - DOT) * 0.5, m::DAY - DOT - DOT_INSET)
-            .size(DOT, DOT)
-            .rounded(DOT * 0.5)
-            .bg(if today {
+    let dots = events.filter(|e| !e.is_empty()).map(|events| {
+        // On today's fill every dot takes the ink, to be seen.
+        let paint = |calendar: usize| {
+            if today {
                 ink
             } else {
-                Rgba::from_color(s.primary)
-            })
+                agenda::color(calendar, &state.theme)
+            }
+        };
+        let shown = events
+            .iter()
+            .take(DOTS as usize)
+            .map(|&calendar| box_().size(DOT, DOT).rounded(DOT * 0.5).bg(paint(calendar)));
+        let more = (events.len() > DOTS as usize).then(|| plus(if today { ink } else { on }));
+        // Centred where a single dot sat.
+        let height = PLUS.max(DOT);
+        row()
+            .absolute()
+            .inset_xy(0.0, m::DAY - DOT_INSET - (DOT + height) * 0.5)
+            .w(m::DAY)
+            .h(height)
+            .gap(DOT_GAP)
+            .items_center()
+            .justify_center()
+            .children(shown)
+            .child_opt(more)
     });
     let number = box_()
         .size(m::DAY, m::DAY)
@@ -363,7 +395,7 @@ fn day_cell(
             FontSpec::from(TypeStyle::BODY_M).tabular(),
             ink,
         ))
-        .child_opt(dot);
+        .child_opt(dots);
     row()
         .id(NodeKey::named(&format!("calendar-day-{day}")))
         .size(width, m::CELL)

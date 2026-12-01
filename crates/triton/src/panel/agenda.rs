@@ -1,7 +1,7 @@
 //! The right of the calendar view: what is on today and tomorrow, or on the day
 //! picked, from the calendar links.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use jiff::civil::{Date, DateTime};
 use jiff::tz::TimeZone;
@@ -55,19 +55,24 @@ fn span(when: EventTime, zone: &TimeZone) -> (Date, Date) {
     }
 }
 
-/// The days between `from` and `to` that have something on.
+/// The days between `from` and `to` that have something on, each with the
+/// calendar of every event on it.
 pub(super) fn marked(
     calendars: &[Calendar],
     zone: &TimeZone,
     from: Date,
     to: Date,
-) -> HashSet<Date> {
-    let mut days = HashSet::new();
-    for event in calendars.iter().flat_map(|c| &c.events) {
+) -> HashMap<Date, Vec<usize>> {
+    let mut days: HashMap<Date, Vec<usize>> = HashMap::new();
+    let events = calendars
+        .iter()
+        .enumerate()
+        .flat_map(|(at, c)| c.events.iter().map(move |e| (at, e)));
+    for (calendar, event) in events {
         let (first, last) = span(event.when, zone);
         let mut day = first.max(from);
         while day <= last.min(to) {
-            days.insert(day);
+            days.entry(day).or_default().push(calendar);
             let Ok(next) = day.tomorrow() else {
                 break;
             };
@@ -127,7 +132,7 @@ fn on(calendars: &[Calendar], day: Date, zone: &TimeZone, twelve_hour: bool) -> 
 }
 
 /// Each calendar keeps one color.
-fn color(calendar: usize, theme: &Theme) -> Rgba {
+pub(super) fn color(calendar: usize, theme: &Theme) -> Rgba {
     let s = &theme.scheme;
     let colors = [s.primary, s.tertiary, s.signal_info, s.signal_warn];
     Rgba::from_color(colors[calendar % colors.len()])
