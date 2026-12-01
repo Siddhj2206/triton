@@ -348,6 +348,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
     let on_sub_page = view.page != Page::Main;
     Card {
         element,
+        hints: Vec::new(),
         placement: Placement::TopRight,
         backdrop: ShellMessage::DismissPanel,
         on_key: Box::new(move |press: &KeyPress| {

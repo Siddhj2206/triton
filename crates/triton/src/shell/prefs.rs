@@ -23,6 +23,7 @@ impl TritonShell {
             reduce_motion: self.state.reduce_motion,
             bar_mode: self.state.bar_mode,
             reveal_delay: self.state.reveal_delay,
+            key_hints: self.state.key_hints,
             suspend: self.state.suspend,
             dim_after: self.state.dim_after,
             blank_after: self.state.blank_after,
@@ -52,6 +53,7 @@ impl TritonShell {
         let _ = self.set_bar_mode(prefs.bar_mode, now);
         self.state.reveal_delay = prefs.reveal_delay;
         self.bar.set_reveal_delay(prefs.reveal_delay);
+        self.state.key_hints = prefs.key_hints;
         self.state.suspend = prefs.suspend;
         self.state.dim_after = prefs.dim_after;
         self.state.blank_after = prefs.blank_after;

@@ -473,6 +473,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
     };
     Card {
         element,
+        hints: Vec::new(),
         placement,
         backdrop: ShellMessage::DismissPanel,
         on_key: Box::new(|press: &KeyPress| Some(send(TrayMsg::Key(press.clone())))),

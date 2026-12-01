@@ -92,6 +92,7 @@ pub enum SettingsMsg {
     ReduceMotion(bool),
     BarMode(BarMode),
     RevealDelay(Duration),
+    KeyHints(bool),
     SuspendAfter(SuspendAfter),
     DoNotDisturb(bool),
     PowerProfile(PowerProfile),

@@ -29,8 +29,9 @@ use triton_design::motion::Motion;
 use triton_design::shape::SIZE;
 use triton_engine::{
     Edges, Element, InputEvent, NodeKey, Rgba, SubtreeTransform, SurfaceAnchor, SurfaceKeyboard,
-    SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, box_, col,
+    SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, box_, col, row,
 };
+use triton_kit::{KeyHint, hint_strip};
 use triton_services::{Command, SessionAction};
 
 use crate::keys::KeyPress;
@@ -336,6 +337,8 @@ pub(crate) type CardKeys = Box<dyn Fn(&KeyPress) -> Option<ShellMessage>>;
 /// A panel's contribution to one frame.
 pub(crate) struct Card {
     pub element: Element<ShellMessage>,
+    /// What its keys do, shown in a strip under it.
+    pub hints: Vec<KeyHint>,
     pub placement: Placement,
     /// What a click outside the card means.
     pub backdrop: ShellMessage,
@@ -391,7 +394,19 @@ fn frame(
         placement,
         backdrop,
         on_key,
+        hints,
     } = card;
+    // The strip stands outside its surface and arrives a little after it.
+    let strip = (state.key_hints && !hints.is_empty()).then(|| {
+        let shown = if panel.is_open() {
+            ((opacity - 0.2) / 0.8).max(0.0)
+        } else {
+            opacity
+        };
+        hint_strip(&hints, &state.theme)
+            .input_opaque()
+            .transform(SubtreeTransform::IDENTITY.with_opacity(shown))
+    });
     // Enter grows from what opened it; exit and reduced motion only fade.
     // The power menu moves its parts itself.
     let transform = if state.reduce_motion || !panel.is_open() || full {
@@ -457,15 +472,44 @@ fn frame(
     } else {
         root.on_click(move || backdrop.clone())
     };
-    root.on_surface_key(move |event: &InputEvent| {
+    let under = metric::hints::OFFSET + metric::hints::HEIGHT;
+    let mut root = root.on_surface_key(move |event: &InputEvent| {
         let press = KeyPress::from_event(event)?;
         on_key(&press).or_else(|| {
             (press.key == triton_engine::Key::Escape).then_some(ShellMessage::DismissPanel)
         })
-    })
-    .child(match placement {
+    });
+    // The strip's room above keeps a centred card in the middle.
+    if strip.is_some() && placement == Placement::Center {
+        root = root.child(box_().h(under).flex_shrink(0.0));
+    }
+    root = root.child(match placement {
         // Clicks between the parts of these reach the backdrop.
         Placement::Fill | Placement::Screen => element.transform(transform),
         _ => element.input_opaque().transform(transform),
-    })
+    });
+    let Some(strip) = strip else {
+        return root;
+    };
+    // Full screen, it sits where the OSD does.
+    if placement == Placement::Fill {
+        let (width, height) = ctx.logical_size;
+        let top = height as f32 - metric::hints::BOTTOM - metric::hints::HEIGHT;
+        root.child(
+            row()
+                .absolute()
+                .inset_xy(0.0, top)
+                .w(width as f32)
+                .justify_center()
+                .child(strip),
+        )
+    } else {
+        root.child(
+            col()
+                .flex_shrink(0.0)
+                .items_center()
+                .p(Edges::new(metric::hints::OFFSET, 0.0, 0.0, 0.0))
+                .child(strip),
+        )
+    }
 }

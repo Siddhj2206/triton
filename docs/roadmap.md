@@ -187,7 +187,7 @@ session will find bugs no nested session can.
 - [~] **Lock screen** as redrawn after dux-shell 2.0. Boards `Lock`,
   `LockStates`. Still to see on the real lock: the fingerprint states, the
   player buttons, the layout code and the power menu.
-- [ ] **Key hints:** one glass strip under the launcher, power menu, switcher,
+- [x] **Key hints:** one glass strip under the launcher, power menu, switcher,
   wallpaper picker and clipboard. Board `KeyHints`.
 - [ ] **Window switcher shows the windows:** capture through niri's
   `ext-image-copy-capture` (a client in `triton-services`, textures from shm in

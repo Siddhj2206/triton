@@ -10,9 +10,12 @@ alt_route arrows-split
 animation sparkle
 apps dots-nine
 arrow_back arrow-left line
+arrow_downward arrow-down line
 arrow_drop_down caret-down
 arrow_forward arrow-right line
 arrow_right_alt arrow-right line
+arrow_upward arrow-up line
+backspace backspace
 balance scales
 battery_0_bar battery-empty
 battery_1_bar battery-low
@@ -94,6 +97,8 @@ keyboard keyboard
 keyboard_arrow_down caret-down line
 keyboard_arrow_up caret-up line
 keyboard_capslock arrow-fat-line-up
+keyboard_return arrow-elbow-down-left line
+keyboard_tab arrow-line-right line
 lan tree-structure
 language globe
 laptop_mac laptop
@@ -153,6 +158,7 @@ send paper-plane-right
 settings gear-six
 settings_remote broadcast
 shapes shapes
+shift arrow-fat-up
 shuffle shuffle
 signal_wifi_off wifi-x
 skip_next skip-forward

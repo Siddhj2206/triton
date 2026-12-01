@@ -5,7 +5,7 @@ use std::time::SystemTime;
 
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::Material;
-use triton_design::metric::{self, clipboard as m, picker};
+use triton_design::metric::{clipboard as m, picker};
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{
@@ -13,9 +13,9 @@ use triton_engine::{
     text,
 };
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, Chip, ChipKind, DividerStyle, IconButton, Orientation,
-    PickerRow, ScrollAreaOptions, SearchField, SearchMode, button, chip, disc, divider,
-    icon_button, key_hint, panel, picker_inks, picker_row, scroll_area, search_field, wavy_ring,
+    Button, ButtonSize, ButtonTone, CapPart, Chip, ChipKind, IconButton, KeyHint, PickerRow,
+    ScrollAreaOptions, SearchField, SearchMode, button, chip, disc, icon_button, panel,
+    picker_inks, picker_row, scroll_area, search_field, wavy_ring,
 };
 use triton_services::{ClipContent, ClipEntry, SECRET_TTL};
 
@@ -30,7 +30,7 @@ use crate::state::ShellState;
 /// Characters of a text laid out in the preview.
 const PREVIEW: usize = 1200;
 /// Height under the header, above the hints.
-const BODY: f32 = m::HEIGHT - m::FOOTER - 1.0;
+const BODY: f32 = m::HEIGHT;
 /// Height of the list under the search field and chips.
 const LIST: f32 = BODY - 2.0 * m::PAD - m::SEARCH - m::CHIPS - 2.0 * m::GAP;
 const PREVIEW_WIDTH: f32 = m::WIDTH - m::LIST - 3.0 * m::PAD;
@@ -81,11 +81,10 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         .w(m::WIDTH)
         .h(m::HEIGHT)
         .clip()
-        .child(body)
-        .child(divider(Orientation::Horizontal, DividerStyle::OnGlass, theme).flex_shrink(0.0))
-        .child(footer(view, current.is_some_and(|e| e.sensitive), theme));
+        .child(body);
     Card {
         element,
+        hints: hints(view, current.is_some_and(|e| e.sensitive)),
         placement: Placement::Center,
         backdrop: ShellMessage::DismissPanel,
         // Every key is the picker's, `Esc` included.
@@ -509,29 +508,28 @@ fn confirm(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessag
     )
 }
 
-fn footer(view: &State, secret: bool, theme: &Theme) -> Element<ShellMessage> {
-    let hints = row()
-        .h(m::FOOTER)
-        .flex_shrink(0.0)
-        .px(m::PAD)
-        .gap(m::PAD)
-        .items_center();
-    let hints = if view.confirming {
-        hints.child(key_hint(&["Enter"], "clear", theme))
+fn hints(view: &State, secret: bool) -> Vec<KeyHint> {
+    let enter = [CapPart::Glyph(Icon::KeyboardReturn)];
+    if view.confirming {
+        return vec![
+            KeyHint::new(&enter, "Clear"),
+            KeyHint::new(&[CapPart::Word("Esc")], "Cancel"),
+        ];
+    }
+    let copy = [
+        CapPart::Glyph(Icon::Shift),
+        CapPart::Glyph(Icon::KeyboardReturn),
+    ];
+    // A secret cannot be pinned, but it can be looked at.
+    let third = if secret {
+        KeyHint::new(&[CapPart::Word("Alt")], "Show")
     } else {
-        hints
-            .child(key_hint(&["↑", "↓"], "move", theme))
-            .child(key_hint(&["Enter"], "paste", theme))
-            .child(key_hint(&["Shift", "Enter"], "copy", theme))
-            // A secret cannot be pinned, but it can be looked at.
-            .child(if secret {
-                key_hint(&["Alt"], "show", theme)
-            } else {
-                key_hint(&["Ctrl", "P"], "pin", theme)
-            })
-            .child(key_hint(&["Del"], "delete", theme))
+        KeyHint::new(&[CapPart::Word("Ctrl"), CapPart::Word("P")], "Pin")
     };
-    hints
-        .child(box_().flex_1().h(metric::picker::PAD))
-        .child(key_hint(&["Esc"], "close", theme))
+    vec![
+        KeyHint::new(&enter, "Paste"),
+        KeyHint::new(&copy, "Copy"),
+        third,
+        KeyHint::new(&[CapPart::Word("Del")], "Remove"),
+    ]
 }

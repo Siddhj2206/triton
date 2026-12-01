@@ -238,6 +238,11 @@ const ENTRIES: &[Entry] = &[
     entry("Reduce motion", "animation accessibility", Page::Appearance),
     entry("Bar", "autohide pinned hidden top panel", Page::Bar),
     entry("Reveal delay", "bar edge hover", Page::Bar),
+    entry(
+        "Show key hints",
+        "keyboard shortcuts launcher switcher strip",
+        Page::Bar,
+    ),
     entry("Calendars", "events ics ical google agenda", Page::Bar),
     entry(
         "Weather",

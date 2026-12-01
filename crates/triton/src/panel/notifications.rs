@@ -177,6 +177,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         .child(body);
     Card {
         element,
+        hints: Vec::new(),
         placement: Placement::TopRight,
         backdrop: ShellMessage::DismissPanel,
         on_key: Box::new(|press: &KeyPress| {

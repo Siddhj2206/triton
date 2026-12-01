@@ -16,7 +16,7 @@ use triton_engine::{
     col, icon, row, text,
 };
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, PowerCellTone, PowerItem, button, key_hint, power_menu,
+    Button, ButtonSize, ButtonTone, CapPart, KeyHint, PowerCellTone, PowerItem, button, power_menu,
     wavy_ring,
 };
 use triton_services::{Command, Inhibitor, SessionAction, SessionCaps, SystemState};
@@ -280,12 +280,36 @@ pub(crate) fn card(
         .child(body);
     Card {
         element,
+        // The countdown says its own way out.
+        hints: match view.pending {
+            None => hints(&state.system.session),
+            Some(_) => Vec::new(),
+        },
         placement: Placement::Fill,
         backdrop: ShellMessage::Power(PowerMsg::Backdrop),
         on_key: Box::new(|press: &KeyPress| {
             Some(ShellMessage::Power(PowerMsg::Key(press.clone())))
         }),
     }
+}
+
+fn hints(caps: &SessionCaps) -> Vec<KeyHint> {
+    let arrows = [
+        CapPart::Glyph(Icon::ArrowBack),
+        CapPart::Glyph(Icon::ArrowForward),
+    ];
+    let jump = match actions(*caps).len() {
+        2 => "1–2",
+        3 => "1–3",
+        4 => "1–4",
+        _ => "1–5",
+    };
+    vec![
+        KeyHint::new(&arrows, "Move"),
+        KeyHint::new(&[CapPart::Glyph(Icon::KeyboardReturn)], "Choose"),
+        KeyHint::new(&[CapPart::Word(jump)], "Jump"),
+        KeyHint::new(&[CapPart::Word("Esc")], "Cancel"),
+    ]
 }
 
 /// Who is holding off shutdown, in one line.
@@ -379,19 +403,12 @@ fn menu(
             TypeStyle::TITLE_L,
             quiet,
         ));
-    let hints = row()
-        .gap(m::HINT_GAP)
-        .child(key_hint(&["←", "→"], "move", theme))
-        .child(key_hint(&["Enter"], "confirm", theme))
-        .child(key_hint(&["1–5"], "jump", theme))
-        .child(key_hint(&["Esc"], "cancel", theme));
     col()
         .items_center()
         .gap(m::SECTION)
         .child(arrive(heading, clock, (0.1, 0.75), -40.0, 1.0))
         .child(arrive(group, clock, (0.2, 0.9), 56.0, 0.82))
         .child_opt(note.map(|line| blocker_note(line, theme)))
-        .child(arrive(hints, clock, (0.45, 1.0), 24.0, 1.0))
 }
 
 fn countdown(

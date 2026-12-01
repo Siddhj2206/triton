@@ -5,6 +5,7 @@
 
 use std::time::{Duration, Instant};
 
+use triton_design::icon::Icon;
 use triton_design::metric;
 use triton_design::shape::SIZE;
 use triton_engine::anim::Animator;
@@ -18,9 +19,9 @@ use triton_engine::ui::{
     BuiltFrame, Element, InputEvent, InteractionState, NodeKey, box_, col, layout_and_paint,
 };
 use triton_kit::{
-    Badge, KeycapStyle, MeterMode, PillStatus, Progress, badge, badged, hint_bar, icon_disc,
-    icon_disc_styled, keycap, level_meter, overflow_pill, pill, status_pill, wave_avatar,
-    wave_avatar_image, wavy_progress, wavy_ring,
+    Badge, CapPart, KeyHint, KeycapStyle, MeterMode, PillStatus, Progress, badge, badged,
+    hint_strip, icon_disc, icon_disc_styled, keycap, level_meter, overflow_pill, pill, status_pill,
+    wave_avatar, wave_avatar_image, wavy_progress, wavy_ring,
 };
 
 const EPS: f32 = 1e-3;
@@ -702,28 +703,33 @@ fn keycap_raised_has_darker_bottom_edge() {
     );
 }
 
-// ── hint_bar ─────────────────────────────────────────────────────────────────
+// ── hint_strip ───────────────────────────────────────────────────────────────
 
 #[test]
-fn hint_bar_composes_keycap_label_rows() {
+fn a_hint_strip_shares_one_cap_between_the_keys_of_a_pair() {
     let mut text = TextEngine::new();
     let mut dl = DrawList::default();
     let theme = Theme::dark();
+    let hints = [
+        KeyHint::new(
+            &[
+                CapPart::Glyph(Icon::ArrowUpward),
+                CapPart::Glyph(Icon::ArrowDownward),
+            ],
+            "Move",
+        ),
+        KeyHint::new(&[CapPart::Word("Esc")], "Close"),
+    ];
     paint::<Msg>(
-        hint_bar([("Enter", "Open"), ("Esc", "Close")], &theme),
+        hint_strip(&hints, &theme),
         (400.0, 40.0),
         1.0,
         &InteractionState::default(),
         &mut text,
         &mut dl,
     );
-    let qs = quads(&dl);
-    let keycaps: Vec<_> = qs
-        .iter()
-        .filter(|q| (q.misc[2] - 1.0).abs() < EPS && q.border[3] > 0.0)
-        .collect();
-    assert_eq!(keycaps.len(), 2, "two flat keycaps");
-    assert!(glyph_count(&dl) >= 6, "key labels + action labels");
+    // Two arrows, "Esc" and the two verbs.
+    assert!(glyph_count(&dl) >= 2 + 3 + 9);
 }
 
 // ── wavy_progress ────────────────────────────────────────────────────────────

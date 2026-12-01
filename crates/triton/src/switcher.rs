@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::Material;
+use triton_design::metric;
 use triton_design::metric::switcher as m;
 use triton_design::motion::Motion;
 use triton_design::shape::SPACE;
@@ -14,7 +15,7 @@ use triton_engine::{
     SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, box_, col, icon, image,
     row, text,
 };
-use triton_kit::{Badge, badge, hint_bar, panel, shadow_gutter};
+use triton_kit::{Badge, CapPart, KeyHint, badge, hint_strip, panel, shadow_gutter};
 use triton_services::apps;
 
 use crate::keys::KeyPress;
@@ -132,7 +133,7 @@ pub(crate) fn view(
 ) -> Element<ShellMessage> {
     let (width, height) = ctx.logical_size;
     let (width, height) = (width as f32, height as f32);
-    let root = box_()
+    let root = col()
         .size(width, height)
         .items_center()
         .justify_center()
@@ -153,11 +154,39 @@ pub(crate) fn view(
         m::ENTER_SCALE + (1.0 - m::ENTER_SCALE) * progress
     };
     let card = body(switcher, state, width);
-    root.child(shadow_gutter(card).transform(SubtreeTransform {
+    let grow = SubtreeTransform {
         scale,
         opacity: progress.clamp(0.0, 1.0),
         ..SubtreeTransform::IDENTITY
-    }))
+    };
+    if !state.key_hints {
+        return root.child(shadow_gutter(card).transform(grow));
+    }
+    // A little after the panel, and leaving with it.
+    let shown = if switcher.open {
+        ((progress - 0.2) / 0.8).clamp(0.0, 1.0)
+    } else {
+        progress.clamp(0.0, 1.0)
+    };
+    let word = |key: &'static str, does: &str| KeyHint::new(&[CapPart::Word(key)], does);
+    let strip = hint_strip(
+        &[
+            KeyHint::new(&[CapPart::Glyph(Icon::KeyboardTab)], "Next"),
+            word("Q", "Close"),
+            word("F", "Float"),
+            word("Esc", "Cancel"),
+        ],
+        &state.theme,
+    )
+    .transform(SubtreeTransform::IDENTITY.with_opacity(shown));
+    // As much room above as the strip takes below keeps the panel centred.
+    let stack = col()
+        .items_center()
+        .gap(metric::hints::OFFSET)
+        .child(box_().h(metric::hints::HEIGHT))
+        .child(card.transform(grow))
+        .child(strip);
+    root.child(shadow_gutter(stack))
 }
 
 fn body(switcher: &Switcher, state: &ShellState, output_width: f32) -> Element<ShellMessage> {
@@ -197,17 +226,6 @@ fn body(switcher: &Switcher, state: &ShellState, output_width: f32) -> Element<S
         }
     }
 
-    let hints = row().justify_center().child(hint_bar(
-        [
-            ("Tab", "next"),
-            ("⇧ Tab", "back"),
-            ("Q", "close"),
-            ("F", "float"),
-            ("Esc", "cancel"),
-        ],
-        theme,
-    ));
-
     panel(Material::Thick, m::RADIUS, theme)
         .id(NodeKey::named("switcher"))
         .w(width)
@@ -217,7 +235,6 @@ fn body(switcher: &Switcher, state: &ShellState, output_width: f32) -> Element<S
         .on_click(|| ShellMessage::None)
         .child(heading)
         .child(cards)
-        .child(hints)
 }
 
 fn tile(window: &WindowInfo, selected: bool, state: &ShellState) -> Element<ShellMessage> {

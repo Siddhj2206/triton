@@ -4,15 +4,15 @@
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::Material;
 use triton_design::metric::{launcher as m, picker};
-use triton_design::shape::{RADII, SIZE};
+use triton_design::shape::RADII;
 use triton_design::typography::TypeStyle;
 use triton_engine::{
     Edges, Element, ImageStyle, NodeKey, Rgba, Theme, ViewContext, box_, col, icon, image, row,
     text,
 };
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, Chip, ChipKind, DividerStyle, KeycapStyle, Orientation,
-    PickerRow, ScrollAreaOptions, SearchHeader, button, chip, disc, divider, key_hint, keycap,
+    Button, ButtonSize, ButtonTone, CapPart, Chip, ChipKind, DividerStyle, KeyHint, KeycapStyle,
+    Orientation, PickerRow, ScrollAreaOptions, SearchHeader, button, chip, disc, divider, keycap,
     panel, picker_inks, picker_row, scroll_area, search_header,
 };
 
@@ -71,11 +71,10 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         .clip()
         .child(header(view, mode, state, ctx))
         .child(line())
-        .child(body)
-        .child(line())
-        .child(footer(view, mode, &rows, theme));
+        .child(body);
     Card {
         element,
+        hints: hints(view, mode, &rows),
         placement: Placement::Upper(m::TOP),
         backdrop: ShellMessage::DismissPanel,
         // Every key is the launcher's, `Esc` included.
@@ -429,21 +428,27 @@ fn result_row(
     )
 }
 
-fn footer(view: &State, mode: Mode, rows: &[Row], theme: &Theme) -> Element<ShellMessage> {
+fn hints(view: &State, mode: Mode, rows: &[Row]) -> Vec<KeyHint> {
     let calc = mode == Mode::Calc;
     let actions = rows
         .get(view.selected.min(rows.len().saturating_sub(1)))
         .map_or(0, |r| r.actions.len());
-    let enter = if calc { "copy" } else { "open" };
-    row()
-        .h(m::HINT)
-        .flex_shrink(0.0)
-        .px(m::PAD)
-        .gap(m::PAD)
-        .items_center()
-        .child_opt((!calc).then(|| key_hint(&["↑", "↓"], "move", theme)))
-        .child(key_hint(&["Enter"], enter, theme))
-        .child_opt((actions > 1).then(|| key_hint(&["Tab"], "actions", theme)))
-        .child(box_().flex_1().h(SIZE.icon_s))
-        .child(key_hint(&["Esc"], "close", theme))
+    let mut hints = Vec::new();
+    if !calc {
+        let arrows = [
+            CapPart::Glyph(Icon::ArrowUpward),
+            CapPart::Glyph(Icon::ArrowDownward),
+        ];
+        hints.push(KeyHint::new(&arrows, "Move"));
+    }
+    let enter = if calc { "Copy" } else { "Open" };
+    hints.push(KeyHint::new(&[CapPart::Glyph(Icon::KeyboardReturn)], enter));
+    if actions > 1 {
+        hints.push(KeyHint::new(
+            &[CapPart::Glyph(Icon::KeyboardTab)],
+            "Actions",
+        ));
+    }
+    hints.push(KeyHint::new(&[CapPart::Word("Esc")], "Close"));
+    hints
 }

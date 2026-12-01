@@ -1183,6 +1183,18 @@ fn bar(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Eleme
     if state.bar_mode == BarMode::Autohide {
         page.push(group("", [reveal_delay(state)], state));
     }
+    let hints = toggle(
+        "settings-key-hints",
+        state.key_hints,
+        send(SettingsMsg::KeyHints(!state.key_hints)),
+        state,
+        ctx,
+    );
+    let hints = Setting::new("Show key hints")
+        .subtitle("What the keys do, under the launcher, switcher and the like")
+        .control(hints)
+        .build(state);
+    page.push(group("", [hints], state));
     page.push(super::weather_page::section(&settings.weather, state, ctx));
     page.push(super::calendar_links::links(&settings.calendar, state, ctx));
     page

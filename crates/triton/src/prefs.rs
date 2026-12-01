@@ -92,6 +92,8 @@ pub struct Prefs {
     pub reduce_motion: bool,
     pub bar_mode: BarMode,
     pub reveal_delay: Duration,
+    /// The strip that says what a keyboard surface's keys do.
+    pub key_hints: bool,
     pub suspend: SuspendAfter,
     /// Minutes idle before dimming, and before locking with the screens off.
     pub dim_after: u32,
@@ -122,6 +124,7 @@ impl Default for Prefs {
             reduce_motion: false,
             bar_mode: BarMode::default(),
             reveal_delay: Duration::from_millis(REVEAL_DELAYS[1]),
+            key_hints: true,
             suspend: SuspendAfter::default(),
             dim_after: 4,
             blank_after: 5,
@@ -202,6 +205,9 @@ impl Prefs {
             .filter(|ms| *ms <= 2000);
         if let Some(ms) = delay {
             prefs.reveal_delay = Duration::from_millis(ms);
+        }
+        if let Some(on) = value(&doc, "bar", "key-hints").and_then(KdlValue::as_bool) {
+            prefs.key_hints = on;
         }
         let minutes = |key| {
             value(&doc, "power", key)
@@ -288,7 +294,7 @@ impl Prefs {
     }
 
     /// Each choice as the file spells it.
-    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 24] {
+    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 25] {
         let mode = match self.variant {
             Variant::Dark => "dark",
             Variant::Light => "light",
@@ -324,6 +330,7 @@ impl Prefs {
             ("appearance", "dark-at", minutes(u32::from(to))),
             ("bar", "mode", bar.into()),
             ("bar", "reveal-delay", delay.into()),
+            ("bar", "key-hints", self.key_hints.into()),
             ("power", "suspend-on-battery", minutes(self.suspend.battery)),
             ("power", "suspend-plugged-in", minutes(self.suspend.mains)),
             ("power", "dim-after", minutes(self.dim_after)),
@@ -409,6 +416,7 @@ mod tests {
             variant: Variant::Light,
             accent: Accent::Seed(0xC0552A),
             reduce_motion: true,
+            key_hints: false,
             bar_mode: BarMode::Pinned,
             reveal_delay: Duration::from_millis(250),
             night_light: true,

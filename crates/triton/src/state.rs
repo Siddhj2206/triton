@@ -297,6 +297,8 @@ pub struct ShellState {
     pub wallpaper: WallpaperState,
     pub theme: Theme,
     pub reduce_motion: bool,
+    /// Show what the keys of a keyboard surface do.
+    pub key_hints: bool,
     /// Where the theme's colours come from.
     pub accent: Accent,
     /// How long the pointer rests at the top edge before the Bar shows.
@@ -397,6 +399,7 @@ impl ShellState {
             wallpaper: WallpaperState::default(),
             theme: Theme::dark(),
             reduce_motion: false,
+            key_hints: true,
             accent: Accent::Wallpaper,
             reveal_delay: Prefs::default().reveal_delay,
             suspend: SuspendAfter::default(),

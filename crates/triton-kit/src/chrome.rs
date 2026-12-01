@@ -1,10 +1,11 @@
 //! Bar chrome and identity pieces: the spring-morphing workspace [`pill`],
 //! [`status_pill`] / [`overflow_pill`] bar chrome, the `.t-ic` [`icon_disc`],
 //! the Wave [`wave_avatar`], notification [`badge`]s, [`keycap`]s, and the
-//! keyboard [`hint_bar`] footer grammar.
+//! [`hint_strip`] of key hints.
 
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
+use triton_design::material::{Material, ShadowToken};
 use triton_design::metric;
 use triton_design::motion::PRESS_SCALE;
 use triton_design::motion::Spring;
@@ -375,38 +376,69 @@ pub fn keycap<M>(label: impl Into<String>, style: KeycapStyle, theme: &Theme) ->
     }
 }
 
-/// Keyboard-shortcut footer row (`.kb` grammar): each hint is a flat
-/// [`keycap`] followed by an `on_surface_variant` action label — the Launcher/Power/Switcher footer pattern.
-pub fn hint_bar<M, K, V>(hints: impl IntoIterator<Item = (K, V)>, theme: &Theme) -> Element<M>
-where
-    K: Into<String>,
-    V: Into<String>,
-{
-    let onv = Rgba::from_color(theme.scheme.on_surface_variant);
-    row()
-        .gap(12.0)
-        .items_center()
-        .children(hints.into_iter().map(|(keys, action)| {
-            row()
-                .gap(metric::button::GAP)
-                .items_center()
-                .child(keycap(keys, KeycapStyle::Flat, theme))
-                .child(text(action, TypeStyle::BODY_S, onv))
-        }))
+/// A piece of one key cap: a named key as a glyph, or a word or letter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CapPart {
+    Glyph(Icon),
+    Word(&'static str),
 }
 
-/// `[key] [key] what they do`, for the foot of keyboard-driven surfaces.
-pub fn key_hint<M>(keys: &[&str], action: &str, theme: &Theme) -> Element<M> {
+/// One thing a surface's keys do. Combinations and pairs share one cap.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyHint {
+    pub cap: Vec<CapPart>,
+    /// A verb in sentence case.
+    pub does: String,
+}
+
+impl KeyHint {
+    pub fn new(cap: &[CapPart], does: impl Into<String>) -> Self {
+        Self {
+            cap: cap.to_vec(),
+            does: does.into(),
+        }
+    }
+}
+
+/// The glass strip that stands outside a keyboard surface and says what its
+/// keys do: the main action first, leaving it last, four at most.
+pub fn hint_strip<M>(hints: &[KeyHint], theme: &Theme) -> Element<M> {
+    use metric::hints as m;
+    let ink = Rgba::from_color(theme.scheme.on_surface);
+    let quiet = Rgba::from_color(theme.scheme.on_surface_variant);
+    let cap = |parts: &[CapPart]| {
+        let mut cap = row()
+            .h(m::CAP)
+            .min_w(m::CAP)
+            .px(m::CAP_PAD)
+            .gap(m::CAP_GAP)
+            .items_center()
+            .justify_center()
+            .rounded(m::CAP_RADIUS)
+            .smoothing(CORNER_SMOOTHING)
+            .bg(theme.veil_hi());
+        for part in parts {
+            cap = cap.child(match *part {
+                CapPart::Glyph(which) => icon(which, IconStyle::Outlined, m::GLYPH, ink),
+                CapPart::Word(word) => text(word, FontSpec::ui(m::FONT).weight(600), ink),
+            });
+        }
+        cap
+    };
     row()
-        .gap(metric::picker::PAD)
+        .h(m::HEIGHT)
+        .p(Edges::new(0.0, m::PAD_RIGHT, 0.0, m::PAD_LEFT))
+        .gap(m::GAP)
         .items_center()
-        .children(
-            keys.iter()
-                .map(|key| keycap((*key).to_owned(), KeycapStyle::Flat, theme)),
-        )
-        .child(text(
-            action.to_owned(),
-            TypeStyle::BODY_S,
-            Rgba::from_color(theme.scheme.on_surface_variant),
-        ))
+        .material(Material::Glass, theme)
+        .rounded(m::HEIGHT / 2.0)
+        .smoothing(0.0)
+        .shadow(ShadowToken::FLOATING)
+        .children(hints.iter().map(|hint| {
+            row()
+                .gap(m::LABEL_GAP)
+                .items_center()
+                .child(cap(&hint.cap))
+                .child(text(hint.does.clone(), TypeStyle::BODY_S, quiet))
+        }))
 }

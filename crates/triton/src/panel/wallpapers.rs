@@ -6,6 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::Material;
+use triton_design::metric;
 use triton_design::metric::wallpapers as m;
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
@@ -13,7 +14,9 @@ use triton_engine::{
     Edges, Element, ImageStyle, Key, NodeKey, Rgba, ScrollbarStyle, ViewContext, box_, col, icon,
     image, row, text,
 };
-use triton_kit::{ButtonSize, ButtonTone, IconButton, icon_button, key_hint, panel};
+use triton_kit::{
+    ButtonSize, ButtonTone, CapPart, IconButton, KeyHint, hint_strip, icon_button, panel,
+};
 
 use super::{Card, Effect, Placement};
 use crate::keys::KeyPress;
@@ -30,6 +33,8 @@ pub struct State {
     pub before: Choice,
     /// The wallpaper being tried on the desktop.
     pub tried: Option<PathBuf>,
+    /// How many folders deep the picker has gone from where it opened.
+    pub depth: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,7 +111,10 @@ impl State {
     /// Open the selected folder, or keep the selected picture.
     fn accept(&mut self, state: &ShellState) -> Vec<Effect> {
         match entry(state, self.selected) {
-            Some(Entry::Folder(folder)) => vec![Effect::BrowseWallpapers(folder.to_path_buf())],
+            Some(Entry::Folder(folder)) => {
+                self.depth += 1;
+                vec![Effect::BrowseWallpapers(folder.to_path_buf())]
+            }
             Some(Entry::Picture(wallpaper)) => {
                 // Nothing to put back any more.
                 self.tried = None;
@@ -119,7 +127,8 @@ impl State {
         }
     }
 
-    fn up(state: &ShellState) -> Vec<Effect> {
+    fn up(&mut self, state: &ShellState) -> Vec<Effect> {
+        self.depth = self.depth.saturating_sub(1);
         state
             .wallpapers
             .path
@@ -143,7 +152,7 @@ impl State {
             WallpaperMsg::Key(press) => match press.key {
                 Key::Escape => return vec![Effect::Close],
                 Key::Enter | Key::Space => return self.accept(state),
-                Key::BackSpace => return Self::up(state),
+                Key::BackSpace => return self.up(state),
                 Key::Left if count > 0 => {
                     return self.select((self.selected + count - 1) % count, state);
                 }
@@ -170,7 +179,7 @@ impl State {
                 }
                 return self.select(at, state);
             }
-            WallpaperMsg::Up => return Self::up(state),
+            WallpaperMsg::Up => return self.up(state),
         }
         Vec::new()
     }
@@ -373,16 +382,6 @@ fn dock(
         }
     };
 
-    let hints = row()
-        .w_full()
-        .justify_center()
-        .gap(m::PAD)
-        .child(key_hint(&["←", "→"], "browse", theme))
-        .child(key_hint(&["Enter"], "set or open", theme))
-        .child(key_hint(&["Backspace"], "up", theme))
-        .child(key_hint(&["R"], "random", theme))
-        .child(key_hint(&["Esc"], "put it back", theme));
-
     panel(Material::Thick, RADII.panel, theme)
         .id(NodeKey::named("wallpapers-dock"))
         .input_opaque()
@@ -391,7 +390,6 @@ fn dock(
         .gap(m::GAP)
         .child(header)
         .child(shelf_row)
-        .child(hints)
 }
 
 /// The colours the desktop has taken from what is being tried.
@@ -457,9 +455,48 @@ fn palette(view: &State, state: &ShellState) -> Element<ShellMessage> {
         )
 }
 
+/// What the keys do from where the picker is.
+pub(super) fn hints(view: &State, state: &ShellState) -> Vec<KeyHint> {
+    let accept = match entry(state, view.selected) {
+        Some(Entry::Folder(_)) => "Open",
+        _ => "Set",
+    };
+    // Deeper in, going back matters more than a random picture.
+    let third = if view.depth > 0 {
+        KeyHint::new(&[CapPart::Glyph(Icon::Backspace)], "Up")
+    } else {
+        KeyHint::new(&[CapPart::Word("R")], "Random")
+    };
+    let leave = if view.tried.is_some() {
+        "Put back"
+    } else {
+        "Close"
+    };
+    vec![
+        KeyHint::new(
+            &[
+                CapPart::Glyph(Icon::ArrowBack),
+                CapPart::Glyph(Icon::ArrowForward),
+            ],
+            "Browse",
+        ),
+        KeyHint::new(&[CapPart::Glyph(Icon::KeyboardReturn)], accept),
+        third,
+        KeyHint::new(&[CapPart::Word("Esc")], leave),
+    ]
+}
+
 pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Card {
     let (width, height) = (ctx.logical_size.0 as f32, ctx.logical_size.1 as f32);
     let dock = dock(view, width - 2.0 * m::MARGIN, state, ctx);
+    let strip = state
+        .key_hints
+        .then(|| hint_strip(&hints(view, state), &state.theme).input_opaque());
+    let bottom = col()
+        .items_center()
+        .gap(metric::hints::OFFSET)
+        .child_opt(strip)
+        .child(dock);
     // Nothing is dimmed: the desktop behind is the preview.
     let element = col()
         .w(width)
@@ -468,9 +505,10 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         .justify_between()
         .items_end()
         .child(palette(view, state))
-        .child(dock);
+        .child(bottom);
     Card {
         element,
+        hints: Vec::new(),
         placement: Placement::Screen,
         backdrop: ShellMessage::DismissPanel,
         on_key: Box::new(|press: &KeyPress| Some(send(WallpaperMsg::Key(press.clone())))),

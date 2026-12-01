@@ -304,6 +304,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
     Card {
         element,
         // Where the launcher comes up, over the desktop as it is.
+        hints: Vec::new(),
         placement: Placement::Upper(launcher::TOP),
         backdrop: ShellMessage::Auth(AuthMsg::Ignore),
         on_key: Box::new(|press: &KeyPress| Some(ShellMessage::Auth(AuthMsg::Key(press.clone())))),

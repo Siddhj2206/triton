@@ -11,7 +11,7 @@
 //!   (mode-aware Wave disc), and [`password_field`] (masked dots, reveal
 //!   toggle, submit disc, Caps Lock chip, [`trigger_password_shake`]).
 //! - [`chrome`]: [`pill`], [`status_pill`], [`overflow_pill`], [`icon_disc`],
-//!   [`wave_avatar`], [`badge`], [`keycap`], [`hint_bar`].
+//!   [`wave_avatar`], [`badge`], [`keycap`], [`hint_strip`].
 //! - [`progress`]: [`wavy_progress`], [`wavy_slider`], [`wavy_ring`], [`level_meter`].
 //! - [`overlay`]: [`menu`], [`tooltip`], [`toast_card`], [`toast_is_hovered`].
 //!
@@ -34,8 +34,8 @@ pub use button::{
     toggle_tile,
 };
 pub use chrome::{
-    Badge, KeycapStyle, PillStatus, badge, badged, hint_bar, icon_disc, icon_disc_styled, key_hint,
-    keycap, overflow_pill, pill, status_pill, wave_avatar, wave_avatar_image,
+    Badge, CapPart, KeyHint, KeycapStyle, PillStatus, badge, badged, hint_strip, icon_disc,
+    icon_disc_styled, keycap, overflow_pill, pill, status_pill, wave_avatar, wave_avatar_image,
 };
 pub use control::{
     CheckState, SliderMode, SliderOptions, SliderSurface, checkbox, radio, slider, switch,

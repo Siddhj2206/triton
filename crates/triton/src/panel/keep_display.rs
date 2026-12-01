@@ -124,6 +124,7 @@ pub(crate) fn card(state: &ShellState, ctx: &mut ViewContext<'_>) -> Card {
         .child_opt(body);
     Card {
         element,
+        hints: Vec::new(),
         placement: Placement::Fill,
         backdrop: ShellMessage::Trial(TrialMsg::Ignore),
         on_key: Box::new(|press: &KeyPress| match press.key {
