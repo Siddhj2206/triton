@@ -93,11 +93,16 @@ fn niri() -> Finding {
     }
 }
 
-/// Whether `config` includes Triton's files on a line that is not commented out.
+/// Whether `config` includes Triton's `file` on a line that is not commented out.
+fn includes(config: &str, file: &str) -> bool {
+    config
+        .lines()
+        .map(str::trim)
+        .any(|line| !line.starts_with("//") && line.starts_with("include") && line.contains(file))
+}
+
 fn includes_triton(config: &str) -> bool {
-    config.lines().map(str::trim).any(|line| {
-        !line.starts_with("//") && line.starts_with("include") && line.contains("triton/index.kdl")
-    })
+    includes(config, "triton/index.kdl")
 }
 
 fn config(dir: &Path) -> Vec<Finding> {
@@ -119,6 +124,13 @@ fn config(dir: &Path) -> Vec<Finding> {
             Level::Fail,
             "include",
             "triton/index.kdl is missing; start the shell once",
+        )
+    } else if !includes(&text, "triton/window-rules.kdl") {
+        let line = niri_config::DEFAULTS_LINE;
+        finding(
+            Level::Warn,
+            "include",
+            format!("{} lacks `{line}` at the top", file.display()),
         )
     } else {
         finding(Level::Ok, "include", "niri reads Triton's files")

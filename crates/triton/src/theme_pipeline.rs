@@ -138,15 +138,6 @@ pub fn apply_gsettings(variant: Variant, backend: BackendMode) -> Result<bool, T
     Ok(true)
 }
 
-/// Resolve the XDG config root (`$XDG_CONFIG_HOME`, falling back to
-/// `~/.config`). Returns `None` when neither variable is set.
-///
-/// Tests and isolated sessions should pass an explicit `config_root` directly
-/// rather than calling this.
-pub fn xdg_config_home() -> Option<PathBuf> {
-    fs_util::xdg_config_home()
-}
-
 /// Maximum sample dimension along each axis before quantizing wallpaper pixels.
 /// 128x128 = 16,384 pixels keeps Celebi quantization under ~1-2 ms even on 4K
 /// wallpapers while preserving dominant chromatic clusters.

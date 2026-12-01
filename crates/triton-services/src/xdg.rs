@@ -8,9 +8,14 @@ fn var(name: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+/// `$XDG_DATA_HOME`, or `~/.local/share`.
+pub fn data_home() -> Option<PathBuf> {
+    var("XDG_DATA_HOME").or_else(|| var("HOME").map(|h| h.join(".local/share")))
+}
+
 /// `$XDG_DATA_HOME` followed by `$XDG_DATA_DIRS`, most important first.
 pub fn data_dirs() -> Vec<PathBuf> {
-    let home = var("XDG_DATA_HOME").or_else(|| var("HOME").map(|h| h.join(".local/share")));
+    let home = data_home();
     let system = std::env::var("XDG_DATA_DIRS")
         .ok()
         .filter(|v| !v.is_empty())

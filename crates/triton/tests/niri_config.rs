@@ -7,7 +7,7 @@ use std::io::ErrorKind;
 use std::path::Path;
 use std::process::Command;
 
-use triton::niri_config::{self, INCLUDE_LINE};
+use triton::niri_config::{self, DEFAULTS_LINE, INCLUDE_LINE};
 use triton::state::BarMode;
 use triton_design::color::{Scheme, Variant};
 
@@ -77,6 +77,10 @@ fn install_writes_all_owned_files_and_appends_include_line() {
         config.trim_end().ends_with(INCLUDE_LINE),
         "include line is appended at the end:\n{config}"
     );
+    assert!(
+        config.starts_with(&format!("{DEFAULTS_LINE}\n")),
+        "default window rules come first, before the user's:\n{config}"
+    );
 }
 
 #[test]
@@ -105,9 +109,10 @@ input {
 
     let config = read(&config_dir.join("config.kdl"));
     assert!(
-        config.starts_with(user_config),
+        config.starts_with(&format!("{DEFAULTS_LINE}\n{user_config}")),
         "user content preserved verbatim:\n{config}"
     );
+    assert_eq!(config.matches(DEFAULTS_LINE).count(), 1);
     assert_eq!(
         config.matches("triton/index.kdl").count(),
         2, // one in the block comment above, one appended line
@@ -183,12 +188,11 @@ fn install_appends_include_on_fresh_line_without_trailing_newline() {
 #[test]
 fn index_includes_every_owned_file() {
     let index = niri_config::render_index();
-    for name in [
-        "layer-rules.kdl",
-        "window-rules.kdl",
-        "binds.kdl",
-        "colors.kdl",
-    ] {
+    assert!(
+        !index.contains("window-rules.kdl"),
+        "the default window rules come before the user's, not after:\n{index}"
+    );
+    for name in ["layer-rules.kdl", "binds.kdl", "colors.kdl"] {
         assert!(
             index.contains(&format!("\"{name}\"")),
             "index.kdl includes {name}:\n{index}"

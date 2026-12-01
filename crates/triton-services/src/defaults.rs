@@ -6,6 +6,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::apps::{self, App};
+use crate::files;
 
 const GROUP: &str = "[Default Applications]";
 
@@ -153,13 +154,26 @@ fn with_default(text: &str, mimes: &[&str], app: &str) -> String {
     lines.join("\n") + "\n"
 }
 
-/// Make `app` the default for `kind`, in the user's `mimeapps.list`.
+fn read_or_empty(path: &Path) -> io::Result<String> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(text),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        Err(err) => Err(err),
+    }
+}
+
+/// Make `app` the default for `kind`, in the user's `mimeapps.list`, or in
+/// `niri-mimeapps.list` when that one already decides it: it is read first, and
+/// a choice written under it would change nothing.
 pub fn choose(config_home: &Path, kind: Kind, app: &App) -> io::Result<()> {
-    let path = config_home.join("mimeapps.list");
-    let text = match fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => String::new(),
-        Err(err) => return Err(err),
+    let desktop = config_home.join("niri-mimeapps.list");
+    let decides = read_or_empty(&desktop)?;
+    let (path, text) = if listed(&decides, kind.types()[0]).is_some() {
+        (desktop, decides)
+    } else {
+        let path = config_home.join("mimeapps.list");
+        let text = read_or_empty(&path)?;
+        (path, text)
     };
     // Its main type, and whatever else of the kind it says it opens.
     let mimes: Vec<&str> = kind
@@ -169,8 +183,7 @@ pub fn choose(config_home: &Path, kind: Kind, app: &App) -> io::Result<()> {
         .filter(|(i, t)| *i == 0 || app.mime_types.iter().any(|m| m == *t))
         .map(|(_, t)| *t)
         .collect();
-    fs::create_dir_all(config_home)?;
-    fs::write(path, with_default(&text, &mimes, &app.id))
+    files::write(&path, &with_default(&text, &mimes, &app.id))
 }
 
 /// An application that starts when the user signs in.
@@ -246,7 +259,7 @@ fn with_enabled(text: &str, on: bool) -> String {
 pub fn set_autostart(config_home: &Path, id: &str, on: bool) -> io::Result<()> {
     let path = autostart_path(config_home, id);
     let text = fs::read_to_string(&path)?;
-    fs::write(path, with_enabled(&text, on))
+    files::write(&path, &with_enabled(&text, on))
 }
 
 pub fn remove_autostart(config_home: &Path, id: &str) -> io::Result<()> {
@@ -268,10 +281,9 @@ pub fn add_autostart(config_home: &Path, data_dirs: &[PathBuf], app: &App) -> io
             exec.join(" ")
         )
     });
-    fs::create_dir_all(config_home.join("autostart"))?;
-    fs::write(
-        autostart_path(config_home, &app.id),
-        with_enabled(&text, true),
+    files::write(
+        &autostart_path(config_home, &app.id),
+        &with_enabled(&text, true),
     )
 }
 
@@ -291,6 +303,27 @@ mod tests {
             listed(&with_default("", &["text/plain"], "c"), "text/plain").as_deref(),
             Some("c")
         );
+    }
+
+    #[test]
+    fn a_choice_goes_where_it_is_read_first() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let home = dir.path();
+        let app = |id: &str| App {
+            id: id.to_owned(),
+            ..App::default()
+        };
+        choose(home, Kind::Web, &app("a")).expect("choose");
+        let lists = lists(home, &[]);
+        assert_eq!(chosen(Kind::Web, &lists).as_deref(), Some("a"));
+        let mime = Kind::Web.types()[0];
+        fs::write(
+            home.join("niri-mimeapps.list"),
+            format!("[Default Applications]\n{mime}=b.desktop\n"),
+        )
+        .expect("write");
+        choose(home, Kind::Web, &app("c")).expect("choose");
+        assert_eq!(chosen(Kind::Web, &lists).as_deref(), Some("c"));
     }
 
     #[test]

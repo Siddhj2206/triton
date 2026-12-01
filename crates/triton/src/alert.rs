@@ -42,8 +42,8 @@ pub fn chosen(data_home: &Path) -> Option<PathBuf> {
 pub fn choose(data_home: &Path, sound: Option<&Path>) -> io::Result<()> {
     let dir = theme_dir(data_home);
     fs::create_dir_all(&dir)?;
-    fs::write(
-        dir.join("index.theme"),
+    triton_services::files::write(
+        &dir.join("index.theme"),
         "[Sound Theme]\nName=Custom\nInherits=freedesktop\nDirectories=.\n",
     )?;
     for name in NAMES {

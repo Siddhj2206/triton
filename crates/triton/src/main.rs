@@ -289,16 +289,16 @@ fn install_niri_config(app: &TritonShell) {
     // An older niri would reject the include and keep the user from the desktop.
     if let Some(before) = before
         && !niri_config::niri_accepts(&config)
-        && let Err(err) = std::fs::write(&config, before)
+        && let Err(err) = niri_config::restore(&config, &before)
     {
-        error!(path = %config.display(), %err, "could not restore the niri config");
+        error!(%err, "could not restore the niri config");
     }
 }
 
 /// Wire live GTK3/4 `gtk.css`, `triton/colors.kdl`, and `gsettings` syncing
 /// under `--real-services`, and perform the initial startup sync.
 fn configure_theme_sync(app: &mut TritonShell) {
-    let Some(config_root) = theme_pipeline::xdg_config_home() else {
+    let Some(config_root) = triton_services::xdg::config_home() else {
         warn!("HOME/XDG_CONFIG_HOME unset; skipping GTK/gsettings theme sync");
         return;
     };

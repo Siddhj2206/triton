@@ -4,9 +4,9 @@
 //! `<niri config dir>/triton/`: `index.kdl` (the entry point the user's
 //! `config.kdl` includes), `binds.kdl`, `colors.kdl`, `layer-rules.kdl`, `window-rules.kdl`, `layout.kdl` and others.
 //! The user's hand-written `config.kdl` is touched once at most — `install`
-//! appends a single `include optional=true "triton/index.kdl"` line — and every
-//! later mutation only regenerates owned files, which niri watches and
-//! live-reloads.
+//! appends `include optional=true "triton/index.kdl"` and puts
+//! [`DEFAULTS_LINE`] at the top — and every later mutation only regenerates
+//! owned files, which niri watches and live-reloads.
 //!
 //! Generated files are deterministic renders written atomically (temp file in
 //! the same directory, `fsync`, `rename`), so no validate/swap/rollback
@@ -36,11 +36,16 @@ use crate::state::{BarMode, SurfaceRole};
 /// Directory inside the niri config dir that Triton owns outright.
 pub const OWNED_DIR: &str = "triton";
 
-/// The only line Triton ever appends to the user's `config.kdl`.
+/// The line Triton appends to the user's `config.kdl`: its settings come last
+/// and win.
 ///
 /// `optional=true` requires niri 26.04+; the include survives a missing
 /// `triton/` directory so a broken generation can never wedge the session.
 pub const INCLUDE_LINE: &str = "include optional=true \"triton/index.kdl\"";
+
+/// The line Triton puts at the top of the user's `config.kdl`: its default
+/// window rules come first, so the user's own rules win over them.
+pub const DEFAULTS_LINE: &str = "include optional=true \"triton/window-rules.kdl\"";
 
 const GENERATED_HEADER: &str =
     "// Written by triton. Changes here are overwritten; use the settings app.\n";
@@ -76,7 +81,7 @@ impl NiriConfigError {
 /// Callers that need an explicit dir (tests, the nested dev session) should
 /// pass their own path to the writers instead of calling this.
 pub fn niri_config_dir() -> Option<PathBuf> {
-    fs_util::xdg_config_home().map(|dir| dir.join("niri"))
+    triton_services::xdg::config_home().map(|dir| dir.join("niri"))
 }
 
 /// Render `triton/index.kdl`: the entry point included by `config.kdl`.
@@ -87,7 +92,6 @@ pub fn render_index() -> String {
     format!(
         "{GENERATED_HEADER}\
 include optional=true \"layer-rules.kdl\"\n\
-include optional=true \"window-rules.kdl\"\n\
 include optional=true \"layout.kdl\"\n\
 include optional=true \"binds.kdl\"\n\
 include optional=true \"colors.kdl\"\n\
@@ -264,8 +268,9 @@ pub fn render_layer_rules(variant: Variant, bar_mode: BarMode) -> String {
 
 /// Render `triton/window-rules.kdl`: blur behind whatever a window leaves
 /// see-through (GTK apps' glass), and Settings floating at its own size. These
-/// are defaults: it is an app like any other, so `index.kdl` includes this file
-/// before the user's window rules, and its shape is left to them.
+/// are defaults: it is an app like any other, so `config.kdl` includes this file
+/// first ([`DEFAULTS_LINE`]), before the user's window rules, and its shape is
+/// left to them.
 pub fn render_window_rules() -> String {
     let (width, height) = crate::settings::SIZE;
     format!(
@@ -592,8 +597,10 @@ fn ensure_owned_dir(config_dir: &Path) -> Result<PathBuf, NiriConfigError> {
 }
 
 /// Append [`INCLUDE_LINE`] to `config.kdl` unless a line already references
-/// `triton/index.kdl`. Rewrites atomically so a crash can never leave a
-/// half-appended line; all other bytes are preserved verbatim.
+/// `triton/index.kdl`, and put [`DEFAULTS_LINE`] at the top unless a line
+/// references `triton/window-rules.kdl` or the user commented Triton out.
+/// Rewrites atomically so a crash can never leave a half-appended line; all
+/// other bytes are preserved verbatim.
 fn ensure_include_line(config_path: &Path) -> Result<(), NiriConfigError> {
     let existing = match fs::read_to_string(config_path) {
         Ok(contents) => contents,
@@ -614,20 +621,39 @@ fn ensure_include_line(config_path: &Path) -> Result<(), NiriConfigError> {
     // Any mention of our index on an include-ish line counts — plain
     // `include "triton/index.kdl"`, our `optional=true` spelling, or a line
     // the user commented out to disable Triton on purpose.
-    let already_installed = existing
-        .lines()
-        .any(|line| line.contains("include") && line.contains("triton/index.kdl"));
-    if already_installed {
+    let mentions = |file: &str| {
+        existing
+            .lines()
+            .filter(|line| line.contains("include") && line.contains(file))
+            .map(|line| !line.trim_start().starts_with("//"))
+            .reduce(|a, b| a || b)
+    };
+    let index = mentions("triton/index.kdl");
+    let wants_defaults = index != Some(false) && mentions("triton/window-rules.kdl").is_none();
+    if index.is_some() && !wants_defaults {
         return Ok(());
     }
 
-    let mut updated = existing;
-    if !updated.is_empty() && !updated.ends_with('\n') {
+    let mut updated = String::with_capacity(existing.len() + 96);
+    if wants_defaults {
+        updated.push_str(DEFAULTS_LINE);
         updated.push('\n');
     }
-    updated.push_str(INCLUDE_LINE);
-    updated.push('\n');
+    updated.push_str(&existing);
+    if index.is_none() {
+        if !updated.ends_with('\n') {
+            updated.push('\n');
+        }
+        updated.push_str(INCLUDE_LINE);
+        updated.push('\n');
+    }
     atomic_write(config_path, &updated)
+}
+
+/// Put `config.kdl` back as it was, atomically: niri reloads whatever it sees,
+/// and an empty file is a valid config of bare defaults.
+pub fn restore(path: &Path, contents: &str) -> Result<(), NiriConfigError> {
+    atomic_write(path, contents)
 }
 
 /// Whether niri takes the config at `path`. Assumed so if niri cannot be asked.

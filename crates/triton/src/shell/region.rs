@@ -18,13 +18,6 @@ type Commands = Vec<AppCommand<SurfaceId>>;
 
 const FACES: &str = "/usr/share/pixmaps/faces";
 
-fn data_home() -> Option<PathBuf> {
-    std::env::var_os("XDG_DATA_HOME")
-        .filter(|dir| !dir.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| xdg::home().map(|home| home.join(".local/share")))
-}
-
 fn faces() -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = std::fs::read_dir(FACES)
         .into_iter()
@@ -50,7 +43,7 @@ impl TritonShell {
             }
             Page::Sound => {
                 self.state.alerts = alert::installed();
-                self.state.alert = data_home().and_then(|dir| alert::chosen(&dir));
+                self.state.alert = xdg::data_home().and_then(|dir| alert::chosen(&dir));
             }
             _ => {}
         }
@@ -171,7 +164,7 @@ impl TritonShell {
 
     pub(super) fn set_alert(&mut self, sound: Option<PathBuf>, now: Instant) -> Commands {
         if self.state.backend == BackendMode::RealServices
-            && let Some(dir) = data_home()
+            && let Some(dir) = xdg::data_home()
         {
             if let Err(err) = alert::choose(&dir, sound.as_deref()) {
                 warn!(%err, "could not set the alert sound");

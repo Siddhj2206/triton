@@ -23,6 +23,7 @@ mod ddc;
 pub mod defaults;
 mod drives;
 pub mod fake;
+pub mod files;
 pub mod greetd;
 mod history;
 pub mod icons;

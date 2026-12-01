@@ -105,7 +105,8 @@ session will find bugs no nested session can.
   starts through `niri.service.wants`), `systemctl --user enable
   triton.service`, log out and back in. Switch back: unmask `dms`, disable
   `triton`, and delete the `include optional=true "triton/index.kdl"` line at
-  the end of `~/.config/niri/config.kdl`. Triton's binds come after `dms/*.kdl`,
+  the end of `~/.config/niri/config.kdl` and the `triton/window-rules.kdl` one
+  at the top. Triton's binds come after `dms/*.kdl`,
   so they win while both are included.
 - [x] Real PAM in `triton lock`; suspend and resume; a shell restart while
   locked; and the greeter as the real login screen.
