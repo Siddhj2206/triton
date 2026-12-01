@@ -1,7 +1,6 @@
 //! The installed cursor and icon themes, and making other programs use one.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 use tracing::warn;
 use triton_services::xdg;
@@ -68,23 +67,8 @@ fn is_icon_theme(index: &str) -> bool {
 
 /// Tell GNOME's settings, which GTK programs follow. Off the UI thread.
 pub fn set_gsettings(key: &'static str, value: String) {
-    let spawned = std::thread::Builder::new()
-        .name("triton-gsettings".to_owned())
-        .spawn(move || {
-            let status = Command::new("gsettings")
-                .args(["set", "org.gnome.desktop.interface", key, &value])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .and_then(|mut child| child.wait());
-            if let Err(err) = status {
-                warn!(%err, key, "failed to run gsettings");
-            }
-        });
-    if let Err(err) = spawned {
-        warn!(%err, key, "failed to start the gsettings thread");
-    }
+    let args = ["set", "org.gnome.desktop.interface", key, &value];
+    crate::run::detached("triton-gsettings", "gsettings", args);
 }
 
 /// `text` with `[Settings]`'s `key` set to `value`.

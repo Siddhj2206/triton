@@ -608,12 +608,7 @@ fn act_on_machine(action: SessionAction) {
         SessionAction::PowerOff => "poweroff",
         SessionAction::Lock | SessionAction::LogOut => return,
     };
-    match std::process::Command::new("systemctl").arg(verb).spawn() {
-        Ok(mut child) => {
-            thread::spawn(move || child.wait());
-        }
-        Err(err) => error!(%err, verb, "cannot do that"),
-    }
+    crate::run::detached("triton-lock-power", "systemctl", [verb]);
 }
 
 /// Lock the session and stay until the password is given. With `fake_auth`

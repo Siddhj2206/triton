@@ -2,6 +2,8 @@
 
 use std::fs;
 
+use crate::passwd;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Person {
     pub login: String,
@@ -11,34 +13,20 @@ pub struct Person {
 impl Person {
     /// Their first letters, for the avatar.
     pub fn initials(&self) -> String {
-        self.name
-            .split_whitespace()
-            .filter_map(|word| word.chars().next())
-            .take(2)
-            .flat_map(char::to_uppercase)
-            .collect()
+        passwd::initials(&self.name)
     }
 }
 
 /// People, as opposed to system accounts: an ordinary uid and a shell.
 pub fn in_passwd(passwd: &str) -> Vec<Person> {
-    passwd
-        .lines()
-        .filter_map(|line| {
-            let fields: Vec<&str> = line.split(':').collect();
-            let [login, _, uid, _, full, _, shell] = fields[..] else {
-                return None;
-            };
-            let uid: u32 = uid.parse().ok()?;
-            let barred = shell.ends_with("nologin") || shell.ends_with("false");
-            if !(1000..60_000).contains(&uid) || barred {
-                return None;
-            }
-            let name = full.split(',').next().unwrap_or_default();
-            Some(Person {
-                login: login.to_owned(),
-                name: if name.is_empty() { login } else { name }.to_owned(),
-            })
+    passwd::entries(passwd)
+        .filter(|entry| {
+            let barred = entry.shell.ends_with("nologin") || entry.shell.ends_with("false");
+            (1000..60_000).contains(&entry.uid) && !entry.shell.is_empty() && !barred
+        })
+        .map(|entry| Person {
+            login: entry.login.to_owned(),
+            name: entry.name.to_owned(),
         })
         .collect()
 }

@@ -8,7 +8,6 @@ mod view;
 
 use std::env;
 use std::path::{Path, PathBuf};
-use std::process;
 use std::thread;
 use std::time::Instant;
 
@@ -585,12 +584,7 @@ pub fn run(options: &GreeterOptions) -> Result<(), GreeterError> {
             PathBuf::from("/usr/share/wayland-sessions"),
         ];
         let power: Power = Box::new(|action: PowerAction| {
-            if let Err(err) = process::Command::new("systemctl")
-                .arg(action.verb())
-                .spawn()
-            {
-                error!(%err, "could not {}", action.verb());
-            }
+            crate::run::detached("triton-greeter-power", "systemctl", [action.verb()]);
         });
         (
             people::on_this_machine(),

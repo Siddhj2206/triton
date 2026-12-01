@@ -5,7 +5,6 @@ use std::fs;
 use std::io;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 const ALERTS: &str = "/usr/share/sounds/gnome/default/alerts";
 const THEME: &str = "__custom";
@@ -60,23 +59,7 @@ pub fn choose(data_home: &Path, sound: Option<&Path>) -> io::Result<()> {
 }
 
 fn run(program: &'static str, args: Vec<String>) {
-    let spawned = std::thread::Builder::new()
-        .name("triton-alert".to_owned())
-        .spawn(move || {
-            let status = Command::new(program)
-                .args(&args)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .and_then(|mut child| child.wait());
-            if let Err(err) = status {
-                tracing::warn!(%err, program, "could not run");
-            }
-        });
-    if let Err(err) = spawned {
-        tracing::warn!(%err, "no thread for the alert sound");
-    }
+    crate::run::detached("triton-alert", program, args);
 }
 
 /// Tell GNOME's settings, and let the user hear it.

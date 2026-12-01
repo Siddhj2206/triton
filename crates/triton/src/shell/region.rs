@@ -247,20 +247,7 @@ impl TritonShell {
         if self.state.backend != BackendMode::RealServices {
             return;
         }
-        let spawned = std::thread::Builder::new()
-            .name("triton-open".to_owned())
-            .spawn(move || {
-                let status = std::process::Command::new("xdg-open")
-                    .arg(&mountpoint)
-                    .spawn()
-                    .and_then(|mut child| child.wait());
-                if let Err(err) = status {
-                    warn!(%err, "could not open the drive");
-                }
-            });
-        if let Err(err) = spawned {
-            warn!(%err, "no thread to open the drive");
-        }
+        crate::run::detached("triton-open", "xdg-open", [mountpoint]);
     }
 }
 

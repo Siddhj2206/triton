@@ -16,6 +16,7 @@ use triton_engine::EventSender;
 use triton_services::Secret;
 
 use super::LockEvent;
+use crate::passwd;
 
 /// A fingerprint wait that ends sooner than this failed rather than timed out.
 const GAVE_UP_AT_ONCE: Duration = Duration::from_secs(5);
@@ -71,31 +72,17 @@ impl User {
     }
 
     fn in_passwd(passwd: &str, uid: u32) -> Option<Self> {
-        passwd.lines().find_map(|line| {
-            let mut fields = line.split(':');
-            let login = fields.next()?;
-            let _password = fields.next()?;
-            if fields.next()?.parse::<u32>().ok()? != uid {
-                return None;
-            }
-            let _group = fields.next()?;
-            let full = fields.next()?.split(',').next().unwrap_or_default();
-            let name = if full.is_empty() { login } else { full };
-            Some(Self {
-                login: login.to_owned(),
-                name: name.to_owned(),
+        passwd::entries(passwd)
+            .find(|entry| entry.uid == uid)
+            .map(|entry| Self {
+                login: entry.login.to_owned(),
+                name: entry.name.to_owned(),
             })
-        })
     }
 
     /// Up to two initials for the avatar.
     pub fn initials(&self) -> String {
-        self.name
-            .split_whitespace()
-            .filter_map(|word| word.chars().next())
-            .take(2)
-            .flat_map(char::to_uppercase)
-            .collect()
+        passwd::initials(&self.name)
     }
 }
 

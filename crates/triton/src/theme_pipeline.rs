@@ -8,14 +8,12 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 use material_colors::color::Rgb;
 use material_colors::hct::Hct;
 use material_colors::image::extract_color;
 use material_colors::scheme::variant::SchemeTonalSpot;
 use thiserror::Error;
-use tracing::warn;
 use triton_design::color::{Color, STATE_LAYER, Scheme, Variant, with_alpha};
 use triton_design::material::{Material, ShadowToken};
 use triton_engine::ImageData;
@@ -114,28 +112,7 @@ pub fn apply_gsettings(variant: Variant, backend: BackendMode) -> Result<bool, T
         return Ok(false);
     }
     let args = gsettings_color_scheme_args(variant);
-    std::thread::Builder::new()
-        .name("triton-gsettings".to_owned())
-        .spawn(move || {
-            match Command::new("gsettings")
-                .args(args)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-            {
-                Ok(mut child) => {
-                    if let Err(err) = child.wait() {
-                        warn!(error = %err, "waiting on gsettings child failed");
-                    }
-                }
-                Err(err) => {
-                    warn!(error = %err, "failed to spawn gsettings for color-scheme");
-                }
-            }
-        })
-        .map_err(ThemePipelineError::io("spawn thread", "triton-gsettings"))?;
-    Ok(true)
+    Ok(crate::run::detached("triton-gsettings", "gsettings", args))
 }
 
 /// Maximum sample dimension along each axis before quantizing wallpaper pixels.
