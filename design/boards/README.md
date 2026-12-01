@@ -5,7 +5,7 @@ or component set, drawn at 1646 × 1029 logical pixels. Their sizes are larger
 than what the shell uses: `docs/design-spec.md` has the compact sizes and the
 decisions made where boards disagree, and wins over a board. Boards from
 December 2026 (`Lock`, `LockStates`, `BarClock`, `Calendar`, `WindowSwitcher`,
-`WindowSwitcherStates`, `KeyHints`, `Dock`, `Tailscale`) are drawn at the
+`WindowSwitcherStates`, `KeyHints`, `Dock`, `Tailscale`, `BarLayout`, `Weather`) are drawn at the
 compact sizes, one board pixel to one logical pixel. Values live in
 `crates/triton-design/tokens.json`.
 
@@ -27,7 +27,7 @@ python3 -I design/render.py target/boards Greeter Settings
 | Overview | `Main`, `Adwaita` |
 | Foundations | `Color`, `Type`, `Materials` |
 | Components | `Controls`, `Containers`, `ComponentIndex`, `KeyHints` |
-| Bar and panels | `BarStates`, `BarClock`, `MediaBar`, `Notifications`, `OSD`, `QuickSettings`, `Calendar`, `Dock`, `Tailscale` |
+| Bar and panels | `BarStates`, `BarClock`, `BarLayout`, `Weather`, `MediaBar`, `Notifications`, `OSD`, `QuickSettings`, `Calendar`, `Dock`, `Tailscale` |
 | Launch and switch | `Launcher`, `Overview`, `WindowSwitcher`, `WindowSwitcherStates`, `Clipboard`, `ClipboardStates` |
 | Session | `Lock`, `LockStates`, `Greeter`, `LoginStates`, `Power`, `PowerStates` |
 | Settings and capture | `Settings`, `SettingsStates`, `Wallpaper`, `WallpaperStates`, `Screenshot`, `ScreenshotStates` |
