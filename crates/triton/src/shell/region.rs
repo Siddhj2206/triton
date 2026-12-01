@@ -9,7 +9,7 @@ use triton_services::{Command, Notification, xdg};
 
 use super::events::redraw;
 use super::{SurfaceId, TritonShell};
-use crate::locale::Locales;
+use crate::locale::{self, Locales};
 use crate::settings::{Page, SystemField, SystemMsg};
 use crate::state::BackendMode;
 use crate::{alert, schedule, themes};
@@ -80,6 +80,13 @@ impl TritonShell {
             cmds.push(AppCommand::Focus(super::settings::WINDOW, key));
         }
         cmds
+    }
+
+    /// Start the calendar's week where the locale does.
+    pub fn use_locale_week(&mut self) {
+        if let Some(day) = locale::week_start() {
+            self.state.week_start = day;
+        }
     }
 
     pub(super) fn use_twelve_hour(&mut self, on: bool) {

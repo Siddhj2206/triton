@@ -14,7 +14,9 @@ use triton_engine::{
 use triton_kit::{ButtonSize, ButtonTone, IconButton, MeterMode, icon_button, level_meter};
 use triton_services::{MediaAction, MediaPlayer, Repeat};
 
+use crate::bar;
 use crate::keys::KeyPress;
+use crate::panel::centre::CentreView;
 use crate::pictures::PictureKey;
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
@@ -25,7 +27,7 @@ pub const PAUSE_FADE: Duration = Duration::from_mins(2);
 /// What the user asked of a player.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MediaMsg {
-    /// Open or close the player popover.
+    /// Show the player in the centre panel, or put it away.
     Open,
     Act(String, MediaAction),
     /// Jump to this many thousandths of the track.
@@ -36,7 +38,7 @@ pub enum MediaMsg {
     Volume(String, u8),
     /// Make this player the one the pill speaks for.
     Choose(String),
-    /// Keyboard on the popover.
+    /// Keyboard on the music view.
     Key(KeyPress),
 }
 
@@ -250,8 +252,21 @@ pub(crate) fn pill(
     if !player.playing {
         cover = cover.opacity(m::PAUSED);
     }
+    // Lit while the centre panel shows the player.
+    let lit = bar::centre_shows(state, output, CentreView::Music);
+    let (fill, ink, quiet) = if lit {
+        let ink = Rgba::from_color(theme.scheme.on_secondary_container);
+        (Rgba::from_color(theme.scheme.secondary_container), ink, ink)
+    } else {
+        (
+            Rgba::TRANSPARENT,
+            Rgba::from_color(theme.scheme.on_surface),
+            Rgba::from_color(theme.scheme.on_surface_variant),
+        )
+    };
     let mut info = row()
         .id(NodeKey::named(&format!("bar-media-open-{output}")))
+        .bg(fill)
         .h(SIZE.control_s)
         .gap(m::BAR_GAP)
         .p(Edges::new(0.0, m::BAR_GAP, 0.0, 0.0))
@@ -262,26 +277,16 @@ pub(crate) fn pill(
     let words = detail != PillDetail::Compact;
     if words {
         info = info.child(
-            box_().max_w(m::TITLE_MAX).child(
-                text(
-                    player.title.clone(),
-                    TypeStyle::LABEL_L,
-                    Rgba::from_color(theme.scheme.on_surface),
-                )
-                .truncate(),
-            ),
+            box_()
+                .max_w(m::TITLE_MAX)
+                .child(text(player.title.clone(), TypeStyle::LABEL_L, ink).truncate()),
         );
     }
     if detail == PillDetail::Full && !player.artist.is_empty() {
         info = info.child(
-            box_().max_w(m::ARTIST_MAX).child(
-                text(
-                    player.artist.clone(),
-                    TypeStyle::BODY_S,
-                    Rgba::from_color(theme.scheme.on_surface_variant),
-                )
-                .truncate(),
-            ),
+            box_()
+                .max_w(m::ARTIST_MAX)
+                .child(text(player.artist.clone(), TypeStyle::BODY_S, quiet).truncate()),
         );
     }
     if words && player.playing {

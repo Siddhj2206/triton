@@ -3,12 +3,14 @@
 use std::time::{Duration, Instant};
 
 use triton_design::color::Variant;
-use triton_engine::{AppCommand, NodeKey, ScrollAlign};
+use triton_engine::{AppCommand, Key, NodeKey, ScrollAlign};
 use triton_services::{Command, SessionAction};
 
 use super::{SurfaceId, TritonShell};
 use crate::ipc::PanelCommand;
+use crate::media::MediaMsg;
 use crate::panel::auth::AuthMsg;
+use crate::panel::centre::{CentreMsg, CentreView};
 use crate::panel::clipboard::ClipMsg;
 use crate::panel::launcher::LauncherMsg;
 use crate::panel::power::{Greeting, PowerMsg};
@@ -114,6 +116,9 @@ impl TritonShell {
                 view.greeting = greeting;
             }
         }
+        if let Some(PanelView::Centre(view)) = self.state.panel.as_mut().map(|p| &mut p.view) {
+            view.set_today(self.bar.clock().today(now));
+        }
         if let Some(PanelView::Auth(view)) = self.state.panel.as_mut().map(|p| &mut p.view) {
             view.serial = self.state.system.prompt().map(|r| r.serial);
         }
@@ -126,15 +131,12 @@ impl TritonShell {
         if kind == PanelKind::Notifications {
             cmds.extend(self.center_opened(now));
         }
-        if kind == PanelKind::Media {
-            cmds.extend(self.popover_opened());
-        }
         // The bar only needs to stay up for what hangs from it.
         let hangs = matches!(
             kind,
             PanelKind::QuickSettings
                 | PanelKind::Notifications
-                | PanelKind::Media
+                | PanelKind::Centre
                 | PanelKind::Tray
         );
         cmds.extend(self.hold_bar(hangs, now));
@@ -147,6 +149,69 @@ impl TritonShell {
         }
         self.refresh_pictures();
         cmds.extend(self.centre_wallpaper());
+        cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+
+    /// The view of the open centre panel.
+    pub(super) fn centre_view(&self) -> Option<CentreView> {
+        match self.state.panel.as_ref().filter(|p| p.is_open())?.view {
+            PanelView::Centre(ref view) => Some(view.view),
+            _ => None,
+        }
+    }
+
+    pub(super) fn update_centre(
+        &mut self,
+        id: Option<SurfaceId>,
+        msg: CentreMsg,
+        now: Instant,
+    ) -> Commands {
+        let has_player = self.state.media.current(&self.state.system.media).is_some();
+        let mut cmds = Vec::new();
+        if let CentreMsg::Island(view) = msg {
+            if view == CentreView::Music && !has_player {
+                return cmds;
+            }
+            let output = id.and_then(|id| self.output_name(id.output).map(str::to_owned));
+            let target = self.resolve_output(output);
+            let here = self.centre_view().is_some()
+                && self.state.panel.as_ref().map(|p| &p.output) == target.as_ref();
+            if here && self.centre_view() == Some(view) {
+                return self.close_panel(now);
+            }
+            if !here {
+                cmds.extend(self.open_panel(PanelKind::Centre, target, now));
+            }
+        }
+        let Some(Panel {
+            view: PanelView::Centre(view),
+            open: true,
+            ..
+        }) = self.state.panel.as_mut()
+        else {
+            return cmds;
+        };
+        let mut media_key = None;
+        match msg {
+            CentreMsg::Island(shown) => view.show(shown),
+            CentreMsg::Pick(day) => view.pick(day),
+            CentreMsg::Month(months) => view.by_months(months),
+            CentreMsg::Today => view.set_today(view.today),
+            CentreMsg::Key(press) if press.ctrl && press.key == Key::Tab => {
+                view.step(press.shift, has_player);
+            }
+            CentreMsg::Key(press) => match view.view {
+                CentreView::Calendar => view.calendar_key(press.key),
+                CentreView::Music => media_key = Some(press),
+            },
+        }
+        if let Some(press) = media_key {
+            cmds.extend(self.update_media(id, MediaMsg::Key(press), now));
+        }
+        // The player's clock runs only while it is shown.
+        cmds.extend(self.popover_opened());
+        self.refresh_pictures();
         cmds.push(AppCommand::RedrawAll);
         cmds
     }

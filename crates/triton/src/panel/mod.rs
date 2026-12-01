@@ -6,6 +6,7 @@
 //! motion and lifetime live here.
 
 pub mod auth;
+pub mod centre;
 pub mod clipboard;
 pub mod keep_display;
 pub mod launcher;
@@ -57,10 +58,8 @@ pub enum PanelKind {
     Launcher,
     PowerMenu,
     Notifications,
-    /// The media player popover.
-    #[serde(rename = "player")]
-    #[value(name = "player")]
-    Media,
+    /// The player and the calendar, under the bar's clock.
+    Centre,
     /// Clipboard history.
     Clipboard,
     /// Background apps and their menus.
@@ -79,7 +78,7 @@ impl PanelKind {
         Self::Launcher,
         Self::PowerMenu,
         Self::Notifications,
-        Self::Media,
+        Self::Centre,
         Self::Clipboard,
         Self::Tray,
         Self::Wallpapers,
@@ -93,7 +92,7 @@ impl PanelKind {
             Self::Launcher => "launcher",
             Self::PowerMenu => "power-menu",
             Self::Notifications => "notifications",
-            Self::Media => "player",
+            Self::Centre => "centre",
             Self::Clipboard => "clipboard",
             Self::Tray => "tray",
             Self::Wallpapers => "wallpapers",
@@ -108,7 +107,7 @@ impl PanelKind {
             Self::Launcher => "triton-launcher",
             Self::PowerMenu => "triton-power-menu",
             Self::Notifications => "triton-notifications",
-            Self::Media => "triton-player",
+            Self::Centre => "triton-centre",
             Self::Clipboard => "triton-clipboard",
             Self::Tray => "triton-tray",
             Self::Wallpapers => "triton-wallpapers",
@@ -120,7 +119,9 @@ impl PanelKind {
     /// What the panel's card is made of, for the compositor's layer rules.
     pub const fn material(self) -> Material {
         match self {
-            Self::QuickSettings | Self::Notifications | Self::Media | Self::Tray => Material::Glass,
+            Self::QuickSettings | Self::Notifications | Self::Centre | Self::Tray => {
+                Material::Glass
+            }
             Self::Launcher | Self::Clipboard | Self::Auth => Material::Thick,
             // Full screen: no corners or shadow; they ask for their own blur.
             Self::PowerMenu | Self::Wallpapers | Self::KeepDisplay => Material::Solid,
@@ -139,7 +140,7 @@ pub enum PanelView {
     Launcher(launcher::State),
     PowerMenu(power::State),
     Notifications(notifications::State),
-    Media,
+    Centre(centre::State),
     Clipboard(clipboard::State),
     Tray(tray::State),
     Wallpapers(wallpapers::State),
@@ -196,7 +197,7 @@ impl PanelView {
             PanelKind::Launcher => Self::Launcher(launcher::State::default()),
             PanelKind::PowerMenu => Self::PowerMenu(power::State::default()),
             PanelKind::Notifications => Self::Notifications(notifications::State::default()),
-            PanelKind::Media => Self::Media,
+            PanelKind::Centre => Self::Centre(centre::State::default()),
             PanelKind::Clipboard => Self::Clipboard(clipboard::State::default()),
             PanelKind::Tray => Self::Tray(tray::State::default()),
             PanelKind::Wallpapers => Self::Wallpapers(wallpapers::State::default()),
@@ -222,7 +223,7 @@ impl Panel {
             PanelView::Launcher(_) => PanelKind::Launcher,
             PanelView::PowerMenu(_) => PanelKind::PowerMenu,
             PanelView::Notifications(_) => PanelKind::Notifications,
-            PanelView::Media => PanelKind::Media,
+            PanelView::Centre(_) => PanelKind::Centre,
             PanelView::Clipboard(_) => PanelKind::Clipboard,
             PanelView::Tray(_) => PanelKind::Tray,
             PanelView::Wallpapers(_) => PanelKind::Wallpapers,
@@ -248,7 +249,7 @@ impl Panel {
             PanelView::Clipboard(_) => vec![Effect::Focus(clipboard::search_key())],
             PanelView::Auth(_) => vec![Effect::Focus(auth::field_key())],
             PanelView::Notifications(_)
-            | PanelView::Media
+            | PanelView::Centre(_)
             | PanelView::Tray(_)
             | PanelView::Wallpapers(_)
             | PanelView::KeepDisplay => Vec::new(),
@@ -261,7 +262,7 @@ impl Panel {
             PanelView::QuickSettings(view) => view.leave(),
             PanelView::Launcher(_)
             | PanelView::Notifications(_)
-            | PanelView::Media
+            | PanelView::Centre(_)
             | PanelView::Clipboard(_)
             // The countdown outlives the question and still reverts.
             | PanelView::KeepDisplay => Vec::new(),
@@ -334,7 +335,7 @@ pub(crate) fn view(
         PanelView::Launcher(view) => launcher::card(view, state, ctx),
         PanelView::PowerMenu(view) => power::card(view, panel.open, state, ctx),
         PanelView::Notifications(view) => notifications::card(view, state, ctx),
-        PanelView::Media => media::card(state, ctx),
+        PanelView::Centre(view) => centre::card(view, state, ctx),
         PanelView::Clipboard(view) => clipboard::card(view, state, ctx),
         PanelView::Tray(view) => tray::card(view, state, ctx),
         PanelView::Wallpapers(view) => wallpapers::card(view, state, ctx),

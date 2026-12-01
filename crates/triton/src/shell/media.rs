@@ -9,7 +9,8 @@ use triton_services::{Command, MediaAction, MediaPlayer};
 use super::{SurfaceId, TritonShell};
 use crate::media::{MediaMsg, PAUSE_FADE, next_repeat};
 use crate::osd::OsdPayload;
-use crate::panel::{PanelKind, media};
+use crate::panel::centre::{CentreMsg, CentreView};
+use crate::panel::media;
 use crate::timer::TimerTag;
 
 type Commands = Vec<AppCommand<SurfaceId>>;
@@ -21,10 +22,7 @@ const ANNOUNCE_AFTER: Duration = Duration::from_millis(250);
 
 impl TritonShell {
     fn popover_open(&self) -> bool {
-        self.state
-            .panel
-            .as_ref()
-            .is_some_and(|p| p.is_open() && p.kind() == PanelKind::Media)
+        self.centre_view() == Some(CentreView::Music)
     }
 
     fn current_player(&self) -> Option<&MediaPlayer> {
@@ -100,13 +98,7 @@ impl TritonShell {
     ) -> Commands {
         let command = match msg {
             MediaMsg::Open => {
-                let output = id.and_then(|id| self.output_name(id.output).map(str::to_owned));
-                // Nothing to show without a player.
-                return if self.current_player().is_some() {
-                    self.toggle_panel(PanelKind::Media, output, now)
-                } else {
-                    Vec::new()
-                };
+                return self.update_centre(id, CentreMsg::Island(CentreView::Music), now);
             }
             MediaMsg::Choose(player) => {
                 self.state.media.choose(player);

@@ -149,7 +149,7 @@ const EVERY_SURFACE: [SurfaceRole; 20] = [
     SurfaceRole::Toasts,
     SurfaceRole::Screenshot,
     SurfaceRole::Panel(PanelKind::Notifications),
-    SurfaceRole::Panel(PanelKind::Media),
+    SurfaceRole::Panel(PanelKind::Centre),
     SurfaceRole::Panel(PanelKind::Clipboard),
     SurfaceRole::Panel(PanelKind::Tray),
     SurfaceRole::Panel(PanelKind::Wallpapers),

@@ -345,6 +345,8 @@ pub struct ShellState {
     /// A kept change still to be compared with what niri does.
     pub display_check: Option<DisplayCheck>,
     pub twelve_hour: bool,
+    /// The calendar's first column, 0 for Sunday.
+    pub week_start: u8,
     pub auto_zone: bool,
     /// The time zones to choose from.
     pub(crate) zones: Vec<String>,
@@ -427,6 +429,7 @@ impl ShellState {
             layout: 0,
             display_check: None,
             twelve_hour: false,
+            week_start: 1,
             auto_zone: false,
             zones: Vec::new(),
             faces: Vec::new(),

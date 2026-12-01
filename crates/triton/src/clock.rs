@@ -53,6 +53,11 @@ impl Clock {
         Duration::from_secs(60).saturating_sub(into_minute)
     }
 
+    /// The local date.
+    pub fn today(&self, now: Instant) -> jiff::civil::Date {
+        self.read(now).date()
+    }
+
     /// Hour of the local day, 0 to 23.
     pub fn local_hour(&self, now: Instant) -> u8 {
         self.read(now).hour().unsigned_abs()

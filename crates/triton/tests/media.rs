@@ -111,7 +111,7 @@ fn seeking_and_modes_reach_the_player_and_the_popover_needs_one() {
             .state()
             .panel
             .as_ref()
-            .is_some_and(|p| p.is_open() && p.kind() == PanelKind::Media)
+            .is_some_and(|p| p.is_open() && p.kind() == PanelKind::Centre)
     };
     assert!(open(&shell));
     let gone = ShellEvent::Service(Event::Update(Update::Media(Vec::new())));

@@ -483,11 +483,9 @@ impl TritonShell {
     fn wanted_pictures(&self) -> HashSet<PictureKey> {
         let mut wanted = HashSet::new();
         let real = self.state.backend == BackendMode::RealServices;
-        let popover = self
-            .state
-            .panel
-            .as_ref()
-            .is_some_and(|p| p.kind() == PanelKind::Media);
+        let popover = self.state.panel.as_ref().is_some_and(
+            |p| matches!(&p.view, PanelView::Centre(view) if view.view == crate::CentreView::Music),
+        );
         let players = &self.state.system.media;
         let current = self.state.media.current(players);
         let listed_players = if popover { players.as_slice() } else { &[] };

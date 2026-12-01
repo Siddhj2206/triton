@@ -33,9 +33,9 @@ fn the_shell_uses_the_fake_backend_unless_told_otherwise() {
 #[test]
 fn msg_reads_panels_and_keys() {
     assert_eq!(
-        msg("panel player"),
+        msg("panel centre"),
         IpcCommand::Panel {
-            panel: PanelKind::Media,
+            panel: PanelKind::Centre,
             action: PanelCommand::Toggle,
             output: None,
         }

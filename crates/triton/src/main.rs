@@ -165,6 +165,7 @@ fn run_daemon(args: &DaemonArgs) -> Result<()> {
     if args.backend == BackendMode::RealServices {
         install_niri_config(&app);
         configure_theme_sync(&mut app);
+        app.use_locale_week();
     }
 
     if args.backend == BackendMode::RealServices {

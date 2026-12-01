@@ -49,6 +49,7 @@ use crate::niri_ipc::{NiriAction, NiriActionSender};
 use crate::notifications::card::NotifyMsg;
 use crate::notifications::toasts;
 use crate::osd;
+use crate::panel::centre::CentreMsg;
 use crate::panel::keep_display::TrialMsg;
 use crate::panel::{
     self, PanelKind, auth::AuthMsg, clipboard::ClipMsg, launcher::LauncherMsg, power::PowerMsg,
@@ -129,6 +130,7 @@ pub enum ShellMessage {
     Notify(NotifyMsg),
     /// Something done to a media player.
     Media(MediaMsg),
+    Centre(CentreMsg),
     /// The pointer over the workspace numbers or their preview.
     Preview(PreviewMsg),
     /// Something done in the window switcher.
@@ -676,6 +678,7 @@ impl ShellApp for TritonShell {
             }
             ShellMessage::Notify(msg) => self.update_notifications(msg, now),
             ShellMessage::Media(msg) => self.update_media(Some(id), msg, now),
+            ShellMessage::Centre(msg) => self.update_centre(Some(id), msg, now),
             ShellMessage::NotificationBellClicked => {
                 let output = self.output_name(id.output).map(str::to_owned);
                 self.toggle_panel(PanelKind::Notifications, output, now)

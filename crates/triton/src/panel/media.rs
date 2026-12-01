@@ -1,21 +1,19 @@
-//! The player popover under the bar's media pill: one player in full, and the
-//! others to switch to.
+//! The centre panel's music view: one player in full, and the others to switch
+//! to.
 
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
-use triton_design::material::Material;
 use triton_design::metric;
 use triton_design::metric::media as m;
-use triton_design::shape::{RADII, SIZE};
+use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
 use triton_engine::{Edges, Element, Key, NodeKey, Rgba, ViewContext, box_, col, icon, row, text};
 use triton_kit::{
-    ButtonSize, ButtonTone, IconButton, ListFill, SliderOptions, SliderSurface, icon_button,
-    list_group, list_row, list_row_text, panel, slider, wavy_slider,
+    ButtonSize, ButtonTone, IconButton, ListFill, ScrollAreaOptions, SliderOptions, SliderSurface,
+    icon_button, list_group, list_row, list_row_text, scroll_area, slider, wavy_slider,
 };
 use triton_services::{MediaAction, MediaPlayer, Repeat};
 
-use super::{Card, Placement};
 use crate::keys::KeyPress;
 use crate::media::{self, MediaMsg, send};
 use crate::shell::ShellMessage;
@@ -47,36 +45,59 @@ pub(crate) fn key_message(press: &KeyPress, player: &MediaPlayer) -> Option<Medi
     }
 }
 
-pub(crate) fn card(state: &ShellState, ctx: &mut ViewContext<'_>) -> Card {
-    let theme = &state.theme;
-    let inner = m::WIDTH - 2.0 * m::PAD;
-    let mut body = col().gap(m::GAP);
-    if let Some(player) = state.media.current(&state.system.media) {
-        body = body.child(header(player, state));
-        if player.length_us > 0 {
-            body = body.child(progress(player, inner, state, ctx));
-        }
-        body = body.child(transport(player, state, ctx));
-        if let Some(volume) = player.volume {
-            body = body.child(volume_row(player, volume, inner, state, ctx));
-        }
-        if state.system.media.len() > 1 {
-            body = body.child(players(player, state, ctx));
-        }
+/// The music view's two columns: the cover, and everything about what plays
+/// in a column `width` wide.
+pub(super) fn view(
+    width: f32,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> (Element<ShellMessage>, Element<ShellMessage>) {
+    let Some(player) = state.media.current(&state.system.media) else {
+        return (box_(), box_());
+    };
+    let left =
+        col()
+            .h_full()
+            .justify_center()
+            .child(media::art(player, metric::centre::LEFT, state));
+    let mut body = col().h_full().child(header(player, state));
+    if player.length_us > 0 {
+        body = body.child(
+            box_()
+                .p(Edges::new(m::GAP, 0.0, 0.0, 0.0))
+                .child(progress(player, width, state, ctx)),
+        );
     }
-    let element = panel(Material::Glass, RADII.panel, theme)
-        .id(NodeKey::named("media-panel"))
-        .w(m::WIDTH)
-        .p(Edges::all(m::PAD))
-        .child(body);
-    Card {
-        element,
-        placement: Placement::TopCenter,
-        backdrop: ShellMessage::DismissPanel,
-        on_key: Box::new(|press: &KeyPress| {
-            Some(ShellMessage::Media(MediaMsg::Key(press.clone())))
-        }),
+    body = body.child(
+        box_()
+            .p(Edges::new(m::GAP * 0.5, 0.0, 0.0, 0.0))
+            .child(transport(player, state, ctx)),
+    );
+    if let Some(volume) = player.volume {
+        body = body.child(
+            box_()
+                .p(Edges::new(m::GAP, 0.0, 0.0, 0.0))
+                .child(volume_row(player, volume, width, state, ctx)),
+        );
     }
+    if state.system.media.len() > 1 {
+        // At the foot, and scrolling when there are more than fit.
+        let rows = players(player, state, ctx).flex_shrink(0.0);
+        let list = scroll_area(
+            NodeKey::named("media-players"),
+            m::LIST_MAX,
+            ScrollAreaOptions {
+                shrink: true,
+                ..ScrollAreaOptions::default()
+            },
+            &state.theme,
+            ctx.interaction,
+            ctx.anim,
+            [rows],
+        );
+        body = body.child(box_().flex_1()).child(list);
+    }
+    (left, body)
 }
 
 fn line(value: String, style: TypeStyle, color: Rgba) -> Element<ShellMessage> {
@@ -91,20 +112,11 @@ fn header(player: &MediaPlayer, state: &ShellState) -> Element<ShellMessage> {
         .into_iter()
         .filter(|part| !part.is_empty())
         .collect();
-    let mut names =
-        col()
-            .flex_1()
-            .min_w(0.0)
-            .child(line(player.title.clone(), TypeStyle::HEADLINE_M, on));
+    let mut names = col().child(line(player.title.clone(), TypeStyle::HEADLINE_M, on));
     if !by.is_empty() {
         names = names.child(line(by.join(" · "), TypeStyle::BODY_M, on));
     }
-    names = names.child(line(player.app.clone(), TypeStyle::BODY_S, quiet));
-    row()
-        .gap(m::GAP)
-        .items_center()
-        .child(media::art(player, m::ART, state))
-        .child(names)
+    names.child(line(player.app.clone(), TypeStyle::BODY_S, quiet))
 }
 
 /// The wavy bar, which seeks when the player can, over the two times.

@@ -34,7 +34,8 @@ use triton_kit::{
 use triton_services::apps;
 
 use crate::media::{self, PillDetail};
-use crate::panel::PanelKind;
+use crate::panel::centre::{CentreMsg, CentreView};
+use crate::panel::{PanelKind, PanelView};
 use crate::pictures::PictureKey;
 use crate::preview::PreviewMsg;
 use crate::shell::{ShellMessage, SurfaceId};
@@ -570,7 +571,6 @@ impl BarController {
         ctx: &mut ViewContext<'_>,
         frame: impl Fn(Element<ShellMessage>) -> Element<ShellMessage>,
     ) -> Parts {
-        let theme = &state.theme;
         let screen = ctx.logical_size.0 as f32;
         let player = state.media.on_bar(&state.system.media);
         let left = frame(view_left_cluster(output_name, state, ctx))
@@ -587,10 +587,10 @@ impl BarController {
         let mut right = frame(view_right_cluster(output_name, state, true, ctx));
         let right_width = width_of(&right, ctx) + metric::bar::SIDE;
 
-        let mut clock = frame(view_clock(&self.clock, output_name, theme, true, ctx.now));
+        let mut clock = frame(view_clock(&self.clock, output_name, state, true, ctx.now));
         let mut room = (screen - width_of(&clock, ctx)) * 0.5 - metric::bar::ISLAND_GAP;
         if right_width > room || left_width + compact > room {
-            clock = frame(view_clock(&self.clock, output_name, theme, false, ctx.now));
+            clock = frame(view_clock(&self.clock, output_name, state, false, ctx.now));
             room = (screen - width_of(&clock, ctx)) * 0.5 - metric::bar::ISLAND_GAP;
         }
         if right_width > room {
@@ -978,16 +978,50 @@ fn view_focused_title(output_name: &str, state: &ShellState) -> Option<Element<S
     )
 }
 
-/// Time and date on one baseline, one size, told apart by weight and tone.
+/// Whether the centre panel on this output is showing `view`.
+pub(crate) fn centre_shows(state: &ShellState, output_name: &str, view: CentreView) -> bool {
+    state.panel.as_ref().is_some_and(|p| {
+        p.is_open()
+            && p.output == output_name
+            && matches!(&p.view, PanelView::Centre(open) if open.view == view)
+    })
+}
+
+/// Time and date on one baseline, one size, told apart by weight and tone. It
+/// opens the calendar, and is lit while that is up.
 fn view_clock(
     clock: &Clock,
     output_name: &str,
-    theme: &Theme,
+    state: &ShellState,
     date: bool,
     now: Instant,
 ) -> Element<ShellMessage> {
+    let theme = &state.theme;
+    let scheme = &theme.scheme;
+    let lit = centre_shows(state, output_name, CentreView::Calendar);
+    let (fill, on, quiet) = if lit {
+        let ink = Rgba::from_color(scheme.on_secondary_container);
+        (Rgba::from_color(scheme.secondary_container), ink, ink)
+    } else {
+        (
+            Rgba::TRANSPARENT,
+            Rgba::from_color(scheme.on_surface),
+            Rgba::from_color(scheme.on_surface_variant),
+        )
+    };
+    let hover = if lit {
+        fill.over(on, STATE_LAYER.hover)
+    } else {
+        theme.veil()
+    };
     row()
         .id(NodeKey::named(&format!("bar-clock-{output_name}")))
+        .rounded(metric::bar::ITEM * 0.5)
+        .smoothing(0.0)
+        .bg(fill)
+        .hover_bg(hover)
+        .press_bg(theme.veil_hi())
+        .on_click(|| ShellMessage::Centre(CentreMsg::Island(CentreView::Calendar)))
         .h(metric::bar::ITEM)
         .px(metric::bar::CLOCK_PAD)
         .gap(metric::bar::CLOCK_GAP)
@@ -995,13 +1029,13 @@ fn view_clock(
         .child(text(
             clock.format_time(now),
             FontSpec::from(TypeStyle::CLOCK).tabular(),
-            Rgba::from_color(theme.scheme.on_surface),
+            on,
         ))
         .child_opt(date.then(|| {
             text(
                 clock.format_date(now),
                 FontSpec::from(TypeStyle::CLOCK_DATE).tabular(),
-                Rgba::from_color(theme.scheme.on_surface_variant),
+                quiet,
             )
         }))
 }

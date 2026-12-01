@@ -125,9 +125,43 @@ fn describe(code: &str, languages: &[(String, String)], countries: &[(String, St
     }
 }
 
+/// The day the locale starts its week on, 0 for Sunday, worked out as GNOME
+/// does from the C library's `week-1stday` and `first_weekday`.
+#[expect(clippy::disallowed_methods, reason = "once, before the shell starts")]
+pub(crate) fn week_start() -> Option<u8> {
+    let out = std::process::Command::new("locale")
+        .args(["week-1stday", "first_weekday"])
+        .output()
+        .ok()?;
+    week_start_of(&String::from_utf8_lossy(&out.stdout))
+}
+
+fn week_start_of(said: &str) -> Option<u8> {
+    let mut lines = said.lines();
+    let first_week_day: jiff::civil::Date =
+        jiff::fmt::strtime::parse("%Y%m%d", lines.next()?.trim())
+            .ok()?
+            .to_date()
+            .ok()?;
+    let first: u8 = lines.next()?.trim().parse().ok()?;
+    let base = first_week_day
+        .weekday()
+        .to_sunday_zero_offset()
+        .unsigned_abs();
+    Some((base + first.checked_sub(1)?) % 7)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_week_starts_where_the_c_library_says() {
+        // en_GB: Monday. en_US: Sunday.
+        assert_eq!(week_start_of("19971130\n2\n"), Some(1));
+        assert_eq!(week_start_of("19971130\n1\n"), Some(0));
+        assert_eq!(week_start_of(""), None);
+    }
 
     #[test]
     fn a_choice_is_written_for_the_next_session_and_read_back() {
