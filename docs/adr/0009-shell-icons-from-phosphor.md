@@ -24,7 +24,7 @@ built into the font.
   - Regular at 20 and over (tiles, rows, buttons, OSD).
   - Fill for on, selected and current, at any size.
 - The fonts keep their names and the engine keeps drawing icons as one
-  character of a font. `dev/fonts/build.py` builds them from Phosphor's SVGs
+  character of a font. `dev/fonts/build.py` builds them from Phosphor's published fonts
   instead of instancing Material Symbols; `icons.txt` and the `Icon` enum keep
   Triton's names and map each to a Phosphor glyph.
 - Weather condition glyphs are taken from Phosphor's cloud, sun, rain, snow,

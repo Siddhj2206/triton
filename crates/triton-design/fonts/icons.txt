@@ -1,195 +1,196 @@
-# Material Symbols used by Triton, one name per line.
-# The single source for the icon fonts and the `Icon` enum: add a name, run `mise run fonts`.
-accessibility_new
-add
-add_photo_alternate
-ads_click
-air
-alt_route
-animation
-apps
-arrow_back
-arrow_drop_down
-arrow_forward
-arrow_right_alt
-balance
-battery_0_bar
-battery_1_bar
-battery_2_bar
-battery_3_bar
-battery_4_bar
-battery_5_bar
-battery_6_bar
-battery_alert
-battery_charging_full
-battery_full
-battery_saver
-bedtime
-bluetooth
-bluetooth_connected
-bluetooth_disabled
-blur_on
-bolt
-brightness_6
-brightness_7
-brightness_auto
-brightness_high
-brightness_low
-brightness_medium
-calculate
-call
-call_end
-cancel
-cast
-chat
-check
-check_circle
-chevron_left
-chevron_right
-close
-close_fullscreen
-cloud
-cloud_done
-code
-coffee
-colors
-contacts
-content_copy
-content_paste
-contrast
-crop
-dark_mode
-delete
-delete_sweep
-description
-desktop_windows
-done
-download
-draw
-edit
-edit_note
-error
-event
-event_available
-expand_less
-expand_more
-fiber_manual_record
-file_copy
-fingerprint
-foggy
-folder
-folder_copy
-folder_open
-grid_view
-headphones
-headset_mic
-history
-home
-image
-info
-ink_highlighter
-key
-keyboard
-keyboard_arrow_down
-keyboard_arrow_up
-keyboard_capslock
-lan
-language
-laptop_mac
-light_mode
-lightbulb
-link
-location_off
-lock
-logout
-mail
-mic
-mic_off
-monitor
-more_horiz
-mouse
-movie
-music_note
-near_me
-network_wifi
-network_wifi_1_bar
-network_wifi_2_bar
-network_wifi_3_bar
-nightlight
-notes
-notifications
-notifications_off
-open_in_full
-open_in_new
-palette
-pan_tool_alt
-partly_cloudy_day
-partly_cloudy_night
-pause
-person
-photo_camera
-photo_library
-play_arrow
-power_settings_new
-progress_activity
-public
-push_pin
-radio_button_checked
-rainy
-rectangle
-redo
-remove
-repeat
-repeat_one
-restart_alt
-rocket_launch
-schedule
-screen_record
-screenshot_region
-search
-select_window
-send
-settings
-settings_remote
-shapes
-shuffle
-signal_wifi_off
-skip_next
-skip_previous
-smartphone
-speaker
-sports_esports
-stacks
-star
-stop
-sunny
-sync
-system_update
-terminal
-thunderstorm
-timer
-title
-toolbar
-tune
-tv
-umbrella
-undo
-videocam
-view_list
-visibility
-visibility_off
-volume_down
-volume_mute
-volume_off
-volume_up
-vpn_key
-wallpaper
-warning
-water_drop
-wb_sunny
-wb_twilight
-weather_snowy
-web_asset
-wifi
-wifi_lock
-wifi_off
+# The shell's icons, one per line: Triton's name, then the Phosphor glyph.
+# The single source for the icon fonts and the `Icon` enum: add a line, run `mise run fonts`.
+# `line` marks a glyph with nothing to fill: Filled draws it bold, not in a box.
+accessibility_new person-arms-spread
+add plus line
+add_photo_alternate image-square
+ads_click cursor-click
+air wind
+alt_route arrows-split
+animation sparkle
+apps dots-nine
+arrow_back arrow-left line
+arrow_drop_down caret-down
+arrow_forward arrow-right line
+arrow_right_alt arrow-right line
+balance scales
+battery_0_bar battery-empty
+battery_1_bar battery-low
+battery_2_bar battery-low
+battery_3_bar battery-medium
+battery_4_bar battery-medium
+battery_5_bar battery-high
+battery_6_bar battery-high
+battery_alert battery-warning
+battery_charging_full battery-charging
+battery_full battery-full
+battery_saver battery-plus
+bedtime moon
+bluetooth bluetooth
+bluetooth_connected bluetooth-connected
+bluetooth_disabled bluetooth-slash
+blur_on gradient
+bolt lightning
+brightness_6 sun-dim
+brightness_7 sun
+brightness_auto circle-half
+brightness_high sun
+brightness_low sun-dim
+brightness_medium sun-dim
+calculate calculator
+call phone
+call_end phone-x
+cancel x-circle
+cast screencast
+chat chat
+check check line
+check_circle check-circle
+chevron_left caret-left line
+chevron_right caret-right line
+close x line
+close_fullscreen arrows-in
+cloud cloud
+cloud_done cloud-check
+code code line
+coffee coffee
+colors swatches
+contacts address-book
+content_copy copy
+content_paste clipboard
+contrast circle-half
+crop crop
+dark_mode moon
+delete trash
+delete_sweep broom
+description file-text
+desktop_windows desktop
+done check line
+download download-simple
+draw scribble
+edit pencil-simple
+edit_note note-pencil
+error warning-circle
+event calendar-blank
+event_available calendar-check
+expand_less caret-up line
+expand_more caret-down line
+fiber_manual_record record
+file_copy files
+fingerprint fingerprint
+foggy cloud-fog
+folder folder
+folder_copy folders
+folder_open folder-open
+grid_view squares-four
+headphones headphones
+headset_mic headset
+history clock-counter-clockwise
+home house
+image image
+info info
+ink_highlighter highlighter
+key key
+keyboard keyboard
+keyboard_arrow_down caret-down line
+keyboard_arrow_up caret-up line
+keyboard_capslock arrow-fat-line-up
+lan tree-structure
+language globe
+laptop_mac laptop
+light_mode sun
+lightbulb lightbulb
+link link line
+location_off gps-slash
+lock lock
+logout sign-out
+mail envelope
+mic microphone
+mic_off microphone-slash
+monitor monitor
+more_horiz dots-three line
+mouse mouse
+movie film-strip
+music_note music-note
+near_me navigation-arrow
+network_wifi wifi-high
+network_wifi_1_bar wifi-low
+network_wifi_2_bar wifi-medium
+network_wifi_3_bar wifi-high
+nightlight moon-stars
+notes text-align-left
+notifications bell
+notifications_off bell-slash
+open_in_full arrows-out
+open_in_new arrow-square-out
+palette palette
+pan_tool_alt hand-pointing
+partly_cloudy_day cloud-sun
+partly_cloudy_night cloud-moon
+pause pause
+person user
+photo_camera camera
+photo_library images
+play_arrow play
+power_settings_new power
+progress_activity spinner-gap
+public globe-hemisphere-west
+push_pin push-pin
+radio_button_checked radio-button
+rainy cloud-rain
+rectangle rectangle
+redo arrow-u-up-right
+remove minus line
+repeat repeat
+repeat_one repeat-once
+restart_alt arrow-counter-clockwise
+rocket_launch rocket-launch
+schedule clock
+screen_record monitor-play
+screenshot_region selection
+search magnifying-glass
+select_window frame-corners
+send paper-plane-right
+settings gear-six
+settings_remote broadcast
+shapes shapes
+shuffle shuffle
+signal_wifi_off wifi-x
+skip_next skip-forward
+skip_previous skip-back
+smartphone device-mobile
+speaker speaker-hifi
+sports_esports game-controller
+stacks stack
+star star
+stop stop
+sunny sun
+sync arrows-clockwise
+system_update arrow-circle-down
+terminal terminal-window
+thunderstorm cloud-lightning
+timer timer
+title text-t
+toolbar browser
+tune sliders-horizontal
+tv television
+umbrella umbrella
+undo arrow-u-up-left
+videocam video-camera
+view_list list-bullets
+visibility eye
+visibility_off eye-slash
+volume_down speaker-low
+volume_mute speaker-none
+volume_off speaker-x
+volume_up speaker-high
+vpn_key shield-check
+wallpaper mountains
+warning warning
+water_drop drop
+wb_sunny sun
+wb_twilight sun-horizon
+weather_snowy cloud-snow
+web_asset app-window
+wifi wifi-high
+wifi_lock lock-key
+wifi_off wifi-slash

@@ -71,7 +71,7 @@ Type, as size/line: display `36/44`, headline `28/32` and `22/26`, title `15/20`
   - *Bar* (`BarLayout`): Inline tray icons and CPU and memory in the right island are left out for now.
   - *Window switcher* (`WindowSwitcher`, `WindowSwitcherStates`): today's cards with the window itself in them, captured through niri's `ext-foreign-toplevel-image-capture-source` and `ext-image-copy-capture` (a still per window on open, the selected one live). `208×130` preview well, app icon on its corner, title and workspace under it; selection primary-container with a primary ring, as built. No heading: the panel is only the cards. The count joins the hint strip only when the row can't show every window.
   - *Key hints* (`KeyHints`): one glass strip, `32` high, `12` under its surface (above a bottom shelf, `48` from the bottom when full screen); filled caps in the UI font, glyphs for named keys, sentence-case verbs, four at most.
-  - *Shell icons* (`IconSets`): Phosphor replaces Material Symbols for the shell's own glyphs (ADR 0009): Bold at 16 and under, Regular at 20 and over, Fill for on and selected. App icons stay with the icon theme. Pierre is kept for later.
+  - *Shell icons* (`IconSets`, built): the shell's own glyphs are Phosphor (ADR 0009): Bold under 20, Regular at 20 and over, Fill for on and selected. App icons stay with the icon theme. Pierre is kept for later.
   - *Dock* (`Dock`) and *Tailscale* (`Tailscale`): for the roadmap's "Later". The dock has no app-grid button; Tailscale is a Quick Settings tile and page only, never in the bar.
 - **Light mode:** lock, greeter, power menu, overview chrome and screenshot overlay are always dark. Everything else follows the scheme.
 

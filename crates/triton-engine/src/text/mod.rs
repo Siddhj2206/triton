@@ -386,7 +386,7 @@ impl Default for TextEngine {
 
 impl TextEngine {
     /// Create a text engine preloaded with Triton's embedded fonts (Jost,
-    /// Google Sans Flex, JetBrains Mono, Triton Symbols Outlined & Filled).
+    /// Google Sans Flex, JetBrains Mono, Triton Symbols Regular, Bold & Filled).
     pub fn new() -> Self {
         let mut font_system = FontSystem::new();
         for data in triton_design::fonts::ALL {

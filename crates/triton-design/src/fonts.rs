@@ -7,7 +7,7 @@
 //! family's face only on an exact weight match, and fontdb sees a variable font as a
 //! single weight, so variable files would make every other weight fall back to a
 //! different family. Text fonts are OFL 1.1 instances of the upstream fonts; the
-//! icon fonts are a modified Material Symbols Rounded (Apache-2.0).
+//! icon fonts are Phosphor (MIT), cut down and renamed.
 
 macro_rules! font {
     ($file:literal) => {
@@ -32,10 +32,11 @@ pub const JETBRAINS_MONO: [&[u8]; 3] = [
     font!("JetBrainsMono-SemiBold.ttf"),
 ];
 pub const SYMBOLS: &[u8] = font!("TritonSymbols.ttf");
+pub const SYMBOLS_BOLD: &[u8] = font!("TritonSymbols-Bold.ttf");
 pub const SYMBOLS_FILLED: &[u8] = font!("TritonSymbols-Filled.ttf");
 
 /// Every font, to load into the text engine.
-pub const ALL: [&[u8]; 12] = [
+pub const ALL: [&[u8]; 13] = [
     JOST[0],
     JOST[1],
     JOST[2],
@@ -47,5 +48,6 @@ pub const ALL: [&[u8]; 12] = [
     JETBRAINS_MONO[1],
     JETBRAINS_MONO[2],
     SYMBOLS,
+    SYMBOLS_BOLD,
     SYMBOLS_FILLED,
 ];

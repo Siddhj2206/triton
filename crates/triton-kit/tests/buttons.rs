@@ -466,7 +466,7 @@ fn icon_button_springs_circle_to_squircle_and_swaps_glyph_style() {
     let el = icon_btn(false, &interaction, &mut anim);
     assert_eq!(
         text_font(&el.children[0]).family,
-        IconStyle::Outlined.family()
+        IconStyle::Outlined.family(SIZE.icon_m)
     );
     paint(el, (100.0, 100.0), 1.0, &interaction, &mut text, &mut dl);
     let q = quads(&dl)[0].2;
@@ -514,7 +514,7 @@ fn icon_button_springs_circle_to_squircle_and_swaps_glyph_style() {
     let el = icon_btn(true, &interaction, &mut anim);
     assert_eq!(
         text_font(&el.children[0]).family,
-        IconStyle::Filled.family()
+        IconStyle::Filled.family(SIZE.icon_m)
     );
     paint(el, (100.0, 100.0), 1.0, &interaction, &mut text, &mut dl);
     let done = quads(&dl)[0].2;
@@ -718,7 +718,7 @@ fn chip_filter_outlines_at_rest_and_fills_when_selected() {
             );
             assert_eq!(
                 text_font(&el.children[0]).family,
-                IconStyle::Outlined.family()
+                IconStyle::Outlined.family(SIZE.icon_m)
             );
             paint(
                 el,

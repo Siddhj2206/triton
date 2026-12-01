@@ -13,16 +13,17 @@ fn family_name(bytes: &[u8]) -> String {
 }
 
 #[test]
-fn every_icon_has_a_glyph_in_both_styles() {
+fn every_icon_has_a_glyph_in_every_style() {
     for (bytes, style) in [
-        (fonts::SYMBOLS, IconStyle::Outlined),
-        (fonts::SYMBOLS_FILLED, IconStyle::Filled),
+        (fonts::SYMBOLS, "regular"),
+        (fonts::SYMBOLS_BOLD, "bold"),
+        (fonts::SYMBOLS_FILLED, "filled"),
     ] {
         let face = ttf_parser::Face::parse(bytes, 0).unwrap();
         for icon in Icon::ALL {
             assert!(
                 face.glyph_index(icon.codepoint()).is_some(),
-                "{} missing from {style:?}",
+                "{} missing from {style}",
                 icon.name()
             );
         }
@@ -93,10 +94,17 @@ fn family_names_match_the_files() {
     for f in fonts::JETBRAINS_MONO {
         assert_eq!(family_name(f), Family::Mono.name());
     }
-    assert_eq!(family_name(fonts::SYMBOLS), IconStyle::Outlined.family());
+    assert_eq!(
+        family_name(fonts::SYMBOLS),
+        IconStyle::Outlined.family(20.0)
+    );
+    assert_eq!(
+        family_name(fonts::SYMBOLS_BOLD),
+        IconStyle::Outlined.family(16.0)
+    );
     assert_eq!(
         family_name(fonts::SYMBOLS_FILLED),
-        IconStyle::Filled.family()
+        IconStyle::Filled.family(16.0)
     );
 }
 
@@ -168,7 +176,7 @@ fn every_requested_weight_has_an_exact_face() {
     // Icons are drawn at 500.
     let icon = Weight::Medium.numeric();
     assert_eq!(
-        weights(&[fonts::SYMBOLS, fonts::SYMBOLS_FILLED]),
+        weights(&[fonts::SYMBOLS, fonts::SYMBOLS_BOLD, fonts::SYMBOLS_FILLED]),
         BTreeSet::from([icon])
     );
 }

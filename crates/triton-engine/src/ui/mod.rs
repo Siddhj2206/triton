@@ -1308,10 +1308,10 @@ pub fn text<M>(
     )
 }
 
-/// Material Symbols icon leaf using Triton's embedded symbol fonts.
+/// Icon leaf using Triton's embedded symbol fonts.
 pub fn icon<M>(glyph: Icon, style: IconStyle, size: f32, color: impl Into<Rgba>) -> Element<M> {
     let font = FontSpec {
-        family: style.family(),
+        family: style.family(size),
         size,
         line_height: size,
         weight: 500,

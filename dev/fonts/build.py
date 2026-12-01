@@ -13,15 +13,18 @@ weight class.
 - Text: Jost, Google Sans Flex and JetBrains Mono (OFL 1.1, no Reserved Font Names,
   so instances keep their family names) are instanced at WEIGHTS, other axes at their
   defaults.
-- Icons: Material Symbols Rounded (Apache-2.0) is cut down to the names in icons.txt,
-  pinned at wght 500, GRAD 0, opsz 24, and written at FILL 0 and FILL 1 as "Triton
-  Symbols" and "Triton Symbols Filled" (cosmic-text cannot set FILL; the new names
-  keep it apart from any system copy).
+- Icons: Phosphor (MIT) Regular, Bold and Fill are cut down to the glyphs icons.txt
+  asks for and written as "Triton Symbols", "Triton Symbols Bold" and "Triton
+  Symbols Filled". Each Triton name gets a codepoint of its own, as two may share a
+  glyph. All three carry weight 500, which is what the engine asks for. Phosphor's
+  Fill puts line glyphs (check, plus, chevrons) in a box, so the ones icons.txt
+  marks `line` are drawn bold in the Filled font.
 - symbols.codepoints lists name and codepoint per icon; build.rs makes the `Icon` enum.
 """
 
 import glob
 import os
+import re
 import shutil
 import sys
 import urllib.request
@@ -36,7 +39,7 @@ OUT = os.path.join(ROOT, "crates", "triton-design", "fonts")
 CACHE = os.environ.get("FONTS_CACHE", os.path.join(ROOT, "target", "fonts-src"))
 
 FONTS = "https://raw.githubusercontent.com/google/fonts/main/ofl"
-SYMBOLS = "https://raw.githubusercontent.com/google/material-design-icons/master"
+PHOSPHOR = "https://unpkg.com/@phosphor-icons/web@2.1.1"
 SOURCES = {
     "Jost[wght].ttf": f"{FONTS}/jost/Jost%5Bwght%5D.ttf",
     "Jost-OFL.txt": f"{FONTS}/jost/OFL.txt",
@@ -44,9 +47,13 @@ SOURCES = {
     "GoogleSansFlex-OFL.txt": f"{FONTS}/googlesansflex/OFL.txt",
     "JetBrainsMono[wght].ttf": f"{FONTS}/jetbrainsmono/JetBrainsMono%5Bwght%5D.ttf",
     "JetBrainsMono-OFL.txt": f"{FONTS}/jetbrainsmono/OFL.txt",
-    "MaterialSymbolsRounded.ttf": f"{SYMBOLS}/variablefont/MaterialSymbolsRounded%5BFILL,GRAD,opsz,wght%5D.ttf",
-    "MaterialSymbolsRounded.codepoints": f"{SYMBOLS}/variablefont/MaterialSymbolsRounded%5BFILL,GRAD,opsz,wght%5D.codepoints",
-    "MaterialSymbols-LICENSE.txt": f"{SYMBOLS}/LICENSE",
+    "Phosphor-Regular.ttf": f"{PHOSPHOR}/src/regular/Phosphor.ttf",
+    "Phosphor-Regular.css": f"{PHOSPHOR}/src/regular/style.css",
+    "Phosphor-Bold.ttf": f"{PHOSPHOR}/src/bold/Phosphor-Bold.ttf",
+    "Phosphor-Bold.css": f"{PHOSPHOR}/src/bold/style.css",
+    "Phosphor-Fill.ttf": f"{PHOSPHOR}/src/fill/Phosphor-Fill.ttf",
+    "Phosphor-Fill.css": f"{PHOSPHOR}/src/fill/style.css",
+    "Phosphor-LICENSE.txt": f"{PHOSPHOR}/LICENSE",
 }
 
 # (cached source, output stem). Instanced at every weight in WEIGHTS.
@@ -61,7 +68,15 @@ WEIGHTS = {400: "Regular", 500: "Medium", 600: "SemiBold"}
 # One family needs one more: the bar clock's time.
 EXTRA_WEIGHTS = {"GoogleSansFlex": {650: "Emphatic"}}
 ICON_WEIGHT = 500
-LICENSES = ["Jost-OFL.txt", "GoogleSansFlex-OFL.txt", "JetBrainsMono-OFL.txt", "MaterialSymbols-LICENSE.txt"]
+# (Phosphor style, family, output file).
+SYMBOLS = [
+    ("Regular", "Triton Symbols", "TritonSymbols.ttf"),
+    ("Bold", "Triton Symbols Bold", "TritonSymbols-Bold.ttf"),
+    ("Fill", "Triton Symbols Filled", "TritonSymbols-Filled.ttf"),
+]
+# Where Triton's own codepoints start, in the private use area.
+FIRST_CODEPOINT = 0xE000
+LICENSES = ["Jost-OFL.txt", "GoogleSansFlex-OFL.txt", "JetBrainsMono-OFL.txt", "Phosphor-LICENSE.txt"]
 
 
 def fetch():
@@ -117,29 +132,60 @@ def build_text(src, stem):
         print(f"wrote {os.path.relpath(out, ROOT)} ({os.path.getsize(out)} bytes)")
 
 
-def icon_names():
+def icons():
+    """(Triton name, Phosphor glyph, whether it is a line glyph) per line of icons.txt."""
     with open(os.path.join(OUT, "icons.txt")) as f:
-        names = [line.strip() for line in f if line.strip() and not line.startswith("#")]
-    if len(set(names)) != len(names):
+        rows = [line.split() for line in f if line.strip() and not line.startswith("#")]
+    if any(len(row) not in (2, 3) or row[2:] not in ([], ["line"]) for row in rows):
+        sys.exit("icons.txt needs a name, a Phosphor glyph and at most `line` per line")
+    if len({row[0] for row in rows}) != len(rows):
         sys.exit("icons.txt has duplicates")
-    return names
+    return [(row[0], row[1], len(row) == 3) for row in rows]
 
 
-def build_symbols(src, codepoints, filled):
-    font = TTFont(src)
-    # Subset first (fontTools mishandles gvar when subsetting an instanced font).
+def glyph_codepoints(stylesheet):
+    """Phosphor's glyph names and codepoints, as its stylesheet lists them."""
+    with open(stylesheet) as f:
+        found = re.findall(r'\.ph-([a-z0-9-]+):before\s*\{\s*content:\s*"\\([0-9a-f]+)"', f.read())
+    return {name: int(cp, 16) for name, cp in found}
+
+
+def draw_lines_bold(font, rows, bold):
+    """Put the Bold drawing in place of each line glyph's boxed one."""
+    names, boxed = bold.getBestCmap(), font.getBestCmap()
+    for at, (_, _, line) in enumerate(rows):
+        if not line:
+            continue
+        ours, theirs = boxed[FIRST_CODEPOINT + at], names[FIRST_CODEPOINT + at]
+        glyph = bold["glyf"][theirs]
+        if glyph.isComposite():
+            sys.exit(f"composite glyph: {theirs}")
+        font["glyf"][ours] = glyph
+        font["hmtx"][ours] = bold["hmtx"][theirs]
+
+
+def build_symbols(source, stylesheet, rows, family, filename, bold=None):
+    table = glyph_codepoints(stylesheet)
+    missing = [glyph for _, glyph, _ in rows if glyph not in table]
+    if missing:
+        sys.exit(f"not in {family}'s Phosphor style: {' '.join(missing)}")
+    font = TTFont(source)
     options = subset.Options()
     options.layout_features = []  # icons are addressed by codepoint, not ligature
     options.name_IDs = ["*"]
     options.notdef_outline = True
     options.drop_tables += ["DSIG"]
     sub = subset.Subsetter(options)
-    sub.populate(unicodes=codepoints)
+    sub.populate(unicodes=sorted({table[glyph] for _, glyph, _ in rows}))
     sub.subset(font)
-    font = pin_all(font, FILL=1 if filled else 0, GRAD=0, opsz=24, wght=ICON_WEIGHT)
-    family = "Triton Symbols Filled" if filled else "Triton Symbols"
+    cmap = font.getBestCmap()
+    ours = {FIRST_CODEPOINT + at: cmap[table[glyph]] for at, (_, glyph, _) in enumerate(rows)}
+    for held in font["cmap"].tables:
+        held.cmap = dict(ours)
+    if bold:
+        draw_lines_bold(font, rows, bold)
     set_names(font, family, "Medium", ICON_WEIGHT)
-    out = os.path.join(OUT, "TritonSymbols-Filled.ttf" if filled else "TritonSymbols.ttf")
+    out = os.path.join(OUT, filename)
     font.save(out)
     print(f"wrote {os.path.relpath(out, ROOT)} ({os.path.getsize(out)} bytes)")
 
@@ -154,23 +200,18 @@ def main():
     for cached, stem in TEXT:
         build_text(src(cached), stem)
 
-    table = {}
-    with open(src("MaterialSymbolsRounded.codepoints")) as f:
-        for line in f:
-            name, cp = line.split()
-            table.setdefault(name, int(cp, 16))
-    names = icon_names()
-    missing = [n for n in names if n not in table]
-    if missing:
-        sys.exit(f"not in Material Symbols: {' '.join(missing)}")
+    rows = icons()
     with open(os.path.join(OUT, "symbols.codepoints"), "w") as f:
         f.write("# Generated by dev/fonts/build.py from icons.txt. Do not edit.\n")
-        for n in names:
-            f.write(f"{n} {table[n]:04x}\n")
-
-    cps = sorted({table[n] for n in names})
-    for filled in (False, True):
-        build_symbols(src("MaterialSymbolsRounded.ttf"), cps, filled)
+        for at, (name, _, _) in enumerate(rows):
+            f.write(f"{name} {FIRST_CODEPOINT + at:04x}\n")
+    # Bold comes before Fill, which borrows from it.
+    bold = None
+    for style, family, filename in SYMBOLS:
+        build_symbols(src(f"Phosphor-{style}.ttf"), src(f"Phosphor-{style}.css"), rows, family, filename,
+                      bold if style == "Fill" else None)
+        if style == "Bold":
+            bold = TTFont(os.path.join(OUT, filename))
 
 
 if __name__ == "__main__":

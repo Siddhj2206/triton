@@ -1,9 +1,9 @@
-//! Icons: Material Symbols Rounded at weight 500, outlined or filled.
+//! Icons: Phosphor (ADR 0009), outlined or filled.
 //!
-//! cosmic-text applies only the `wght` axis of a variable font, so the FILL axis is
-//! baked into two fonts, "Triton Symbols" and "Triton Symbols Filled" (built by
-//! `mise run fonts`). Draw an icon as one character, [`Icon::codepoint`], using
-//! [`IconStyle::family`] at weight 500.
+//! cosmic-text picks a face by family and weight alone, so each drawing is a font
+//! of its own: "Triton Symbols" (Phosphor Regular), "Triton Symbols Bold" and
+//! "Triton Symbols Filled", built by `mise run fonts`. Draw an icon as one
+//! character, [`Icon::codepoint`], using [`IconStyle::family`] at weight 500.
 
 include!(concat!(env!("OUT_DIR"), "/icons.rs"));
 
@@ -16,9 +16,14 @@ pub enum IconStyle {
     Filled,
 }
 
+/// Outlines smaller than this are drawn bold, or they thin away.
+const BOLD_UNDER: f32 = 20.0;
+
 impl IconStyle {
-    pub const fn family(self) -> &'static str {
+    /// The font to draw an icon `size` high with.
+    pub const fn family(self, size: f32) -> &'static str {
         match self {
+            IconStyle::Outlined if size < BOLD_UNDER => "Triton Symbols Bold",
             IconStyle::Outlined => "Triton Symbols",
             IconStyle::Filled => "Triton Symbols Filled",
         }
