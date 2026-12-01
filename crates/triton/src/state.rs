@@ -329,6 +329,8 @@ pub struct ShellState {
     pub lock_notifications: bool,
     /// The volume may go past 100 %.
     pub over_amplify: bool,
+    /// The middle button pastes what is selected, as GNOME's setting says.
+    pub middle_paste: bool,
     /// The Settings page last open.
     pub settings_page: crate::settings::Page,
     /// Who has notified, and what they may do.
@@ -440,6 +442,7 @@ impl ShellState {
             lock_on_suspend: true,
             lock_notifications: true,
             over_amplify: false,
+            middle_paste: true,
             settings_page: crate::settings::Page::Appearance,
             notice_apps: NoticeApps::default(),
             window_layout: niri_layout::Layout::default(),
@@ -729,6 +732,8 @@ pub enum ShellEvent {
     },
     /// A picture finished decoding on a worker thread.
     PictureReady(crate::pictures::Decoded),
+    /// What GNOME's middle-click paste setting holds, read off the UI thread.
+    MiddlePaste(bool),
     /// Shut down the daemon cleanly.
     Quit,
 }

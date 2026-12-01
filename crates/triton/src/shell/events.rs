@@ -156,6 +156,10 @@ impl TritonShell {
                 action,
                 output,
             } => self.panel_command(kind, action, output, now),
+            ShellEvent::MiddlePaste(on) => {
+                self.state.middle_paste = on;
+                vec![AppCommand::RedrawAll]
+            }
             ShellEvent::PictureReady(decoded) => {
                 self.state.pictures.finish(decoded);
                 redraw()

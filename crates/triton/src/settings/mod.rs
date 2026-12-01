@@ -107,6 +107,12 @@ pub enum SettingsMsg {
     Shortcut(ShortcutMsg),
     Keyboard(KeyboardMsg),
     Pointer(Device, Change),
+    /// The right button primary, on the mouse and the touchpad alike.
+    PrimaryButton(bool),
+    /// Paste what is selected with the middle button.
+    MiddlePaste(bool),
+    /// The test area felt something.
+    PointerTest(crate::pointer::Hit),
     Network(NetworkMsg),
     /// When night light is warm; `Off` is around the clock.
     NightSchedule(Schedule),
@@ -170,6 +176,9 @@ pub struct State {
     pub weather: weather_page::Draft,
     /// The microphone's level, from 0 to 100, while the Sound page meters it.
     pub mic_level: Option<u8>,
+    /// What the pointer test area last felt, and when; the last primary click.
+    pub pointer_test: Option<(crate::pointer::Hit, std::time::Instant)>,
+    pub last_click: Option<std::time::Instant>,
 }
 
 impl State {
@@ -189,6 +198,8 @@ impl State {
             calendar: calendar_links::Draft::default(),
             weather: weather_page::Draft::default(),
             mic_level: None,
+            pointer_test: None,
+            last_click: None,
         }
     }
 

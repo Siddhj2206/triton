@@ -172,6 +172,7 @@ impl TritonShell {
             SettingsMsg::RevealDelay(delay) => self.set_reveal(delay),
             SettingsMsg::KeyHints(on) => {
                 self.state.key_hints = on;
+                self.remember_prefs();
                 vec![AppCommand::RedrawAll]
             }
             SettingsMsg::SuspendAfter(suspend) => self.set_suspend(suspend),
@@ -251,6 +252,9 @@ impl TritonShell {
                 Vec::new()
             }
             SettingsMsg::Pointer(device, change) => self.change_pointer(device, change, now),
+            SettingsMsg::PrimaryButton(left) => self.set_primary_button(left, now),
+            SettingsMsg::MiddlePaste(on) => self.set_middle_paste(on),
+            SettingsMsg::PointerTest(hit) => self.pointer_test(hit, now),
             SettingsMsg::Display(msg) => {
                 let wanted = self
                     .state

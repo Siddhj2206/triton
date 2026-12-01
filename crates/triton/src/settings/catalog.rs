@@ -247,6 +247,18 @@ const ENTRIES: &[Entry] = &[
     entry("Tap to click", "touchpad trackpad", Page::Pointer),
     entry("Disable while typing", "touchpad palm", Page::Pointer),
     entry(
+        "Primary button",
+        "left handed right mouse buttons swap",
+        Page::Pointer,
+    ),
+    entry("Scroll speed", "mouse touchpad wheel factor", Page::Pointer),
+    entry(
+        "Middle-click paste",
+        "primary selection mouse button",
+        Page::Pointer,
+    ),
+    entry("Test settings", "mouse double click try", Page::Pointer),
+    entry(
         "Keyboard shortcuts",
         "keys bindings hotkeys",
         Page::Shortcuts,

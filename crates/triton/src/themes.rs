@@ -65,6 +65,21 @@ fn is_icon_theme(index: &str) -> bool {
     key("Hidden") != Some("true") && key("Directories").is_some_and(|d| !d.is_empty())
 }
 
+/// What GNOME's interface settings hold for `key`, unquoted. Blocking: call
+/// it off the UI thread.
+#[expect(clippy::disallowed_methods, reason = "called off the UI thread")]
+pub fn get_gsettings(key: &str) -> Option<String> {
+    let output = std::process::Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.interface", key])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    Some(text.trim().trim_matches('\'').to_owned())
+}
+
 /// Tell GNOME's settings, which GTK programs follow. Off the UI thread.
 pub fn set_gsettings(key: &'static str, value: String) {
     let args = ["set", "org.gnome.desktop.interface", key, &value];

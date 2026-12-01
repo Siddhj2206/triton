@@ -371,3 +371,34 @@ fn the_proxy_and_a_vpn_file_reach_the_system() {
             .any(|v| v.name == "office")
     );
 }
+
+/// GNOME's Primary Button is one choice for both devices, and the test area
+/// tells a double click from two.
+#[test]
+fn the_primary_button_swaps_both_devices_and_the_test_area_feels_clicks() {
+    use triton::pointer::{Device, Hit, Pointer};
+    let mut rig = Rig::new();
+    rig.open(Some("mouse"));
+    rig.msg(SettingsMsg::PrimaryButton(true));
+    let input = &rig.shell.state().input;
+    assert!(Pointer::of(input, Device::Mouse).left_handed);
+    assert!(Pointer::of(input, Device::Touchpad).left_handed);
+
+    let felt = |rig: &Rig| {
+        rig.shell
+            .state()
+            .settings
+            .as_ref()
+            .and_then(|s| s.pointer_test)
+            .map(|(hit, _)| hit)
+    };
+    rig.msg(SettingsMsg::PointerTest(Hit::Primary));
+    assert_eq!(felt(&rig), Some(Hit::Primary));
+    rig.msg(SettingsMsg::PointerTest(Hit::Primary));
+    assert_eq!(felt(&rig), Some(Hit::Double));
+    rig.session.advance(std::time::Duration::from_secs(1));
+    rig.msg(SettingsMsg::PointerTest(Hit::Primary));
+    assert_eq!(felt(&rig), Some(Hit::Primary), "too slow for a double");
+    rig.msg(SettingsMsg::PointerTest(Hit::Scroll));
+    assert_eq!(felt(&rig), Some(Hit::Scroll));
+}

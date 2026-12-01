@@ -98,8 +98,8 @@ dux-shell's `dms/*.kdl`.
   (`triton/display-profiles.kdl`) and put back when that set connects again,
   as `monitors.xml` and dux do; remembered ones are listed to forget. Still to
   try with a second monitor.
-- [ ] **Mouse & touchpad, more:** primary button, scroll speed, middle-click
-  paste, test area (GNOME `panels/mouse/`).
+- [x] **Mouse & touchpad, more:** primary button, scroll speed, middle-click
+  paste, test area (GNOME `panels/mouse/`). Still to try on the real session.
 - [ ] **Power, more:** automatic suspend separately on battery and mains,
   automatic power saver at low battery (`cc-power-panel.c`); critical battery
   action (hibernate or power off, UPower `CriticalPowerAction`) with a warning;
