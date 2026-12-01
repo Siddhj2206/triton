@@ -191,6 +191,17 @@ def draw_lines_bold(font, rows, bold):
         font["hmtx"][ours] = bold["hmtx"][theirs]
 
 
+def true_bearings(font):
+    """Phosphor's fonts record a left side bearing of 0 for every glyph;
+    rasterisers place the ink by it, so icons drew left of their box."""
+    glyf = font["glyf"]
+    for name, (advance, _) in font["hmtx"].metrics.items():
+        glyph = glyf[name]
+        if glyph.numberOfContours:
+            glyph.recalcBounds(glyf)
+            font["hmtx"][name] = (advance, glyph.xMin)
+
+
 def build_symbols(source, stylesheet, rows, family, filename, bold=None):
     table = glyph_codepoints(stylesheet)
     missing = [glyph for _, glyph, _ in rows if glyph not in table]
@@ -211,6 +222,7 @@ def build_symbols(source, stylesheet, rows, family, filename, bold=None):
         held.cmap = dict(ours)
     if bold:
         draw_lines_bold(font, rows, bold)
+    true_bearings(font)
     set_names(font, family, "Medium", ICON_WEIGHT)
     out = os.path.join(OUT, filename)
     font.save(out)
