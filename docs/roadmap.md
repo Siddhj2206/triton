@@ -100,10 +100,11 @@ dux-shell's `dms/*.kdl`.
   try with a second monitor.
 - [x] **Mouse & touchpad, more:** primary button, scroll speed, middle-click
   paste, test area (GNOME `panels/mouse/`). Still to try on the real session.
-- [ ] **Power, more:** automatic suspend separately on battery and mains,
+- [x] **Power, more:** automatic suspend separately on battery and mains,
   automatic power saver at low battery (`cc-power-panel.c`); critical battery
   action (hibernate or power off, UPower `CriticalPowerAction`) with a warning;
-  what is keeping the machine awake (logind inhibitors).
+  what is keeping the machine awake (logind inhibitors). The critical action
+  is shown, not set: it is root's, in `UPower.conf`, as in GNOME.
 - [ ] **Screen off sooner once locked** (DMS `acPostLockMonitorTimeout` 60 s,
   `batteryPostLockMonitorTimeout` 300 s, which Sid uses).
 - [ ] **Privacy, more:** empty trash and temporary files after N days (GNOME

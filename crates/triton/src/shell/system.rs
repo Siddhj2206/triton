@@ -13,7 +13,7 @@ use tracing::warn;
 use triton_engine::AppCommand;
 use triton_services::{
     Battery, ClipContent, ClipEntry, Command, Event, Failure, Idle, LinkState, Notification,
-    NotificationImage, SessionAction, SystemState, TrayIcon, Update, apps, fake, xdg,
+    NotificationImage, PowerProfile, SessionAction, SystemState, TrayIcon, Update, apps, fake, xdg,
 };
 
 use super::events::redraw;
@@ -33,6 +33,8 @@ type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
 /// Charges that warn, once each per discharge.
 const BATTERY_WARNINGS: [u8; 3] = [5, 10, 20];
+/// `UPower`'s low battery, where GNOME turns power saver on.
+const LOW_BATTERY: u8 = 20;
 
 /// Commands whose outcome is certain enough to show before the service
 /// confirms it, so sliders and switches follow the finger.
@@ -479,8 +481,26 @@ impl TritonShell {
         self.state.osd.as_ref().is_some_and(|o| kind(&o.payload))
     }
 
+    /// GNOME's Automatic Power Saver: hold power saver while the battery is
+    /// low and not charging, and let go once it charges, which brings the
+    /// mode before back.
+    pub(super) fn hold_saver(&mut self) {
+        let power = &self.state.system.power;
+        let low = power
+            .battery
+            .is_some_and(|b| !b.charging && b.percent <= LOW_BATTERY);
+        let wanted = self.state.low_battery_saver
+            && low
+            && power.profiles.contains(&PowerProfile::PowerSaver);
+        if wanted != power.saver_held && self.saver_asked != Some(wanted) {
+            self.saver_asked = Some(wanted);
+            self.tell(Command::HoldPowerSaver(wanted));
+        }
+    }
+
     /// The first reading counts: logging in on an empty battery should say so.
     fn watch_battery(&mut self) -> Commands {
+        self.hold_saver();
         let battery = self.state.system.power.battery;
         if let Some(warning) = battery_warning(&mut self.battery_warned, battery) {
             return self.show_osd(warning, None);

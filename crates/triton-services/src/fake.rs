@@ -13,9 +13,9 @@ use crate::history::{ClipContent, ClipEntry, History};
 use crate::model::{
     AccessPoint, Account, Asker, Audio, AudioDevice, AudioStream, AuthRequest, Battery, Bluetooth,
     BluetoothDevice, Calendar, CalendarEvent, CalendarState, Command, DayWeather, DeviceKind,
-    EventTime, HourWeather, KeyboardLight, Link, LinkSettings, LinkState, MediaAction, MediaPlayer,
-    Network, Notification, NotificationImage, NotificationTimeout, Place, Places, Power,
-    PowerProfile, PromptId, PromptKind, Proxy, Repeat, SessionCaps, SystemState, TimeState,
+    EventTime, HourWeather, Inhibitor, KeyboardLight, Link, LinkSettings, LinkState, MediaAction,
+    MediaPlayer, Network, Notification, NotificationImage, NotificationTimeout, Place, Places,
+    Power, PowerProfile, PromptId, PromptKind, Proxy, Repeat, SessionCaps, SystemState, TimeState,
     TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency, Vpn, Weather, WeatherNow,
     WifiSecurity,
 };
@@ -159,6 +159,10 @@ pub fn state() -> SystemState {
         network_auth: None,
         bluetooth_auth: None,
         blockers: Vec::new(),
+        kept_awake: vec![Inhibitor {
+            who: "Videos".to_owned(),
+            why: "Playing a film".to_owned(),
+        }],
         account: Some(Account {
             user: "ada".to_owned(),
             name: "Ada Lovelace".to_owned(),
@@ -563,6 +567,8 @@ fn initial_power() -> Power {
         active_profile: Some(PowerProfile::Balanced),
         charge_limit: Some(100),
         keyboard_light: Some(KeyboardLight { level: 1, max: 3 }),
+        critical_action: Some("HybridSleep".to_owned()),
+        ..Power::default()
     }
 }
 
@@ -670,6 +676,15 @@ pub fn apply(current: &SystemState, command: &Command, now: SystemTime) -> Vec<U
             next.brightness = next.brightness.map(|_| (*percent).min(100));
         }
         Command::SetPowerProfile(profile) => next.power.active_profile = Some(*profile),
+        Command::HoldPowerSaver(hold) if *hold != next.power.saver_held => {
+            next.power.saver_held = *hold;
+            next.power.active_profile = Some(if *hold {
+                PowerProfile::PowerSaver
+            } else {
+                PowerProfile::Balanced
+            });
+        }
+        Command::HoldPowerSaver(_) => {}
         Command::SetChargeLimit(percent) => next.power.charge_limit = Some(*percent),
         Command::SetKeyboardLight(level) => {
             if let Some(light) = &mut next.power.keyboard_light {

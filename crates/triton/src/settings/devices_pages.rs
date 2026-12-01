@@ -738,7 +738,7 @@ fn app_volume(
         .build(state)
 }
 
-pub(super) fn power(state: &ShellState) -> Elements {
+pub(super) fn power(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
     let power = &state.system.power;
     let mut page = Elements::new();
     if let Some(battery) = &power.battery {
@@ -763,6 +763,9 @@ pub(super) fn power(state: &ShellState) -> Elements {
         if let Some(held) = power.charge_limit {
             rows.push(charge_limit(held, state));
         }
+        if let Some(action) = power.critical_action.as_deref() {
+            rows.push(critical_action(action, state));
+        }
         page.push(group("", rows, state));
     }
     let rows: Elements = power
@@ -770,13 +773,69 @@ pub(super) fn power(state: &ShellState) -> Elements {
         .iter()
         .map(|&profile| profile_row(profile, power.active_profile == Some(profile), state))
         .collect();
+    let mut rows = rows;
+    if power.battery.is_some() && power.profiles.contains(&PowerProfile::PowerSaver) {
+        rows.push(low_battery_saver(state, ctx));
+    }
     if !rows.is_empty() {
         page.push(group("Power mode", rows, state));
+    }
+    if !state.system.kept_awake.is_empty() {
+        page.push(kept_awake(state));
     }
     page.push(screen_idle(state));
     page.push(suspend(state));
     page.push(buttons(state));
     page
+}
+
+/// GNOME's Automatic Power Saver, and why power saver is on while it holds.
+fn low_battery_saver(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
+    let on = state.low_battery_saver;
+    let subtitle = if state.system.power.saver_held {
+        "On because the battery is low; the mode before comes back once it charges"
+    } else {
+        "Turn on power saver when the battery is low"
+    };
+    Setting::new("Automatic power saver")
+        .subtitle(subtitle)
+        .control(toggle(
+            "settings-low-battery-saver",
+            on,
+            send(SettingsMsg::LowBatterySaver(!on)),
+            state,
+            ctx,
+        ))
+        .build(state)
+}
+
+/// What `UPower` does when the battery runs out, set by the system.
+fn critical_action(action: &str, state: &ShellState) -> Element<ShellMessage> {
+    let does = match action {
+        "PowerOff" => "Power off",
+        "Hibernate" => "Hibernate",
+        "HybridSleep" => "Hybrid sleep",
+        "Suspend" => "Suspend",
+        other => other,
+    };
+    Setting::new("When the battery is nearly empty")
+        .subtitle(format!("{does}, as the system's power settings say"))
+        .build(state)
+}
+
+/// Programs holding off sleep or the screen turning off, as they told logind.
+fn kept_awake(state: &ShellState) -> Element<ShellMessage> {
+    let rows: Elements = state
+        .system
+        .kept_awake
+        .iter()
+        .map(|inhibitor| {
+            Setting::new(inhibitor.who.as_str())
+                .subtitle(inhibitor.why.as_str())
+                .build(state)
+        })
+        .collect();
+    group("Kept awake by", rows, state)
 }
 
 /// Stopping short of full wears the battery less.

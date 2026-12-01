@@ -331,6 +331,8 @@ pub struct ShellState {
     pub over_amplify: bool,
     /// The middle button pastes what is selected, as GNOME's setting says.
     pub middle_paste: bool,
+    /// Power saver while the battery is low.
+    pub low_battery_saver: bool,
     /// The Settings page last open.
     pub settings_page: crate::settings::Page,
     /// Who has notified, and what they may do.
@@ -443,6 +445,7 @@ impl ShellState {
             lock_notifications: true,
             over_amplify: false,
             middle_paste: true,
+            low_battery_saver: true,
             settings_page: crate::settings::Page::Appearance,
             notice_apps: NoticeApps::default(),
             window_layout: niri_layout::Layout::default(),

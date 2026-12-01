@@ -132,3 +132,51 @@ fn locking_needs_no_countdown() {
     );
     assert!(!rig.is_open());
 }
+
+/// GNOME's Automatic Power Saver: held while the battery is low and not
+/// charging, let go once it charges, and not at all when turned off.
+#[test]
+fn power_saver_is_held_while_the_battery_is_low() {
+    use triton_services::{Battery, Event, Update};
+    let mut shell = TritonShell::new(BackendMode::Fake);
+    let now = std::time::Instant::now();
+    let mut power = shell.state().system.power.clone();
+    let mut reading = |shell: &mut TritonShell, percent: u8, charging: bool, held: bool| {
+        power.battery = Some(Battery {
+            percent,
+            charging,
+            seconds_left: None,
+        });
+        power.saver_held = held;
+        let update = ShellEvent::Service(Event::Update(Update::Power(power.clone())));
+        let _ = shell.handle_event(update, now);
+    };
+    let holds = |shell: &TritonShell| -> Vec<bool> {
+        shell
+            .sent_commands()
+            .iter()
+            .filter_map(|c| match c {
+                Command::HoldPowerSaver(hold) => Some(*hold),
+                _ => None,
+            })
+            .collect()
+    };
+
+    reading(&mut shell, 40, false, false);
+    assert!(holds(&shell).is_empty(), "not low yet");
+    reading(&mut shell, 19, false, false);
+    assert_eq!(holds(&shell), [true]);
+    reading(&mut shell, 18, false, false);
+    assert_eq!(holds(&shell), [true], "asked once");
+    reading(&mut shell, 18, false, true);
+    reading(&mut shell, 18, true, true);
+    assert_eq!(holds(&shell), [true, false], "let go on the charger");
+
+    reading(&mut shell, 18, false, false);
+    assert_eq!(holds(&shell), [true, false, true]);
+    reading(&mut shell, 18, false, true);
+    let id = shell.surfaces()[0].0;
+    let off = triton::settings::SettingsMsg::LowBatterySaver(false);
+    let _ = shell.update(id, ShellMessage::Settings(off), now);
+    assert_eq!(holds(&shell), [true, false, true, false], "turned off");
+}

@@ -43,6 +43,7 @@ impl TritonShell {
             auto_zone: self.state.auto_zone,
             over_amplify: self.state.over_amplify,
             settings_page: self.state.settings_page,
+            low_battery_saver: self.state.low_battery_saver,
         }
     }
 
@@ -125,6 +126,7 @@ impl TritonShell {
         self.state.auto_zone = prefs.auto_zone;
         self.state.over_amplify = prefs.over_amplify;
         self.state.settings_page = prefs.settings_page;
+        self.state.low_battery_saver = prefs.low_battery_saver;
         cmds
     }
 

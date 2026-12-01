@@ -99,7 +99,12 @@ impl TritonShell {
     fn read_page(&mut self, page: Page) {
         match page {
             Page::Displays => self.read_displays(),
-            Page::Keyboard | Page::Pointer | Page::Power => self.read_input(),
+            Page::Keyboard | Page::Pointer => self.read_input(),
+            Page::Power => {
+                self.read_input();
+                // What keeps the machine awake, as of now.
+                self.tell(Command::Refresh);
+            }
             Page::Shortcuts => self.read_shortcuts(),
             Page::Appearance => self.read_themes(),
             Page::Windows => self.read_layout(),
@@ -179,6 +184,12 @@ impl TritonShell {
             SettingsMsg::DoNotDisturb(on) => self.set_dnd(on, now),
             SettingsMsg::Idle(dim, blank) => self.set_idle(dim, blank),
             SettingsMsg::LidSuspends(on) => self.set_lid(on),
+            SettingsMsg::LowBatterySaver(on) => {
+                self.state.low_battery_saver = on;
+                self.remember_prefs();
+                self.hold_saver();
+                vec![AppCommand::RedrawAll]
+            }
             SettingsMsg::PowerKey(choice) => self.set_power_key(choice, now),
             SettingsMsg::ChargeLimit(percent) => {
                 self.send(triton_services::Command::SetChargeLimit(percent), now)

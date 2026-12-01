@@ -217,6 +217,21 @@ const ENTRIES: &[Entry] = &[
     ),
     entry("Input level", "microphone mic meter test", Page::Sound),
     entry("Charge limit", "battery health preserve", Page::Power),
+    entry(
+        "Automatic power saver",
+        "low battery profile mode",
+        Page::Power,
+    ),
+    entry(
+        "When the battery is nearly empty",
+        "critical hibernate power off",
+        Page::Power,
+    ),
+    entry(
+        "Kept awake by",
+        "inhibitors sleep idle prevent",
+        Page::Power,
+    ),
     entry("Screen blank", "idle dim off timeout lock", Page::Power),
     entry("Lid and power button", "close laptop suspend", Page::Power),
     entry(

@@ -464,6 +464,12 @@ pub struct Power {
     pub keyboard_light: Option<KeyboardLight>,
     /// Charging stops at this percent; `None` where it cannot be set.
     pub charge_limit: Option<u8>,
+    /// Power saver is held for a low battery; letting go of it brings the
+    /// mode before back.
+    pub saver_held: bool,
+    /// What `UPower` does at a critical battery: `HybridSleep`, `Hibernate`
+    /// or `PowerOff`.
+    pub critical_action: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -681,6 +687,8 @@ pub struct SystemState {
     pub bluetooth_auth: Option<AuthRequest>,
     /// What blocks shutdown, as of the last [`Command::Refresh`].
     pub blockers: Vec<Inhibitor>,
+    /// What keeps the machine from sleeping or going idle, as of then.
+    pub kept_awake: Vec<Inhibitor>,
     pub account: Option<Account>,
     pub enroll: Option<Enroll>,
     pub time: Option<TimeState>,
@@ -772,6 +780,7 @@ pub enum Update {
     NetworkAuth(Option<AuthRequest>),
     BluetoothAuth(Option<AuthRequest>),
     Blockers(Vec<Inhibitor>),
+    KeptAwake(Vec<Inhibitor>),
     Account(Option<Account>),
     Enroll(Option<Enroll>),
     Time(Option<TimeState>),
@@ -812,6 +821,7 @@ impl SystemState {
             Update::NetworkAuth(v) => set(&mut self.network_auth, v),
             Update::BluetoothAuth(v) => set(&mut self.bluetooth_auth, v),
             Update::Blockers(v) => set(&mut self.blockers, v),
+            Update::KeptAwake(v) => set(&mut self.kept_awake, v),
         }
     }
 }
@@ -1046,6 +1056,8 @@ pub enum Command {
     /// A step of the keyboard's backlight, from 0 to its highest.
     SetKeyboardLight(u8),
     SetPowerProfile(PowerProfile),
+    /// Hold power saver for a low battery, as GNOME does, or let go of it.
+    HoldPowerSaver(bool),
     /// Stop charging at this percent; 100 for no limit. Needs a password.
     SetChargeLimit(u8),
     /// Keep logind's hands off the power key and the lid, so the shell or

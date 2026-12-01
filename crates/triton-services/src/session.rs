@@ -79,17 +79,27 @@ async fn capabilities(conn: &Connection, lock: bool) -> SessionCaps {
 /// One row of `ListInhibitors`: what, who, why, mode, uid and pid.
 type InhibitorRow = (String, String, String, String, u32, u32);
 
-/// What would make shutting down or restarting fail.
-async fn blockers(conn: &Connection) -> Vec<Inhibitor> {
+/// What would make shutting down or restarting fail, and what keeps the
+/// machine from sleeping or idling.
+async fn inhibitors(conn: &Connection) -> (Vec<Inhibitor>, Vec<Inhibitor>) {
     let rows: zbus::Result<Vec<InhibitorRow>> =
         dbus::call(conn, SERVICE, PATH, MANAGER, "ListInhibitors", &()).await;
-    rows.unwrap_or_default()
-        .into_iter()
-        .filter(|(what, _, _, mode, _, _)| {
-            mode == "block" && what.split(':').any(|w| w == "shutdown")
-        })
-        .map(|(_, who, why, ..)| Inhibitor { who, why })
-        .collect()
+    let rows = rows.unwrap_or_default();
+    let holding = |kinds: &[&str]| -> Vec<Inhibitor> {
+        let mut list: Vec<Inhibitor> = rows
+            .iter()
+            .filter(|(what, _, _, mode, _, _)| {
+                mode == "block" && what.split(':').any(|w| kinds.contains(&w))
+            })
+            .map(|(_, who, why, ..)| Inhibitor {
+                who: who.clone(),
+                why: why.clone(),
+            })
+            .collect();
+        list.dedup();
+        list
+    };
+    (holding(&["shutdown"]), holding(&["sleep", "idle"]))
 }
 
 async fn session_action(conn: &Connection, action: SessionAction) -> zbus::Result<()> {
@@ -345,7 +355,9 @@ async fn handle(conn: &Connection, backlight: Option<&Backlight>, command: Comma
         // Hardware or other tools may have moved the backlight.
         Command::Refresh => {
             sink.update(Update::Brightness(backlight.and_then(Backlight::percent)));
-            sink.update(Update::Blockers(blockers(conn).await));
+            let (blockers, awake) = inhibitors(conn).await;
+            sink.update(Update::Blockers(blockers));
+            sink.update(Update::KeptAwake(awake));
         }
         Command::Session(SessionAction::LogOut) => sink.event(Event::LogOut),
         Command::Session(action) => {

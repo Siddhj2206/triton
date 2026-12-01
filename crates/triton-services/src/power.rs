@@ -18,6 +18,9 @@ const DISPLAY_DEVICE: &str = "/org/freedesktop/UPower/devices/DisplayDevice";
 const UPOWER_DEVICE: &str = "org.freedesktop.UPower.Device";
 const PROFILES: &str = "org.freedesktop.UPower.PowerProfiles";
 const PROFILES_PATH: &str = "/org/freedesktop/UPower/PowerProfiles";
+const UPOWER_PATH: &str = "/org/freedesktop/UPower";
+/// Who holds power saver, as power-profiles-daemon shows it.
+const HOLDER: &str = "org.triton.Shell";
 
 const TYPE_BATTERY: u32 = 2;
 const STATE_CHARGING: u32 = 1;
@@ -73,10 +76,14 @@ async fn keyboard_light(conn: &Connection) -> Option<KeyboardLight> {
     Some(KeyboardLight { level, max })
 }
 
-async fn read(conn: &Connection, charge: &ChargeControl) -> Power {
+async fn read(conn: &Connection, charge: &ChargeControl, held: Option<u32>) -> Power {
+    let critical: zbus::Result<String> =
+        dbus::call(conn, UPOWER, UPOWER_PATH, UPOWER, "GetCriticalAction", &()).await;
     let mut power = Power {
         charge_limit: charge.read(),
         keyboard_light: keyboard_light(conn).await,
+        saver_held: held.is_some(),
+        critical_action: critical.ok().filter(|a| !a.is_empty()),
         ..Power::default()
     };
     match dbus::get_all(conn, UPOWER, DISPLAY_DEVICE, UPOWER_DEVICE).await {
@@ -111,7 +118,9 @@ pub(crate) async fn run(
         }
     }
     let mut changes = stream::select_all(watched);
-    let mut state = read(&conn, &charge).await;
+    // power-profiles-daemon's cookie for the hold on power saver.
+    let mut held: Option<u32> = None;
+    let mut state = read(&conn, &charge, held).await;
     // The password prompt is answered while this waits.
     let (written_tx, mut written) = mpsc::channel(1);
     sink.update(Update::Power(state.clone()));
@@ -139,6 +148,38 @@ pub(crate) async fn run(
                             if let Err(err) = set {
                                 warn!(%err, "setting the power profile failed");
                                 sink.event(Event::Failed(Failure::PowerProfile));
+                            }
+                        }
+                        Command::HoldPowerSaver(true) if held.is_none() => {
+                            let reason = "The battery is low";
+                            let cookie: zbus::Result<u32> = dbus::call(
+                                &conn,
+                                PROFILES,
+                                PROFILES_PATH,
+                                PROFILES,
+                                "HoldProfile",
+                                &("power-saver", reason, HOLDER),
+                            )
+                            .await;
+                            match cookie {
+                                Ok(cookie) => held = Some(cookie),
+                                Err(err) => warn!(%err, "holding power saver failed"),
+                            }
+                        }
+                        Command::HoldPowerSaver(false) => {
+                            if let Some(cookie) = held.take() {
+                                let released: zbus::Result<()> = dbus::call(
+                                    &conn,
+                                    PROFILES,
+                                    PROFILES_PATH,
+                                    PROFILES,
+                                    "ReleaseProfile",
+                                    &(cookie,),
+                                )
+                                .await;
+                                if let Err(err) = released {
+                                    warn!(%err, "letting go of power saver failed");
+                                }
                             }
                         }
                         Command::SetKeyboardLight(level) => {
@@ -172,7 +213,7 @@ pub(crate) async fn run(
                 }
             }
         }
-        let next = read(&conn, &charge).await;
+        let next = read(&conn, &charge, held).await;
         if next != state {
             state = next;
             sink.update(Update::Power(state.clone()));

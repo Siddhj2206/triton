@@ -28,7 +28,7 @@ pub(super) fn body(
         Page::Bluetooth => bluetooth(state, width, ctx),
         Page::Displays => super::devices_pages::displays(settings, state, width, ctx),
         Page::Sound => super::devices_pages::sound(settings, state, width, ctx),
-        Page::Power => super::devices_pages::power(state),
+        Page::Power => super::devices_pages::power(state, ctx),
         Page::Keyboard => super::keyboard_page::body(settings, state, width, ctx),
         Page::Pointer => super::pointer_page::body(state, width, ctx),
         Page::Shortcuts => super::keys_page::body(settings, state, width, ctx),

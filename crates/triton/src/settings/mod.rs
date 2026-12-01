@@ -102,6 +102,7 @@ pub enum SettingsMsg {
     /// Minutes before dimming and before blanking.
     Idle(u32, u32),
     LidSuspends(bool),
+    LowBatterySaver(bool),
     PowerKey(PowerKey),
     Display(DisplayMsg),
     Shortcut(ShortcutMsg),

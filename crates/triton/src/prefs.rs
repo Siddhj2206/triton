@@ -100,6 +100,8 @@ pub struct Prefs {
     pub dim_after: u32,
     pub blank_after: u32,
     pub lid_suspends: bool,
+    /// Power saver while the battery is low, as GNOME's Automatic Power Saver.
+    pub low_battery_saver: bool,
     /// When light and dark swap by themselves.
     pub theme_schedule: Schedule,
     pub night_light: bool,
@@ -137,6 +139,7 @@ impl Default for Prefs {
             dim_after: 4,
             blank_after: 5,
             lid_suspends: true,
+            low_battery_saver: true,
             theme_schedule: Schedule::Off,
             night_light: false,
             night_schedule: Schedule::Sun,
@@ -308,6 +311,9 @@ impl Prefs {
         if let Some(on) = value(&doc, "sound", "over-amplify").and_then(KdlValue::as_bool) {
             prefs.over_amplify = on;
         }
+        if let Some(on) = value(&doc, "power", "saver-on-low-battery").and_then(KdlValue::as_bool) {
+            prefs.low_battery_saver = on;
+        }
         if let Some(page) = text("settings", "page").and_then(Page::from_name) {
             prefs.settings_page = page;
         }
@@ -315,7 +321,7 @@ impl Prefs {
     }
 
     /// Each choice as the file spells it.
-    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 27] {
+    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 28] {
         let mode = match self.variant {
             Variant::Dark => "dark",
             Variant::Light => "light",
@@ -386,6 +392,11 @@ impl Prefs {
             ("clock", "auto-zone", self.auto_zone.into()),
             ("sound", "over-amplify", self.over_amplify.into()),
             ("settings", "page", self.settings_page.name().into()),
+            (
+                "power",
+                "saver-on-low-battery",
+                self.low_battery_saver.into(),
+            ),
         ]
     }
 
@@ -456,6 +467,7 @@ mod tests {
             auto_zone: true,
             over_amplify: true,
             settings_page: Page::Sound,
+            low_battery_saver: false,
         };
         prefs.save(&Prefs::default(), &path).expect("save");
         assert_eq!(Prefs::load(&path), prefs);

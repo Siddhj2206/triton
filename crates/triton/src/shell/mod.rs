@@ -182,6 +182,8 @@ pub struct TritonShell {
     own_notes: u32,
     /// The latest of the shell's own notes, to say it once while it is up.
     last_note: Option<(String, u32)>,
+    /// The last hold on power saver asked for, until the service answers.
+    saver_asked: Option<bool>,
     /// Where systemd waits to hear that the shell is up.
     notify_socket: Option<OsString>,
     /// Failures not yet put on screen.
@@ -244,6 +246,7 @@ impl TritonShell {
             battery_warned: None,
             own_notes: 0,
             last_note: None,
+            saver_asked: None,
             notify_socket: None,
             unsaid: Vec::new(),
             drive_notes: HashMap::new(),

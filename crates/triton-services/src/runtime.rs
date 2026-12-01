@@ -266,9 +266,10 @@ fn domain(command: &Command) -> Domain {
         | Command::SetAlertVolume(_)
         | Command::TestSpeaker(_)
         | Command::WatchMicLevel(_) => Domain::Audio,
-        Command::SetPowerProfile(_) | Command::SetChargeLimit(_) | Command::SetKeyboardLight(_) => {
-            Domain::Power
-        }
+        Command::SetPowerProfile(_)
+        | Command::HoldPowerSaver(_)
+        | Command::SetChargeLimit(_)
+        | Command::SetKeyboardLight(_) => Domain::Power,
         Command::SetBrightness(_)
         | Command::Session(_)
         | Command::Locked(_)
