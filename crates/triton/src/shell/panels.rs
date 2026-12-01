@@ -170,6 +170,9 @@ impl TritonShell {
         if unset || msg == CentreMsg::AddCalendar {
             return self.open_settings(Some(Page::Bar), now);
         }
+        if matches!(&msg, CentreMsg::Key(press) if press.key == Key::Escape) {
+            return self.close_panel(now);
+        }
         if let CentreMsg::Island(view) = msg {
             if view == CentreView::Music && !has_player {
                 return cmds;

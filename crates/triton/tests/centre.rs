@@ -68,6 +68,12 @@ fn islands_open_switch_and_close_one_panel() {
     assert_eq!(showing(&shell), Some(CentreView::Calendar));
     click(&mut shell, &session, clock());
     assert_eq!(showing(&shell), None);
+    // Escape closes it from any view, as it closes the other panels.
+    for view in [CentreView::Calendar, CentreView::Music, CentreView::Weather] {
+        click(&mut shell, &session, CentreMsg::Island(view));
+        click(&mut shell, &session, press(Key::Escape, false));
+        assert_eq!(showing(&shell), None, "{view:?}");
+    }
 
     // With nothing playing there is no music view to open or step to.
     let gone = ShellEvent::Service(Event::Update(Update::Media(Vec::new())));
