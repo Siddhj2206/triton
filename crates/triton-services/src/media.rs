@@ -10,7 +10,7 @@ use zbus::{Connection, MatchRule, MessageStream, message};
 
 use crate::dbus::{self, Props};
 use crate::model::{Command, MediaAction, MediaPlayer, Repeat, Update};
-use crate::runtime::Sink;
+use crate::runtime::{Sink, drain_latest};
 
 const PREFIX: &str = "org.mpris.MediaPlayer2.";
 const PATH: &str = "/org/mpris/MediaPlayer2";
@@ -51,12 +51,17 @@ fn artists(metadata: &Props) -> String {
         .join(", ")
 }
 
-fn player(id: &str, identity: Option<String>, props: &Props) -> MediaPlayer {
-    let metadata: Props = props
+/// The player's `Metadata` dictionary, empty when it has none.
+fn metadata(props: &Props) -> Props {
+    props
         .get("Metadata")
         .and_then(|v| v.try_clone().ok())
         .and_then(|v| HashMap::<String, OwnedVariant>::try_from(v).ok())
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+fn player(id: &str, identity: Option<String>, props: &Props) -> MediaPlayer {
+    let metadata = metadata(props);
     let short = id.strip_prefix(PREFIX).unwrap_or(id);
     MediaPlayer {
         id: id.to_owned(),
@@ -196,11 +201,7 @@ async fn run_command(conn: &Connection, command: Command) -> zbus::Result<()> {
 /// Seek to an absolute position of the current track.
 pub(crate) async fn seek(conn: &Connection, id: &str, position_us: u64) -> zbus::Result<()> {
     let props = dbus::get_all(conn, id, PATH, PLAYER).await?;
-    let metadata = props
-        .get("Metadata")
-        .and_then(|v| v.try_clone().ok())
-        .and_then(|v| HashMap::<String, OwnedVariant>::try_from(v).ok())
-        .unwrap_or_default();
+    let metadata = metadata(&props);
     let Some(track) = dbus::object_path(&metadata, "mpris:trackid") else {
         return Ok(());
     };
@@ -237,13 +238,18 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
                 if signal.is_none() {
                     return;
                 }
+                // A track change is a dozen signals; read the players once.
+                dbus::settle(&mut changes, drop).await;
             }
             command = commands.recv() => {
                 let Some(command) = command else {
                     return;
                 };
-                if let Err(err) = run_command(&conn, command).await {
-                    debug!(%err, "media command failed");
+                // A seek or volume drag becomes one call per player.
+                for command in drain_latest(command, &mut commands) {
+                    if let Err(err) = run_command(&conn, command).await {
+                        debug!(%err, "media command failed");
+                    }
                 }
             }
         }

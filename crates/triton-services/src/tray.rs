@@ -25,8 +25,6 @@ const MENU: &str = "com.canonical.dbusmenu";
 
 /// Longest an app is waited for.
 const PATIENCE: Duration = Duration::from_secs(2);
-/// Signals arriving within this are one change.
-const SETTLE: Duration = Duration::from_millis(80);
 /// Limits that keep a misbehaving app from bloating the shell.
 const MAX_ITEMS: usize = 32;
 const MAX_ENTRIES: usize = 200;
@@ -58,7 +56,8 @@ fn lock(registry: &Registry) -> MutexGuard<'_, Vec<Address>> {
 
 struct Watcher {
     items: Registry,
-    registered: mpsc::UnboundedSender<()>,
+    /// One pending "look again" is enough: the refresh reads every item.
+    registered: mpsc::Sender<()>,
 }
 
 #[interface(name = "org.kde.StatusNotifierWatcher")]
@@ -94,7 +93,7 @@ impl Watcher {
                 items.push(address);
             }
         }
-        let _ = self.registered.send(());
+        let _ = self.registered.try_send(());
         Self::status_notifier_item_registered(&emitter, &id).await?;
         Ok(())
     }
@@ -534,7 +533,7 @@ async fn serve(conn: &Connection, watcher: Watcher) -> zbus::Result<()> {
 
 pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>, sink: Sink) {
     let items = Registry::default();
-    let (registered, mut arrivals) = mpsc::unbounded_channel();
+    let (registered, mut arrivals) = mpsc::channel(1);
     let mut changes = match signals(&conn).await {
         Ok(changes) => changes,
         Err(err) => {
@@ -579,10 +578,7 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
                     }
                 };
                 note(message);
-                let deadline = tokio::time::Instant::now() + SETTLE;
-                while let Ok(Some(message)) = tokio::time::timeout_at(deadline, changes.next()).await {
-                    note(message);
-                }
+                dbus::settle(&mut changes, note).await;
                 for name in gone {
                     let known = lock(&tray.items).iter().any(|a| a.name == name);
                     if known {

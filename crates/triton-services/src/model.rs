@@ -674,6 +674,12 @@ impl Command {
         {
             return new == old;
         }
+        // The same player's, not another's.
+        match (self, older) {
+            (Self::SeekMedia(new, _), Self::SeekMedia(old, _))
+            | (Self::SetMediaVolume(new, _), Self::SetMediaVolume(old, _)) => return new == old,
+            _ => {}
+        }
         matches!(
             (self, older),
             (Self::SetVolume(_), Self::SetVolume(_))
@@ -684,8 +690,6 @@ impl Command {
                 | (Self::SetMicVolume(_), Self::SetMicVolume(_))
                 | (Self::SetBrightness(_), Self::SetBrightness(_))
                 | (Self::SetKeyboardLight(_), Self::SetKeyboardLight(_))
-                | (Self::SeekMedia(..), Self::SeekMedia(..))
-                | (Self::SetMediaVolume(..), Self::SetMediaVolume(..))
         )
     }
 }

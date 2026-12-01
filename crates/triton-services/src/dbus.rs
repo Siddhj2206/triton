@@ -3,11 +3,11 @@
 
 use std::collections::HashMap;
 use std::time::Duration;
-use zbus::fdo::RequestNameFlags;
+use zbus::fdo::{RequestNameFlags, RequestNameReply};
 use zbus::{DynamicType, ObjectPath, OwnedObjectPath, OwnedVariant, Type, Variant};
 
-use futures_util::StreamExt;
 use futures_util::stream::{SelectAll, select_all};
+use futures_util::{Stream, StreamExt};
 use serde::de::DeserializeOwned;
 use zbus::{Connection, MatchRule, MessageStream, message};
 
@@ -18,8 +18,8 @@ pub(crate) type Interfaces = HashMap<String, Props>;
 /// `org.freedesktop.DBus.ObjectManager.GetManagedObjects` reply.
 pub(crate) type Objects = HashMap<OwnedObjectPath, Interfaces>;
 
-/// How long to keep collecting signals before re-reading a service.
-const SETTLE: Duration = Duration::from_millis(80);
+/// How long a burst of signals takes to die down: one re-read covers it.
+pub(crate) const SETTLE: Duration = Duration::from_millis(80);
 
 /// Call `interface.method` on `destination` and decode the reply.
 pub(crate) async fn call<B, R>(
@@ -137,10 +137,19 @@ pub(crate) fn bytes(props: &Props, name: &str) -> Option<Vec<u8>> {
 }
 
 /// Take `name`, or wait in line for it: another daemon may hold it now and
-/// leave later.
+/// leave later. Once held it is kept: a daemon started after the shell waits
+/// in line instead of quietly taking over.
 pub(crate) async fn claim(conn: &Connection, name: &str) -> zbus::Result<()> {
-    let flags = RequestNameFlags::ALLOW_REPLACEMENT | RequestNameFlags::REPLACE_EXISTING;
-    conn.request_name_with_flags(name, flags).await.map(drop)
+    let reply = conn
+        .request_name_with_flags(name, RequestNameFlags::REPLACE_EXISTING)
+        .await?;
+    if reply == RequestNameReply::InQueue {
+        tracing::warn!(
+            name,
+            "another daemon holds this name; waiting for it to leave"
+        );
+    }
+    Ok(())
 }
 
 /// Each time `service` comes (back) onto the bus. What it was told before, it
@@ -188,9 +197,17 @@ impl Changes {
         if self.streams.next().await.is_none() {
             return false;
         }
-        let deadline = tokio::time::Instant::now() + SETTLE;
-        while let Ok(Some(_)) = tokio::time::timeout_at(deadline, self.streams.next()).await {}
+        settle(&mut self.streams, drop).await;
         true
+    }
+}
+
+/// After the first of a burst: hand `seen` everything else that arrives within
+/// [`SETTLE`] of it, so the burst costs one re-read.
+pub(crate) async fn settle<S: Stream + Unpin>(stream: &mut S, mut seen: impl FnMut(S::Item)) {
+    let deadline = tokio::time::Instant::now() + SETTLE;
+    while let Ok(Some(item)) = tokio::time::timeout_at(deadline, stream.next()).await {
+        seen(item);
     }
 }
 

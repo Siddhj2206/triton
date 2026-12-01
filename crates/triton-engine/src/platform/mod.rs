@@ -588,7 +588,7 @@ pub trait ShellApp: 'static {
 /// Thread-safe sender for pushing typed external events into a running
 /// [`ShellApp`] event loop (or a [`crate::HeadlessSession`]) without polling.
 pub struct EventSender<E> {
-    tx: calloop_channel::Sender<E>,
+    tx: calloop_channel::SyncSender<E>,
 }
 
 impl<E> Clone for EventSender<E> {
@@ -607,6 +607,9 @@ impl<E> fmt::Debug for EventSender<E> {
 
 impl<E> EventSender<E> {
     /// Enqueue `event` and immediately wake the receiving `calloop` event loop.
+    ///
+    /// Waits while a few thousand events are already queued: a stalled loop
+    /// slows its senders down instead of growing without end.
     pub fn send(&self, event: E) -> Result<(), EngineError> {
         self.tx
             .send(event)
@@ -644,12 +647,15 @@ impl<E> EventReceiver<E> {
     }
 }
 
+/// External events that may wait for the loop before a sender is made to wait.
+const EVENT_BACKLOG: usize = 4096;
+
 /// Create a `calloop`-backed external event channel `(EventSender, EventReceiver)`.
 ///
 /// Background threads (IPC streams, Unix socket servers, async image decoders)
 /// clone [`EventSender`] to wake the shell's `calloop` event loop with 0% idle CPU.
 pub fn event_channel<E: Send + 'static>() -> (EventSender<E>, EventReceiver<E>) {
-    let (tx, rx) = calloop_channel::channel();
+    let (tx, rx) = calloop_channel::sync_channel(EVENT_BACKLOG);
     (EventSender { tx }, EventReceiver { rx })
 }
 

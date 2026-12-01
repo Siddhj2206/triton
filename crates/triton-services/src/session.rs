@@ -228,6 +228,12 @@ async fn sleep_delay(conn: &Connection) -> Option<OwnedFd> {
 impl Locking {
     async fn watch(conn: &Connection, sink: &Sink) -> zbus::Result<Self> {
         let path = session_path(conn).await;
+        // Listen first: a lock asked for between the read below and the
+        // subscription would otherwise be lost.
+        let signals = select_all([
+            signals_from(conn, &path, SESSION, "Lock").await?,
+            signals_from(conn, PATH, MANAGER, "PrepareForSleep").await?,
+        ]);
         // A shell that starts into a locked session (it, or the lock screen,
         // died) puts the lock screen back.
         let locked = dbus::get_all(conn, SERVICE, &path, SESSION)
@@ -236,10 +242,6 @@ impl Locking {
         if locked {
             sink.event(Event::LockRequested);
         }
-        let signals = select_all([
-            signals_from(conn, &path, SESSION, "Lock").await?,
-            signals_from(conn, PATH, MANAGER, "PrepareForSleep").await?,
-        ]);
         Ok(Self {
             signals,
             path,

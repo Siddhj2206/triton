@@ -28,6 +28,9 @@ const AUTHORITY: &str = "org.freedesktop.PolicyKit1";
 const AUTHORITY_PATH: &str = "/org/freedesktop/PolicyKit1/Authority";
 const AUTHORITY_IFACE: &str = "org.freedesktop.PolicyKit1.Authority";
 const AGENT_PATH: &str = "/org/triton/PolicyKit1/AuthenticationAgent";
+/// Answers that may wait to be read.
+const ANSWERS: usize = 4;
+
 /// Wrong answers before the request is given up.
 const ATTEMPTS: u32 = 3;
 const MAX_TEXT: usize = 400;
@@ -81,7 +84,7 @@ enum Answer {
 #[derive(Default)]
 struct Shared {
     /// The prompt on screen: its serial, polkit's cookie, and its inbox.
-    current: Option<(u64, String, mpsc::UnboundedSender<Answer>)>,
+    current: Option<(u64, String, mpsc::Sender<Answer>)>,
     /// Requests polkit withdrew while they waited their turn.
     withdrawn: HashSet<String>,
 }
@@ -234,7 +237,7 @@ impl Agent {
         &self,
         request: &mut AuthRequest,
         cookie: &str,
-        answers: &mut mpsc::UnboundedReceiver<Answer>,
+        answers: &mut mpsc::Receiver<Answer>,
     ) -> std::io::Result<Outcome> {
         let mut session = Session::start(&self.helper, &request.user, cookie).await?;
         let mut asked = false;
@@ -280,7 +283,7 @@ impl Agent {
         &self,
         mut request: AuthRequest,
         cookie: &str,
-        mut answers: mpsc::UnboundedReceiver<Answer>,
+        mut answers: mpsc::Receiver<Answer>,
     ) -> Result<(), AgentError> {
         for _ in 0..ATTEMPTS {
             request.busy = true;
@@ -350,7 +353,8 @@ impl Agent {
         };
 
         let _turn = self.turn.lock().await;
-        let (tx, answers) = mpsc::unbounded_channel();
+        // A person answers one prompt at a time; more queued is a stuck key.
+        let (tx, answers) = mpsc::channel(ANSWERS);
         let serial = self.serial.fetch_add(1, Ordering::Relaxed) + 1;
         {
             let mut shared = lock(&self.shared);
@@ -382,7 +386,7 @@ impl Agent {
         let mut shared = lock(&self.shared);
         match &shared.current {
             Some((_, current, tx)) if *current == cookie => {
-                let _ = tx.send(Answer::Cancel);
+                let _ = tx.try_send(Answer::Cancel);
             }
             _ => {
                 shared.withdrawn.insert(cookie);
@@ -478,7 +482,7 @@ pub(crate) async fn run(
         if let Some((current, _, tx)) = &lock(&shared).current
             && *current == serial
         {
-            let _ = tx.send(answer);
+            let _ = tx.try_send(answer);
         }
     }
 }

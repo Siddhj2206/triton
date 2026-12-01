@@ -11,11 +11,10 @@ use tokio::process::{Child, ChildStdout};
 use tokio::sync::mpsc;
 use tracing::{debug, warn};
 
+use crate::dbus;
 use crate::model::{Audio, AudioDevice, AudioStream, Command, Update};
 use crate::runtime::{Event, Failure, Sink, drain_latest};
 
-/// Collect a burst of events (a volume drag) before re-reading.
-const SETTLE: Duration = Duration::from_millis(60);
 /// `PulseAudio`'s 100 % volume value.
 const NORM: f64 = 65_536.0;
 
@@ -336,7 +335,7 @@ pub(crate) async fn run(pactl: PathBuf, mut commands: mpsc::Receiver<Command>, s
                     retry = (retry * 2).min(RETRY_MAX);
                 } else {
                     retry = RETRY_FIRST;
-                    let deadline = tokio::time::Instant::now() + SETTLE;
+                    let deadline = tokio::time::Instant::now() + dbus::SETTLE;
                     while let Ok(Some(())) =
                         tokio::time::timeout_at(deadline, next_event(&mut subscription)).await
                     {}

@@ -382,7 +382,8 @@ fn tray(state: &mut SystemState, command: &Command) {
     }
 }
 
-/// One of each kind, newest first, with a pin and a secret.
+/// One of each kind, newest first, with a pin and a secret. A fixture: it is
+/// made once, when the fake starts.
 fn initial_clipboard() -> Vec<ClipEntry> {
     let now = SystemTime::now();
     let entry = |id, content, pinned, sensitive, seconds| ClipEntry {
@@ -427,11 +428,10 @@ fn initial_clipboard() -> Vec<ClipEntry> {
 }
 
 /// What the clipboard commands do to a fake history.
-fn clipboard(entries: &mut Option<Vec<ClipEntry>>, command: &Command) {
+fn clipboard(entries: &mut Option<Vec<ClipEntry>>, command: &Command, now: SystemTime) {
     let Some(kept) = entries else {
         return;
     };
-    let now = SystemTime::now();
     let mut history = History::resume(std::mem::take(kept));
     match command {
         Command::CopyClip(id) => {
@@ -576,8 +576,8 @@ fn initial_players() -> Vec<MediaPlayer> {
     vec![playing, paused]
 }
 
-/// The updates a real backend would report after `command`.
-pub fn apply(current: &SystemState, command: &Command) -> Vec<Update> {
+/// The updates a real backend would report after `command`, at `now`.
+pub fn apply(current: &SystemState, command: &Command, now: SystemTime) -> Vec<Update> {
     let mut next = current.clone();
     match command {
         Command::SetWeather(place) => {
@@ -696,7 +696,7 @@ pub fn apply(current: &SystemState, command: &Command) -> Vec<Update> {
         | Command::CopyText(_)
         | Command::PinClip(..)
         | Command::DeleteClip(_)
-        | Command::ClearClipboard => clipboard(&mut next.clipboard, command),
+        | Command::ClearClipboard => clipboard(&mut next.clipboard, command, now),
         Command::AuthRespond(serial, answer) => {
             auth(&mut next.auth, *serial, Some(answer.expose()));
             auth(&mut next.network_auth, *serial, Some(answer.expose()));

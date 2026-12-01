@@ -7,7 +7,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::thread;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use tracing::warn;
 use triton_engine::AppCommand;
@@ -133,7 +133,7 @@ impl TritonShell {
         }
         if let Some(services) = self.services.clone() {
             let updates = if is_optimistic(&command) {
-                fake::apply(&self.state.system, &command)
+                fake::apply(&self.state.system, &command, SystemTime::now())
             } else {
                 Vec::new()
             };
@@ -141,7 +141,7 @@ impl TritonShell {
             return self.apply_updates(updates, now);
         }
         if self.simulated_services {
-            let updates = fake::apply(&self.state.system, &command);
+            let updates = fake::apply(&self.state.system, &command, SystemTime::now());
             self.sent_commands.push(command);
             return self.apply_updates(updates, now);
         }
