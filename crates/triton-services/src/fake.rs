@@ -730,6 +730,7 @@ pub fn apply(current: &SystemState, command: &Command) -> Vec<Update> {
         | Command::Refresh
         | Command::CloseNotification(..)
         | Command::InvokeAction(..)
+        | Command::ActivationToken(..)
         | Command::ReplyToNotification(..) => {}
     }
     diff(current, next)

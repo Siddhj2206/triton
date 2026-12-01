@@ -197,8 +197,9 @@ session will find bugs no nested session can.
 - [x] **Quick Settings:** dark mode, VPN and airplane mode tiles (power profile
   and caffeine are in); output and input device pickers on the Sound page
   (they were there). VPN and airplane mode are not yet tried on the real radios.
-- [ ] **Notification clicks raise the app** (`ActivationToken` through
+- [x] **Notification clicks raise the app** (`ActivationToken` through
   xdg-activation); honour `DBusActivatable` and `Path=` when launching.
+  Not yet seen with a real app on the real session.
 - [ ] **Failures show on screen** everywhere a user action can fail (partly
   done: failed actions; check every Settings write).
 

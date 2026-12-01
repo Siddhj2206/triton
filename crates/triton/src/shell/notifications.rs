@@ -7,9 +7,10 @@ use std::time::Instant;
 use tracing::warn;
 use triton_engine::{AppCommand, Key, OutputInfo, SurfaceSpec};
 use triton_kit::{TextInputAction, TextInputState};
-use triton_services::{CloseReason, Command, Notification};
+use triton_services::{CloseReason, Command, Notification, apps};
 
 use super::{SurfaceId, TritonShell};
+use crate::NiriAction;
 use crate::fs_util;
 use crate::keys::KeyPress;
 use crate::notifications::card::NotifyMsg;
@@ -129,24 +130,21 @@ impl TritonShell {
     }
 
     pub(super) fn update_notifications(&mut self, msg: NotifyMsg, now: Instant) -> Commands {
+        match msg {
+            NotifyMsg::Activate(id) => return self.activate_notification(id, now),
+            NotifyMsg::Act(id, key) => {
+                let commands = self
+                    .state
+                    .inbox
+                    .answer(id, Command::InvokeAction(id, key), now);
+                return self.raising(id, commands, now);
+            }
+            _ => {}
+        }
         let inbox = &mut self.state.inbox;
         let commands = match msg {
-            NotifyMsg::Activate(id) => {
-                let commands = inbox.activate(id, now);
-                // Opening something takes the user away from the center.
-                let invoked = commands
-                    .iter()
-                    .any(|c| matches!(c, Command::InvokeAction(..)));
-                let mut cmds = if invoked && self.center_open() {
-                    self.close_panel(now)
-                } else {
-                    Vec::new()
-                };
-                cmds.extend(self.after_inbox(commands, now));
-                return cmds;
-            }
+            NotifyMsg::Activate(_) | NotifyMsg::Act(..) => Vec::new(),
             NotifyMsg::Dismiss(id) => inbox.dismiss(id, now),
-            NotifyMsg::Act(id, key) => inbox.answer(id, Command::InvokeAction(id, key), now),
             NotifyMsg::Reply(id, press) => return self.reply_key(id, &press, now),
             NotifyMsg::SendReply(id) => self.send_reply(id, now),
             NotifyMsg::Clear(app) => inbox.clear(&app, now),
@@ -173,6 +171,90 @@ impl TritonShell {
             }
         };
         self.after_inbox(commands, now)
+    }
+
+    /// A click on a card: its default action, or else its application is
+    /// brought up, as GNOME does.
+    fn activate_notification(&mut self, id: u32, now: Instant) -> Commands {
+        // Only an application that named its desktop entry is guessed at.
+        let sender = self
+            .state
+            .inbox
+            .get(id)
+            .filter(|entry| !entry.note.default_action)
+            .and_then(|entry| entry.note.desktop_entry.clone());
+        let commands = self.state.inbox.activate(id, now);
+        let invoked = commands
+            .iter()
+            .any(|c| matches!(c, Command::InvokeAction(..)));
+        let raised = sender.is_some_and(|entry| self.raise_app(&entry));
+        // Opening something takes the user away from the center.
+        let leaving = (invoked || raised) && self.center_open();
+        let mut cmds = if invoked {
+            self.raising(id, commands, now)
+        } else {
+            self.after_inbox(commands, now)
+        };
+        if leaving {
+            cmds.extend(self.close_panel(now));
+        }
+        cmds
+    }
+
+    /// Send `commands` once there is a token for the application to raise
+    /// itself with. The request goes first, while what was clicked is there.
+    fn raising(&mut self, id: u32, commands: Vec<Command>, now: Instant) -> Commands {
+        if commands.is_empty() {
+            return self.after_inbox(commands, now);
+        }
+        let request = u64::from(id);
+        self.awaiting_token.insert(request, (id, commands));
+        let mut cmds = vec![AppCommand::RequestActivation(request)];
+        cmds.extend(self.after_inbox(Vec::new(), now));
+        cmds
+    }
+
+    pub(super) fn activation_token(
+        &mut self,
+        request: u64,
+        token: Option<String>,
+        now: Instant,
+    ) -> Commands {
+        let Some((id, commands)) = self.awaiting_token.remove(&request) else {
+            return Vec::new();
+        };
+        let mut cmds = Vec::new();
+        if let Some(token) = token
+            && !self.drive_notes.contains_key(&id)
+        {
+            cmds.extend(self.send(Command::ActivationToken(id, token), now));
+        }
+        for command in commands {
+            cmds.extend(self.send(command, now));
+        }
+        cmds
+    }
+
+    /// Focus a window of the application with desktop entry `entry`, or start
+    /// it. `false` when there is no such application.
+    fn raise_app(&mut self, entry: &str) -> bool {
+        let Some(app) = apps::find_by_app_id(&self.state.apps, entry) else {
+            return false;
+        };
+        let open = self.state.windows.iter().find(|window| {
+            window.app_id.as_deref().is_some_and(|app_id| {
+                apps::find_by_app_id(&self.state.apps, app_id).is_some_and(|a| a.id == app.id)
+            })
+        });
+        let action = match open {
+            Some(window) => NiriAction::FocusWindow(window.id),
+            None => match app.command(None, self.state.terminal.as_deref()) {
+                Some(command) => NiriAction::Spawn(command),
+                None => return false,
+            },
+        };
+        self.niri_action(action);
+        true
     }
 
     fn with_center(&mut self, change: impl FnOnce(&mut crate::panel::notifications::State)) {

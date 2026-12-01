@@ -888,6 +888,9 @@ pub enum Command {
     /// Tell the sender its notification is gone.
     CloseNotification(u32, CloseReason),
     InvokeAction(u32, String),
+    /// Tell the sender the xdg-activation token to raise itself with, ahead of
+    /// the action it is for.
+    ActivationToken(u32, String),
     ReplyToNotification(u32, String),
     /// Re-read state that has no change notification (backlight).
     Refresh,

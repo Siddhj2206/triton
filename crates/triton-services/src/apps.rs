@@ -34,6 +34,10 @@ pub struct App {
     /// Argument vector with field codes already removed.
     pub exec: Vec<String>,
     pub terminal: bool,
+    /// The directory to start it in.
+    pub path: Option<String>,
+    /// It is started over D-Bus rather than by its `Exec` line.
+    pub dbus: bool,
     pub wm_class: Option<String>,
     /// The content types it says it opens.
     pub mime_types: Vec<String>,
@@ -53,6 +57,9 @@ impl App {
     /// The command to run, or that of the action with id `action`, wrapped in
     /// `terminal` when the entry needs one. `None` for an unknown action, or
     /// when it needs a terminal and there is none.
+    ///
+    /// A `DBusActivatable` entry goes through `gapplication`, and `Path=`
+    /// through `env`, so both are still one command to spawn.
     pub fn command(
         &self,
         action: Option<&str>,
@@ -62,10 +69,25 @@ impl App {
             Some(id) => &self.actions.iter().find(|a| a.id == id)?.exec,
             None => &self.exec,
         };
-        if !self.terminal {
-            return Some(exec.clone());
+        if self.dbus {
+            let verb = match action {
+                Some(action) => vec!["action", &self.id, action],
+                None => vec!["launch", &self.id],
+            };
+            return Some(
+                std::iter::once("gapplication")
+                    .chain(verb)
+                    .map(str::to_owned)
+                    .collect(),
+            );
         }
-        let mut command = terminal?.to_vec();
+        let mut command = Vec::new();
+        if let Some(path) = &self.path {
+            command = vec!["env".to_owned(), format!("--chdir={path}")];
+        }
+        if self.terminal {
+            command.extend(terminal?.iter().cloned());
+        }
         command.extend(exec.iter().cloned());
         Some(command)
     }
@@ -312,6 +334,8 @@ pub fn parse(id: &str, text: &str, env: &Environment) -> Option<App> {
         icon: tr("Icon"),
         exec,
         terminal: flag("Terminal"),
+        path: get("Path"),
+        dbus: flag("DBusActivatable"),
         wm_class: get("StartupWMClass"),
         mime_types: get("MimeType").map_or_else(Vec::new, list),
         actions: get("Actions")
@@ -571,5 +595,19 @@ mod tests {
             Some(vec!["foot".to_owned(), "htop".to_owned()])
         );
         assert_eq!(app.command(None, None), None);
+    }
+
+    #[test]
+    fn a_working_directory_and_dbus_activation_change_the_command() {
+        let entry = |extra: &str| {
+            let text = format!("[Desktop Entry]\nType=Application\nName=A\nExec=a --x\n{extra}");
+            parse("org.example.A", &text, &Environment::default()).expect("entry")
+        };
+        let words = |app: &App| app.command(None, None).expect("command").join(" ");
+        assert_eq!(words(&entry("Path=/srv/a\n")), "env --chdir=/srv/a a --x");
+        assert_eq!(
+            words(&entry("DBusActivatable=true\n")),
+            "gapplication launch org.example.A"
+        );
     }
 }

@@ -180,6 +180,9 @@ pub struct TritonShell {
     own_notes: u32,
     /// The drive each of the shell's notes offers to open or eject.
     drive_notes: HashMap<u32, String>,
+    /// Answers to a notification, held until there is a token to send first
+    /// with which its application may come to the front.
+    awaiting_token: HashMap<u64, (u32, Vec<Command>)>,
     /// The lowest battery level warned about this discharge.
     battery_warned: Option<u8>,
     /// Where the toast stack is, while there is one.
@@ -232,6 +235,7 @@ impl TritonShell {
             battery_warned: None,
             own_notes: 0,
             drive_notes: HashMap::new(),
+            awaiting_token: HashMap::new(),
             toasts_output: None,
             dnd_file: None,
             calendars_file: None,
@@ -810,6 +814,15 @@ impl ShellApp for TritonShell {
         _now: Instant,
     ) -> Vec<AppCommand<Self::SurfaceId>> {
         self.surface_removed(id)
+    }
+
+    fn on_activation_token(
+        &mut self,
+        request: u64,
+        token: Option<String>,
+        now: Instant,
+    ) -> Vec<AppCommand<Self::SurfaceId>> {
+        self.activation_token(request, token, now)
     }
 
     fn on_timer(&mut self, tag: u32, now: Instant) -> Vec<AppCommand<Self::SurfaceId>> {

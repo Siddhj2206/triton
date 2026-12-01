@@ -128,9 +128,18 @@ fn an_action_reaches_the_sender_and_finishes_it() {
             "open".to_owned(),
         ))],
     );
+    assert!(
+        rig.shell.sent_commands().is_empty(),
+        "it waits for a token to send ahead of the action"
+    );
+    let now = rig.session.now();
+    let _ = rig
+        .shell
+        .on_activation_token(4, Some("token".to_owned()), now);
     assert_eq!(
         rig.shell.sent_commands(),
         [
+            Command::ActivationToken(4, "token".to_owned()),
             Command::InvokeAction(4, "open".to_owned()),
             Command::CloseNotification(4, CloseReason::Dismissed),
         ]

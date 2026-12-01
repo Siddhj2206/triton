@@ -313,6 +313,13 @@ impl Server {
     ) -> zbus::Result<()>;
 
     #[zbus(signal)]
+    async fn activation_token(
+        emitter: &SignalEmitter<'_>,
+        id: u32,
+        activation_token: &str,
+    ) -> zbus::Result<()>;
+
+    #[zbus(signal)]
     async fn action_invoked(
         emitter: &SignalEmitter<'_>,
         id: u32,
@@ -345,6 +352,9 @@ async fn signal(
     match command {
         Command::CloseNotification(id, reason) if was_open(id, true) => {
             Server::notification_closed(emitter, id, reason.code()).await
+        }
+        Command::ActivationToken(id, token) if was_open(id, false) => {
+            Server::activation_token(emitter, id, &token).await
         }
         Command::InvokeAction(id, key) if was_open(id, false) => {
             Server::action_invoked(emitter, id, &key).await

@@ -244,6 +244,7 @@ fn domain(command: &Command) -> Domain {
         | Command::PasteKeys { .. } => Domain::Clipboard,
         Command::CloseNotification(..)
         | Command::InvokeAction(..)
+        | Command::ActivationToken(..)
         | Command::ReplyToNotification(..) => Domain::Notifications,
         Command::TrayActivate(_)
         | Command::TraySecondary(_)

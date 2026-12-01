@@ -24,6 +24,7 @@ use smithay_client_toolkit::compositor::{
     CompositorHandler, CompositorState, FrameCallbackData, Region,
 };
 use smithay_client_toolkit::dispatch2::Dispatch2;
+use smithay_client_toolkit::activation::{ActivationHandler, ActivationState, RequestData};
 use smithay_client_toolkit::globals::GlobalData;
 use smithay_client_toolkit::output::{OutputHandler, OutputState};
 use smithay_client_toolkit::reexports::calloop::channel as calloop_channel;
@@ -36,7 +37,7 @@ use smithay_client_toolkit::reexports::client::globals::registry_queue_init;
 use smithay_client_toolkit::reexports::client::protocol::{
     wl_keyboard, wl_output, wl_pointer, wl_seat, wl_surface,
 };
-use smithay_client_toolkit::reexports::client::{Connection, QueueHandle};
+use smithay_client_toolkit::reexports::client::{Connection, Proxy as _, QueueHandle};
 use smithay_client_toolkit::reexports::protocols::ext::background_effect::v1::client::ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1;
 use smithay_client_toolkit::reexports::protocols::wp::fractional_scale::v1::client::{
     wp_fractional_scale_manager_v1, wp_fractional_scale_v1,
@@ -430,6 +431,11 @@ pub enum AppCommand<Id> {
     /// each key pressed with what is held goes to [`ShellApp::on_chord`]
     /// rather than to the UI. `None` ends it.
     RecordShortcut(Option<Id>),
+    /// Ask the compositor for an xdg-activation token, on the strength of the
+    /// latest click or key, so another application may raise itself. The
+    /// answer goes to [`ShellApp::on_activation_token`] with the same number.
+    /// Issue it before removing the surface that was clicked.
+    RequestActivation(u64),
     /// Exit the event loop cleanly.
     Quit,
 }
@@ -504,6 +510,17 @@ pub trait ShellApp: 'static {
         &mut self,
         _id: Self::SurfaceId,
         _modifiers: Modifiers,
+        _now: Instant,
+    ) -> Vec<AppCommand<Self::SurfaceId>> {
+        Vec::new()
+    }
+
+    /// The answer to [`AppCommand::RequestActivation`]. `None` when the
+    /// compositor hands out no tokens or nothing was clicked or typed yet.
+    fn on_activation_token(
+        &mut self,
+        _request: u64,
+        _token: Option<String>,
         _now: Instant,
     ) -> Vec<AppCommand<Self::SurfaceId>> {
         Vec::new()
@@ -839,6 +856,10 @@ struct Runtime<A: ShellApp> {
     fs_manager: Option<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1>,
     inhibit_manager: Option<ZwpKeyboardShortcutsInhibitManagerV1>,
     seat: Option<wl_seat::WlSeat>,
+    qh: QueueHandle<Runtime<A>>,
+    activation: Option<ActivationState>,
+    /// The serial of the latest click or key press, and where it was.
+    last_input: Option<(u32, wl_surface::WlSurface)>,
     /// The surface recording a shortcut, and what holds the compositor off.
     recording: Option<(A::SurfaceId, Option<ZwpKeyboardShortcutsInhibitorV1>)>,
     /// To name a key by its unshifted symbol while recording.
@@ -920,6 +941,7 @@ impl<A: ShellApp> Runtime<A> {
 
         Ok(Self {
             app,
+            qh: qh.clone(),
             registry_state: RegistryState::new(globals),
             output_state: OutputState::new(globals, qh),
             seat_state: SeatState::new(globals, qh),
@@ -932,6 +954,10 @@ impl<A: ShellApp> Runtime<A> {
             fs_manager,
             inhibit_manager,
             seat: None,
+            activation: ActivationState::bind(globals, qh)
+                .inspect_err(|e| tracing::info!(%e, "xdg_activation_v1 unavailable"))
+                .ok(),
+            last_input: None,
             recording: None,
             keymap: None,
             layout: 0,
@@ -1463,6 +1489,7 @@ impl<A: ShellApp> Runtime<A> {
                     self.rearm_timer(qh);
                 }
                 AppCommand::RecordShortcut(id) => self.record_shortcut(id, qh),
+                AppCommand::RequestActivation(request) => self.request_activation(request, qh),
                 AppCommand::SetReduceMotion(enabled) => {
                     if self.reduce_motion != enabled {
                         self.reduce_motion = enabled;
@@ -1481,6 +1508,33 @@ impl<A: ShellApp> Runtime<A> {
 
     /// Flush app state changes after a callback: stage image updates, reconcile
     /// surfaces, and execute returned [`AppCommand`]s.
+    fn request_activation(&mut self, request: u64, qh: &QueueHandle<Self>) {
+        if let (Some(activation), Some(seat), Some((serial, surface))) =
+            (&self.activation, &self.seat, &self.last_input)
+        {
+            activation.request_token(
+                qh,
+                RequestData {
+                    app_id: None,
+                    seat_and_serial: Some((seat.clone(), *serial)),
+                    surface: surface.is_alive().then(|| surface.clone()),
+                    udata: request,
+                },
+            );
+            return;
+        }
+        // Answered from the loop: the app is still returning its commands.
+        let qh = qh.clone();
+        self.loop_handle.insert_idle(move |runtime| {
+            runtime.deliver_token(request, None, &qh);
+        });
+    }
+
+    fn deliver_token(&mut self, request: u64, token: Option<String>, qh: &QueueHandle<Self>) {
+        let cmds = self.app.on_activation_token(request, token, Instant::now());
+        self.flush_app_commands(cmds, qh, "activation token");
+    }
+
     fn flush_app_commands(
         &mut self,
         cmds: Vec<AppCommand<A::SurfaceId>>,
@@ -2237,9 +2291,13 @@ impl<A: ShellApp> KeyboardHandler for Runtime<A> {
         _: &Connection,
         qh: &QueueHandle<Self>,
         _: &wl_keyboard::WlKeyboard,
-        _: u32,
+        serial: u32,
         event: KeyEvent,
     ) {
+        let focused = self.keyboard_surface.and_then(|id| self.hosts.get(&id));
+        if let Some(surface) = focused.map(|host| host.wl_surface().clone()) {
+            self.last_input = Some((serial, surface));
+        }
         self.handle_key_event(event, qh);
     }
 
@@ -2405,11 +2463,14 @@ impl<A: ShellApp> PointerHandler for Runtime<A> {
                     self.flush_app_commands(cmds, qh, "pointer leave");
                     ui_dirty
                 }
-                PointerEventKind::Press { button, .. } => self.dispatch_ui_event_deferred(
-                    id,
-                    &InputEvent::PointerDown { x, y, button },
-                    qh,
-                ),
+                PointerEventKind::Press { button, serial, .. } => {
+                    self.last_input = Some((serial, event.surface.clone()));
+                    self.dispatch_ui_event_deferred(
+                        id,
+                        &InputEvent::PointerDown { x, y, button },
+                        qh,
+                    )
+                }
                 PointerEventKind::Release { button, .. } => {
                     self.dispatch_ui_event_deferred(id, &InputEvent::PointerUp { x, y, button }, qh)
                 }
@@ -2635,6 +2696,19 @@ impl<A: ShellApp> Dispatch2<wp_viewport::WpViewport, Runtime<A>> for SurfaceTag<
         _: &Connection,
         _: &QueueHandle<Runtime<A>>,
     ) {
+    }
+}
+
+impl<A: ShellApp> ActivationHandler for Runtime<A> {
+    type RequestUdata = u64;
+
+    fn new_token(&mut self, token: String, data: &RequestData<u64>) {
+        // Answered from the loop, which holds the queue handle.
+        let request = data.udata;
+        let qh = self.qh.clone();
+        self.loop_handle.insert_idle(move |runtime| {
+            runtime.deliver_token(request, Some(token), &qh);
+        });
     }
 }
 
