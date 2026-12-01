@@ -428,7 +428,7 @@ fn entry(
     )
 }
 
-fn signal_icon(strength: u8) -> Icon {
+pub(crate) fn signal_icon(strength: u8) -> Icon {
     match strength {
         0..=30 => Icon::NetworkWifi1Bar,
         31..=55 => Icon::NetworkWifi2Bar,

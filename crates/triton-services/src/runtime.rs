@@ -117,6 +117,9 @@ pub struct Config {
     pub polkit: Option<polkit::Helper>,
     /// Report idleness after these waits, over [`Config::wayland_socket`].
     pub idle: Option<IdleTimes>,
+    /// Only sound, network, Bluetooth, power and media players, for the lock
+    /// screen: nothing that asks the user anything or answers for the session.
+    pub status_only: bool,
 }
 
 impl Default for Config {
@@ -137,6 +140,7 @@ impl Default for Config {
             wayland_socket: None,
             polkit: Some(polkit::Helper::default()),
             idle: Some(IdleTimes::default()),
+            status_only: false,
         }
     }
 }
@@ -290,21 +294,24 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
         rx
     };
 
+    let all = !config.status_only;
     tokio::spawn(audio::run(config.pactl, route(Domain::Audio), sink.clone()));
-    tokio::spawn(weather::run(
-        config.curl.clone(),
-        config.weather,
-        config.weather_cache,
-        route(Domain::Weather),
-        sink.clone(),
-    ));
-    tokio::spawn(calendar::run(
-        config.curl,
-        config.calendar_cache,
-        route(Domain::Calendar),
-        sink.clone(),
-    ));
-    if let Some(socket) = config.wayland_socket {
+    if all {
+        tokio::spawn(weather::run(
+            config.curl.clone(),
+            config.weather,
+            config.weather_cache,
+            route(Domain::Weather),
+            sink.clone(),
+        ));
+        tokio::spawn(calendar::run(
+            config.curl,
+            config.calendar_cache,
+            route(Domain::Calendar),
+            sink.clone(),
+        ));
+    }
+    if let Some(socket) = config.wayland_socket.filter(|_| all) {
         if let Some(times) = config.idle {
             tokio::spawn(idle::run(socket.clone(), times, sink.clone()));
         }
@@ -320,7 +327,7 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
         ));
     }
     if let Some(conn) = system {
-        if let Some(helper) = config.polkit {
+        if let Some(helper) = config.polkit.filter(|_| all) {
             tokio::spawn(polkit::run(
                 conn.clone(),
                 helper,
@@ -328,11 +335,13 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
                 sink.clone(),
             ));
         }
-        tokio::spawn(network_agent::run(
-            conn.clone(),
-            route(Domain::NetworkAgent),
-            sink.clone(),
-        ));
+        if all {
+            tokio::spawn(network_agent::run(
+                conn.clone(),
+                route(Domain::NetworkAgent),
+                sink.clone(),
+            ));
+        }
         tokio::spawn(network::run(
             conn.clone(),
             route(Domain::Network),
@@ -340,6 +349,7 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
         ));
         tokio::spawn(bluetooth::run(
             conn.clone(),
+            all,
             route(Domain::Bluetooth),
             sink.clone(),
         ));
@@ -349,38 +359,42 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
             route(Domain::Power),
             sink.clone(),
         ));
-        // Our own files say who we are.
-        if let Ok(me) = std::fs::metadata("/proc/self") {
-            tokio::spawn(accounts::run(
+        if all {
+            // Our own files say who we are.
+            if let Ok(me) = std::fs::metadata("/proc/self") {
+                tokio::spawn(accounts::run(
+                    conn.clone(),
+                    std::os::unix::fs::MetadataExt::uid(&me),
+                    config.passwd,
+                    route(Domain::Accounts),
+                    sink.clone(),
+                ));
+            }
+            tokio::spawn(timedate::run(
                 conn.clone(),
-                std::os::unix::fs::MetadataExt::uid(&me),
-                config.passwd,
-                route(Domain::Accounts),
+                route(Domain::Time),
+                sink.clone(),
+            ));
+            tokio::spawn(drives::run(
+                conn.clone(),
+                route(Domain::Drives),
+                sink.clone(),
+            ));
+            tokio::spawn(session::run(
+                conn,
+                config.backlight_root,
+                config.has_locker,
+                route(Domain::Session),
                 sink.clone(),
             ));
         }
-        tokio::spawn(timedate::run(
-            conn.clone(),
-            route(Domain::Time),
-            sink.clone(),
-        ));
-        tokio::spawn(drives::run(
-            conn.clone(),
-            route(Domain::Drives),
-            sink.clone(),
-        ));
-        tokio::spawn(session::run(
-            conn,
-            config.backlight_root,
-            config.has_locker,
-            route(Domain::Session),
-            sink.clone(),
-        ));
     }
     if let Some(conn) = session_bus {
         tokio::spawn(media::run(conn.clone(), route(Domain::Media), sink.clone()));
-        tokio::spawn(tray::run(conn.clone(), route(Domain::Tray), sink.clone()));
-        if config.serve_notifications {
+        if all {
+            tokio::spawn(tray::run(conn.clone(), route(Domain::Tray), sink.clone()));
+        }
+        if all && config.serve_notifications {
             tokio::spawn(notifications::run(
                 conn,
                 route(Domain::Notifications),

@@ -242,6 +242,7 @@ Hover and press colors (`.hover_bg`, `.press_bg`) override a gradient background
 - **Building paths:** `move_to`, `line_to`, `quad_to`, `cubic_to`, `arc_to` (SVG semantics), `close`, plus the shapes `circle`, `ellipse`, `rect`, `rounded_rect`, `polyline`, `polygon`, `arc`, `pie` and `star`. `Path::svg("M..")` parses SVG path data, e.g. icons pasted from Figma or Phosphor.
 - **Sizing:** the element is sized to the geometry's extent from (0, 0). `.view_box(w, h)` makes the path's coordinates a `w × h` canvas that scales to fit the element (SVG `viewBox`), and `.size(..)` overrides the size.
 - **Strokes:** `.stroke_cap(LineCap::Round)`, `.stroke_join(LineJoin::Round)`, `.dash(&[on, off], offset)`, `.fill_rule(FillRule::EvenOdd)`.
+- **Cutting:** `.cut(other, gap)` takes another path, and a gap around it, out of the fill, so overlapping shapes stay apart over any background (the lock screen's clock).
 
 ```rust
 use std::f32::consts::PI;

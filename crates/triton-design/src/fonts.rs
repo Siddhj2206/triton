@@ -35,6 +35,10 @@ pub const SYMBOLS: &[u8] = font!("TritonSymbols.ttf");
 pub const SYMBOLS_BOLD: &[u8] = font!("TritonSymbols-Bold.ttf");
 pub const SYMBOLS_FILLED: &[u8] = font!("TritonSymbols-Filled.ttf");
 
+/// The lock screen's clock digits as SVG paths: `em`, `height`, then `digit
+/// advance path`, y down from the digits' top.
+pub const CLOCK_DIGITS: &str = include_str!("../fonts/clock_digits.txt");
+
 /// Every font, to load into the text engine.
 pub const ALL: [&[u8]; 13] = [
     JOST[0],

@@ -1,12 +1,14 @@
-//! The wallpaper behind the lock and login screens: blurred here, since no
-//! compositor blur reaches a session lock, and tinted.
+//! The wallpaper behind the lock and login screens, which no compositor blur
+//! or dim reaches: blurred and tinted for the login screen, only dimmed for
+//! the lock.
 
 use std::path::Path;
 
 use tracing::warn;
 use triton_design::color::{Scheme, Variant};
 use triton_engine::{
-    Element, ImageData, ImageFit, ImageId, ImageStore, ImageStyle, Rgba, Theme, box_, image,
+    Element, Gradient, ImageData, ImageFit, ImageId, ImageStore, ImageStyle, Rgba, Theme, box_,
+    image,
 };
 
 use crate::theme_pipeline::extract_scheme;
@@ -15,6 +17,8 @@ use crate::wallpaper::WallpaperImage;
 const BLUR: f32 = 0.6;
 /// How much of the surface colour lies over the picture.
 const SHADE: f32 = 0.4;
+/// What darkens the picture under the date and the clock.
+const NIGHT: Rgba = Rgba::new(0.0, 0.024, 0.078, 1.0);
 
 #[derive(Debug, Default)]
 pub(crate) enum Backdrop {
@@ -69,6 +73,40 @@ impl Backdrop {
                 .size(width, height)
                 .bg(Rgba::from_color(scheme.surface).with_alpha(SHADE)),
         )
+    }
+
+    /// Lay the sharp picture over `root`, darkened by `dim` and a little more
+    /// along the left and top, where text sits on it.
+    pub(crate) fn dimmed<M>(
+        &self,
+        root: Element<M>,
+        dim: f32,
+        width: f32,
+        height: f32,
+    ) -> Element<M> {
+        let Self::Ready(id) = *self else {
+            return root;
+        };
+        let style = ImageStyle {
+            fit: ImageFit::Cover,
+            ..ImageStyle::default()
+        };
+        let layer = || box_().absolute().inset_xy(0.0, 0.0).size(width, height);
+        let fade = |angle: f32, strength: f32, end: f32| {
+            Gradient::linear(angle)
+                .stop(0.0, NIGHT.with_alpha(strength))
+                .stop(end, NIGHT.with_alpha(0.0))
+                .stop(1.0, NIGHT.with_alpha(0.0))
+        };
+        root.child(
+            image(id, style)
+                .absolute()
+                .inset_xy(0.0, 0.0)
+                .size(width, height),
+        )
+        .child(layer().bg(Rgba::new(0.0, 0.0, 0.0, dim)))
+        .child(layer().bg_gradient(fade(0.0, 0.3, 0.35)))
+        .child(layer().bg_gradient(fade(std::f32::consts::FRAC_PI_2, 0.25, 0.12)))
     }
 }
 

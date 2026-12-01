@@ -1,6 +1,5 @@
-//! What the lock screen and the login screen share, so that they look the same:
-//! the date and time over the blurred wallpaper, and the card that takes the
-//! password.
+//! The login screen's face: the date and time over the blurred wallpaper, and
+//! the card that takes the password. The lock screen shares its shake.
 
 use std::time::{Duration, Instant};
 

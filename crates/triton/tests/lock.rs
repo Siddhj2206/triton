@@ -12,6 +12,7 @@ use triton_engine::{
     AppCommand, HeadlessSession, Key, OutputInfo, SessionLockEvent, ShellApp, SurfaceKind,
     SurfaceSize,
 };
+use triton_services::SessionAction;
 
 type Asked = Rc<RefCell<Vec<String>>>;
 
@@ -26,7 +27,7 @@ fn lock() -> (LockApp, Asked) {
     let check = Box::new(move |secret: triton_services::Secret| {
         seen.borrow_mut().push(secret.expose().to_owned());
     });
-    let mut app = LockApp::new(user, Clock::fixed(0, 0, 0, now), now, check);
+    let mut app = LockApp::new(user, Clock::fixed(0, 0, 0, now), check);
     let outputs = [
         OutputInfo::new("eDP-1".to_owned(), (1920, 1080)),
         OutputInfo::new("DP-1".to_owned(), (2560, 1440)),
@@ -76,14 +77,14 @@ fn only_an_accepted_password_opens_it() {
     type_in(&mut app, "wrong");
     enter(&mut app);
     assert!(app.is_checking());
-    // Keys while it checks go nowhere.
-    type_in(&mut app, "more");
+    // What is typed while it checks is kept, and nothing is asked twice.
+    type_in(&mut app, "oth");
     enter(&mut app);
     answer(&mut app, Verdict::Refused);
     assert_eq!(app.error(), Some("Wrong password"));
     assert_eq!(app.surfaces().len(), 2);
 
-    type_in(&mut app, "other");
+    type_in(&mut app, "er");
     assert_eq!(app.error(), None, "typing again takes the message away");
     enter(&mut app);
     answer(&mut app, Verdict::Broken);
@@ -160,4 +161,40 @@ fn a_finger_unlocks_beside_the_password_only_while_one_is_waited_for() {
     let _ = app.handle_event(LockEvent::Finger(Finger::Accepted), now);
     assert!(app.is_unlocked());
     assert_eq!(waits.get(), 1);
+}
+
+#[test]
+fn the_power_menu_acts_once_and_escape_only_closes_it() {
+    let (mut app, asked) = lock();
+    let done = Rc::new(RefCell::new(Vec::new()));
+    let seen = Rc::clone(&done);
+    app.on_power(Box::new(move |action| seen.borrow_mut().push(action)));
+    let now = Instant::now();
+
+    type_in(&mut app, "kept");
+    let _ = app.update(0, LockMsg::PowerMenu, now);
+    assert!(app.is_power_menu_open());
+    press(&mut app, Key::Escape, None, false);
+    assert!(!app.is_power_menu_open());
+
+    let _ = app.update(0, LockMsg::PowerMenu, now);
+    let _ = app.update(0, LockMsg::Power(SessionAction::Suspend), now);
+    assert!(!app.is_power_menu_open());
+    assert_eq!(done.borrow().as_slice(), [SessionAction::Suspend]);
+    assert!(!app.is_unlocked());
+
+    enter(&mut app);
+    assert_eq!(asked.borrow().as_slice(), ["kept"], "Esc left the text");
+}
+
+#[test]
+fn a_finger_it_does_not_know_unlocks_nothing() {
+    let (mut app, _) = lock();
+    app.watch_finger(Box::new(|| {}));
+    let now = Instant::now();
+    let _ = app.on_session_lock(SessionLockEvent::Locked, now);
+    let missed = Finger::Missed("Failed to match fingerprint".to_owned());
+    let _ = app.handle_event(LockEvent::Finger(missed), now);
+    assert!(!app.is_unlocked());
+    assert_eq!(app.surfaces().len(), 2);
 }

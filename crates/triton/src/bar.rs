@@ -1177,7 +1177,7 @@ fn status_fg(status: PillStatus, theme: &Theme) -> Rgba {
     Rgba::from_color(color)
 }
 
-fn volume_icon(percent: u8, muted: bool) -> Icon {
+pub(crate) fn volume_icon(percent: u8, muted: bool) -> Icon {
     if muted || percent == 0 {
         Icon::VolumeOff
     } else if percent < 40 {
@@ -1187,7 +1187,7 @@ fn volume_icon(percent: u8, muted: bool) -> Icon {
     }
 }
 
-fn battery_icon(percent: u8) -> Icon {
+pub(crate) fn battery_icon(percent: u8) -> Icon {
     const LEVELS: [Icon; 6] = [
         Icon::Battery1Bar,
         Icon::Battery2Bar,

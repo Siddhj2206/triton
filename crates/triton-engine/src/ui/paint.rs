@@ -1102,6 +1102,7 @@ fn paint_path(
         placed.h * scale,
     ];
     let job = PathJob {
+        cut: content.cut.as_ref(),
         path: &content.path,
         trim: content.trim,
         origin,
@@ -1126,7 +1127,47 @@ fn paint_path(
     }
 }
 
+/// Remove from the mask `data`, placed at `at`, whatever `other` covers along
+/// with a gap `gap` wide around it.
+fn cut_out(
+    data: &mut [u8],
+    at: zeno::Placement,
+    other: &Path,
+    gap: f32,
+    scale: f32,
+    offset: (f32, f32),
+) {
+    let mut cmds = Vec::new();
+    other.emit(&mut cmds);
+    let mut around = zeno::Stroke::new(gap * 2.0);
+    around.join(zeno::Join::Round).cap(zeno::Cap::Round);
+    // The shape itself, then the band around its outline.
+    for style in [zeno::Style::from(zeno::Fill::NonZero), around.into()] {
+        let mut mask = zeno::Mask::new(&cmds[..]);
+        mask.transform(Some(zeno::Transform::scale(scale, scale)))
+            .offset([offset.0, offset.1])
+            .style(style);
+        let (cover, over) = mask.render();
+        for y in 0..at.height {
+            let row = at.top + y as i32 - over.top;
+            if row < 0 || row >= over.height as i32 {
+                continue;
+            }
+            for x in 0..at.width {
+                let column = at.left + x as i32 - over.left;
+                if column < 0 || column >= over.width as i32 {
+                    continue;
+                }
+                let taken = cover[(row as u32 * over.width + column as u32) as usize];
+                let held = &mut data[(y * at.width + x) as usize];
+                *held = (u32::from(*held) * u32::from(255 - taken) / 255) as u8;
+            }
+        }
+    }
+}
+
 struct PathJob<'a> {
+    cut: Option<&'a (Path, f32)>,
     path: &'a Path,
     trim: (f32, f32),
     /// Buffer-px position of path-space `(0, 0)`.
@@ -1176,6 +1217,10 @@ fn emit_path_mask(
         MaskStyle::Fill(rule) => {
             h.write_u8(0);
             h.write_u8(rule as u8);
+            if let Some((other, gap)) = job.cut {
+                other.hash_into(&mut h);
+                h.write_u32(gap.to_bits());
+            }
         }
         MaskStyle::Stroke(st) => {
             h.write_u8(1);
@@ -1229,7 +1274,10 @@ fn emit_path_mask(
                 mask.style(zs);
             }
         }
-        let (data, pl) = mask.render();
+        let (mut data, pl) = mask.render();
+        if let (MaskStyle::Fill(_), Some((other, gap))) = (&style, job.cut) {
+            cut_out(&mut data, pl, other, *gap, rs, sub);
+        }
         Some((data, pl.width, pl.height, pl.left, pl.top))
     }) else {
         return;

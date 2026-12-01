@@ -6,7 +6,7 @@
 
 mod pages;
 
-pub(crate) use pages::{Host, bluetooth_content, sound_content, wifi_content};
+pub(crate) use pages::{Host, bluetooth_content, signal_icon, sound_content, wifi_content};
 
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::Material;

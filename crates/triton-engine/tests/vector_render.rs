@@ -252,3 +252,18 @@ fn all_shader_programs_compile_and_link() {
         panic!("shader programs failed to build: {e}");
     }
 }
+
+#[test]
+fn a_cut_leaves_a_clear_gap_around_the_other_shape() {
+    let mut s = HeadlessSession::<()>::new((100.0, 100.0), 1.0);
+    s.render(|_| {
+        // A red square with a circle and a gap of 5 taken out of its middle.
+        path::<()>(Path::rect(0.0, 0.0, 80.0, 80.0))
+            .fill(RED)
+            .cut(Path::circle(40.0, 40.0, 10.0), 5.0)
+    });
+    let shot = shoot("cut", &mut s);
+    assert_eq!(shot.px(40, 40)[3], 0, "the shape itself is gone");
+    assert_eq!(shot.px(52, 40)[3], 0, "and the gap around it");
+    assert_eq!(shot.px(60, 40), [255, 0, 0, 255], "the rest is whole");
+}

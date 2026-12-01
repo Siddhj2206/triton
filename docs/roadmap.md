@@ -94,7 +94,7 @@ dux-shell's `dms/*.kdl`.
 - [x] **Greeter** works under the real greetd (keep another way in). It takes
   the keyboard layout from systemd-localed, as niri does with an empty `xkb`
   section. `dist/greetd/enable.sh` switches it on, with the previous login
-  screen as the fallback. It looks as the lock screen does.
+  screen as the fallback. It has the lock screen's earlier face.
 
 ## 3. Run it for real
 
@@ -184,8 +184,9 @@ session will find bugs no nested session can.
 - [x] **Shell icons to Phosphor** (ADR 0009): build the icon fonts from
   Phosphor in `dev/fonts/build.py`, map `icons.txt`, Bold at 16 and under.
   Board `IconSets`.
-- [ ] **Lock screen** as redrawn after dux-shell 2.0. Boards `Lock`,
-  `LockStates`.
+- [~] **Lock screen** as redrawn after dux-shell 2.0. Boards `Lock`,
+  `LockStates`. Still to see on the real lock: the fingerprint states, the
+  player buttons, the layout code and the power menu.
 - [ ] **Key hints:** one glass strip under the launcher, power menu, switcher,
   wallpaper picker and clipboard. Board `KeyHints`.
 - [ ] **Window switcher shows the windows:** capture through niri's

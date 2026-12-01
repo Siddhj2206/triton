@@ -400,6 +400,17 @@ fn query_outputs(socket_path: &Path) -> Result<OutputSizes, NiriIpcError> {
     Ok(outputs)
 }
 
+/// The keyboard layouts niri holds and the one in use, asked once.
+pub(crate) fn query_layouts(socket_path: &Path) -> Option<(Vec<String>, usize)> {
+    let mut stream = BufReader::new(connect_stream(socket_path).ok()?);
+    let reply = send_request(&mut stream, &wire::Request::KeyboardLayouts)
+        .ok()?
+        .ok()?;
+    let layouts: wire::KeyboardLayouts =
+        serde_json::from_value(reply.get("KeyboardLayouts")?.clone()).ok()?;
+    Some((layouts.names, usize::from(layouts.current_idx)))
+}
+
 fn query_displays(socket_path: &Path) -> Result<Vec<Display>, NiriIpcError> {
     let stream = connect_stream(socket_path)?;
     let mut stream = BufReader::new(stream);
@@ -871,6 +882,7 @@ mod wire {
     #[derive(Debug, Serialize)]
     pub enum Request {
         Outputs,
+        KeyboardLayouts,
         EventStream,
         Action(Action),
         /// Change a screen's setup until the config is next loaded.

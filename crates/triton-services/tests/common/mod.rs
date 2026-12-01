@@ -112,6 +112,7 @@ impl Bus {
             wayland_socket: None,
             polkit: None,
             idle: None,
+            status_only: false,
         }
     }
 }

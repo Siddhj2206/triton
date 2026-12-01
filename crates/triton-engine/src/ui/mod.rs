@@ -606,6 +606,9 @@ pub struct PathContent {
     /// Path coordinate space scaled (aspect-preserving, centered) into the
     /// element box; `None` draws path units 1:1 as logical px.
     pub view_box: Option<(f32, f32)>,
+    /// A path taken out of the fill, with a gap this wide around it, in path
+    /// units (see [`Element::cut`]).
+    pub cut: Option<(Path, f32)>,
 }
 
 /// A declarative UI element producing layout, paint commands, blur regions, and
@@ -1012,6 +1015,18 @@ impl<M> Element<M> {
     }
 
     /// Fill rule for the path fill (no-op on non-path elements).
+    /// Take `other`, and a gap `gap` wide around it, out of this path's fill,
+    /// so that what lies behind shows there: shapes that overlap and stay
+    /// apart, over any background. `other` is in the same path units.
+    pub fn cut(mut self, other: Path, gap: f32) -> Self {
+        if let ElementContent::Path(p) = &mut self.content
+            && !other.is_empty()
+        {
+            p.cut = Some((other, gap));
+        }
+        self
+    }
+
     pub fn fill_rule(mut self, rule: FillRule) -> Self {
         if let ElementContent::Path(p) = &mut self.content {
             p.fill_rule = rule;
@@ -1401,6 +1416,7 @@ pub fn path<M>(path: Path) -> Element<M> {
             stroke: None,
             trim: (0.0, 1.0),
             view_box: None,
+            cut: None,
         })),
         Style {
             size: Size {

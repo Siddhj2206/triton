@@ -77,9 +77,27 @@ impl Clock {
         self.read(now).strftime(form).to_string()
     }
 
+    /// The hour and the minute, two digits each, for a face that stacks them.
+    pub fn digits(&self, now: Instant) -> [u8; 4] {
+        let time = self.read(now).time();
+        let hour = time.hour().unsigned_abs();
+        let hour = if self.twelve_hour {
+            (hour + 11) % 12 + 1
+        } else {
+            hour
+        };
+        let minute = time.minute().unsigned_abs();
+        [hour / 10, hour % 10, minute / 10, minute % 10]
+    }
+
     /// `Thu 1 Jan`.
     pub fn format_date(&self, now: Instant) -> String {
         self.read(now).strftime("%a %-d %b").to_string()
+    }
+
+    /// `Thu, 1 Jan`.
+    pub fn format_short_date(&self, now: Instant) -> String {
+        self.read(now).strftime("%a, %-d %b").to_string()
     }
 
     /// `Thursday, 1 January`.

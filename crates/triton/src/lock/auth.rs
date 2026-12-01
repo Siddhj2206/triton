@@ -30,8 +30,10 @@ const LID_CLOSED: i32 = 3;
 /// What the fingerprint reader reports while the password stays open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Finger {
-    /// What PAM says to do, or what went wrong.
+    /// What PAM says to do.
     Says(String),
+    /// What went wrong: a finger it did not know.
+    Missed(String),
     Accepted,
     /// No longer waiting.
     Over,
@@ -122,7 +124,8 @@ pub(super) fn finger_service() -> Option<&'static str> {
         .find(|name| installed(name))
 }
 
-type Say = Box<dyn Fn(&str)>;
+/// Takes PAM's words, and whether they report that something went wrong.
+type Say = Box<dyn Fn(&str, bool)>;
 
 /// Answers PAM's questions with what was typed.
 struct Typed {
@@ -142,11 +145,11 @@ impl ConversationHandler for Typed {
 
     // "Touch your security key" and the like.
     fn text_info(&mut self, msg: &CStr) {
-        (self.say)(&msg.to_string_lossy());
+        (self.say)(&msg.to_string_lossy(), false);
     }
 
     fn error_msg(&mut self, msg: &CStr) {
-        (self.say)(&msg.to_string_lossy());
+        (self.say)(&msg.to_string_lossy(), true);
     }
 }
 
@@ -188,7 +191,7 @@ pub(super) fn verify(login: String, password: Secret, events: EventSender<LockEv
         .name("triton-lock-auth".to_owned())
         .spawn(move || {
             let says = events.clone();
-            let say = Box::new(move |words: &str| {
+            let say = Box::new(move |words: &str, _wrong: bool| {
                 let _ = says.send(LockEvent::Says(words.trim().to_owned()));
             });
             let verdict = check(service(), &login, &password, say);
@@ -203,6 +206,7 @@ pub(super) fn verify(login: String, password: Secret, events: EventSender<LockEv
 
 /// A line the waiting process prints, and what it means.
 const SAYS: &str = "says ";
+const MISSED: &str = "missed ";
 const ACCEPTED: &str = "accepted";
 
 fn tell(line: &str) {
@@ -212,7 +216,10 @@ fn tell(line: &str) {
 
 /// One wait for a finger.
 fn scan(service: &str, login: &str) -> Result<(), ErrorCode> {
-    let say = Box::new(|words: &str| tell(&format!("{SAYS}{}", words.trim())));
+    let say = Box::new(|words: &str, wrong: bool| {
+        let kind = if wrong { MISSED } else { SAYS };
+        tell(&format!("{kind}{}", words.trim()));
+    });
     let conversation = Typed {
         login: CString::new(login).map_err(|_| ErrorCode::ABORT)?,
         password: CString::default(),
@@ -263,7 +270,7 @@ pub fn finger_wait(service: &str) {
             Ok(()) => return tell(ACCEPTED),
             Err(ErrorCode::AUTH_ERR | ErrorCode::MAXTRIES) => {
                 return tell(&format!(
-                    "{SAYS}Fingerprint not recognized. Use your password."
+                    "{MISSED}Fingerprint not recognized. Use your password."
                 ));
             }
             // It timed out with nobody there, or the reader went away.
@@ -307,6 +314,8 @@ fn wait_once(
                 Finger::Accepted
             } else if let Some(words) = line.strip_prefix(SAYS) {
                 Finger::Says(words.to_owned())
+            } else if let Some(words) = line.strip_prefix(MISSED) {
+                Finger::Missed(words.to_owned())
             } else {
                 continue;
             };

@@ -23,7 +23,7 @@ use triton_engine::{
     SessionLockEvent, ShellApp, SurfaceSpec, Theme, ViewContext, event_channel, run_with_events,
 };
 use triton_kit::{TextInputAction, TextInputState};
-use triton_services::Secret;
+use triton_services::{Command, MediaAction, Secret, SessionAction, SystemState, Update};
 
 pub use auth::{Finger, User, Verdict, finger_wait};
 
@@ -31,6 +31,8 @@ use crate::backdrop::{self, Backdrop};
 use crate::clock::Clock;
 use crate::keys::KeyPress;
 use crate::locker::LOCKED_LINE;
+use crate::media::Media;
+use crate::niri_ipc;
 use crate::pictures;
 use crate::prefs::Prefs;
 use crate::theme_pipeline::extract_scheme;
@@ -39,6 +41,9 @@ use crate::wallpaper_library;
 const TIMER_CLOCK: u32 = 1;
 /// Look for what is waiting.
 const TIMER_NOTES: u32 = 2;
+/// Look which keyboard layout is in use.
+const TIMER_LAYOUT: u32 = 3;
+const LAYOUT_EVERY: Duration = Duration::from_millis(500);
 const NOTES_EVERY: Duration = Duration::from_secs(2);
 /// The password `--fake-auth` accepts.
 const FAKE_PASSWORD: &str = "triton";
@@ -48,6 +53,11 @@ pub enum LockMsg {
     Key(KeyPress),
     Submit,
     Reveal,
+    /// Open or close the power menu.
+    PowerMenu,
+    ClosePower,
+    Power(SessionAction),
+    Media(String, MediaAction),
 }
 
 /// What reaches the lock from other threads.
@@ -58,6 +68,8 @@ pub enum LockEvent {
     Says(String),
     Finger(Finger),
     Wallpaper(Box<(ImageData, Theme)>),
+    /// Sound, network, battery and the like, as they change.
+    Service(Box<Update>),
 }
 
 #[derive(Debug, Error)]
@@ -72,6 +84,10 @@ pub enum LockError {
 
 type Check = Box<dyn FnMut(Secret)>;
 type Watch = Box<dyn FnMut()>;
+type PlayerCommand = Box<dyn FnMut(Command)>;
+type PowerAction = Box<dyn FnMut(SessionAction)>;
+/// The keyboard layouts the compositor holds, and the one in use.
+type Layouts = Box<dyn FnMut() -> Option<(Vec<String>, usize)>>;
 type Commands = Vec<AppCommand<u32>>;
 
 /// The lock screen's state, one surface of it on every output.
@@ -85,6 +101,10 @@ pub struct LockApp {
     failures: u32,
     /// A password is being checked.
     busy: bool,
+    /// How long the password being checked is.
+    sent: usize,
+    /// The last password was turned down.
+    refused_last: bool,
     error: Option<String>,
     says: Option<String>,
     /// Starts a wait for a finger, where there is a reader.
@@ -94,9 +114,10 @@ pub struct LockApp {
     waiting_finger: bool,
     /// What the reader last said.
     finger: Option<String>,
+    /// The reader did not know the last finger.
+    missed: bool,
     unlocked: bool,
     refused: Arc<AtomicBool>,
-    locked_at: Instant,
     clock: Clock,
     theme: Theme,
     backdrop: Backdrop,
@@ -105,6 +126,15 @@ pub struct LockApp {
     /// Where the shell says what is waiting, and what it last said.
     notes_file: Option<PathBuf>,
     notes: Vec<(String, usize)>,
+    system: SystemState,
+    /// Which player the status row speaks for.
+    players: Media,
+    player_command: Option<PlayerCommand>,
+    layout_source: Option<Layouts>,
+    layouts: Vec<String>,
+    layout: usize,
+    power_open: bool,
+    power: Option<PowerAction>,
 }
 
 // The typed password stays out of logs.
@@ -124,7 +154,7 @@ pub(crate) fn field_key() -> NodeKey {
 impl LockApp {
     /// A lock for `user`. `check` is given each password and must later answer
     /// with [`LockEvent::Verdict`].
-    pub fn new(user: User, clock: Clock, now: Instant, check: Check) -> Self {
+    pub fn new(user: User, clock: Clock, check: Check) -> Self {
         Self {
             user,
             outputs: Vec::new(),
@@ -133,15 +163,17 @@ impl LockApp {
             revealed: false,
             failures: 0,
             busy: false,
+            sent: 0,
+            refused_last: false,
             error: None,
             says: None,
             watch_finger: None,
             locked: false,
             waiting_finger: false,
             finger: None,
+            missed: false,
             unlocked: false,
             refused: Arc::default(),
-            locked_at: now,
             clock,
             theme: Theme::dark(),
             backdrop: Backdrop::None,
@@ -149,6 +181,14 @@ impl LockApp {
             announce: None,
             notes_file: None,
             notes: Vec::new(),
+            system: SystemState::default(),
+            players: Media::default(),
+            player_command: None,
+            layout_source: None,
+            layouts: Vec::new(),
+            layout: 0,
+            power_open: false,
+            power: None,
         }
     }
 
@@ -173,6 +213,42 @@ impl LockApp {
             self.waiting_finger = true;
             watch();
         }
+    }
+
+    /// Send what the player buttons ask for to `send`.
+    pub fn on_player(&mut self, send: Box<dyn FnMut(Command)>) {
+        self.player_command = Some(send);
+    }
+
+    /// Call `act` for what is chosen in the power menu.
+    pub fn on_power(&mut self, act: Box<dyn FnMut(SessionAction)>) {
+        self.power = Some(act);
+    }
+
+    /// Ask `source` which keyboard layout is in use.
+    pub fn watch_layouts(&mut self, source: Box<dyn FnMut() -> Option<(Vec<String>, usize)>>) {
+        self.layout_source = Some(source);
+    }
+
+    /// Whether anything changed.
+    fn read_layouts(&mut self) -> bool {
+        let Some((layouts, layout)) = self.layout_source.as_mut().and_then(|source| source())
+        else {
+            return false;
+        };
+        let changed = layouts != self.layouts || layout != self.layout;
+        self.layouts = layouts;
+        self.layout = layout;
+        changed
+    }
+
+    /// A reader has asked for a finger and can still be asked again.
+    fn has_reader(&self) -> bool {
+        self.watch_finger.is_some() && self.finger.is_some()
+    }
+
+    pub fn is_power_menu_open(&self) -> bool {
+        self.power_open
     }
 
     /// Show what `file` says is waiting, as it changes.
@@ -210,7 +286,10 @@ impl LockApp {
             login: "ada".to_owned(),
             name: "Ada Lovelace".to_owned(),
         };
-        let mut app = Self::new(user, clock, now, Box::new(|_| {}));
+        let mut app = Self::new(user, clock, Box::new(|_| {}));
+        app.system = triton_services::fake::state();
+        app.players.sync(&app.system.media, now);
+        app.notes = vec![("Fractal".to_owned(), 3), ("Geary".to_owned(), 2)];
         "password".clone_into(&mut app.input.value);
         app.input.cursor = app.input.value.len();
         if let Some(image) = pictures::sample(0) {
@@ -232,11 +311,12 @@ impl LockApp {
         self.error.as_deref()
     }
 
-    pub fn handle_event(&mut self, event: LockEvent, _now: Instant) -> Commands {
+    pub fn handle_event(&mut self, event: LockEvent, now: Instant) -> Commands {
         match event {
             // A verdict nobody asked for opens nothing.
             LockEvent::Verdict(verdict) if self.busy => {
                 self.busy = false;
+                self.refused_last = verdict == Verdict::Refused;
                 match verdict {
                     Verdict::Accepted => self.unlocked = true,
                     Verdict::Refused => {
@@ -255,6 +335,12 @@ impl LockApp {
                 }
             }
             LockEvent::Finger(Finger::Says(words)) => self.finger = Some(words),
+            LockEvent::Finger(Finger::Missed(words)) => {
+                if self.waiting_finger {
+                    self.missed = true;
+                    self.finger = Some(words);
+                }
+            }
             // As good as the password.
             LockEvent::Finger(Finger::Accepted) => {
                 if self.waiting_finger {
@@ -274,6 +360,12 @@ impl LockApp {
                 self.backdrop = Backdrop::Pending(image);
                 self.theme = theme;
             }
+            LockEvent::Service(update) => {
+                if !self.system.apply(*update) {
+                    return Vec::new();
+                }
+                self.players.sync(&self.system.media, now);
+            }
         }
         vec![AppCommand::RedrawAll]
     }
@@ -283,6 +375,8 @@ impl LockApp {
             return;
         }
         self.busy = true;
+        self.sent = self.input.value.chars().count();
+        self.missed = false;
         self.error = None;
         self.says = None;
         self.revealed = false;
@@ -291,12 +385,13 @@ impl LockApp {
     }
 
     fn key(&mut self, press: &KeyPress) {
-        // Escape asks the reader to try again after it has given up.
         if press.key == Key::Escape {
+            if std::mem::take(&mut self.power_open) {
+                return;
+            }
+            // And asks the reader to try again after it has given up.
+            self.missed = false;
             self.wait_for_finger();
-        }
-        if self.busy {
-            return;
         }
         let clear = press.key == Key::Escape
             || (press.ctrl && press.utf8.as_deref().is_some_and(is_ctrl_u));
@@ -305,11 +400,14 @@ impl LockApp {
             self.error = None;
             return;
         }
+        // What is typed while a password is checked is kept for after.
         let before = self.input.value.len();
         if self.input.apply_key(&press.to_event()) == Some(TextInputAction::Submit) {
             self.submit();
         } else if self.input.value.len() != before {
             self.error = None;
+            self.missed = false;
+            self.power_open = false;
         }
     }
 
@@ -350,6 +448,20 @@ impl ShellApp for LockApp {
             LockMsg::Key(press) => self.key(&press),
             LockMsg::Submit => self.submit(),
             LockMsg::Reveal => self.revealed = !self.revealed,
+            LockMsg::PowerMenu => self.power_open = !self.power_open,
+            LockMsg::ClosePower => self.power_open = false,
+            LockMsg::Power(action) => {
+                self.power_open = false;
+                match &mut self.power {
+                    Some(act) => act(action),
+                    None => info!(?action, "not doing that from here"),
+                }
+            }
+            LockMsg::Media(player, action) => {
+                if let Some(send) = &mut self.player_command {
+                    send(Command::Media(player, action));
+                }
+            }
         }
         vec![AppCommand::RedrawAll]
     }
@@ -360,13 +472,22 @@ impl ShellApp for LockApp {
 
     fn on_start(&mut self, now: Instant) -> Commands {
         self.read_notes();
-        vec![
+        self.read_layouts();
+        let mut cmds = vec![
             self.next_minute(now),
             AppCommand::ScheduleTimer {
                 tag: TIMER_NOTES,
                 delay: NOTES_EVERY,
             },
-        ]
+        ];
+        // With one layout there is nothing to follow.
+        if self.layouts.len() > 1 {
+            cmds.push(AppCommand::ScheduleTimer {
+                tag: TIMER_LAYOUT,
+                delay: LAYOUT_EVERY,
+            });
+        }
+        cmds
     }
 
     fn on_outputs_changed(&mut self, outputs: &[OutputInfo], _now: Instant) -> Commands {
@@ -418,6 +539,16 @@ impl ShellApp for LockApp {
                 }
                 cmds
             }
+            TIMER_LAYOUT => {
+                let mut cmds = vec![AppCommand::ScheduleTimer {
+                    tag: TIMER_LAYOUT,
+                    delay: LAYOUT_EVERY,
+                }];
+                if self.read_layouts() {
+                    cmds.push(AppCommand::RedrawAll);
+                }
+                cmds
+            }
             _ => Vec::new(),
         }
     }
@@ -447,6 +578,42 @@ fn load_wallpaper(events: EventSender<LockEvent>) {
     }
 }
 
+/// What the status row shows, from services that only watch.
+fn watch_status(app: &mut LockApp, events: EventSender<LockEvent>) {
+    let config = triton_services::Config {
+        status_only: true,
+        ..triton_services::Config::default()
+    };
+    let spawned = triton_services::spawn(config, move |event| {
+        if let triton_services::Event::Update(update) = event {
+            let _ = events.send(LockEvent::Service(Box::new(update)));
+        }
+    });
+    match spawned {
+        Ok(services) => app.on_player(Box::new(move |command| services.send(command))),
+        Err(err) => warn!(%err, "no status on the lock"),
+    }
+    if let Some(socket) = std::env::var_os("NIRI_SOCKET").map(PathBuf::from) {
+        app.watch_layouts(Box::new(move || niri_ipc::query_layouts(&socket)));
+    }
+}
+
+/// Sleep, restart or shut down, through logind.
+fn act_on_machine(action: SessionAction) {
+    let verb = match action {
+        SessionAction::Suspend => "suspend",
+        SessionAction::Restart => "reboot",
+        SessionAction::PowerOff => "poweroff",
+        SessionAction::Lock | SessionAction::LogOut => return,
+    };
+    match std::process::Command::new("systemctl").arg(verb).spawn() {
+        Ok(mut child) => {
+            thread::spawn(move || child.wait());
+        }
+        Err(err) => error!(%err, verb, "cannot do that"),
+    }
+}
+
 /// Lock the session and stay until the password is given. With `fake_auth`
 /// PAM is not asked and the password is `triton`; it is for trying the screen
 /// out in the nested dev session.
@@ -472,11 +639,15 @@ pub fn run(fake_auth: bool) -> Result<(), LockError> {
         .flatten()
         .zip(std::env::current_exe().ok());
     let reader = events.clone();
-    let now = Instant::now();
     let mut clock = Clock::system();
     clock.twelve_hour = triton_services::xdg::config_home()
         .is_some_and(|dir| Prefs::load(&dir.join("triton/config.kdl")).twelve_hour);
-    let mut app = LockApp::new(user, clock, now, check);
+    let mut app = LockApp::new(user, clock, check);
+    watch_status(&mut app, events.clone());
+    // Trying the screen out must never take the machine down.
+    if !fake_auth {
+        app.on_power(Box::new(act_on_machine));
+    }
     if let Some((service, program)) = finger {
         app.watch_finger(Box::new(move || {
             auth::watch_finger(program.clone(), service, reader.clone());

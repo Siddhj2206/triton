@@ -138,7 +138,13 @@ async fn run_command(conn: &Connection, adapter: &str, command: &Command) -> zbu
     }
 }
 
-pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>, sink: Sink) {
+pub(crate) async fn run(
+    conn: Connection,
+    // Whether to answer for pairing, which only the shell does.
+    pairs: bool,
+    mut commands: mpsc::Receiver<Command>,
+    sink: Sink,
+) {
     let mut changes = match Changes::watch(&conn, SERVICE).await {
         Ok(changes) => changes,
         Err(err) => {
@@ -154,7 +160,7 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
         }
     };
     let pairing = Pairing::new(sink.clone());
-    if let Err(err) = bluetooth_agent::register(&conn, &pairing).await {
+    if pairs && let Err(err) = bluetooth_agent::register(&conn, &pairing).await {
         debug!(%err, "no Bluetooth pairing agent");
     }
     let (done_tx, mut done_rx) = mpsc::channel::<String>(8);
@@ -170,7 +176,7 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
                 }
             }
             Some(_) = restarts.next() => {
-                if let Err(err) = bluetooth_agent::register(&conn, &pairing).await {
+                if pairs && let Err(err) = bluetooth_agent::register(&conn, &pairing).await {
                     debug!(%err, "no Bluetooth pairing agent");
                 }
             }
