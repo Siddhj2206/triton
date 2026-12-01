@@ -44,6 +44,7 @@ impl TritonShell {
             over_amplify: self.state.over_amplify,
             settings_page: self.state.settings_page,
             low_battery_saver: self.state.low_battery_saver,
+            locked_off: self.state.locked_off,
         }
     }
 
@@ -127,6 +128,7 @@ impl TritonShell {
         self.state.over_amplify = prefs.over_amplify;
         self.state.settings_page = prefs.settings_page;
         self.state.low_battery_saver = prefs.low_battery_saver;
+        self.state.locked_off = prefs.locked_off;
         cmds
     }
 

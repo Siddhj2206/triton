@@ -18,6 +18,7 @@ use triton_services::{
 
 use super::events::redraw;
 use super::{SurfaceId, TritonShell};
+use crate::locker::LockState;
 use crate::media;
 use crate::niri_ipc::NiriAction;
 use crate::notifications::card;
@@ -156,9 +157,11 @@ impl TritonShell {
     pub(super) fn niri_action(&mut self, action: NiriAction) {
         if let Some(sink) = &self.niri_sink {
             sink.send(action);
-        } else if self.state.backend == BackendMode::Fake {
-            // The pretend screens do as they are told.
-            if let NiriAction::ConfigureOutput { output, setup } = &action
+        } else {
+            // The pretend screens do as they are told; with no niri at all,
+            // what would have been sent is kept for the tests.
+            if self.state.backend == BackendMode::Fake
+                && let NiriAction::ConfigureOutput { output, setup } = &action
                 && let Some(display) = self.state.displays.iter_mut().find(|d| d.name == *output)
             {
                 display.setup = *setup;
@@ -338,6 +341,12 @@ impl TritonShell {
         let mut cmds = Vec::new();
         let lock_later = TimerTag::AutoLock;
         match step {
+            // Once locked, the screens go off sooner, whatever holds idling off.
+            Idle::Waited(minutes)
+                if self.lock_state() == LockState::Locked && minutes == self.locked_off() =>
+            {
+                self.niri_action(NiriAction::PowerOffMonitors);
+            }
             Idle::Waited(_) if self.state.keep_awake => {}
             Idle::Waited(minutes) => {
                 if minutes == self.state.dim_after
@@ -380,6 +389,18 @@ impl TritonShell {
             }
         }
         cmds
+    }
+
+    /// Minutes idle on the lock screen before the screens go off, for the
+    /// power the machine is on; 0 for never sooner than usual.
+    fn locked_off(&self) -> u32 {
+        let on_battery = (self.state.system.power.battery.as_ref()).is_some_and(|b| !b.charging);
+        let after = self.state.locked_off;
+        if on_battery {
+            after.battery
+        } else {
+            after.mains
+        }
     }
 
     /// Set the brightness without the OSD that a user's change gets.

@@ -229,3 +229,23 @@ fn a_silenced_application_is_dropped_and_the_lock_screen_gets_counts() {
     let told = std::fs::read_to_string(&notes).expect("notes");
     assert_eq!(told, "1\tChat\n2\tMail\n");
 }
+
+#[test]
+fn the_screen_goes_off_sooner_once_locked() {
+    let (mut shell, received) = shell("echo locked; sleep 2");
+    let after = SuspendAfter {
+        battery: 1,
+        mains: 1,
+    };
+    choose(&mut shell, SettingsMsg::LockedOff(after));
+
+    // Unlocked, a minute idle is nothing.
+    service(&mut shell, Event::Idle(Idle::Waited(1)));
+    assert!(shell.sent_actions().is_empty());
+
+    service(&mut shell, Event::LockRequested);
+    pump(&mut shell, &received, |s| s.contains(&LockerEvent::Locked));
+    service(&mut shell, Event::Idle(Idle::Active));
+    service(&mut shell, Event::Idle(Idle::Waited(1)));
+    assert_eq!(shell.sent_actions(), [triton::NiriAction::PowerOffMonitors]);
+}

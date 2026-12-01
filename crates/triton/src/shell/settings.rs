@@ -184,6 +184,11 @@ impl TritonShell {
             SettingsMsg::DoNotDisturb(on) => self.set_dnd(on, now),
             SettingsMsg::Idle(dim, blank) => self.set_idle(dim, blank),
             SettingsMsg::LidSuspends(on) => self.set_lid(on),
+            SettingsMsg::LockedOff(after) => {
+                self.state.locked_off = after;
+                self.remember_prefs();
+                vec![AppCommand::RedrawAll]
+            }
             SettingsMsg::LowBatterySaver(on) => {
                 self.state.low_battery_saver = on;
                 self.remember_prefs();

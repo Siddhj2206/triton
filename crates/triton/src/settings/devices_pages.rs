@@ -21,7 +21,9 @@ use super::{DisplayMsg, Draft, Fit, Picker, SettingsMsg, State};
 use crate::displays::{Display, Transform, refresh_label, resolution_label, scale_label};
 use crate::niri_input::PowerKey;
 use crate::panel::quick_settings::{QsMessage, sound_content};
-use crate::prefs::{BLANK_CHOICES, DIM_CHOICES, NIGHT_KELVIN, SUSPEND_CHOICES, SuspendAfter};
+use crate::prefs::{
+    BLANK_CHOICES, DIM_CHOICES, LOCKED_OFF_CHOICES, NIGHT_KELVIN, SUSPEND_CHOICES, SuspendAfter,
+};
 use crate::schedule::Schedule;
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
@@ -904,6 +906,35 @@ fn screen_idle(state: &ShellState) -> Element<ShellMessage> {
     if state.auto_lock && state.lock_delay == 0 {
         row = row.subtitle("Also locks the screen");
     }
+    rows.push(row.build(state));
+    // Sooner once locked, as dux-shell's post-lock monitor timeout.
+    let held = state.locked_off;
+    let soon = |minutes: u32| match minutes {
+        0 => "As usual".to_owned(),
+        m => format!("{m} min"),
+    };
+    let options = |wanted: u32, with: fn(SuspendAfter, u32) -> SuspendAfter| {
+        LOCKED_OFF_CHOICES.map(|m| (soon(m), m == wanted, SettingsMsg::LockedOff(with(held, m))))
+    };
+    if state.system.power.battery.is_some() {
+        let on_battery = options(held.battery, |after, battery| SuspendAfter {
+            battery,
+            ..after
+        });
+        let row = Setting::new("Screen off once locked, on battery").below(choice(
+            "settings-locked-off-battery",
+            on_battery,
+            state,
+        ));
+        rows.push(row.build(state));
+    }
+    let plugged_in = options(held.mains, |after, mains| SuspendAfter { mains, ..after });
+    let title = if state.system.power.battery.is_some() {
+        "Screen off once locked, plugged in"
+    } else {
+        "Screen off once locked"
+    };
+    let row = Setting::new(title).below(choice("settings-locked-off-mains", plugged_in, state));
     rows.push(row.build(state));
     group("When idle", rows, state)
 }

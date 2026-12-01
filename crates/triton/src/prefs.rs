@@ -43,6 +43,9 @@ pub const SUSPEND_CHOICES: [u32; 4] = [0, 15, 30, 60];
 /// The idle times before dimming and blanking on offer, in minutes.
 pub const DIM_CHOICES: [u32; 4] = [0, 1, 2, 4];
 pub const BLANK_CHOICES: [u32; 5] = [0, 2, 5, 10, 15];
+/// Minutes idle on the lock screen before its screens go off; 0 leaves them to
+/// the usual blanking.
+pub const LOCKED_OFF_CHOICES: [u32; 5] = [0, 1, 2, 5, 10];
 
 /// How long after the screen turns off it locks, in seconds, on offer.
 pub const LOCK_DELAYS: [u32; 5] = [0, 30, 60, 120, 300];
@@ -102,6 +105,9 @@ pub struct Prefs {
     pub lid_suspends: bool,
     /// Power saver while the battery is low, as GNOME's Automatic Power Saver.
     pub low_battery_saver: bool,
+    /// Screens off this soon once locked, on battery and plugged in, as
+    /// dux-shell's post-lock monitor timeout.
+    pub locked_off: SuspendAfter,
     /// When light and dark swap by themselves.
     pub theme_schedule: Schedule,
     pub night_light: bool,
@@ -140,6 +146,10 @@ impl Default for Prefs {
             blank_after: 5,
             lid_suspends: true,
             low_battery_saver: true,
+            locked_off: SuspendAfter {
+                battery: 5,
+                mains: 1,
+            },
             theme_schedule: Schedule::Off,
             night_light: false,
             night_schedule: Schedule::Sun,
@@ -251,6 +261,12 @@ impl Prefs {
         if let Some(m) = wait("blank-after", &BLANK_CHOICES) {
             prefs.blank_after = m;
         }
+        if let Some(m) = wait("screen-off-locked-on-battery", &LOCKED_OFF_CHOICES) {
+            prefs.locked_off.battery = m;
+        }
+        if let Some(m) = wait("screen-off-locked-plugged-in", &LOCKED_OFF_CHOICES) {
+            prefs.locked_off.mains = m;
+        }
         match text("power", "lid-close") {
             Some("suspend") => prefs.lid_suspends = true,
             Some("nothing") => prefs.lid_suspends = false,
@@ -321,7 +337,7 @@ impl Prefs {
     }
 
     /// Each choice as the file spells it.
-    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 28] {
+    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 30] {
         let mode = match self.variant {
             Variant::Dark => "dark",
             Variant::Light => "light",
@@ -360,6 +376,16 @@ impl Prefs {
             ("bar", "key-hints", self.key_hints.into()),
             ("power", "suspend-on-battery", minutes(self.suspend.battery)),
             ("power", "suspend-plugged-in", minutes(self.suspend.mains)),
+            (
+                "power",
+                "screen-off-locked-on-battery",
+                minutes(self.locked_off.battery),
+            ),
+            (
+                "power",
+                "screen-off-locked-plugged-in",
+                minutes(self.locked_off.mains),
+            ),
             ("power", "dim-after", minutes(self.dim_after)),
             ("power", "blank-after", minutes(self.blank_after)),
             ("power", "lid-close", lid.into()),
@@ -468,6 +494,10 @@ mod tests {
             over_amplify: true,
             settings_page: Page::Sound,
             low_battery_saver: false,
+            locked_off: SuspendAfter {
+                battery: 10,
+                mains: 0,
+            },
         };
         prefs.save(&Prefs::default(), &path).expect("save");
         assert_eq!(Prefs::load(&path), prefs);

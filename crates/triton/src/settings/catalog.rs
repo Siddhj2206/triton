@@ -233,6 +233,11 @@ const ENTRIES: &[Entry] = &[
         Page::Power,
     ),
     entry("Screen blank", "idle dim off timeout lock", Page::Power),
+    entry(
+        "Screen off once locked",
+        "lock screen monitor display timeout",
+        Page::Power,
+    ),
     entry("Lid and power button", "close laptop suspend", Page::Power),
     entry(
         "Power mode",

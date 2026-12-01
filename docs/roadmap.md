@@ -105,7 +105,7 @@ dux-shell's `dms/*.kdl`.
   action (hibernate or power off, UPower `CriticalPowerAction`) with a warning;
   what is keeping the machine awake (logind inhibitors). The critical action
   is shown, not set: it is root's, in `UPower.conf`, as in GNOME.
-- [ ] **Screen off sooner once locked** (DMS `acPostLockMonitorTimeout` 60 s,
+- [x] **Screen off sooner once locked** (DMS `acPostLockMonitorTimeout` 60 s,
   `batteryPostLockMonitorTimeout` 300 s, which Sid uses).
 - [ ] **Privacy, more:** empty trash and temporary files after N days (GNOME
   `panels/privacy/`); camera and mic kill switch where the hardware has one.

@@ -333,6 +333,8 @@ pub struct ShellState {
     pub middle_paste: bool,
     /// Power saver while the battery is low.
     pub low_battery_saver: bool,
+    /// Minutes idle on the lock screen before the screens go off.
+    pub locked_off: crate::prefs::SuspendAfter,
     /// The Settings page last open.
     pub settings_page: crate::settings::Page,
     /// Who has notified, and what they may do.
@@ -446,6 +448,10 @@ impl ShellState {
             over_amplify: false,
             middle_paste: true,
             low_battery_saver: true,
+            locked_off: crate::prefs::SuspendAfter {
+                battery: 5,
+                mains: 1,
+            },
             settings_page: crate::settings::Page::Appearance,
             notice_apps: NoticeApps::default(),
             window_layout: niri_layout::Layout::default(),
