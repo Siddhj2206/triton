@@ -534,6 +534,17 @@ fn ask_greetd(socket: PathBuf, attempt: Attempt, events: &EventSender<GreeterEve
     }
 }
 
+/// `command` with what it says sent to the journal (`journalctl -t
+/// triton-session`): greetd leaves a session on the console, where niri's
+/// start script prints systemd's warnings before niri takes the screen.
+fn quietly(command: &[String]) -> Vec<String> {
+    ["systemd-cat", "-t", "triton-session"]
+        .map(str::to_owned)
+        .into_iter()
+        .chain(command.iter().cloned())
+        .collect()
+}
+
 fn start(socket: &Path, attempt: &Attempt, say: &mut dyn FnMut(&str)) -> Result<(), LoginError> {
     let environment = [
         "XDG_SESSION_TYPE=wayland".to_owned(),
@@ -542,7 +553,7 @@ fn start(socket: &Path, attempt: &Attempt, say: &mut dyn FnMut(&str)) -> Result<
     Greetd::connect(socket)?.login(
         &attempt.login,
         &attempt.password,
-        &attempt.session.command,
+        &quietly(&attempt.session.command),
         &environment,
         say,
     )

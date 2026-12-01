@@ -156,8 +156,9 @@ session will find bugs no nested session can.
     arrives as press and release at once, so the firmware holds it back.
   - [x] The greeter has no wallpaper: its copy has no extension, which the
     decoder went by. Not yet seen.
-  - [ ] A red line shows on the console after sign-in; not caught yet, and the
-    journal has no error for it.
+  - [x] A red line shows on the console after sign-in: niri's start script
+    draws systemd's `import-environment` warning. A session's output goes to
+    `journalctl -t triton-session` now. Not yet seen.
   - [x] Quick Settings repeated the bar's media controls; the row is gone.
   - [x] Settings ignores the window rules: Triton's own radius beat the
     floating one. It only floats it at a size now, and the user's rules win.
