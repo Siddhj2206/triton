@@ -2020,9 +2020,12 @@ fn map_keysym(keysym: Keysym, utf8: Option<&str>) -> Key {
         Keysym::Home | Keysym::KP_Home => Key::Home,
         Keysym::End | Keysym::KP_End => Key::End,
         Keysym::space => Key::Space,
+        // With Ctrl held the text is a control code, so the key is named by
+        // what it is labelled instead.
         _ => utf8
             .and_then(|s| s.chars().next())
             .filter(|c| !c.is_control())
+            .or_else(|| keysym.key_char().filter(|c| !c.is_control()))
             .map_or(Key::Other, Key::Char),
     }
 }
@@ -2683,5 +2686,13 @@ mod tests {
         sender_thread.join().expect("sender thread joins");
 
         assert_eq!(received, vec!["niri-workspace", "triton-msg"]);
+    }
+
+    #[test]
+    fn a_letter_keeps_its_name_while_ctrl_is_held() {
+        // Ctrl+V reaches the client as the keysym `v` with the text U+0016.
+        assert_eq!(map_keysym(Keysym::v, Some("\u{16}")), Key::Char('v'));
+        assert_eq!(map_keysym(Keysym::V, Some("\u{16}")), Key::Char('V'));
+        assert_eq!(map_keysym(Keysym::F5, None), Key::Other);
     }
 }
