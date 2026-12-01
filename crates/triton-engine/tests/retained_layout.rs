@@ -101,3 +101,36 @@ fn retained_layout_does_not_leak_nodes() {
         big
     );
 }
+
+/// A container that loses every child, one of them positioned, and then the
+/// root itself replaced by another kind: the closing of a panel whose view
+/// empties out. Each must lay out without touching a removed node.
+#[test]
+fn emptying_a_container_of_positioned_boxes_and_replacing_the_root() {
+    let mut te = TextEngine::new();
+    let mut retained = LayoutTree::new();
+    let full = || -> Element<()> {
+        col().child(
+            box_()
+                .w(100.0)
+                .h(100.0)
+                .child(box_().absolute().w(10.0).h(10.0))
+                .child(text("card", FontSpec::ui(12.0), Rgba::WHITE)),
+        )
+    };
+    let avail = (Some(320.0), Some(240.0));
+    let _ = retained.measure(&full(), avail, &mut te);
+    let _ = retained.measure(&col::<()>().child(box_().w(100.0).h(100.0)), avail, &mut te);
+    let _ = retained.measure(&full(), avail, &mut te);
+    let _ = retained.measure(&col::<()>(), avail, &mut te);
+    let _ = retained.measure(
+        &text::<()>("gone", FontSpec::ui(12.0), Rgba::WHITE),
+        avail,
+        &mut te,
+    );
+    let _ = retained.measure(&full(), avail, &mut te);
+    assert_eq!(
+        retained.measure(&full(), avail, &mut te),
+        LayoutTree::new().measure(&full(), avail, &mut te)
+    );
+}

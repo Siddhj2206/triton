@@ -76,11 +76,7 @@ impl LayoutTree {
         let mut scratch = std::mem::take(&mut self.scratch);
         let root_id = reconcile(&mut self.tree, self.root, root, &mut scratch);
         self.scratch = scratch;
-        if self.root.is_some_and(|old| old != root_id)
-            && let Some(old) = self.root
-        {
-            remove_subtree(&mut self.tree, old);
-        }
+        // A root that could not be reused was removed by `reconcile`.
         self.root = Some(root_id);
         let avail = Size {
             width: available
@@ -244,7 +240,12 @@ fn reconcile<M>(
     let want = leaf_kind(elem);
     let reusable = existing.filter(|&n| {
         let have = node_kind(tree, n);
-        have == want || (have == LeafKind::Leaf && want != LeafKind::Text)
+        // A container left with no children is built afresh: Taffy skips the
+        // positioning pass for an empty container, so it would keep the list
+        // of positioned boxes it laid out before (its hoisted children), now
+        // removed, and the rounding pass would index them.
+        let emptied = have == LeafKind::Container && elem.children.is_empty();
+        !emptied && (have == want || (have == LeafKind::Leaf && want != LeafKind::Text))
     });
     let Some(node) = reusable else {
         if let Some(old) = existing {

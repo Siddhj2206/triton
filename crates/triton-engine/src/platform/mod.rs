@@ -334,6 +334,20 @@ struct Runtime<A: ShellApp> {
     last_outputs: Vec<OutputInfo>,
 }
 
+/// Fields drop in order, and `egl` and `wl_egl` (the loaded libraries) come
+/// before `hosts` and `gpu`: tear down the surfaces and GL objects first, while
+/// the libraries they call into are still loaded.
+impl<A: ShellApp> Drop for Runtime<A> {
+    fn drop(&mut self) {
+        let ids: Vec<A::SurfaceId> = self.hosts.keys().copied().collect();
+        for id in ids {
+            self.destroy_surface(id);
+        }
+        let _ = self.egl.make_current(None);
+        drop(self.gpu.take());
+    }
+}
+
 impl<A: ShellApp> Runtime<A> {
     fn new(
         app: A,
