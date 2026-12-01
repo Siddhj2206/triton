@@ -171,7 +171,10 @@ fn open_panel_takes_the_whole_output_and_the_keyboard() {
     let (_, spec) = rig.panel().expect("panel mounted");
     assert_eq!(spec.sizing, SurfaceSize::Stretch);
     assert_eq!(spec.keyboard, SurfaceKeyboard::Exclusive);
-    assert!(!spec.shaped_input, "every click must reach the panel");
+    assert!(
+        spec.shaped_input,
+        "all but the bar's strip reaches the panel"
+    );
     assert_eq!(spec.exclusive_zone, -1, "placed from the true screen edge");
     assert_eq!(spec.namespace, "triton-quick-settings");
 }

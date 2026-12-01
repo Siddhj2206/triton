@@ -28,6 +28,30 @@ fn press(key: Key, ctrl: bool) -> CentreMsg {
     })
 }
 
+/// A real click on another island has to reach the bar through the panel.
+#[test]
+fn an_open_panel_leaves_the_bar_its_clicks() {
+    let mut shell = TritonShell::new(BackendMode::Fake);
+    let mut session = HeadlessSession::new((1920.0, 1080.0), 1.0);
+    click(&mut shell, &session, CentreMsg::Island(CentreView::Weather));
+    click(
+        &mut shell,
+        &session,
+        CentreMsg::Island(CentreView::Calendar),
+    );
+    let (id, spec) = shell
+        .surfaces()
+        .into_iter()
+        .find(|(_, spec)| spec.namespace == "triton-centre")
+        .expect("the panel");
+    assert!(spec.shaped_input);
+    session.render_surface(&mut shell, id, spec.sizing);
+    let rects = &session.frame().input_rects;
+    assert!(!rects.is_empty());
+    assert!(rects.iter().all(|r| r.rect.y >= 40.0), "{rects:?}");
+    assert!(rects.iter().any(|r| r.rect.w >= 1920.0));
+}
+
 #[test]
 fn islands_open_switch_and_close_one_panel() {
     let mut shell = TritonShell::new(BackendMode::Fake);

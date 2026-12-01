@@ -527,7 +527,7 @@ impl ShellApp for TritonShell {
         if let Some(open) = self.state.panel.as_ref().filter(|p| p.is_open())
             && let Some(id) = self.surface_id(SurfaceRole::Panel(open.kind()), &open.output)
         {
-            specs.push((id, panel::surface_spec(open)));
+            specs.push((id, panel::surface_spec(open, self.state.bar_mode)));
         }
 
         if let Some(open) = self.state.switcher.as_ref().filter(|s| s.open)

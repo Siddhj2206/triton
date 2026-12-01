@@ -26,9 +26,10 @@ use serde::{Deserialize, Serialize};
 use triton_design::material::Material;
 use triton_design::metric;
 use triton_design::motion::Motion;
+use triton_design::shape::SIZE;
 use triton_engine::{
     Edges, Element, InputEvent, NodeKey, Rgba, SubtreeTransform, SurfaceAnchor, SurfaceKeyboard,
-    SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, col,
+    SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, box_, col,
 };
 use triton_services::{Command, SessionAction};
 
@@ -116,6 +117,14 @@ impl PanelKind {
             Self::Auth => "triton-auth",
             Self::KeepDisplay => "triton-keep-display",
         }
+    }
+
+    /// Whether the card hangs from one of the bar's islands.
+    pub const fn hangs(self) -> bool {
+        matches!(
+            self,
+            Self::QuickSettings | Self::Notifications | Self::Centre | Self::Tray
+        )
     }
 
     /// What the panel's card is made of, for the compositor's layer rules.
@@ -276,8 +285,14 @@ impl Panel {
     }
 }
 
+/// Whether the bar takes its own clicks while `panel` is open, so that another
+/// of its islands switches to that one instead of only dismissing.
+fn leaves_the_bar(panel: &Panel, mode: BarMode) -> bool {
+    panel.kind().hangs() && mode != BarMode::Hidden
+}
+
 /// Full-output overlay for `panel`.
-pub(crate) fn surface_spec(panel: &Panel) -> SurfaceSpec {
+pub(crate) fn surface_spec(panel: &Panel, bar: BarMode) -> SurfaceSpec {
     SurfaceSpec {
         namespace: panel.kind().namespace().to_owned(),
         layer: SurfaceLayer::Overlay,
@@ -289,7 +304,8 @@ pub(crate) fn surface_spec(panel: &Panel) -> SurfaceSpec {
         keyboard: SurfaceKeyboard::Exclusive,
         exclusive_zone: -1,
         sizing: SurfaceSize::Stretch,
-        shaped_input: false,
+        // The bar's strip is left out of the input region.
+        shaped_input: leaves_the_bar(panel, bar),
         output: Some(panel.output.clone()),
         ..SurfaceSpec::default().lingering()
     }
@@ -428,16 +444,28 @@ fn frame(
             .bg(power::scrim().with_alpha(power::scrim().a * opacity)),
         Placement::Fill => root.bg(power::scrim().with_alpha(power::scrim().a * opacity)),
     };
-    root.on_click(move || backdrop.clone())
-        .on_surface_key(move |event: &InputEvent| {
-            let press = KeyPress::from_event(event)?;
-            on_key(&press).or_else(|| {
-                (press.key == triton_engine::Key::Escape).then_some(ShellMessage::DismissPanel)
-            })
+    let root = if leaves_the_bar(panel, state.bar_mode) {
+        let (width, height) = ctx.logical_size;
+        let strip = metric::bar::TOP + SIZE.bar_height;
+        root.child(
+            box_()
+                .absolute()
+                .inset_xy(0.0, strip)
+                .size(width as f32, height as f32 - strip)
+                .on_click(move || backdrop.clone()),
+        )
+    } else {
+        root.on_click(move || backdrop.clone())
+    };
+    root.on_surface_key(move |event: &InputEvent| {
+        let press = KeyPress::from_event(event)?;
+        on_key(&press).or_else(|| {
+            (press.key == triton_engine::Key::Escape).then_some(ShellMessage::DismissPanel)
         })
-        .child(match placement {
-            // Clicks between the parts of these reach the backdrop.
-            Placement::Fill | Placement::Screen => element.transform(transform),
-            _ => element.input_opaque().transform(transform),
-        })
+    })
+    .child(match placement {
+        // Clicks between the parts of these reach the backdrop.
+        Placement::Fill | Placement::Screen => element.transform(transform),
+        _ => element.input_opaque().transform(transform),
+    })
 }

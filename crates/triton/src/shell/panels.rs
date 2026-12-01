@@ -134,14 +134,7 @@ impl TritonShell {
             cmds.extend(self.center_opened(now));
         }
         // The bar only needs to stay up for what hangs from it.
-        let hangs = matches!(
-            kind,
-            PanelKind::QuickSettings
-                | PanelKind::Notifications
-                | PanelKind::Centre
-                | PanelKind::Tray
-        );
-        cmds.extend(self.hold_bar(hangs, now));
+        cmds.extend(self.hold_bar(kind.hangs(), now));
         if kind == PanelKind::Wallpapers {
             self.picker_opened();
         }
