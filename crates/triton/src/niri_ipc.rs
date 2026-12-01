@@ -400,15 +400,39 @@ fn query_outputs(socket_path: &Path) -> Result<OutputSizes, NiriIpcError> {
     Ok(outputs)
 }
 
-/// The keyboard layouts niri holds and the one in use, asked once.
-pub(crate) fn query_layouts(socket_path: &Path) -> Option<(Vec<String>, usize)> {
-    let mut stream = BufReader::new(connect_stream(socket_path).ok()?);
-    let reply = send_request(&mut stream, &wire::Request::KeyboardLayouts)
-        .ok()?
-        .ok()?;
-    let layouts: wire::KeyboardLayouts =
-        serde_json::from_value(reply.get("KeyboardLayouts")?.clone()).ok()?;
-    Some((layouts.names, usize::from(layouts.current_idx)))
+/// Tell `changed` the keyboard layouts niri holds and the one in use, first as
+/// they are and then each time they change, from niri's event stream on a
+/// thread of its own. It stops when `changed` returns `false` or niri goes.
+pub(crate) fn follow_layouts(
+    socket_path: PathBuf,
+    mut changed: impl FnMut(Vec<String>, usize) -> bool + Send + 'static,
+) -> Result<(), NiriIpcError> {
+    let (mut stream, _) = handshake(&socket_path)?;
+    thread::Builder::new()
+        .name("triton-niri-layouts".to_owned())
+        .spawn(move || {
+            let mut layouts = Vec::new();
+            let mut line = String::new();
+            loop {
+                line.clear();
+                match (&mut stream).take(MAX_LINE_BYTES).read_line(&mut line) {
+                    Ok(0) | Err(_) => return,
+                    Ok(_) => {}
+                }
+                let current = match serde_json::from_str::<wire::Event>(&line) {
+                    Ok(wire::Event::KeyboardLayoutsChanged { keyboard_layouts }) => {
+                        layouts = keyboard_layouts.names;
+                        keyboard_layouts.current_idx
+                    }
+                    Ok(wire::Event::KeyboardLayoutSwitched { idx }) => idx,
+                    _ => continue,
+                };
+                if !changed(layouts.clone(), usize::from(current)) {
+                    return;
+                }
+            }
+        })?;
+    Ok(())
 }
 
 fn query_displays(socket_path: &Path) -> Result<Vec<Display>, NiriIpcError> {
@@ -884,7 +908,6 @@ mod wire {
     #[derive(Debug, Serialize)]
     pub enum Request {
         Outputs,
-        KeyboardLayouts,
         EventStream,
         Action(Action),
         /// Change a screen's setup until the config is next loaded.

@@ -2,7 +2,6 @@
 
 use std::time::Instant;
 
-use tracing::warn;
 use triton_engine::AppCommand;
 use triton_services::Command;
 
@@ -38,14 +37,14 @@ impl TritonShell {
         if input == self.state.input {
             return Vec::new();
         }
-        if let Some(dir) = self.niri_dir()
-            && let Err(err) = niri_config::write_input(&dir, &input)
-        {
-            warn!(error = %err, "could not save the input settings");
-            return self.system_note("Could not save the input setting", now);
+        let mut cmds = Vec::new();
+        if let Some(dir) = self.niri_dir() {
+            let kept = input.clone();
+            let write = move || niri_config::write_input(&dir, &kept);
+            cmds = self.write_niri("Could not save the input setting", write, now);
         }
         self.state.input = input;
-        Vec::new()
+        cmds
     }
 
     /// Keep logind from the keys Settings gives to someone else.

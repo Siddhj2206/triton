@@ -58,6 +58,10 @@ impl TritonShell {
     fn dispatch_event(&mut self, event: ShellEvent, now: Instant) -> Commands {
         match event {
             ShellEvent::NotSaved(what) => self.system_note(what, now),
+            ShellEvent::LocalesRead(locales) => {
+                self.state.locales = *locales;
+                redraw()
+            }
             ShellEvent::PrefsEdited => self.reload_prefs(now),
             ShellEvent::NiriConfigLoaded => self.reread_niri(),
             ShellEvent::Ipc { command, reply } => {

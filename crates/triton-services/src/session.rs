@@ -201,6 +201,27 @@ async fn session_path(conn: &Connection) -> String {
     path.map_or_else(|_| SESSION_PATH.to_owned(), |p| p.as_str().to_owned())
 }
 
+/// Only say when the machine goes to sleep and wakes: for the lock screen,
+/// which runs beside the shell and answers nothing.
+pub(crate) async fn follow_sleep(conn: Connection, sink: Sink) {
+    let mut signals = match signals_from(&conn, PATH, MANAGER, "PrepareForSleep").await {
+        Ok(signals) => signals,
+        Err(err) => {
+            warn!(%err, "cannot follow sleep");
+            return;
+        }
+    };
+    while let Some(Ok(signal)) = signals.next().await {
+        if let Ok(sleeping) = signal.body().deserialize::<bool>() {
+            sink.event(if sleeping {
+                Event::SleepPending
+            } else {
+                Event::Woke
+            });
+        }
+    }
+}
+
 async fn signals_from(
     conn: &Connection,
     path: &str,

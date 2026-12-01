@@ -125,13 +125,16 @@ impl TritonShell {
             return;
         };
         let locked = self.lock.state() != LockState::Unlocked;
-        if !locked || !self.state.lock_notifications {
+        if !locked {
             let _ = std::fs::remove_file(file);
             return;
         }
+        // Written empty rather than removed: the lock watches for writes.
         let mut counts = BTreeMap::<&str, usize>::new();
-        for entry in self.state.inbox.history() {
-            *counts.entry(entry.app()).or_default() += 1;
+        if self.state.lock_notifications {
+            for entry in self.state.inbox.history() {
+                *counts.entry(entry.app()).or_default() += 1;
+            }
         }
         let lines: String = counts
             .iter()
@@ -155,14 +158,14 @@ impl TritonShell {
         if layout == self.state.window_layout {
             return Vec::new();
         }
-        if let Some(dir) = self.niri_dir()
-            && let Err(err) = niri_config::write_layout(&dir, &layout)
-        {
-            warn!(error = %err, "could not save the window layout");
-            return self.system_note("Could not save the window setting", now);
+        let mut cmds = Vec::new();
+        if let Some(dir) = self.niri_dir() {
+            let kept = layout.clone();
+            let write = move || niri_config::write_layout(&dir, &kept);
+            cmds = self.write_niri("Could not save the window setting", write, now);
         }
         self.state.window_layout = layout;
-        Vec::new()
+        cmds
     }
 
     // ── Applications ─────────────────────────────────────────────────────────

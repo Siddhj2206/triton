@@ -423,6 +423,8 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
                 route(Domain::Session),
                 sink.clone(),
             ));
+        } else {
+            tokio::spawn(session::follow_sleep(conn, sink.clone()));
         }
     }
     if let Some(conn) = session_bus {

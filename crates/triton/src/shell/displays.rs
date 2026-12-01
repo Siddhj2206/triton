@@ -3,7 +3,6 @@
 
 use std::time::{Duration, Instant};
 
-use tracing::warn;
 use triton_engine::AppCommand;
 
 use super::{SurfaceId, TritonShell};
@@ -13,7 +12,7 @@ use crate::niri_ipc::NiriAction;
 use crate::panel::PanelKind;
 use crate::panel::keep_display::TrialMsg;
 use crate::settings::Page;
-use crate::state::{BackendMode, DisplayCheck, DisplayTrial};
+use crate::state::{DisplayCheck, DisplayTrial};
 use crate::timer::TimerTag;
 
 type Commands = Vec<AppCommand<SurfaceId>>;
@@ -113,10 +112,10 @@ impl TritonShell {
             return Vec::new();
         };
         let mut cmds = self.end_trial(now);
-        if let Err(err) = self.save_displays(&trial.wanted) {
-            warn!(error = %err, "could not save the display setup");
-            cmds.extend(self.system_note("Could not save the display settings", now));
-            return cmds;
+        if let Some(dir) = self.niri_dir() {
+            let kept = trial.wanted.clone();
+            let write = move || niri_config::write_outputs(&dir, &kept);
+            cmds.extend(self.write_niri("Could not save the display settings", write, now));
         }
         self.state.display_check = Some(DisplayCheck {
             wanted: trial.wanted,
@@ -133,16 +132,6 @@ impl TritonShell {
         let mut cmds = self.end_trial(now);
         cmds.extend(self.set_up(&trial.before));
         cmds
-    }
-
-    fn save_displays(&self, displays: &[Display]) -> Result<(), niri_config::NiriConfigError> {
-        if self.state.backend != BackendMode::RealServices {
-            return Ok(());
-        }
-        match &self.theme_sync {
-            Some(sync) => niri_config::write_outputs(&sync.config_root.join("niri"), displays),
-            None => Ok(()),
-        }
     }
 
     /// Compare what niri now does with what was kept.

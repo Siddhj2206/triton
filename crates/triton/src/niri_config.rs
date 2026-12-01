@@ -657,7 +657,10 @@ pub fn restore(path: &Path, contents: &str) -> Result<(), NiriConfigError> {
 }
 
 /// Whether niri takes the config at `path`. Assumed so if niri cannot be asked.
-#[expect(clippy::disallowed_methods, reason = "once, before the shell starts")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "at start, from `triton doctor`, and on the niri config writer thread; never the event loop"
+)]
 pub fn niri_accepts(path: &Path) -> bool {
     std::process::Command::new("niri")
         .args(["validate", "--config"])

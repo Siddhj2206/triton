@@ -164,6 +164,35 @@ fn a_finger_unlocks_beside_the_password_only_while_one_is_waited_for() {
 }
 
 #[test]
+fn the_finger_wait_stops_for_a_sleep_and_starts_again_on_waking() {
+    let (mut app, _asked) = lock();
+    let now = Instant::now();
+    let waits = Rc::new(std::cell::Cell::new(0));
+    let stops = Rc::new(std::cell::Cell::new(0));
+    let (started, stopped) = (Rc::clone(&waits), Rc::clone(&stops));
+    app.watch_finger(Box::new(move || started.set(started.get() + 1)));
+    app.stop_finger(Box::new(move || stopped.set(stopped.get() + 1)));
+    let _ = app.on_session_lock(SessionLockEvent::Locked, now);
+    let says = Finger::Says("Place your finger on the reader".to_owned());
+    let _ = app.handle_event(LockEvent::Finger(says), now);
+    assert_eq!((waits.get(), stops.get()), (1, 0));
+
+    let _ = app.handle_event(LockEvent::Sleep(true), now);
+    assert_eq!(stops.get(), 1, "stopped before the machine sleeps");
+    let _ = app.handle_event(LockEvent::Finger(Finger::Paused), now);
+    assert_eq!(waits.get(), 1, "not while asleep");
+    let _ = app.handle_event(LockEvent::Sleep(false), now);
+    assert_eq!(waits.get(), 2, "again on waking");
+
+    // Woken before the stopped wait had ended: it starts once it has.
+    let _ = app.handle_event(LockEvent::Sleep(true), now);
+    let _ = app.handle_event(LockEvent::Sleep(false), now);
+    assert_eq!(waits.get(), 2);
+    let _ = app.handle_event(LockEvent::Finger(Finger::Paused), now);
+    assert_eq!(waits.get(), 3);
+}
+
+#[test]
 fn the_power_menu_acts_once_and_escape_only_closes_it() {
     let (mut app, asked) = lock();
     let done = Rc::new(RefCell::new(Vec::new()));

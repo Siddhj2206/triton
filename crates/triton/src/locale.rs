@@ -51,7 +51,10 @@ impl Locales {
 
     /// What is installed and what `config_home` or the environment chooses.
     /// Blocking, briefly.
-    #[expect(clippy::disallowed_methods, reason = "once, when the page is opened")]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "on its own thread, when the page is opened"
+    )]
     pub fn read(config_home: &Path) -> Self {
         let installed = Command::new("localectl")
             .arg("list-locales")

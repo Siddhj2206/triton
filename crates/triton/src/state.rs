@@ -627,6 +627,8 @@ pub enum ShellEvent {
     NiriConfigLoaded,
     /// Something a background thread could not write down.
     NotSaved(&'static str),
+    /// The installed languages were listed for the Region page.
+    LocalesRead(Box<crate::locale::Locales>),
     /// Change the top bar presentation mode.
     SetBarMode(BarMode),
     /// Toggle bar visibility (`Hidden` <-> last visible mode).

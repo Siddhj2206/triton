@@ -3,7 +3,6 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use tracing::warn;
 use triton_engine::{AppCommand, Chord};
 
 use super::settings::WINDOW;
@@ -33,14 +32,14 @@ impl TritonShell {
     }
 
     fn keep_shortcuts(&mut self, changes: Changes, now: Instant) -> Commands {
-        if let Some(dir) = self.niri_dir()
-            && let Err(err) = niri_config::write_binds(&dir, &changes)
-        {
-            warn!(error = %err, "could not save the shortcuts");
-            return self.system_note("Could not save the keyboard shortcut", now);
+        let mut cmds = Vec::new();
+        if let Some(dir) = self.niri_dir() {
+            let kept = changes.clone();
+            let write = move || niri_config::write_binds(&dir, &kept);
+            cmds = self.write_niri("Could not save the keyboard shortcut", write, now);
         }
         self.state.bind_changes = changes;
-        Vec::new()
+        cmds
     }
 
     fn recording(&self) -> bool {

@@ -3,7 +3,6 @@
 use std::time::Instant;
 
 use jiff::Zoned;
-use tracing::warn;
 use triton_design::color::Variant;
 use triton_engine::AppCommand;
 
@@ -59,16 +58,16 @@ impl TritonShell {
     }
 
     pub(super) fn set_cursor(&mut self, theme: String, size: u8, now: Instant) -> Commands {
+        let mut cmds = Vec::new();
         if let Some(dir) = self.niri_dir() {
-            if let Err(err) = niri_config::write_cursor(&dir, &theme, size) {
-                warn!(error = %err, "could not save the cursor");
-                return self.system_note("Could not save the cursor", now);
-            }
+            let name = theme.clone();
+            let write = move || niri_config::write_cursor(&dir, &name, size);
+            cmds = self.write_niri("Could not save the cursor", write, now);
             themes::set_gsettings("cursor-theme", theme.clone());
             themes::set_gsettings("cursor-size", size.to_string());
         }
         self.state.cursor = (theme, size);
-        Vec::new()
+        cmds
     }
 
     pub(super) fn set_icon_theme(&mut self, name: String) -> Commands {

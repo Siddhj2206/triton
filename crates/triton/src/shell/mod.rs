@@ -13,6 +13,7 @@ mod input;
 mod ipc;
 mod lock;
 mod media;
+mod niri_writes;
 mod notifications;
 mod panels;
 mod policy;
@@ -152,6 +153,8 @@ pub struct TritonShell {
     next_output_key: u32,
     wallpapers: WallpaperSet,
     event_sender: Option<EventSender<ShellEvent>>,
+    /// Writes niri's config off the event loop, once there is an event sender.
+    niri_writer: Option<niri_writes::NiriWriter>,
     /// Non-blocking niri action dispatch (set only under `--real-services`).
     niri_sink: Option<NiriActionSender>,
     /// Live system services (set only under `--real-services`).
@@ -225,6 +228,7 @@ impl TritonShell {
             next_output_key: 1,
             wallpapers: WallpaperSet::default(),
             event_sender: None,
+            niri_writer: None,
             niri_sink: None,
             services: None,
             simulated_services: backend == BackendMode::Fake,
@@ -360,6 +364,10 @@ impl TritonShell {
     /// Install the external event sender so wallpapers and pictures can be
     /// decoded off-thread and delivered back as [`ShellEvent`]s.
     pub fn set_event_sender(&mut self, sender: EventSender<ShellEvent>) {
+        match niri_writes::NiriWriter::spawn(sender.clone()) {
+            Ok(writer) => self.niri_writer = Some(writer),
+            Err(err) => tracing::warn!(%err, "no thread for niri config writes; writing in place"),
+        }
         self.event_sender = Some(sender);
     }
 

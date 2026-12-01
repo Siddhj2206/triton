@@ -11,7 +11,7 @@ use super::events::redraw;
 use super::{SurfaceId, TritonShell};
 use crate::locale::{self, Locales, Measure};
 use crate::settings::{Page, SystemField, SystemMsg};
-use crate::state::BackendMode;
+use crate::state::{BackendMode, ShellEvent};
 use crate::{alert, schedule, themes};
 
 type Commands = Vec<AppCommand<SurfaceId>>;
@@ -31,16 +31,31 @@ fn faces() -> Vec<PathBuf> {
 }
 
 impl TritonShell {
+    /// List the installed languages: `localectl` runs on its own thread.
+    fn read_locales(&mut self) {
+        let Some(dir) = xdg::config_home() else {
+            return;
+        };
+        let Some(events) = self.event_sender.clone() else {
+            self.state.locales = Locales::read(&dir);
+            return;
+        };
+        let spawned = std::thread::Builder::new()
+            .name("triton-locales".to_owned())
+            .spawn(move || {
+                let _ = events.send(ShellEvent::LocalesRead(Box::new(Locales::read(&dir))));
+            });
+        if let Err(err) = spawned {
+            warn!(%err, "no thread to list the languages");
+        }
+    }
+
     /// What a page needs from the host before it can show.
     pub(super) fn read_system_page(&mut self, page: Page) {
         match page {
             Page::Users => self.state.faces = faces(),
             Page::DateTime => self.state.zones = schedule::zones(),
-            Page::Region => {
-                if let Some(dir) = xdg::config_home() {
-                    self.state.locales = Locales::read(&dir);
-                }
-            }
+            Page::Region => self.read_locales(),
             Page::Sound => {
                 self.state.alerts = alert::installed();
                 self.state.alert = xdg::data_home().and_then(|dir| alert::chosen(&dir));

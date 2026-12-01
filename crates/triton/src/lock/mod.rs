@@ -8,12 +8,14 @@
 pub(crate) mod auth;
 mod view;
 
+use std::cell::RefCell;
 use std::io::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use thiserror::Error;
 use tracing::{error, info, warn};
@@ -39,12 +41,6 @@ use crate::theme_pipeline::extract_scheme;
 use crate::wallpaper_library;
 
 const TIMER_CLOCK: u32 = 1;
-/// Look for what is waiting.
-const TIMER_NOTES: u32 = 2;
-/// Look which keyboard layout is in use.
-const TIMER_LAYOUT: u32 = 3;
-const LAYOUT_EVERY: Duration = Duration::from_millis(500);
-const NOTES_EVERY: Duration = Duration::from_secs(2);
 /// The password `--fake-auth` accepts.
 const FAKE_PASSWORD: &str = "triton";
 
@@ -70,6 +66,12 @@ pub enum LockEvent {
     Wallpaper(Box<(ImageData, Theme)>),
     /// Sound, network, battery and the like, as they change.
     Service(Box<Update>),
+    /// The keyboard layouts the compositor holds, and the one in use.
+    Layouts(Vec<String>, usize),
+    /// What the shell says is waiting: apps and how many each.
+    Notes(Vec<(String, usize)>),
+    /// The machine is about to sleep (`true`), or woke (`false`).
+    Sleep(bool),
 }
 
 #[derive(Debug, Error)]
@@ -86,8 +88,6 @@ type Check = Box<dyn FnMut(Secret)>;
 type Watch = Box<dyn FnMut()>;
 type PlayerCommand = Box<dyn FnMut(Command)>;
 type PowerAction = Box<dyn FnMut(SessionAction)>;
-/// The keyboard layouts the compositor holds, and the one in use.
-type Layouts = Box<dyn FnMut() -> Option<(Vec<String>, usize)>>;
 type Commands = Vec<AppCommand<u32>>;
 
 /// The lock screen's state, one surface of it on every output.
@@ -109,6 +109,10 @@ pub struct LockApp {
     says: Option<String>,
     /// Starts a wait for a finger, where there is a reader.
     watch_finger: Option<Watch>,
+    /// Ends the wait in progress, before a sleep.
+    stop_finger: Option<Watch>,
+    /// Between going to sleep and waking.
+    asleep: bool,
     /// The compositor holds the lock.
     locked: bool,
     waiting_finger: bool,
@@ -123,14 +127,12 @@ pub struct LockApp {
     backdrop: Backdrop,
     check: Check,
     announce: Option<Box<dyn FnMut()>>,
-    /// Where the shell says what is waiting, and what it last said.
-    notes_file: Option<PathBuf>,
+    /// What the shell last said is waiting.
     notes: Vec<(String, usize)>,
     system: SystemState,
     /// Which player the status row speaks for.
     players: Media,
     player_command: Option<PlayerCommand>,
-    layout_source: Option<Layouts>,
     layouts: Vec<String>,
     layout: usize,
     power_open: bool,
@@ -168,6 +170,8 @@ impl LockApp {
             error: None,
             says: None,
             watch_finger: None,
+            stop_finger: None,
+            asleep: false,
             locked: false,
             waiting_finger: false,
             finger: None,
@@ -179,12 +183,10 @@ impl LockApp {
             backdrop: Backdrop::None,
             check,
             announce: None,
-            notes_file: None,
             notes: Vec::new(),
             system: SystemState::default(),
             players: Media::default(),
             player_command: None,
-            layout_source: None,
             layouts: Vec::new(),
             layout: 0,
             power_open: false,
@@ -205,9 +207,15 @@ impl LockApp {
         self.watch_finger = Some(watch);
     }
 
+    /// End the wait in progress with `stop`, before the machine sleeps.
+    pub fn stop_finger(&mut self, stop: Box<dyn FnMut()>) {
+        self.stop_finger = Some(stop);
+    }
+
     fn wait_for_finger(&mut self) {
         if let Some(watch) = &mut self.watch_finger
             && self.locked
+            && !self.asleep
             && !self.waiting_finger
         {
             self.waiting_finger = true;
@@ -225,23 +233,6 @@ impl LockApp {
         self.power = Some(act);
     }
 
-    /// Ask `source` which keyboard layout is in use.
-    pub fn watch_layouts(&mut self, source: Box<dyn FnMut() -> Option<(Vec<String>, usize)>>) {
-        self.layout_source = Some(source);
-    }
-
-    /// Whether anything changed.
-    fn read_layouts(&mut self) -> bool {
-        let Some((layouts, layout)) = self.layout_source.as_mut().and_then(|source| source())
-        else {
-            return false;
-        };
-        let changed = layouts != self.layouts || layout != self.layout;
-        self.layouts = layouts;
-        self.layout = layout;
-        changed
-    }
-
     /// A reader has asked for a finger and can still be asked again.
     fn has_reader(&self) -> bool {
         self.watch_finger.is_some() && self.finger.is_some()
@@ -249,29 +240,6 @@ impl LockApp {
 
     pub fn is_power_menu_open(&self) -> bool {
         self.power_open
-    }
-
-    /// Show what `file` says is waiting, as it changes.
-    pub fn watch_notes(&mut self, file: PathBuf) {
-        self.notes_file = Some(file);
-    }
-
-    /// Whether anything changed.
-    fn read_notes(&mut self) -> bool {
-        let Some(file) = &self.notes_file else {
-            return false;
-        };
-        let notes: Vec<(String, usize)> = std::fs::read_to_string(file)
-            .unwrap_or_default()
-            .lines()
-            .filter_map(|line| {
-                let (count, app) = line.split_once('\t')?;
-                Some((app.to_owned(), count.parse().ok()?))
-            })
-            .collect();
-        let changed = notes != self.notes;
-        self.notes = notes;
-        changed
     }
 
     /// Call `announce` once the compositor has locked the session.
@@ -347,6 +315,25 @@ impl LockApp {
                     self.unlocked = true;
                 }
             }
+            LockEvent::Finger(Finger::Paused) => {
+                self.waiting_finger = false;
+                // Woken before the wait had ended.
+                self.wait_for_finger();
+            }
+            LockEvent::Sleep(true) => {
+                self.asleep = true;
+                if self.waiting_finger
+                    && let Some(stop) = &mut self.stop_finger
+                {
+                    stop();
+                }
+                return Vec::new();
+            }
+            LockEvent::Sleep(false) => {
+                self.asleep = false;
+                self.wait_for_finger();
+                return Vec::new();
+            }
             LockEvent::Finger(Finger::Over) => {
                 self.waiting_finger = false;
                 // A reader that never asked for anything is not there to
@@ -365,6 +352,19 @@ impl LockApp {
                     return Vec::new();
                 }
                 self.players.sync(&self.system.media, now);
+            }
+            LockEvent::Layouts(layouts, layout) => {
+                if (&layouts, layout) == (&self.layouts, self.layout) {
+                    return Vec::new();
+                }
+                self.layouts = layouts;
+                self.layout = layout;
+            }
+            LockEvent::Notes(notes) => {
+                if notes == self.notes {
+                    return Vec::new();
+                }
+                self.notes = notes;
             }
         }
         vec![AppCommand::RedrawAll]
@@ -471,23 +471,7 @@ impl ShellApp for LockApp {
     }
 
     fn on_start(&mut self, now: Instant) -> Commands {
-        self.read_notes();
-        self.read_layouts();
-        let mut cmds = vec![
-            self.next_minute(now),
-            AppCommand::ScheduleTimer {
-                tag: TIMER_NOTES,
-                delay: NOTES_EVERY,
-            },
-        ];
-        // With one layout there is nothing to follow.
-        if self.layouts.len() > 1 {
-            cmds.push(AppCommand::ScheduleTimer {
-                tag: TIMER_LAYOUT,
-                delay: LAYOUT_EVERY,
-            });
-        }
-        cmds
+        vec![self.next_minute(now)]
     }
 
     fn on_outputs_changed(&mut self, outputs: &[OutputInfo], _now: Instant) -> Commands {
@@ -529,26 +513,6 @@ impl ShellApp for LockApp {
     fn on_timer(&mut self, tag: u32, now: Instant) -> Commands {
         match tag {
             TIMER_CLOCK => vec![self.next_minute(now), AppCommand::RedrawAll],
-            TIMER_NOTES => {
-                let mut cmds = vec![AppCommand::ScheduleTimer {
-                    tag: TIMER_NOTES,
-                    delay: NOTES_EVERY,
-                }];
-                if self.read_notes() {
-                    cmds.push(AppCommand::RedrawAll);
-                }
-                cmds
-            }
-            TIMER_LAYOUT => {
-                let mut cmds = vec![AppCommand::ScheduleTimer {
-                    tag: TIMER_LAYOUT,
-                    delay: LAYOUT_EVERY,
-                }];
-                if self.read_layouts() {
-                    cmds.push(AppCommand::RedrawAll);
-                }
-                cmds
-            }
             _ => Vec::new(),
         }
     }
@@ -584,17 +548,55 @@ fn watch_status(app: &mut LockApp, events: EventSender<LockEvent>) {
         status_only: true,
         ..triton_services::Config::default()
     };
+    let updates = events.clone();
     let spawned = triton_services::spawn(config, move |event| {
-        if let triton_services::Event::Update(update) = event {
-            let _ = events.send(LockEvent::Service(Box::new(update)));
-        }
+        let event = match event {
+            triton_services::Event::Update(update) => LockEvent::Service(Box::new(update)),
+            triton_services::Event::SleepPending => LockEvent::Sleep(true),
+            triton_services::Event::Woke => LockEvent::Sleep(false),
+            _ => return,
+        };
+        let _ = updates.send(event);
     });
     match spawned {
         Ok(services) => app.on_player(Box::new(move |command| services.send(command))),
         Err(err) => warn!(%err, "no status on the lock"),
     }
     if let Some(socket) = std::env::var_os("NIRI_SOCKET").map(PathBuf::from) {
-        app.watch_layouts(Box::new(move || niri_ipc::query_layouts(&socket)));
+        let layouts = events.clone();
+        let followed = niri_ipc::follow_layouts(socket, move |names, current| {
+            layouts.send(LockEvent::Layouts(names, current)).is_ok()
+        });
+        if let Err(err) = followed {
+            warn!(%err, "the keyboard layout will not show on the lock");
+        }
+    }
+    if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR") {
+        watch_notes(crate::notice_apps::lock_file(runtime.as_ref()), events);
+    }
+}
+
+/// What the shell writes is waiting: one `count<TAB>app` line each.
+fn read_notes(file: &Path) -> Vec<(String, usize)> {
+    std::fs::read_to_string(file)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| {
+            let (count, app) = line.split_once('\t')?;
+            Some((app.to_owned(), count.parse().ok()?))
+        })
+        .collect()
+}
+
+/// Show what is waiting, now and each time the shell writes it again.
+fn watch_notes(file: PathBuf, events: EventSender<LockEvent>) {
+    let _ = events.send(LockEvent::Notes(read_notes(&file)));
+    let watched = file.clone();
+    let result = triton_services::watch_files(std::slice::from_ref(&file), move || {
+        let _ = events.send(LockEvent::Notes(read_notes(&watched)));
+    });
+    if let Err(err) = result {
+        warn!(%err, "what is waiting will not show on the lock");
     }
 }
 
@@ -649,12 +651,12 @@ pub fn run(fake_auth: bool) -> Result<(), LockError> {
         app.on_power(Box::new(act_on_machine));
     }
     if let Some((service, program)) = finger {
+        let wait = Rc::new(RefCell::new(auth::FingerWait::default()));
+        let started = Rc::clone(&wait);
         app.watch_finger(Box::new(move || {
-            auth::watch_finger(program.clone(), service, reader.clone());
+            *started.borrow_mut() = auth::watch_finger(program.clone(), service, reader.clone());
         }));
-    }
-    if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR") {
-        app.watch_notes(crate::notice_apps::lock_file(runtime.as_ref()));
+        app.stop_finger(Box::new(move || wait.borrow().stop()));
     }
     // Whoever started the lock is waiting to hear that it holds.
     app.on_locked(Box::new(|| {
