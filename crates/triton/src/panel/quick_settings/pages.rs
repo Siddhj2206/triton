@@ -273,6 +273,33 @@ pub(super) fn power(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<Sh
     page("qs-page-power", "Power mode", Vec::new(), body, theme, ctx)
 }
 
+pub(super) fn vpn(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
+    let theme = &state.theme;
+    let rows: Rows = state
+        .system
+        .network
+        .vpns
+        .iter()
+        .map(|vpn| {
+            let on = vpn.state == LinkState::Connected;
+            let status = (vpn.state == LinkState::Connecting).then_some("Connecting…");
+            entry(
+                NodeKey::named(&format!("qs-vpn-{}", vpn.id)),
+                Icon::VpnKey,
+                &vpn.name,
+                status,
+                on.then_some(Icon::Check),
+                on,
+                QsMessage::SelectVpn(vpn.id.clone()),
+                theme,
+                PANEL.fill,
+            )
+        })
+        .collect();
+    let body = list("qs-vpn-list", rows, PANEL, theme, ctx);
+    page("qs-page-vpn", "VPN", Vec::new(), body, theme, ctx)
+}
+
 /// Back, title and the page's own controls above `body`, sliding in.
 fn page(
     key: &'static str,

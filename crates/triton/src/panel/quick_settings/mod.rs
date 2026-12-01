@@ -24,6 +24,7 @@ use super::{Card, Effect, Placement};
 use crate::keys::KeyPress;
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
+use triton_design::color::Variant;
 
 /// Which page of the panel is showing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -34,6 +35,7 @@ pub enum Page {
     Bluetooth,
     Sound,
     Power,
+    Vpn,
 }
 
 /// The password prompt for a secured network that is not saved yet.
@@ -68,6 +70,11 @@ pub enum QsMessage {
     ToggleBluetooth,
     ToggleMute,
     ToggleNightLight,
+    ToggleDarkMode,
+    ToggleAirplane,
+    /// Off if one is on, else the first.
+    ToggleVpn,
+    SelectVpn(String),
     /// Between balanced and saving power.
     TogglePowerMode,
     SelectPowerProfile(PowerProfile),
@@ -110,7 +117,10 @@ impl State {
         match message {
             QsMessage::Show(page) => self.show(page, system),
             // The shell handles these before this page sees them.
-            QsMessage::Power | QsMessage::Settings | QsMessage::ToggleKeepAwake => Vec::new(),
+            QsMessage::Power
+            | QsMessage::Settings
+            | QsMessage::ToggleKeepAwake
+            | QsMessage::ToggleDarkMode => Vec::new(),
             QsMessage::ToggleWifi => {
                 self.join = None;
                 vec![service(Command::SetWifi(!system.network.wifi_enabled))]
@@ -131,6 +141,19 @@ impl State {
                 .night_light
                 .map(|on| service(Command::SetNightLight(!on)))
                 .into_iter()
+                .collect(),
+            QsMessage::ToggleAirplane => system
+                .airplane
+                .map(|on| service(Command::SetAirplane(!on)))
+                .into_iter()
+                .collect(),
+            QsMessage::ToggleVpn => toggle_vpn(system),
+            QsMessage::SelectVpn(id) => system
+                .network
+                .vpns
+                .iter()
+                .filter(|vpn| vpn.id == id)
+                .map(|vpn| service(Command::SetVpn(id.clone(), vpn.state == LinkState::Idle)))
                 .collect(),
             QsMessage::TogglePowerMode => {
                 let profile = match system.power.active_profile {
@@ -330,6 +353,23 @@ impl State {
     }
 }
 
+/// Disconnect what is on; with nothing on, connect the first.
+fn toggle_vpn(system: &SystemState) -> Vec<Effect> {
+    let vpns = &system.network.vpns;
+    let on: Vec<Effect> = vpns
+        .iter()
+        .filter(|vpn| vpn.state != LinkState::Idle)
+        .map(|vpn| service(Command::SetVpn(vpn.id.clone(), false)))
+        .collect();
+    if !on.is_empty() {
+        return on;
+    }
+    vpns.first()
+        .map(|vpn| service(Command::SetVpn(vpn.id.clone(), true)))
+        .into_iter()
+        .collect()
+}
+
 pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Card {
     let body = match view.page {
         Page::Main => main_page(state, ctx),
@@ -337,6 +377,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         Page::Bluetooth => pages::bluetooth(state, ctx),
         Page::Sound => pages::sound(state, ctx),
         Page::Power => pages::power(state, ctx),
+        Page::Vpn => pages::vpn(state, ctx),
     };
     let element = panel(Material::Glass, RADII.panel, &state.theme)
         .id(NodeKey::named("qs-panel"))
@@ -506,6 +547,23 @@ fn tile_list(state: &ShellState) -> Vec<Tile> {
             page: Some(Page::Sound),
         });
     }
+    let vpns = &net.vpns;
+    if !vpns.is_empty() {
+        let active = vpns.iter().find(|vpn| vpn.state != LinkState::Idle);
+        tiles.push(Tile {
+            key: "qs-vpn",
+            glyph: Icon::VpnKey,
+            title: "VPN",
+            subtitle: match active {
+                Some(vpn) if vpn.state == LinkState::Connecting => "Connecting…".to_owned(),
+                Some(vpn) => vpn.name.clone(),
+                None => on_off(false),
+            },
+            on: active.is_some(),
+            toggle: QsMessage::ToggleVpn,
+            page: (vpns.len() > 1).then_some(Page::Vpn),
+        });
+    }
     if let Some(on) = system.night_light {
         tiles.push(Tile {
             key: "qs-night",
@@ -517,6 +575,16 @@ fn tile_list(state: &ShellState) -> Vec<Tile> {
             page: None,
         });
     }
+    let dark = state.theme.variant == Variant::Dark;
+    tiles.push(Tile {
+        key: "qs-dark",
+        glyph: Icon::DarkMode,
+        title: "Dark mode",
+        subtitle: on_off(dark),
+        on: dark,
+        toggle: QsMessage::ToggleDarkMode,
+        page: None,
+    });
     if let Some(profile) = system.power.active_profile {
         tiles.push(Tile {
             key: "qs-power-mode",
@@ -537,6 +605,17 @@ fn tile_list(state: &ShellState) -> Vec<Tile> {
         toggle: QsMessage::ToggleKeepAwake,
         page: None,
     });
+    if let Some(on) = system.airplane {
+        tiles.push(Tile {
+            key: "qs-airplane",
+            glyph: Icon::AirplanemodeActive,
+            title: "Airplane mode",
+            subtitle: on_off(on),
+            on,
+            toggle: QsMessage::ToggleAirplane,
+            page: None,
+        });
+    }
     tiles
 }
 

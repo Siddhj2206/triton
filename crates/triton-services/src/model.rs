@@ -495,6 +495,8 @@ pub struct SystemState {
     pub session: SessionCaps,
     /// `None` when the compositor offers no gamma control.
     pub night_light: Option<bool>,
+    /// Every radio blocked. `None` on a machine without one.
+    pub airplane: Option<bool>,
     /// What has been copied, newest first. `None` when the compositor does
     /// not let the clipboard be watched.
     pub clipboard: Option<Vec<ClipEntry>>,
@@ -581,6 +583,7 @@ pub enum Update {
     Media(Vec<MediaPlayer>),
     Session(SessionCaps),
     NightLight(Option<bool>),
+    Airplane(Option<bool>),
     Clipboard(Option<Vec<ClipEntry>>),
     Tray(Vec<TrayItem>),
     TrayMenu(Option<TrayMenu>),
@@ -619,6 +622,7 @@ impl SystemState {
             Update::Media(v) => set(&mut self.media, v),
             Update::Session(v) => set(&mut self.session, v),
             Update::NightLight(v) => set(&mut self.night_light, v),
+            Update::Airplane(v) => set(&mut self.airplane, v),
             Update::Clipboard(v) => set(&mut self.clipboard, v),
             Update::Tray(v) => set(&mut self.tray, v),
             Update::TrayMenu(v) => set(&mut self.tray_menu, v),
@@ -835,6 +839,8 @@ pub enum Command {
         lid: bool,
     },
     SetNightLight(bool),
+    /// Block or unblock every radio.
+    SetAirplane(bool),
     /// An application's volume, by stream index.
     SetStreamVolume(u32, u8),
     SetStreamMuted(u32, bool),

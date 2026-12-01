@@ -194,9 +194,9 @@ session will find bugs no nested session can.
   the engine); no heading. Boards `WindowSwitcher`, `WindowSwitcherStates`.
   The cards and the hint strip are redone. The capture waits for niri: 26.04
   has neither protocol (they are on niri's main branch, for the next release).
-- [ ] **Quick Settings:** dark mode, VPN and airplane mode tiles (power profile
+- [x] **Quick Settings:** dark mode, VPN and airplane mode tiles (power profile
   and caffeine are in); output and input device pickers on the Sound page
-  (check what the drill-down has now).
+  (they were there). VPN and airplane mode are not yet tried on the real radios.
 - [ ] **Notification clicks raise the app** (`ActivationToken` through
   xdg-activation); honour `DBusActivatable` and `Path=` when launching.
 - [ ] **Failures show on screen** everywhere a user action can fail (partly

@@ -266,6 +266,29 @@ fn power_mode_and_caffeinate_tiles() {
 }
 
 #[test]
+fn dark_mode_airplane_and_vpn_tiles() {
+    let mut rig = Rig::open();
+    let before = rig.shell.state().theme.variant;
+    rig.tap("qs-dark");
+    assert_ne!(rig.shell.state().theme.variant, before);
+
+    let vpn = rig.shell.state().system.network.vpns[0].id.clone();
+    rig.tap("qs-vpn");
+    rig.tap("qs-vpn");
+    rig.tap("qs-airplane");
+    for expected in [
+        Command::SetVpn(vpn.clone(), true),
+        Command::SetVpn(vpn, false),
+        Command::SetAirplane(true),
+    ] {
+        assert!(rig.sent().contains(&expected), "{expected:?}");
+    }
+    assert_eq!(rig.shell.state().system.airplane, Some(true));
+    assert!(!rig.shell.state().system.network.wifi_enabled);
+    assert!(rig.is_open());
+}
+
+#[test]
 fn volume_slider_sets_level_and_unmutes() {
     let mut rig = Rig::open();
     rig.tap("qs-sound");
@@ -285,11 +308,17 @@ fn controls_without_hardware_are_not_shown() {
     rig.update(Update::Audio(system.audio));
     rig.update(Update::Brightness(None));
     rig.update(Update::NightLight(None));
+    rig.update(Update::Airplane(None));
+    let mut network = system.network;
+    network.vpns.clear();
+    rig.update(Update::Network(network));
     rig.render();
     for key in [
         "qs-bluetooth",
         "qs-sound",
         "qs-night",
+        "qs-vpn",
+        "qs-airplane",
         "qs-brightness",
         "qs-volume",
     ] {

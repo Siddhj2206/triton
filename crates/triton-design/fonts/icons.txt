@@ -6,6 +6,7 @@ add plus line
 add_photo_alternate image-square
 ads_click cursor-click
 air wind
+airplanemode_active airplane
 alt_route arrows-split
 animation sparkle
 apps dots-nine

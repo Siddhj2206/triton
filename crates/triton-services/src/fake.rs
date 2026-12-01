@@ -146,6 +146,7 @@ pub fn state() -> SystemState {
             power_off: true,
         },
         night_light: Some(false),
+        airplane: Some(false),
         clipboard: Some(initial_clipboard()),
         tray: initial_tray(),
         tray_menu: None,
@@ -628,6 +629,11 @@ pub fn apply(current: &SystemState, command: &Command) -> Vec<Update> {
         Command::SetPowerProfile(profile) => next.power.active_profile = Some(*profile),
         Command::SetChargeLimit(percent) => next.power.charge_limit = Some(*percent),
         Command::SetNightLight(on) => next.night_light = next.night_light.map(|_| *on),
+        Command::SetAirplane(on) => {
+            next.airplane = Some(*on);
+            next.network.wifi_enabled = !on;
+            next.bluetooth.powered = !on;
+        }
         Command::SetNightLightTemperature(_)
         | Command::ReleaseSleep
         | Command::ChangePassword { .. }
@@ -751,6 +757,9 @@ fn diff(old: &SystemState, new: SystemState) -> Vec<Update> {
     }
     if old.night_light != new.night_light {
         updates.push(Update::NightLight(new.night_light));
+    }
+    if old.airplane != new.airplane {
+        updates.push(Update::Airplane(new.airplane));
     }
     if old.account != new.account {
         updates.push(Update::Account(new.account));

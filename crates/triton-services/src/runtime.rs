@@ -16,8 +16,8 @@ use crate::model::{BLUETOOTH_PROMPTS, NETWORK_PROMPTS};
 use crate::model::{Command, Notification, SessionAction, Update};
 use crate::weather::WeatherSource;
 use crate::{
-    accounts, audio, bluetooth, calendar, clipboard, drives, media, network, network_agent,
-    night_light, notifications, polkit, power, session, timedate, tray, weather,
+    accounts, airplane, audio, bluetooth, calendar, clipboard, drives, media, network,
+    network_agent, night_light, notifications, polkit, power, session, timedate, tray, weather,
 };
 
 /// Commands queued per domain before new ones are dropped.
@@ -97,6 +97,10 @@ pub struct Config {
     pub pactl: PathBuf,
     /// What changes the user's password.
     pub passwd: PathBuf,
+    /// What blocks and watches the radios.
+    pub rfkill: PathBuf,
+    /// Where the kernel lists them.
+    pub rfkill_root: PathBuf,
     /// What fetches calendar links.
     pub curl: PathBuf,
     /// Where the last answer of each link is kept; `None` keeps nothing.
@@ -129,6 +133,8 @@ impl Default for Config {
             session_bus: None,
             pactl: PathBuf::from("pactl"),
             passwd: PathBuf::from("passwd"),
+            rfkill: PathBuf::from("rfkill"),
+            rfkill_root: PathBuf::from("/sys/class/rfkill"),
             curl: PathBuf::from("curl"),
             calendar_cache: None,
             weather: WeatherSource::default(),
@@ -171,6 +177,7 @@ enum Domain {
     Session,
     Media,
     NightLight,
+    Airplane,
     Clipboard,
     Notifications,
     Tray,
@@ -228,6 +235,7 @@ fn domain(command: &Command) -> Domain {
         | Command::SetRepeat(..)
         | Command::SetMediaVolume(..) => Domain::Media,
         Command::SetNightLight(_) | Command::SetNightLightTemperature(_) => Domain::NightLight,
+        Command::SetAirplane(_) => Domain::Airplane,
         Command::CopyClip(_)
         | Command::CopyText(_)
         | Command::PinClip(..)
@@ -297,6 +305,12 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
     let all = !config.status_only;
     tokio::spawn(audio::run(config.pactl, route(Domain::Audio), sink.clone()));
     if all {
+        tokio::spawn(airplane::run(
+            config.rfkill,
+            config.rfkill_root,
+            route(Domain::Airplane),
+            sink.clone(),
+        ));
         tokio::spawn(weather::run(
             config.curl.clone(),
             config.weather,

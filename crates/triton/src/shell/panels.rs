@@ -556,6 +556,18 @@ impl TritonShell {
             self.state.keep_awake = !self.state.keep_awake;
             return vec![AppCommand::RedrawAll];
         }
+        if msg == QsMessage::ToggleDarkMode {
+            let variant = match self.state.theme.variant {
+                Variant::Dark => Variant::Light,
+                Variant::Light => Variant::Dark,
+            };
+            let event = ShellEvent::ApplyTheme {
+                scheme: None,
+                variant: Some(variant),
+                mean_luminance: None,
+            };
+            return self.handle_event(event, now);
+        }
         if msg == QsMessage::Power {
             let mut cmds = self.open_power(SessionAction::Lock, now);
             cmds.push(AppCommand::RedrawAll);

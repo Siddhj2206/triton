@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 
 mod accounts;
+mod airplane;
 pub mod apps;
 mod audio;
 mod bluetooth;

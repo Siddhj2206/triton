@@ -94,6 +94,8 @@ impl Bus {
             session_bus: Some(self.address.clone()),
             pactl: self.dir.path().join("no-pactl"),
             passwd: self.dir.path().join("no-passwd"),
+            rfkill: self.dir.path().join("no-rfkill"),
+            rfkill_root: self.dir.path().join("rfkill"),
             curl: self.dir.path().join("no-curl"),
             calendar_cache: None,
             weather: WeatherSource {
