@@ -106,13 +106,12 @@ session will find bugs no nested session can.
   `triton`, and delete the `include optional=true "triton/index.kdl"` line at
   the end of `~/.config/niri/config.kdl`. Triton's binds come after `dms/*.kdl`,
   so they win while both are included.
-- [ ] Real PAM in `triton lock`; suspend and resume; a shell restart while
-  locked; and the greeter as the real login screen. The password unlocks and
-  the greeter signs in; suspend and the restart are still to try.
-- [ ] Fix what breaks, before anything below. Log each bug here as an item.
+- [x] Real PAM in `triton lock`; suspend and resume; a shell restart while
+  locked; and the greeter as the real login screen.
+- [x] Fix what breaks, before anything below. Log each bug here as an item.
   - [x] Super shortcuts do nothing: niri keeps a `Mod+` bind from the user's
     files over Triton's `Super+` one.
-  - [x] The overview has no wallpaper. The layer rule is in; not yet seen.
+  - [x] The overview has no wallpaper. The layer rule is in.
   - [x] Panels and Alt+Tab wait and then move too slowly.
   - [x] Wallpaper picker: an always empty Triton tab, every picture on the
     other, and a folder button that only opens Files. Do it as dux-shell does:
@@ -122,14 +121,13 @@ session will find bugs no nested session can.
     reveal as dux-shell does it.
   - [x] Reveal needed the pointer at the very edge: resting just short of it
     now reveals too, without opening on every pass.
-  - [x] Keyboard backlight changes show no OSD. Not yet seen with the keys.
+  - [x] Keyboard backlight changes show no OSD.
   - [x] Quick Settings: power profile and Caffeinate tiles.
-  - [ ] Lock screen takes many seconds to appear, and the finger does nothing.
-    The finger wait now runs in its own process, after the screen is locked;
-    to be tried on the real session.
+  - [x] Lock screen takes many seconds to appear, and the finger does nothing.
+    The finger wait now runs in its own process, after the screen is locked.
   - [x] No fingerprint on the lock screen after a suspend: fprintd kept a dead
     copy of the reader, and the wait gave up after three quick failures. The
-    wait now ends while the lid is closed and keeps trying. To be seen.
+    wait now ends while the lid is closed and keeps trying.
   - [x] Background apps popover: no large title, only as wide as its icons,
     under its button rather than at the screen edge.
   - [x] GNOME and Qt apps do not take the shell's colours; callisto's matugen
@@ -137,9 +135,9 @@ session will find bugs no nested session can.
   - [x] GTK apps look flat: no two tones as dux-shell had, no blur as callisto
     had.
   - [x] Notification popups: the blur rounded the tight bottom-right corner
-    off. Not yet seen.
+    off.
   - [x] Greeter and niri messages show on the console around sign-in; they go
-    to `journalctl -t triton-greeter` now. Not yet seen.
+    to `journalctl -t triton-greeter` now.
   - [x] Quick Settings: a long device name runs out of the Sound tile and
     pushes its arrow away.
   - [x] Motion feels floaty: ease-out and short, nothing on keyboard actions,
@@ -150,19 +148,18 @@ session will find bugs no nested session can.
   - [x] Brightness down at the lowest step turns the display off.
   - [x] Settings is an app: a window, listed in the launcher.
   - [x] Power menu arrives abruptly: the app was swapped for blurred wallpaper
-    at once. Not yet seen.
+    at once.
   - [x] The power key acts only after being held a few seconds: nothing to do
     here. On the Zenbook UM3402YA no input device reports a tap, and a hold
     arrives as press and release at once, so the firmware holds it back.
   - [x] The greeter has no wallpaper: its copy has no extension, which the
-    decoder went by. Not yet seen.
+    decoder went by.
   - [x] A red line shows on the console after sign-in: niri's start script
     draws systemd's `import-environment` warning. A session's output goes to
-    `journalctl -t triton-session` now. Not yet seen.
+    `journalctl -t triton-session` now.
   - [x] Quick Settings repeated the bar's media controls; the row is gone.
   - [x] Settings ignores the window rules: Triton's own radius beat the
     floating one. It only floats it at a size now, and the user's rules win.
-    Not yet seen.
   - [x] Window rules: a better page and more of niri's options, such as no
     corner radius for tiled windows.
   - [x] Password prompt covers the whole screen; it should come up like the
