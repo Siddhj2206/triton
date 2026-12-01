@@ -5,6 +5,7 @@
 
 pub mod calendar_links;
 mod catalog;
+mod devices_pages;
 mod displays;
 mod keyboard;
 mod keyboard_page;
@@ -17,6 +18,7 @@ mod pointer_page;
 mod shortcuts;
 mod system_draft;
 mod system_pages;
+mod triton_pages;
 mod view;
 mod weather_page;
 
@@ -34,9 +36,9 @@ pub use catalog::{Page, search};
 pub use displays::{DisplayMsg, Draft, Fit, Picker};
 pub use keyboard::{Draft as KeyboardDraft, KeyboardMsg, Part as KeyboardPart};
 pub use network::{Draft as NetworkDraft, Form as WifiForm, NetworkMsg, Security, WifiField};
-pub(crate) use pages::hero_key;
 pub use shortcuts::{Draft as ShortcutDraft, Field, Form, ShortcutMsg, Taken, Target};
 pub use system_draft::{Draft as SystemDraft, Field as SystemField, SystemMsg};
+pub(crate) use triton_pages::hero_key;
 pub(crate) use view::{closes, nav_key, view};
 pub use weather_page::WeatherMsg;
 
