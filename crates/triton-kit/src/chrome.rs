@@ -438,7 +438,8 @@ pub fn hint_strip<M>(hints: &[KeyHint], theme: &Theme) -> Element<M> {
             row()
                 .gap(m::LABEL_GAP)
                 .items_center()
-                .child(cap(&hint.cap))
+                // Without a cap it is only words, such as a place in a list.
+                .child_opt((!hint.cap.is_empty()).then(|| cap(&hint.cap)))
                 .child(text(hint.does.clone(), TypeStyle::BODY_S, quiet))
         }))
 }

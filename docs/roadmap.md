@@ -189,9 +189,11 @@ session will find bugs no nested session can.
   player buttons, the layout code and the power menu.
 - [x] **Key hints:** one glass strip under the launcher, power menu, switcher,
   wallpaper picker and clipboard. Board `KeyHints`.
-- [ ] **Window switcher shows the windows:** capture through niri's
+- [~] **Window switcher shows the windows:** capture through niri's
   `ext-image-copy-capture` (a client in `triton-services`, textures from shm in
   the engine); no heading. Boards `WindowSwitcher`, `WindowSwitcherStates`.
+  The cards and the hint strip are redone. The capture waits for niri: 26.04
+  has neither protocol (they are on niri's main branch, for the next release).
 - [ ] **Quick Settings:** dark mode, VPN and airplane mode tiles (power profile
   and caffeine are in); output and input device pickers on the Sound page
   (check what the drill-down has now).

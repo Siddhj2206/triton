@@ -11,12 +11,11 @@ use triton_design::motion::Motion;
 use triton_design::shape::SPACE;
 use triton_design::typography::TypeStyle;
 use triton_engine::{
-    Element, ImageStyle, InputEvent, Key, NodeKey, Rgba, SubtreeTransform, SurfaceAnchor,
+    Edges, Element, ImageStyle, InputEvent, Key, NodeKey, Rgba, SubtreeTransform, SurfaceAnchor,
     SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, box_, col, icon, image,
     row, text,
 };
 use triton_kit::{Badge, CapPart, KeyHint, badge, hint_strip, panel, shadow_gutter};
-use triton_services::apps;
 
 use crate::keys::KeyPress;
 use crate::presence;
@@ -87,10 +86,6 @@ pub(crate) fn surface_spec(output: &str) -> SurfaceSpec {
     }
 }
 
-fn row_width(cards: usize) -> f32 {
-    cards as f32 * (m::CARD + m::CARD_GAP) - m::CARD_GAP
-}
-
 /// How many cards fit across `output_width`, and the first of those shown, so
 /// that the selection stays in the middle.
 fn visible(len: usize, index: usize, output_width: f32) -> (usize, usize) {
@@ -105,11 +100,6 @@ fn visible(len: usize, index: usize, output_width: f32) -> (usize, usize) {
 
 fn window(state: &ShellState, id: u64) -> Option<&WindowInfo> {
     state.windows.iter().find(|w| w.id == id)
-}
-
-fn app_name(state: &ShellState, window: &WindowInfo) -> Option<String> {
-    let id = window.app_id.as_deref()?;
-    Some(apps::find_by_app_id(&state.apps, id).map_or_else(|| id.to_owned(), |a| a.name.clone()))
 }
 
 /// The workspace's name, or its number on its output.
@@ -169,16 +159,19 @@ pub(crate) fn view(
         progress.clamp(0.0, 1.0)
     };
     let word = |key: &'static str, does: &str| KeyHint::new(&[CapPart::Word(key)], does);
-    let strip = hint_strip(
-        &[
-            KeyHint::new(&[CapPart::Glyph(Icon::KeyboardTab)], "Next"),
-            word("Q", "Close"),
-            word("F", "Float"),
-            word("Esc", "Cancel"),
-        ],
-        &state.theme,
-    )
-    .transform(SubtreeTransform::IDENTITY.with_opacity(shown));
+    let mut hints = vec![
+        KeyHint::new(&[CapPart::Glyph(Icon::KeyboardTab)], "Next"),
+        word("Q", "Close"),
+        word("F", "Float"),
+        word("Esc", "Cancel"),
+    ];
+    let all = switcher.windows.len();
+    if visible(all, switcher.index, width).1 < all {
+        let at = format!("{} of {all}", switcher.index + 1);
+        hints.push(KeyHint::new(&[], at));
+    }
+    let strip =
+        hint_strip(&hints, &state.theme).transform(SubtreeTransform::IDENTITY.with_opacity(shown));
     // As much room above as the strip takes below keeps the panel centred.
     let stack = col()
         .items_center()
@@ -189,51 +182,27 @@ pub(crate) fn view(
     root.child(shadow_gutter(stack))
 }
 
+/// The cards alone: the selected one already names its window.
 fn body(switcher: &Switcher, state: &ShellState, output_width: f32) -> Element<ShellMessage> {
-    let theme = &state.theme;
-    let ink = Rgba::from_color(theme.scheme.on_surface);
-    let quiet = Rgba::from_color(theme.scheme.on_surface_variant);
     let (first, count) = visible(switcher.windows.len(), switcher.index, output_width);
-    let width = (row_width(count) + 2.0 * m::PAD).max(m::MIN_WIDTH);
-
-    let current = switcher.selected().and_then(|id| window(state, id));
-    let title = current.map_or_else(String::new, |w| w.title.clone());
-    let detail = current.map_or_else(String::new, |w| {
-        let floating = w.is_floating.then(|| "floating".to_owned());
-        [workspace_label(state, w), app_name(state, w), floating]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(" · ")
-    });
-    let position = format!("{} of {}", switcher.index + 1, switcher.windows.len());
-    let heading = row()
-        .gap(m::PAD)
-        .items_center()
-        .p(triton_engine::Edges::new(0.0, SPACE[1], 0.0, SPACE[1]))
-        .child(
-            col()
-                .flex_1()
-                .child(text(title, TypeStyle::HEADLINE_M, ink).truncate())
-                .child(text(detail, TypeStyle::BODY_S, quiet).truncate()),
-        )
-        .child(text(position, TypeStyle::BODY_S, quiet));
-
     let mut cards = row().gap(m::CARD_GAP).justify_center();
     for (at, &id) in switcher.windows.iter().enumerate().skip(first).take(count) {
         if let Some(window) = window(state, id) {
             cards = cards.child(tile(window, at == switcher.index, state));
         }
     }
-
-    panel(Material::Thick, m::RADIUS, theme)
+    // A faded end says there is more that way.
+    let fade = |more: bool| if more { m::FADE } else { 0.0 };
+    let before = fade(first > 0);
+    let after = fade(first + count < switcher.windows.len());
+    if before > 0.0 || after > 0.0 {
+        cards = cards.edge_fade(Edges::new(0.0, after, 0.0, before));
+    }
+    panel(Material::Thick, m::RADIUS, &state.theme)
         .id(NodeKey::named("switcher"))
-        .w(width)
-        .p(triton_engine::Edges::all(m::PAD))
-        .gap(m::GAP)
+        .p(Edges::all(m::PAD))
         // Clicks between the cards are not clicks beside the panel.
         .on_click(|| ShellMessage::None)
-        .child(heading)
         .child(cards)
 }
 
@@ -241,11 +210,13 @@ fn tile(window: &WindowInfo, selected: bool, state: &ShellState) -> Element<Shel
     let theme = &state.theme;
     let s = &theme.scheme;
     let (fill, ink) = if selected {
-        (s.primary_container, s.on_primary_container)
+        (
+            Rgba::from_color(s.primary_container),
+            Rgba::from_color(s.on_primary_container),
+        )
     } else {
-        (s.surface_container_highest, s.on_surface)
+        (theme.veil(), Rgba::from_color(s.on_surface))
     };
-    let (fill, ink) = (Rgba::from_color(fill), Rgba::from_color(ink));
     let picture = icon_key(window, state).and_then(|key| state.pictures.get(&key));
     let glyph = match picture {
         Some(id) => image(id, ImageStyle::default()).size(m::ICON, m::ICON),
@@ -298,8 +269,13 @@ fn tile(window: &WindowInfo, selected: bool, state: &ShellState) -> Element<Shel
     col()
         .id(NodeKey::named(&format!("switcher-window-{id}")))
         .w(m::CARD)
-        .p(triton_engine::Edges::all(m::CARD_PAD))
-        .gap(SPACE[1])
+        .p(Edges::new(
+            m::CARD_PAD,
+            m::CARD_PAD,
+            m::CARD_FOOT,
+            m::CARD_PAD,
+        ))
+        .gap(m::CARD_FOOT)
         .rounded(m::CARD_RADIUS)
         .bg(fill)
         .border(m::RING, ring)
