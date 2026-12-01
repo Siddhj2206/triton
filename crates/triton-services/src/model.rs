@@ -66,6 +66,157 @@ pub struct Network {
     pub failed_ssid: Option<String>,
     /// The saved VPNs, by name.
     pub vpns: Vec<Vpn>,
+    /// An Ethernet port is there, plugged in or not.
+    pub wired_present: bool,
+    /// The Wi-Fi and wired connections in use, and how each is set up.
+    pub links: Vec<Link>,
+    pub proxy: Proxy,
+}
+
+/// A Wi-Fi or wired connection in use.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Link {
+    /// Its UUID, which names it in commands.
+    pub id: String,
+    pub name: String,
+    pub wired: bool,
+    /// The addresses it has now, as `address/prefix`.
+    pub addresses: Vec<String>,
+    pub settings: LinkSettings,
+}
+
+/// What can be changed about a connection.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LinkSettings {
+    pub metered: Metered,
+    pub ipv4: IpConfig,
+    pub ipv6: IpConfig,
+}
+
+impl LinkSettings {
+    /// What is wrong with it, if it cannot be saved as it is.
+    pub fn problem(&self) -> Option<&'static str> {
+        self.ipv4
+            .problem(Family::V4)
+            .or_else(|| self.ipv6.problem(Family::V6))
+    }
+}
+
+/// Whether the connection has a data limit, so updates and the like wait.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Metered {
+    /// As `NetworkManager` guesses it.
+    #[default]
+    Auto,
+    Yes,
+    No,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Family {
+    V4,
+    V6,
+}
+
+/// How one IP version is set up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IpConfig {
+    pub method: IpMethod,
+    /// The address when set by hand, as `address/prefix`.
+    pub address: String,
+    pub gateway: String,
+    /// Name servers of one's own.
+    pub dns: Vec<String>,
+    /// Also use the name servers the network gives.
+    pub auto_dns: bool,
+}
+
+impl Default for IpConfig {
+    fn default() -> Self {
+        Self {
+            method: IpMethod::Auto,
+            address: String::new(),
+            gateway: String::new(),
+            dns: Vec::new(),
+            auto_dns: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum IpMethod {
+    #[default]
+    Auto,
+    Manual,
+    Disabled,
+}
+
+fn is_ip(text: &str, family: Family) -> bool {
+    match family {
+        Family::V4 => text.parse::<std::net::Ipv4Addr>().is_ok(),
+        Family::V6 => text.parse::<std::net::Ipv6Addr>().is_ok(),
+    }
+}
+
+impl IpConfig {
+    /// What is wrong with it, if anything.
+    pub fn problem(&self, family: Family) -> Option<&'static str> {
+        let bits = match family {
+            Family::V4 => 32,
+            Family::V6 => 128,
+        };
+        if self.method == IpMethod::Manual {
+            let (address, prefix) = self.address.split_once('/').unwrap_or((&self.address, ""));
+            let prefix_ok = prefix
+                .trim()
+                .parse::<u8>()
+                .is_ok_and(|p| (1..=bits).contains(&p));
+            if !is_ip(address.trim(), family) || !prefix_ok {
+                return Some(match family {
+                    Family::V4 => "The IPv4 address should read like 192.168.1.20/24",
+                    Family::V6 => "The IPv6 address should read like fd00::20/64",
+                });
+            }
+            let gateway = self.gateway.trim();
+            if !gateway.is_empty() && !is_ip(gateway, family) {
+                return Some(match family {
+                    Family::V4 => "The IPv4 gateway is not an address",
+                    Family::V6 => "The IPv6 gateway is not an address",
+                });
+            }
+        }
+        if self.method != IpMethod::Disabled && self.dns.iter().any(|d| !is_ip(d, family)) {
+            return Some(match family {
+                Family::V4 => "An IPv4 name server is not an address",
+                Family::V6 => "An IPv6 name server is not an address",
+            });
+        }
+        None
+    }
+}
+
+/// How applications reach the web, as GNOME keeps it
+/// (`org.gnome.system.proxy`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Proxy {
+    pub mode: ProxyMode,
+    /// The configuration script, in automatic mode.
+    pub url: String,
+    /// Each by hand, as `host:port`; empty for none.
+    pub http: String,
+    pub https: String,
+    pub ftp: String,
+    pub socks: String,
+    /// Hosts reached without it.
+    pub ignore: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ProxyMode {
+    #[default]
+    None,
+    Manual,
+    Auto,
 }
 
 /// A saved VPN, or `WireGuard`, connection.
@@ -604,7 +755,7 @@ pub struct AuthRequest {
 /// A change reported by a service.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Update {
-    Network(Network),
+    Network(Box<Network>),
     Bluetooth(Bluetooth),
     Audio(Audio),
     Power(Power),
@@ -644,7 +795,7 @@ impl SystemState {
             Update::Calendars(v) => set(&mut self.calendars, v),
             Update::Weather(v) => set(&mut self.weather, v),
             Update::Places(v) => set(&mut self.places, v),
-            Update::Network(v) => set(&mut self.network, v),
+            Update::Network(v) => set(&mut self.network, *v),
             Update::Bluetooth(v) => set(&mut self.bluetooth, v),
             Update::Audio(v) => set(&mut self.audio, v),
             Update::Power(v) => set(&mut self.power, v),
@@ -862,6 +1013,13 @@ pub enum Command {
     },
     /// Turn the VPN of this id on or off.
     SetVpn(String, bool),
+    /// Save a connection's settings, by its id, and put them in force.
+    SetLink(String, LinkSettings),
+    /// Connect the Ethernet port, or disconnect it.
+    SetWired(bool),
+    SetProxy(Proxy),
+    /// Add the `OpenVPN` or `WireGuard` connection a file describes.
+    ImportVpn(std::path::PathBuf),
     SetBluetooth(bool),
     SetDiscovery(bool),
     ConnectDevice(String),

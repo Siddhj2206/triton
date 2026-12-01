@@ -285,6 +285,8 @@ impl TritonShell {
             Failure::Location => "Could not find the location".to_owned(),
             Failure::Drive => "Could not use the drive".to_owned(),
             Failure::Network => "Could not change the network".to_owned(),
+            Failure::VpnImport => "Could not import the VPN".to_owned(),
+            Failure::Proxy => "Could not change the proxy".to_owned(),
             Failure::BluetoothSwitch => "Could not change Bluetooth".to_owned(),
             Failure::Airplane => "Could not change airplane mode".to_owned(),
             Failure::Sound => "Could not change the sound".to_owned(),

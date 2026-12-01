@@ -13,10 +13,11 @@ use crate::history::{ClipContent, ClipEntry, History};
 use crate::model::{
     AccessPoint, Account, Asker, Audio, AudioDevice, AudioStream, AuthRequest, Battery, Bluetooth,
     BluetoothDevice, Calendar, CalendarEvent, CalendarState, Command, DayWeather, DeviceKind,
-    EventTime, HourWeather, KeyboardLight, LinkState, MediaAction, MediaPlayer, Network,
-    Notification, NotificationImage, NotificationTimeout, Place, Places, Power, PowerProfile,
-    PromptId, PromptKind, Repeat, SessionCaps, SystemState, TimeState, TrayEntry, TrayIcon,
-    TrayItem, TrayMenu, Update, Urgency, Vpn, Weather, WeatherNow, WifiSecurity,
+    EventTime, HourWeather, KeyboardLight, Link, LinkSettings, LinkState, MediaAction, MediaPlayer,
+    Network, Notification, NotificationImage, NotificationTimeout, Place, Places, Power,
+    PowerProfile, PromptId, PromptKind, Proxy, Repeat, SessionCaps, SystemState, TimeState,
+    TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency, Vpn, Weather, WeatherNow,
+    WifiSecurity,
 };
 use crate::web::link_host;
 
@@ -475,6 +476,25 @@ fn initial_network() -> Network {
             name: "Work".to_owned(),
             state: LinkState::Idle,
         }],
+        wired_present: true,
+        links: vec![Link {
+            id: "neptune".to_owned(),
+            name: "Neptune".to_owned(),
+            wired: false,
+            addresses: vec![
+                "192.168.1.20/24".to_owned(),
+                "fe80::1c2:3ff:fe4d:5e6f/64".to_owned(),
+            ],
+            settings: LinkSettings::default(),
+        }],
+        proxy: Proxy {
+            ignore: vec![
+                "localhost".to_owned(),
+                "127.0.0.0/8".to_owned(),
+                "::1".to_owned(),
+            ],
+            ..Proxy::default()
+        },
         ..Network::default()
     };
     network.sort();
@@ -618,7 +638,20 @@ pub fn apply(current: &SystemState, command: &Command, now: SystemTime) -> Vec<U
         | Command::DisconnectWifi
         | Command::ForgetWifi { .. }
         | Command::JoinWifi { .. }
-        | Command::SetVpn(..) => network(&mut next.network, command),
+        | Command::SetVpn(..)
+        | Command::SetLink(..)
+        | Command::SetWired(_)
+        | Command::SetProxy(_) => network(&mut next.network, command),
+        Command::ImportVpn(path) => {
+            let name = path
+                .file_stem()
+                .map_or_else(|| "VPN".to_owned(), |s| s.to_string_lossy().into_owned());
+            next.network.vpns.push(Vpn {
+                id: path.display().to_string(),
+                name,
+                state: LinkState::Idle,
+            });
+        }
         Command::SetBluetooth(..)
         | Command::SetDiscovery(..)
         | Command::ConnectDevice(..)
@@ -761,7 +794,7 @@ pub fn apply(current: &SystemState, command: &Command, now: SystemTime) -> Vec<U
 fn diff(old: &SystemState, new: SystemState) -> Vec<Update> {
     let mut updates = Vec::new();
     if old.network != new.network {
-        updates.push(Update::Network(new.network));
+        updates.push(Update::Network(Box::new(new.network)));
     }
     if old.bluetooth != new.bluetooth {
         updates.push(Update::Bluetooth(new.bluetooth));
@@ -886,6 +919,13 @@ fn network(net: &mut Network, command: &Command) {
                 state: LinkState::Connected,
             });
         }
+        Command::SetLink(id, settings) => {
+            for link in net.links.iter_mut().filter(|l| l.id == *id) {
+                link.settings = settings.clone();
+            }
+        }
+        Command::SetWired(on) => net.wired_connected = *on,
+        Command::SetProxy(proxy) => net.proxy = proxy.clone(),
         Command::SetVpn(id, on) => {
             for vpn in net.vpns.iter_mut().filter(|v| v.id == *id) {
                 vpn.state = if *on {

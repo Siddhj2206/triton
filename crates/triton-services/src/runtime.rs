@@ -38,6 +38,9 @@ pub enum Failure {
     Drive,
     /// Switching Wi-Fi or a VPN, or changing a saved network.
     Network,
+    /// Adding a VPN from a file.
+    VpnImport,
+    Proxy,
     /// Turning Bluetooth on or off, or changing a device.
     BluetoothSwitch,
     Airplane,
@@ -230,7 +233,11 @@ fn domain(command: &Command) -> Domain {
         | Command::DisconnectWifi
         | Command::ForgetWifi { .. }
         | Command::JoinWifi { .. }
-        | Command::SetVpn(..) => Domain::Network,
+        | Command::SetVpn(..)
+        | Command::SetLink(..)
+        | Command::SetWired(_)
+        | Command::SetProxy(_)
+        | Command::ImportVpn(_) => Domain::Network,
         Command::SetBluetooth(_)
         | Command::SetDiscovery(_)
         | Command::ConnectDevice(_)

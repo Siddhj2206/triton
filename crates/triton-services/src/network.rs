@@ -2,14 +2,19 @@
 
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
-use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Variant};
+use zbus::{ObjectPath, OwnedObjectPath, Variant};
 
 use tokio::sync::mpsc;
 use tracing::{debug, warn};
 use zbus::Connection;
 
 use crate::dbus::{self, Changes, Objects};
-use crate::model::{AccessPoint, Command, LinkState, Network, Secret, Update, Vpn, WifiSecurity};
+use crate::link::{self, SettingsMap};
+use crate::model::Proxy;
+use crate::model::{
+    AccessPoint, Command, Link, LinkSettings, LinkState, Network, Secret, Update, Vpn, WifiSecurity,
+};
+use crate::proxy;
 use crate::runtime::{Event, Failure, Sink};
 
 const SERVICE: &str = "org.freedesktop.NetworkManager";
@@ -51,6 +56,9 @@ struct Snapshot {
     /// SSID to the strongest access point carrying it.
     access_points: HashMap<String, String>,
     profiles: Vec<Profile>,
+    wired_device: Option<String>,
+    /// Each link's saved connection and device, by its id.
+    link_paths: HashMap<String, (String, Option<String>)>,
 }
 
 /// The saved connections that matter: Wi-Fi networks and VPNs.
@@ -59,6 +67,78 @@ struct Saved {
     wifi: Vec<Profile>,
     /// Path and name.
     vpns: Vec<(String, String)>,
+    /// Wi-Fi and wired connections by path: UUID, name and settings.
+    links: HashMap<String, (String, String, LinkSettings)>,
+}
+
+const WIFI_TYPE: &str = "802-11-wireless";
+const WIRED_TYPE: &str = "802-3-ethernet";
+
+fn paths(props: &dbus::Props, name: &str) -> Vec<String> {
+    props
+        .get(name)
+        .and_then(|v| v.try_clone().ok())
+        .and_then(|v| Vec::<OwnedObjectPath>::try_from(v).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|p| p.as_str().to_owned())
+        .collect()
+}
+
+type LinkPaths = HashMap<String, (String, Option<String>)>;
+
+/// The Wi-Fi and wired connections that are up, with where they live.
+fn links(
+    objects: &Objects,
+    saved: &HashMap<String, (String, String, LinkSettings)>,
+) -> (Vec<Link>, LinkPaths) {
+    let mut links = Vec::new();
+    let mut at = HashMap::new();
+    for interfaces in objects.values() {
+        let Some(active) = interfaces.get(ACTIVE) else {
+            continue;
+        };
+        let kind = dbus::string(active, "Type").unwrap_or_default();
+        if dbus::unsigned(active, "State") != Some(ACTIVE_ACTIVATED)
+            || !matches!(kind.as_str(), WIFI_TYPE | WIRED_TYPE)
+        {
+            continue;
+        }
+        let Some(profile) = dbus::object_path(active, "Connection") else {
+            continue;
+        };
+        let Some((id, name, settings)) = saved.get(&profile) else {
+            continue;
+        };
+        let addresses = [
+            ("Ip4Config", link::IP4_CONFIG),
+            ("Ip6Config", link::IP6_CONFIG),
+        ]
+        .iter()
+        .filter_map(|(property, interface)| {
+            let config = dbus::object_path(active, property)?;
+            let props = objects
+                .iter()
+                .find(|(path, _)| path.as_str() == config)?
+                .1
+                .get(*interface)?;
+            Some(link::addresses(props, "AddressData"))
+        })
+        .flatten()
+        .collect();
+        let device = paths(active, "Devices").into_iter().next();
+        at.insert(id.clone(), (profile, device));
+        links.push(Link {
+            id: id.clone(),
+            name: name.clone(),
+            wired: kind == WIRED_TYPE,
+            addresses,
+            settings: settings.clone(),
+        });
+    }
+    // Wired first, as it is the one in use when both are.
+    links.sort_by(|a, b| b.wired.cmp(&a.wired).then_with(|| a.name.cmp(&b.name)));
+    (links, at)
 }
 
 fn is_enterprise(props: &dbus::Props) -> bool {
@@ -111,6 +191,7 @@ fn parse(manager: &dbus::Props, objects: &Objects, found: Saved) -> Snapshot {
         ..Snapshot::default()
     };
     snapshot.network.vpns = vpns(objects, &found.vpns);
+    (snapshot.network.links, snapshot.link_paths) = links(objects, &found.links);
     let saved: HashSet<&str> = profiles.iter().map(|p| p.ssid.as_str()).collect();
 
     let mut active_ap = None;
@@ -121,8 +202,10 @@ fn parse(manager: &dbus::Props, objects: &Objects, found: Saved) -> Snapshot {
         };
         let state = dbus::unsigned(device, "State").unwrap_or(0);
         match dbus::unsigned(device, "DeviceType") {
-            Some(DEVICE_ETHERNET) if state == STATE_ACTIVATED => {
-                snapshot.network.wired_connected = true;
+            Some(DEVICE_ETHERNET) => {
+                snapshot.network.wired_present = true;
+                snapshot.wired_device = Some(path.as_str().to_owned());
+                snapshot.network.wired_connected |= state == STATE_ACTIVATED;
             }
             Some(DEVICE_WIFI) => {
                 // With several radios, prefer the one in use.
@@ -194,8 +277,6 @@ fn parse(manager: &dbus::Props, objects: &Objects, found: Saved) -> Snapshot {
     snapshot
 }
 
-type SettingsMap = HashMap<String, HashMap<String, OwnedVariant>>;
-
 fn profile_ssid(settings: &SettingsMap) -> Option<String> {
     let wireless = settings.get("802-11-wireless")?;
     let ssid = dbus::bytes(wireless, "ssid")?;
@@ -230,6 +311,13 @@ async fn profiles(conn: &Connection) -> Saved {
             held.downcast_ref::<&str>().ok().map(str::to_owned)
         };
         let path = path.as_str().to_owned();
+        if matches!(text("type").as_deref(), Some(WIFI_TYPE | WIRED_TYPE)) {
+            let id = text("uuid").unwrap_or_default();
+            let name = text("id").unwrap_or_default();
+            saved
+                .links
+                .insert(path.clone(), (id, name, link::read(&settings)));
+        }
         if let Some(ssid) = profile_ssid(&settings) {
             saved.wifi.push(Profile { path, ssid });
         } else if matches!(text("type").as_deref(), Some("vpn" | "wireguard")) {
@@ -475,6 +563,55 @@ async fn set_vpn(conn: &Connection, id: &str, on: bool) -> zbus::Result<()> {
     Ok(())
 }
 
+async fn set_wired(conn: &Connection, snapshot: &Snapshot, on: bool) -> zbus::Result<()> {
+    let Some(device) = snapshot.wired_device.as_deref() else {
+        return Ok(());
+    };
+    if !on {
+        return conn
+            .call_method(Some(SERVICE), device, Some(DEVICE), "Disconnect", &())
+            .await
+            .map(drop);
+    }
+    // No connection named: NetworkManager picks the best for the port.
+    let device = ObjectPath::try_from(device)?;
+    let any = ObjectPath::try_from("/")?;
+    let _: OwnedObjectPath = dbus::call(
+        conn,
+        SERVICE,
+        PATH,
+        SERVICE,
+        "ActivateConnection",
+        &(&any, &device, &any),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Add the connection a file describes, by the plugin that reads its kind.
+async fn import_vpn(path: &std::path::Path) -> std::io::Result<()> {
+    let head = std::fs::read_to_string(path)?;
+    let kind = if head.contains("[Interface]") {
+        "wireguard"
+    } else {
+        "openvpn"
+    };
+    let output = tokio::process::Command::new("nmcli")
+        .args(["connection", "import", "type", kind, "file"])
+        .arg(path)
+        .env("LC_ALL", "C")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .await?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(std::io::Error::other(
+            String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+        ))
+    }
+}
+
 async fn run_command(
     conn: &Connection,
     snapshot: &Snapshot,
@@ -512,6 +649,13 @@ async fn run_command(
             Ok(())
         }
         Command::SetVpn(id, on) => set_vpn(conn, id, *on).await,
+        Command::SetLink(id, settings) => {
+            let Some((profile, device)) = snapshot.link_paths.get(id) else {
+                return Ok(());
+            };
+            link::apply(conn, profile, device.as_deref(), settings).await
+        }
+        Command::SetWired(on) => set_wired(conn, snapshot, *on).await,
         _ => Ok(()),
     }
 }
@@ -523,6 +667,8 @@ struct Publisher {
     failed_ssid: Option<String>,
     /// `LastScan` at the moment a scan was requested.
     scan_from: Option<i64>,
+    /// Kept in GNOME's settings, not by `NetworkManager`.
+    proxy: Proxy,
 }
 
 impl Publisher {
@@ -536,9 +682,10 @@ impl Publisher {
         let mut network = snapshot.network.clone();
         network.scanning = self.scan_from.is_some();
         network.failed_ssid.clone_from(&self.failed_ssid);
+        network.proxy.clone_from(&self.proxy);
         if self.last.as_ref() != Some(&network) {
             self.last = Some(network.clone());
-            self.sink.update(Update::Network(network));
+            self.sink.update(Update::Network(Box::new(network)));
         }
     }
 }
@@ -556,6 +703,10 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
         last: None,
         failed_ssid: None,
         scan_from: None,
+        proxy: proxy::read()
+            .await
+            .inspect_err(|err| debug!(%err, "cannot read the proxy"))
+            .unwrap_or_default(),
     };
     let (done_tx, mut done_rx) = mpsc::channel::<(String, bool)>(4);
     let mut snapshot = read(&conn).await;
@@ -603,6 +754,25 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
                             let _ = done.send((ssid, joined)).await;
                         });
                     }
+                    Command::SetProxy(proxy) => {
+                        match proxy::write(&proxy).await {
+                            Ok(()) => publisher.proxy = proxy,
+                            Err(err) => {
+                                warn!(%err, "cannot set the proxy");
+                                sink.event(Event::Failed(Failure::Proxy));
+                            }
+                        }
+                        if let Ok(held) = proxy::read().await {
+                            publisher.proxy = held;
+                        }
+                    }
+                    Command::ImportVpn(path) => {
+                        if let Err(err) = import_vpn(&path).await {
+                            warn!(%err, path = %path.display(), "cannot import the VPN");
+                            sink.event(Event::Failed(Failure::VpnImport));
+                        }
+                        snapshot = read(&conn).await;
+                    }
                     command => {
                         if command == Command::ScanWifi {
                             publisher.scan_from = Some(snapshot.last_scan);
@@ -639,5 +809,7 @@ fn snapshot_for_connect(snapshot: &Snapshot) -> Snapshot {
         last_scan: snapshot.last_scan,
         access_points: snapshot.access_points.clone(),
         profiles: snapshot.profiles.clone(),
+        wired_device: None,
+        link_paths: HashMap::new(),
     }
 }

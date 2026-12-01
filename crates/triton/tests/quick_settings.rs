@@ -334,7 +334,7 @@ fn controls_without_hardware_are_not_shown() {
     rig.update(Update::Airplane(None));
     let mut network = system.network;
     network.vpns.clear();
-    rig.update(Update::Network(network));
+    rig.update(Update::Network(Box::new(network)));
     rig.render();
     for key in [
         "qs-bluetooth",

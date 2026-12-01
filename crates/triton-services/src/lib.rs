@@ -29,6 +29,7 @@ mod history;
 pub mod icons;
 mod idle;
 mod keys;
+mod link;
 mod media;
 mod model;
 mod network;
@@ -37,6 +38,7 @@ mod night_light;
 mod notifications;
 mod polkit;
 mod power;
+mod proxy;
 mod runtime;
 mod session;
 mod timedate;
@@ -54,11 +56,12 @@ pub use idle::{Idle, IdleTimes};
 pub use model::{
     AccessPoint, Account, Asker, Audio, AudioDevice, AudioStream, AuthRequest, Battery, Bluetooth,
     BluetoothDevice, Calendar, CalendarEvent, CalendarState, CloseReason, Command, DayWeather,
-    DeviceKind, Enroll, EventTime, HourWeather, Inhibitor, KeyboardLight, LinkState, MediaAction,
-    MediaPlayer, Monitor, Network, Notification, NotificationImage, NotificationTimeout, Place,
-    Places, Power, PowerProfile, PromptId, PromptKind, Repeat, Secret, SessionAction, SessionCaps,
-    SystemState, TimeState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency, Vpn, Weather,
-    WeatherNow, WifiSecurity,
+    DeviceKind, Enroll, EventTime, Family, HourWeather, Inhibitor, IpConfig, IpMethod,
+    KeyboardLight, Link, LinkSettings, LinkState, MediaAction, MediaPlayer, Metered, Monitor,
+    Network, Notification, NotificationImage, NotificationTimeout, Place, Places, Power,
+    PowerProfile, PromptId, PromptKind, Proxy, ProxyMode, Repeat, Secret, SessionAction,
+    SessionCaps, SystemState, TimeState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency,
+    Vpn, Weather, WeatherNow, WifiSecurity,
 };
 pub use night_light::wayland_socket_from_env;
 pub use polkit::Helper as PolkitHelper;

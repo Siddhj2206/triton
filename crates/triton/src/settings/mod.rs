@@ -35,7 +35,7 @@ pub use calendar_links::CalendarMsg;
 pub use catalog::{Page, search};
 pub use displays::{DisplayMsg, Draft, Fit, Picker};
 pub use keyboard::{Draft as KeyboardDraft, KeyboardMsg, Part as KeyboardPart};
-pub use network::{Draft as NetworkDraft, Form as WifiForm, NetworkMsg, Security, WifiField};
+pub use network::{Draft as NetworkDraft, Form as WifiForm, NetField, NetworkMsg, Security};
 pub use shortcuts::{Draft as ShortcutDraft, Field, Form, ShortcutMsg, Taken, Target};
 pub use system_draft::{Draft as SystemDraft, Field as SystemField, SystemMsg};
 pub(crate) use triton_pages::hero_key;

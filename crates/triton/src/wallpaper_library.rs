@@ -128,11 +128,18 @@ pub(crate) fn start_dir(in_use: Option<&Path>, pictures: &Path) -> PathBuf {
 
 /// `Pictures` as the user has it configured, else `~/Pictures`.
 pub(crate) fn pictures_dir(home: &Path, config_home: &Path) -> PathBuf {
+    user_dir(home, config_home, "PICTURES", "Pictures")
+}
+
+/// One of the user's folders (`XDG_<name>_DIR`) as configured, else
+/// `~/<fallback>`.
+pub(crate) fn user_dir(home: &Path, config_home: &Path, name: &str, fallback: &str) -> PathBuf {
+    let key = format!("XDG_{name}_DIR=");
     std::fs::read_to_string(config_home.join("user-dirs.dirs"))
         .ok()
         .and_then(|text| {
             text.lines().find_map(|line| {
-                let value = line.trim().strip_prefix("XDG_PICTURES_DIR=")?;
+                let value = line.trim().strip_prefix(key.as_str())?;
                 let value = value.trim_matches('"');
                 let path = match value.strip_prefix("$HOME/") {
                     Some(rest) => home.join(rest),
@@ -142,7 +149,7 @@ pub(crate) fn pictures_dir(home: &Path, config_home: &Path) -> PathBuf {
                 (path.is_absolute() && path != home).then_some(path)
             })
         })
-        .unwrap_or_else(|| home.join("Pictures"))
+        .unwrap_or_else(|| home.join(fallback))
 }
 
 /// The wallpaper chosen last time, if it is still there.

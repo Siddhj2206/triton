@@ -1,4 +1,5 @@
-//! The lower half of the Network page: a network typed in by hand, and VPNs.
+//! The lower half of the Network page: the wired port, a network typed in by
+//! hand, each connection's details, VPNs, and the proxy.
 
 use triton_design::icon::Icon;
 use triton_design::metric::settings as m;
@@ -8,10 +9,11 @@ use triton_kit::{
     Button, ButtonSize, ButtonTone, PasswordField, SearchField, SearchMode, TextInputState, button,
     password_field, search_field,
 };
-use triton_services::LinkState;
+use triton_services::{Family, IpMethod, Link, LinkState, Metered, ProxyMode};
 
+use super::network::{Details, ProxyDraft};
 use super::pages::{Elements, Setting, choice, group, send, toggle};
-use super::{NetworkMsg, Security, SettingsMsg, State, WifiField};
+use super::{NetField, NetworkMsg, Security, SettingsMsg, State};
 use crate::keys::KeyPress;
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
@@ -22,14 +24,14 @@ fn msg(msg: NetworkMsg) -> SettingsMsg {
     SettingsMsg::Network(msg)
 }
 
-fn typed(field: WifiField, event: &InputEvent) -> Option<ShellMessage> {
+fn typed(field: NetField, event: &InputEvent) -> Option<ShellMessage> {
     let press = KeyPress::from_event(event)?;
     Some(ShellMessage::Settings(msg(NetworkMsg::Typed(field, press))))
 }
 
 fn line(
     key: &str,
-    which: WifiField,
+    which: NetField,
     value: &TextInputState,
     hint: &str,
     state: &ShellState,
@@ -107,7 +109,7 @@ fn other(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Mes
         .gap(m::HEADING_GAP)
         .child(line(
             "settings-wifi-name",
-            WifiField::Name,
+            NetField::Name,
             &form.name,
             "Network name",
             state,
@@ -117,7 +119,7 @@ fn other(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Mes
     if form.enterprise() {
         below = below.child(line(
             "settings-wifi-identity",
-            WifiField::Identity,
+            NetField::Identity,
             &form.identity,
             "User name",
             state,
@@ -135,7 +137,7 @@ fn other(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Mes
                 caps_lock_override: None,
                 on_toggle_reveal: Some(Box::new(send(msg(NetworkMsg::Reveal)))),
                 on_submit: Some(Box::new(send(msg(NetworkMsg::Join)))),
-                on_event: Some(Box::new(|event| typed(WifiField::Password, event))),
+                on_event: Some(Box::new(|event| typed(NetField::Password, event))),
             },
             &state.theme,
             ctx.interaction,
@@ -165,11 +167,337 @@ fn other(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Mes
     setting.build(state)
 }
 
+fn wired(state: &ShellState, ctx: &mut ViewContext<'_>) -> Message {
+    let on = state.system.network.wired_connected;
+    let flip = send(msg(NetworkMsg::Wired(!on)));
+    Setting::new("Wired")
+        .glyph(Icon::Lan)
+        .subtitle(if on { "Connected" } else { "Off, or no cable" })
+        .control(toggle("settings-wired", on, flip, state, ctx))
+        .build(state)
+}
+
+fn error(problem: &str, state: &ShellState) -> Message {
+    text(
+        problem.to_owned(),
+        TypeStyle::BODY_S,
+        state.theme.scheme.error,
+    )
+}
+
+fn heading(label: &str, state: &ShellState) -> Message {
+    text(
+        label.to_owned(),
+        TypeStyle::LABEL_L,
+        state.theme.scheme.on_surface_variant,
+    )
+}
+
+/// One IP version of a connection's details.
+fn ip_form(
+    details: &Details,
+    family: Family,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Message {
+    let ip = details.ip(family);
+    let (name, tag, example, dns_example) = match family {
+        Family::V4 => ("IPv4", "4", "192.168.1.20/24", "1.1.1.1, 9.9.9.9"),
+        Family::V6 => ("IPv6", "6", "fd00::20/64", "2606:4700:4700::1111"),
+    };
+    let methods = [
+        (IpMethod::Auto, "Automatic"),
+        (IpMethod::Manual, "Manual"),
+        (IpMethod::Disabled, "Off"),
+    ]
+    .map(|(method, label)| {
+        let pick = msg(NetworkMsg::Method(family, method));
+        (label.to_owned(), ip.method == method, pick)
+    });
+    let mut form = col()
+        .gap(m::HEADING_GAP)
+        .child(heading(name, state))
+        .child(choice(&format!("settings-ip-method-{tag}"), methods, state));
+    if ip.method == IpMethod::Manual {
+        form = form
+            .child(line(
+                &format!("settings-ip-address-{tag}"),
+                NetField::Address(family),
+                &ip.address,
+                &format!("Address, such as {example}"),
+                state,
+                ctx,
+            ))
+            .child(line(
+                &format!("settings-ip-gateway-{tag}"),
+                NetField::Gateway(family),
+                &ip.gateway,
+                "Gateway",
+                state,
+                ctx,
+            ));
+    }
+    if ip.method != IpMethod::Disabled {
+        let auto = ip.auto_dns;
+        let key = match family {
+            Family::V4 => "settings-dns-auto-4",
+            Family::V6 => "settings-dns-auto-6",
+        };
+        let flip = send(msg(NetworkMsg::AutoDns(family, !auto)));
+        form = form
+            .child(
+                Setting::new("Automatic name servers")
+                    .control(toggle(key, auto, flip, state, ctx))
+                    .build(state),
+            )
+            .child(line(
+                &format!("settings-ip-dns-{tag}"),
+                NetField::Dns(family),
+                &ip.dns,
+                &format!("Name servers, such as {dns_example}"),
+                state,
+                ctx,
+            ));
+    }
+    form
+}
+
+/// A connection in use, and its details while they are open.
+fn link(
+    link: &Link,
+    open: Option<&Details>,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Message {
+    let open = open.filter(|d| d.id == link.id);
+    let (label, toggle_to) = match open {
+        Some(_) => ("Close", None),
+        None => ("Details", Some(link.id.clone())),
+    };
+    let control = action(
+        &format!("settings-link-{}", link.id),
+        label,
+        ButtonTone::Tonal,
+        NetworkMsg::Details(toggle_to),
+        state,
+        ctx,
+    );
+    let about = if link.addresses.is_empty() {
+        "No address yet".to_owned()
+    } else {
+        link.addresses.join(" · ")
+    };
+    let mut setting = Setting::new(&link.name)
+        .glyph(if link.wired { Icon::Lan } else { Icon::Wifi })
+        .subtitle(about)
+        .control(control);
+    let Some(details) = open else {
+        return setting.build(state);
+    };
+    let metered = [
+        (Metered::Auto, "Automatic"),
+        (Metered::Yes, "Limited"),
+        (Metered::No, "Unlimited"),
+    ]
+    .map(|(choice, label)| {
+        let pick = msg(NetworkMsg::Metered(choice));
+        (label.to_owned(), details.metered == choice, pick)
+    });
+    let mut below = col()
+        .gap(m::HEADING_GAP)
+        .child(heading("Data limit (metered)", state))
+        .child(choice("settings-metered", metered, state))
+        .child(ip_form(details, Family::V4, state, ctx))
+        .child(ip_form(details, Family::V6, state, ctx));
+    match details.settings().problem() {
+        Some(problem) => below = below.child(error(problem, state)),
+        None => {
+            below = below.child(action(
+                "settings-link-save",
+                "Save",
+                ButtonTone::Filled,
+                NetworkMsg::SaveDetails,
+                state,
+                ctx,
+            ));
+        }
+    }
+    setting = setting.below(below);
+    setting.build(state)
+}
+
+fn proxy_form(draft: &ProxyDraft, state: &ShellState, ctx: &mut ViewContext<'_>) -> Message {
+    let modes = [
+        (ProxyMode::None, "Off"),
+        (ProxyMode::Manual, "Manual"),
+        (ProxyMode::Auto, "Automatic"),
+    ]
+    .map(|(mode, label)| {
+        let pick = msg(NetworkMsg::ProxyMode(mode));
+        (label.to_owned(), draft.mode == mode, pick)
+    });
+    let mut form = col()
+        .gap(m::HEADING_GAP)
+        .child(choice("settings-proxy-mode", modes, state));
+    let fields: &[(&str, NetField, &TextInputState, &str)] = match draft.mode {
+        ProxyMode::None => &[],
+        ProxyMode::Auto => &[(
+            "settings-proxy-url",
+            NetField::ProxyUrl,
+            &draft.url,
+            "Configuration URL",
+        )],
+        ProxyMode::Manual => &[
+            (
+                "settings-proxy-http",
+                NetField::ProxyHttp,
+                &draft.http,
+                "HTTP proxy, host:port",
+            ),
+            (
+                "settings-proxy-https",
+                NetField::ProxyHttps,
+                &draft.https,
+                "HTTPS proxy, host:port",
+            ),
+            (
+                "settings-proxy-ftp",
+                NetField::ProxyFtp,
+                &draft.ftp,
+                "FTP proxy, host:port",
+            ),
+            (
+                "settings-proxy-socks",
+                NetField::ProxySocks,
+                &draft.socks,
+                "SOCKS host, host:port",
+            ),
+            (
+                "settings-proxy-ignore",
+                NetField::ProxyIgnore,
+                &draft.ignore,
+                "Hosts to reach directly, separated by commas",
+            ),
+        ],
+    };
+    for (key, field, value, hint) in fields {
+        form = form.child(line(key, *field, value, hint, state, ctx));
+    }
+    form.child(action(
+        "settings-proxy-save",
+        "Save",
+        ButtonTone::Filled,
+        NetworkMsg::SaveProxy,
+        state,
+        ctx,
+    ))
+}
+
+fn proxy(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Message {
+    let held = state.system.network.proxy.mode;
+    let draft = settings.network.proxy.as_ref();
+    let control = action(
+        "settings-proxy-edit",
+        if draft.is_some() { "Cancel" } else { "Change" },
+        ButtonTone::Tonal,
+        NetworkMsg::ProxyForm,
+        state,
+        ctx,
+    );
+    let about = match held {
+        ProxyMode::None => "Off",
+        ProxyMode::Manual => "Set by hand",
+        ProxyMode::Auto => "From a configuration URL",
+    };
+    let mut setting = Setting::new("Proxy").subtitle(about).control(control);
+    if let Some(draft) = draft {
+        setting = setting.below(proxy_form(draft, state, ctx));
+    }
+    setting.build(state)
+}
+
+fn import(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Message {
+    let open = settings.network.import.as_ref();
+    let control = action(
+        "settings-vpn-import",
+        if open.is_some() { "Cancel" } else { "Import" },
+        ButtonTone::Tonal,
+        NetworkMsg::ImportForm,
+        state,
+        ctx,
+    );
+    let mut setting = Setting::new("Import from file")
+        .subtitle("OpenVPN (.ovpn) or WireGuard (.conf)")
+        .control(control);
+    let Some(open) = open else {
+        return setting.build(state);
+    };
+    let mut below = col().gap(m::HEADING_GAP);
+    for (at, path) in open.found.iter().enumerate().take(8) {
+        let name = path
+            .file_name()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        let row = Setting::new(name)
+            .subtitle(
+                path.parent()
+                    .map_or_else(String::new, |p| p.display().to_string()),
+            )
+            .control(action(
+                &format!("settings-vpn-file-{at}"),
+                "Add",
+                ButtonTone::Tonal,
+                NetworkMsg::Import(Some(path.clone())),
+                state,
+                ctx,
+            ));
+        below = below.child(row.build(state));
+    }
+    if open.found.is_empty() {
+        below = below.child(text(
+            "No VPN files in Downloads or the home folder.",
+            TypeStyle::BODY_S,
+            state.theme.scheme.on_surface_variant,
+        ));
+    }
+    below = below.child(line(
+        "settings-vpn-path",
+        NetField::ImportPath,
+        &open.path,
+        "Or type the file's path",
+        state,
+        ctx,
+    ));
+    if !open.path.value.trim().is_empty() {
+        below = below.child(action(
+            "settings-vpn-path-add",
+            "Add",
+            ButtonTone::Filled,
+            NetworkMsg::Import(None),
+            state,
+            ctx,
+        ));
+    }
+    setting = setting.below(below);
+    setting.build(state)
+}
+
 pub(super) fn rest(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
     let net = &state.system.network;
     let mut page = Elements::new();
+    if net.wired_present {
+        page.push(group("", [wired(state, ctx)], state));
+    }
     if net.wifi_present && net.wifi_enabled {
         page.push(group("", [other(settings, state, ctx)], state));
+    }
+    let open = settings.network.details.as_ref();
+    let links: Elements = net
+        .links
+        .iter()
+        .map(|l| link(l, open, state, ctx))
+        .collect();
+    if !links.is_empty() {
+        page.push(group("Connected", links, state));
     }
     let mut vpns = Elements::new();
     for vpn in &net.vpns {
@@ -187,9 +515,9 @@ pub(super) fn rest(settings: &State, state: &ShellState, ctx: &mut ViewContext<'
         }
         vpns.push(row.build(state));
     }
-    if !vpns.is_empty() {
-        page.push(group("VPN", vpns, state));
-    }
+    vpns.push(import(settings, state, ctx));
+    page.push(group("VPN", vpns, state));
+    page.push(group("", [proxy(settings, state, ctx)], state));
     page
 }
 

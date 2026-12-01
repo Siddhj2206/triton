@@ -85,9 +85,13 @@ dux-shell's `dms/*.kdl`.
   while the page is up, speaker test per channel, alert volume (PipeWire's
   `route-settings` entry for the event role, as GNOME's). Still to hear on the
   real session; over-amplification covers the output only.
-- [ ] **Network, more:** proxy, wired settings, IPv4/IPv6/DNS editing, metered
-  connection, VPN import from `.ovpn` or WireGuard files (GNOME
-  `panels/network/`, dux `Modules/Network/VpnImportBrowser.qml`).
+- [x] **Network, more:** proxy (`org.gnome.system.proxy`, as GNOME keeps
+  it), wired on and off, IPv4/IPv6 method, address, gateway and DNS, and
+  metered, for each connection in use (saved over D-Bus, then reapplied to the
+  device as GNOME does), VPN import from `.ovpn` or WireGuard files found in
+  Downloads or typed in (`nmcli connection import`). Read from the real
+  NetworkManager; saving a connection and importing are still to try on the
+  real session, wired with a port to try it on.
 - [ ] **Displays, more:** identify labels on each screen
   (`osdMonitorLabeler.js`); display profiles that reapply an arrangement when
   the same monitors connect (dux `BuiltinPlugins/DisplayProfilesWidget.qml`).

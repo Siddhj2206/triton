@@ -264,3 +264,89 @@ fn balance_and_alert_volume_reach_the_sound_system() {
     let audio = &rig.shell.state().system.audio;
     assert_eq!((audio.balance, audio.alert_volume), (-30, 40));
 }
+
+fn network(rig: &mut Rig, msg: triton::settings::NetworkMsg) {
+    rig.msg(SettingsMsg::Network(msg));
+}
+
+#[test]
+fn a_connection_is_set_by_hand_and_saved() {
+    use triton::settings::{NetField, NetworkMsg};
+    use triton_services::{Family, IpMethod, Metered};
+    let mut rig = Rig::new();
+    rig.open(Some("network"));
+    network(&mut rig, NetworkMsg::Details(Some("neptune".to_owned())));
+    assert!(rig.shows("settings-metered", (920, 2400)));
+    network(&mut rig, NetworkMsg::Metered(Metered::Yes));
+    network(&mut rig, NetworkMsg::Method(Family::V4, IpMethod::Manual));
+    for c in "10.0.0.7/8".chars() {
+        let key = KeyPress {
+            utf8: Some(c.to_string()),
+            ..press(Key::Char(c))
+        };
+        network(
+            &mut rig,
+            NetworkMsg::Typed(NetField::Address(Family::V4), key),
+        );
+    }
+    network(
+        &mut rig,
+        NetworkMsg::Typed(NetField::Address(Family::V4), press(Key::Enter)),
+    );
+    let link = &rig.shell.state().system.network.links[0];
+    assert_eq!(link.settings.metered, Metered::Yes);
+    assert_eq!(link.settings.ipv4.method, IpMethod::Manual);
+    assert_eq!(link.settings.ipv4.address, "10.0.0.7/8");
+    let open = rig.shell.state().settings.as_ref().expect("open");
+    assert!(open.network.details.is_none(), "saving closes it");
+}
+
+#[test]
+fn an_address_without_a_prefix_is_not_saved() {
+    use triton::settings::NetworkMsg;
+    use triton_services::{Family, IpMethod};
+    let mut rig = Rig::new();
+    rig.open(Some("network"));
+    network(&mut rig, NetworkMsg::Details(Some("neptune".to_owned())));
+    network(&mut rig, NetworkMsg::Method(Family::V4, IpMethod::Manual));
+    network(&mut rig, NetworkMsg::SaveDetails);
+    assert!(
+        !rig.shell
+            .sent_commands()
+            .iter()
+            .any(|c| matches!(c, Command::SetLink(..)))
+    );
+    assert!(!rig.shows("settings-link-save", (920, 2400)));
+}
+
+#[test]
+fn the_proxy_and_a_vpn_file_reach_the_system() {
+    use triton::settings::NetworkMsg;
+    use triton_services::ProxyMode;
+    let mut rig = Rig::new();
+    rig.open(Some("network"));
+    network(&mut rig, NetworkMsg::ProxyForm);
+    network(&mut rig, NetworkMsg::ProxyMode(ProxyMode::Auto));
+    assert!(rig.shows("settings-proxy-url", (920, 2400)));
+    network(&mut rig, NetworkMsg::SaveProxy);
+    let proxy = &rig.shell.state().system.network.proxy;
+    assert_eq!(proxy.mode, ProxyMode::Auto);
+    assert_eq!(proxy.ignore, ["localhost", "127.0.0.0/8", "::1"], "kept");
+
+    let file = std::path::PathBuf::from("/tmp/office.ovpn");
+    network(&mut rig, NetworkMsg::Import(Some(file.clone())));
+    assert!(
+        rig.shell
+            .sent_commands()
+            .contains(&Command::ImportVpn(file))
+    );
+    assert!(
+        rig.shell
+            .state()
+            .system
+            .network
+            .vpns
+            .iter()
+            .any(|v| v.name == "office")
+    );
+}

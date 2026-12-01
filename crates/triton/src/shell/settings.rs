@@ -183,11 +183,12 @@ impl TritonShell {
             SettingsMsg::Shortcut(msg) => self.update_shortcuts(msg, now),
             SettingsMsg::Keyboard(msg) => self.update_keyboard(msg, now),
             SettingsMsg::Network(msg) => {
+                let network = &self.state.system.network;
                 let command = self
                     .state
                     .settings
                     .as_mut()
-                    .and_then(|open| open.network.update(msg));
+                    .and_then(|open| open.network.update(msg, network));
                 match command {
                     Some(command) => self.send(command, now),
                     None => Vec::new(),
