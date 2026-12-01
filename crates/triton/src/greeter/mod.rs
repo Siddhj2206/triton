@@ -384,7 +384,6 @@ impl ShellApp for GreeterApp {
                         | SurfaceAnchor::BOTTOM
                         | SurfaceAnchor::LEFT
                         | SurfaceAnchor::RIGHT,
-                    margin: (0, 0, 0, 0),
                     keyboard: if at == 0 {
                         SurfaceKeyboard::Exclusive
                     } else {

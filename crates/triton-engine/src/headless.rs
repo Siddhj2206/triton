@@ -1017,10 +1017,10 @@ impl HeadlessRenderer {
 /// it is centered. Returns the logical rect.
 pub fn place_surface(spec: &SurfaceSpec, size: (f32, f32), output: (f32, f32)) -> Rect {
     let (top, right, bottom, left) = (
-        spec.margin.0 as f32,
-        spec.margin.1 as f32,
-        spec.margin.2 as f32,
-        spec.margin.3 as f32,
+        spec.margin.top as f32,
+        spec.margin.right as f32,
+        spec.margin.bottom as f32,
+        spec.margin.left as f32,
     );
     let anchor = spec.anchor;
     let axis = |lo: bool, hi: bool, len: f32, m_lo: f32, m_hi: f32, extent: f32| {

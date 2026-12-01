@@ -67,7 +67,6 @@ pub(crate) fn surface_spec(output: &str) -> SurfaceSpec {
         namespace: SurfaceRole::Preview.namespace().to_owned(),
         layer: SurfaceLayer::Overlay,
         anchor: SurfaceAnchor::TOP | SurfaceAnchor::LEFT,
-        margin: (0, 0, 0, 0),
         keyboard: SurfaceKeyboard::None,
         exclusive_zone: -1,
         sizing: SurfaceSize::FitContent {

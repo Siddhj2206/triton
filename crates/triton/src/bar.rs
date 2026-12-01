@@ -482,7 +482,6 @@ impl BarController {
                 namespace: SurfaceRole::Bar.namespace().to_owned(),
                 layer: SurfaceLayer::Top,
                 anchor: SurfaceAnchor::TOP | SurfaceAnchor::LEFT | SurfaceAnchor::RIGHT,
-                margin: (0, 0, 0, 0),
                 keyboard: SurfaceKeyboard::None,
                 exclusive_zone: 0,
                 sizing: SurfaceSize::StableExtent {
@@ -497,7 +496,6 @@ impl BarController {
                 namespace: SurfaceRole::Bar.namespace().to_owned(),
                 layer: SurfaceLayer::Top,
                 anchor: SurfaceAnchor::TOP | SurfaceAnchor::LEFT | SurfaceAnchor::RIGHT,
-                margin: (0, 0, 0, 0),
                 keyboard: SurfaceKeyboard::None,
                 exclusive_zone: SIZE.bar_height as i32,
                 sizing: SurfaceSize::Fixed(width, SIZE.bar_height as u32),

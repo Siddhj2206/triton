@@ -444,7 +444,6 @@ impl TritonShell {
                 | SurfaceAnchor::BOTTOM
                 | SurfaceAnchor::LEFT
                 | SurfaceAnchor::RIGHT,
-            margin: (0, 0, 0, 0),
             keyboard: SurfaceKeyboard::None,
             exclusive_zone: -1,
             sizing: SurfaceSize::Stretch,

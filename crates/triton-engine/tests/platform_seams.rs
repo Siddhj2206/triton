@@ -5,9 +5,22 @@ use std::time::{Duration, Instant};
 
 use triton_engine::{
     AppCommand, Element, EventReceiver, EventSender, HeadlessSession, NodeKey, OutputInfo, Rgba,
-    ShellApp, SurfaceAnchor, SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, box_,
-    event_channel,
+    ShellApp, SurfaceAnchor, SurfaceLayer, SurfaceMargin, SurfaceSize, SurfaceSpec, ViewContext,
+    box_, event_channel,
 };
+
+/// A bar along the top edge, sized to its content.
+fn bar(anchor: SurfaceAnchor, top: i32) -> SurfaceSpec {
+    SurfaceSpec {
+        namespace: "triton-bar".to_owned(),
+        anchor,
+        margin: SurfaceMargin {
+            top,
+            ..SurfaceMargin::default()
+        },
+        ..SurfaceSpec::default()
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum SurfaceId {
@@ -37,10 +50,9 @@ impl ShellApp for MultiOutputApp {
             .iter()
             .enumerate()
             .map(|(idx, out)| {
-                let spec = SurfaceSpec::island(
-                    "triton-bar",
+                let spec = bar(
                     SurfaceAnchor::TOP | SurfaceAnchor::LEFT | SurfaceAnchor::RIGHT,
-                    (8, 0, 0, 0),
+                    8,
                 )
                 .on_output(out.name.clone());
                 (SurfaceId::Bar(idx), spec)
@@ -77,7 +89,7 @@ fn multi_output_inventory_reconciles_per_output_surfaces_on_hotplug_and_removal(
     let mut session = HeadlessSession::<()>::new((1920.0, 1080.0), 1.0);
 
     // Default SurfaceSpec targets no specific output (compositor default).
-    let default_spec = SurfaceSpec::island("triton-bar", SurfaceAnchor::TOP, (0, 0, 0, 0));
+    let default_spec = bar(SurfaceAnchor::TOP, 0);
     assert_eq!(default_spec.output, None);
     assert_eq!(default_spec.layer, SurfaceLayer::Top);
 
@@ -146,10 +158,7 @@ impl ShellApp for AutohideApp {
     type Message = PointerMsg;
 
     fn surfaces(&self) -> Vec<(SurfaceId, SurfaceSpec)> {
-        vec![(
-            SurfaceId::Bar(0),
-            SurfaceSpec::island("triton-bar", SurfaceAnchor::TOP, (8, 0, 0, 0)),
-        )]
+        vec![(SurfaceId::Bar(0), bar(SurfaceAnchor::TOP, 8))]
     }
 
     fn view(&self, _id: SurfaceId, _ctx: &mut ViewContext<'_>) -> Element<PointerMsg> {
@@ -298,10 +307,7 @@ fn external_event_channel_delivers_cross_thread_events_fifo_in_headless_session(
             if self.hidden {
                 Vec::new()
             } else {
-                vec![(
-                    SurfaceId::Bar(0),
-                    SurfaceSpec::island("triton-bar", SurfaceAnchor::TOP, (8, 0, 0, 0)),
-                )]
+                vec![(SurfaceId::Bar(0), bar(SurfaceAnchor::TOP, 8))]
             }
         }
 

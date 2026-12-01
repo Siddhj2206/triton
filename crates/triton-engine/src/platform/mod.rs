@@ -202,6 +202,16 @@ pub enum SessionLockEvent {
     Unlocked,
 }
 
+/// Space kept between a layer surface and the edges it is anchored to, in
+/// logical px.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SurfaceMargin {
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+    pub left: i32,
+}
+
 /// Declarative specification of one surface: a layer surface by default, or
 /// a lock surface or window (see [`SurfaceKind`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -209,8 +219,7 @@ pub struct SurfaceSpec {
     pub namespace: String,
     pub layer: Layer,
     pub anchor: Anchor,
-    /// Margins `(top, right, bottom, left)` in logical px.
-    pub margin: (i32, i32, i32, i32),
+    pub margin: SurfaceMargin,
     pub keyboard: KeyboardInteractivity,
     pub exclusive_zone: i32,
     pub sizing: SurfaceSize,
@@ -238,7 +247,7 @@ impl Default for SurfaceSpec {
             namespace: String::new(),
             layer: Layer::Top,
             anchor: Anchor::empty(),
-            margin: (0, 0, 0, 0),
+            margin: SurfaceMargin::default(),
             keyboard: KeyboardInteractivity::None,
             exclusive_zone: 0,
             sizing: SurfaceSize::FitContent {
@@ -254,83 +263,6 @@ impl Default for SurfaceSpec {
 }
 
 impl SurfaceSpec {
-    /// Floating top-bar island anchored to `anchor` (e.g., `TOP | LEFT` or `TOP | RIGHT`).
-    pub fn island(
-        namespace: impl Into<String>,
-        anchor: Anchor,
-        margin: (i32, i32, i32, i32),
-    ) -> Self {
-        Self {
-            namespace: namespace.into(),
-            layer: Layer::Top,
-            anchor,
-            margin,
-            keyboard: KeyboardInteractivity::None,
-            exclusive_zone: 0,
-            sizing: SurfaceSize::FitContent {
-                max_w: Some(1400),
-                max_h: Some(120),
-            },
-            shaped_input: true,
-            output: None,
-            kind: SurfaceKind::Layer,
-            linger: false,
-        }
-    }
-
-    /// Floating top-bar island that spring-morphs its shape inside a stable
-    /// max extent (`max_w` x `max_h` logical px): the layer surface and EGL
-    /// buffer are allocated once so partial damage stays warm through morphs.
-    pub fn morphing_island(
-        namespace: impl Into<String>,
-        anchor: Anchor,
-        margin: (i32, i32, i32, i32),
-        max_w: u32,
-        max_h: u32,
-    ) -> Self {
-        Self {
-            namespace: namespace.into(),
-            layer: Layer::Top,
-            anchor,
-            margin,
-            keyboard: KeyboardInteractivity::None,
-            exclusive_zone: 0,
-            sizing: SurfaceSize::StableExtent {
-                width: max_w,
-                height: max_h,
-            },
-            shaped_input: true,
-            output: None,
-            kind: SurfaceKind::Layer,
-            linger: false,
-        }
-    }
-
-    /// Floating centered overlay panel (e.g., launcher / quick settings) that uses
-    /// `FitContent` or `Stretch` with exclusive keyboard grab.
-    pub fn overlay_panel(
-        namespace: impl Into<String>,
-        anchor: Anchor,
-        margin: (i32, i32, i32, i32),
-    ) -> Self {
-        Self {
-            namespace: namespace.into(),
-            layer: Layer::Overlay,
-            anchor,
-            margin,
-            keyboard: KeyboardInteractivity::Exclusive,
-            exclusive_zone: -1,
-            sizing: SurfaceSize::FitContent {
-                max_w: Some(1400),
-                max_h: Some(900),
-            },
-            shaped_input: true,
-            output: None,
-            kind: SurfaceKind::Layer,
-            linger: false,
-        }
-    }
-
     /// A session-lock surface on `output` (`None` = the first output). See
     /// [`SurfaceKind::Lock`].
     pub fn lock(namespace: impl Into<String>, output: Option<String>) -> Self {
@@ -1171,12 +1103,7 @@ impl<A: ShellApp> Runtime<A> {
                     match &host.role {
                         Role::Layer(layer) => {
                             layer.set_anchor(spec.anchor);
-                            layer.set_margin(
-                                spec.margin.0,
-                                spec.margin.1,
-                                spec.margin.2,
-                                spec.margin.3,
-                            );
+                            set_margin(layer, spec.margin);
                             layer.set_keyboard_interactivity(spec.keyboard);
                             layer.set_exclusive_zone(spec.exclusive_zone);
                         }
@@ -1289,7 +1216,7 @@ impl<A: ShellApp> Runtime<A> {
                     target_output.as_ref(),
                 );
                 layer.set_anchor(spec.anchor);
-                layer.set_margin(spec.margin.0, spec.margin.1, spec.margin.2, spec.margin.3);
+                set_margin(&layer, spec.margin);
                 layer.set_keyboard_interactivity(spec.keyboard);
                 layer.set_exclusive_zone(spec.exclusive_zone);
                 match spec.sizing {
@@ -1997,6 +1924,10 @@ fn queue_frame<A: ShellApp>(host: &mut SurfaceHost<A>, qh: &QueueHandle<Runtime<
         .frame(qh, FrameCallbackData(host.wl_surface().clone()));
     host.frame_pending = true;
     host.wl_surface().commit();
+}
+
+fn set_margin(layer: &LayerSurface, m: SurfaceMargin) {
+    layer.set_margin(m.top, m.right, m.bottom, m.left);
 }
 
 /// Draw this surface again on its next frame.

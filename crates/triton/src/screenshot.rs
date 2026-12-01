@@ -143,7 +143,6 @@ pub fn surface_spec(output: &str) -> SurfaceSpec {
         namespace: SurfaceRole::Screenshot.namespace().to_owned(),
         layer: SurfaceLayer::Overlay,
         anchor: SurfaceAnchor::BOTTOM | SurfaceAnchor::LEFT,
-        margin: (0, 0, 0, 0),
         keyboard: SurfaceKeyboard::None,
         exclusive_zone: 0,
         sizing: SurfaceSize::StableExtent {

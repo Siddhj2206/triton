@@ -430,17 +430,17 @@ assert!(frame.node_by_key("ssid".into()).unwrap().rect.w <= 176.5);
 **Several surfaces in one image.** `place_surface(spec, size, output)` applies the layer-shell anchor and margin rules. `composite_surfaces(output, scale, backdrop, layers)` stacks rendered surfaces (e.g. from `HeadlessRenderer::render_rgba` over a transparent backdrop) into one RGBA image for `write_png`. That is how to check the gap between a panel and the bar it hangs from.
 
 ```rust
-use triton_engine::{SurfaceAnchor, SurfaceSize, SurfaceSpec, place_surface};
+use triton_engine::{SurfaceAnchor, SurfaceMargin, SurfaceSize, SurfaceSpec, place_surface};
 
 let bar = SurfaceSpec {
     anchor: SurfaceAnchor::TOP | SurfaceAnchor::LEFT | SurfaceAnchor::RIGHT,
-    margin: (8, 8, 0, 8),
+    margin: SurfaceMargin { top: 8, right: 8, left: 8, ..SurfaceMargin::default() },
     sizing: SurfaceSize::Fixed(0, 40),
     ..SurfaceSpec::default()
 };
 let panel = SurfaceSpec {
     anchor: SurfaceAnchor::TOP | SurfaceAnchor::RIGHT,
-    margin: (56, 12, 0, 0),
+    margin: SurfaceMargin { top: 56, right: 12, ..SurfaceMargin::default() },
     ..SurfaceSpec::default().lingering()
 };
 let (b, p) = (place_surface(&bar, (0.0, 40.0), (1920.0, 1080.0)),

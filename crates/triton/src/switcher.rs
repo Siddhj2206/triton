@@ -76,7 +76,6 @@ pub(crate) fn surface_spec(output: &str) -> SurfaceSpec {
             | SurfaceAnchor::BOTTOM
             | SurfaceAnchor::LEFT
             | SurfaceAnchor::RIGHT,
-        margin: (0, 0, 0, 0),
         keyboard: SurfaceKeyboard::Exclusive,
         exclusive_zone: -1,
         sizing: SurfaceSize::Stretch,

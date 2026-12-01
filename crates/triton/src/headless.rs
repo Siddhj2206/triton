@@ -539,7 +539,7 @@ fn placed(
     let mut spec = spec.clone();
     // The compositor moves a surface that respects exclusive zones.
     if spec.exclusive_zone == 0 && spec.anchor.contains(SurfaceAnchor::TOP) {
-        spec.margin.0 += reserved;
+        spec.margin.top += reserved;
     }
     let size = (w as f32 / args.scale, h as f32 / args.scale);
     let rect = place_surface(&spec, size, session_size(args));

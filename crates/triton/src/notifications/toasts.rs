@@ -22,7 +22,6 @@ pub fn surface_spec(output: &str, height: u32, keyboard: bool) -> SurfaceSpec {
         namespace: SurfaceRole::Toasts.namespace().to_owned(),
         layer: SurfaceLayer::Overlay,
         anchor: SurfaceAnchor::TOP | SurfaceAnchor::RIGHT,
-        margin: (0, 0, 0, 0),
         // Taken only on a click, and only when something can be typed into.
         keyboard: if keyboard {
             SurfaceKeyboard::OnDemand

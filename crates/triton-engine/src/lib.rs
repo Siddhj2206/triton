@@ -60,8 +60,8 @@ pub use headless::{
 pub use image::{ImageData, ImageFit, ImageId, ImageStore, ImageStyle};
 pub use platform::{
     AppCommand, EventReceiver, EventSender, OutputInfo, SessionLockEvent, ShellApp, SurfaceAnchor,
-    SurfaceKeyboard, SurfaceKind, SurfaceLayer, SurfaceMetrics, SurfaceSize, SurfaceSpec,
-    ViewContext, WindowSpec, event_channel, run, run_with_events,
+    SurfaceKeyboard, SurfaceKind, SurfaceLayer, SurfaceMargin, SurfaceMetrics, SurfaceSize,
+    SurfaceSpec, ViewContext, WindowSpec, event_channel, run, run_with_events,
 };
 pub use style::{Corners, DropShadow, Edges, FontSpec, Rect, Rgba, SubtreeTransform, Theme};
 pub use timer::TimerScheduler;

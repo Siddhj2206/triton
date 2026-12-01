@@ -11,8 +11,8 @@ use triton_engine::text::TextEngine;
 use triton_engine::{
     CompositeLayer, DragEvent, DragPhase, Element, FontSpec, HeadlessSession, InputEvent, Key,
     Modifiers, NodeKey, PointerButton, Rgba, ScrollAlign, ScrollDelta, Spring, SurfaceAnchor,
-    SurfaceSize, SurfaceSpec, TextOverflow, Transition, box_, col, composite_surfaces,
-    place_surface, row, text,
+    SurfaceMargin, SurfaceSize, SurfaceSpec, TextOverflow, Transition, box_, col,
+    composite_surfaces, place_surface, row, text,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -380,7 +380,12 @@ fn surfaces_are_placed_by_anchor_and_margin_and_composited() {
     let out = (1000.0, 600.0);
     let bar = SurfaceSpec {
         anchor: SurfaceAnchor::TOP | SurfaceAnchor::LEFT | SurfaceAnchor::RIGHT,
-        margin: (8, 8, 0, 8),
+        margin: SurfaceMargin {
+            top: 8,
+            right: 8,
+            left: 8,
+            ..SurfaceMargin::default()
+        },
         sizing: SurfaceSize::Fixed(0, 40),
         ..SurfaceSpec::default()
     };
@@ -388,14 +393,21 @@ fn surfaces_are_placed_by_anchor_and_margin_and_composited() {
     assert_eq!((r.x, r.y, r.w, r.h), (8.0, 8.0, 984.0, 40.0));
     let panel = SurfaceSpec {
         anchor: SurfaceAnchor::TOP | SurfaceAnchor::RIGHT,
-        margin: (56, 12, 0, 0),
+        margin: SurfaceMargin {
+            top: 56,
+            right: 12,
+            ..SurfaceMargin::default()
+        },
         ..SurfaceSpec::default()
     };
     let r = place_surface(&panel, (300.0, 200.0), out);
     assert_eq!((r.x, r.y), (688.0, 56.0));
     let osd = SurfaceSpec {
         anchor: SurfaceAnchor::BOTTOM,
-        margin: (0, 0, 40, 0),
+        margin: SurfaceMargin {
+            bottom: 40,
+            ..SurfaceMargin::default()
+        },
         ..SurfaceSpec::default()
     };
     let r = place_surface(&osd, (200.0, 50.0), out);
