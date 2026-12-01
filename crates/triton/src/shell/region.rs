@@ -9,7 +9,7 @@ use triton_services::{Command, Notification, xdg};
 
 use super::events::redraw;
 use super::{SurfaceId, TritonShell};
-use crate::locale::{self, Locales};
+use crate::locale::{self, Locales, Measure};
 use crate::settings::{Page, SystemField, SystemMsg};
 use crate::state::BackendMode;
 use crate::{alert, schedule, themes};
@@ -148,11 +148,23 @@ impl TritonShell {
         }
         self.state.locales.language = language;
         self.state.locales.formats = formats;
+        self.save_locales(now)
+    }
+
+    pub(super) fn set_measure(&mut self, measure: Measure, now: Instant) -> Commands {
+        self.state.locales.measure = measure;
+        self.save_locales(now)
+    }
+
+    /// Keep the choice for the next sign-in; the shell's own units follow now.
+    fn save_locales(&mut self, now: Instant) -> Commands {
         if self.state.backend == BackendMode::RealServices
             && let Some(dir) = xdg::config_home()
-            && !self.state.locales.save(&dir)
         {
-            return self.system_note("Could not save the language", now);
+            if !self.state.locales.save(&dir) {
+                return self.system_note("Could not save the language", now);
+            }
+            self.state.imperial = locale::imperial(Some(&self.state.locales.measurement()));
         }
         redraw()
     }

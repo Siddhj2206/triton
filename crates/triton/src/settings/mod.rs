@@ -124,6 +124,8 @@ pub enum SettingsMsg {
     TwelveHour(bool),
     /// The language, and the formats.
     Locale(String, String),
+    /// Units, apart from the other formats.
+    Measure(crate::locale::Measure),
     Alert(Option<PathBuf>),
     Calendar(CalendarMsg),
     Weather(WeatherMsg),

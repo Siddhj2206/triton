@@ -211,6 +211,7 @@ impl TritonShell {
             SettingsMsg::AutoZone(on) => self.set_auto_zone(on),
             SettingsMsg::TwelveHour(on) => self.set_twelve_hour(on),
             SettingsMsg::Locale(language, formats) => self.set_locale(language, formats, now),
+            SettingsMsg::Measure(measure) => self.set_measure(measure, now),
             SettingsMsg::Alert(sound) => self.set_alert(sound, now),
             SettingsMsg::Calendar(msg) => self.update_calendar_links(msg, now),
             SettingsMsg::Weather(msg) => self.update_weather(msg, now),

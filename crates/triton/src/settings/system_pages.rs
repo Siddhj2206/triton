@@ -17,6 +17,7 @@ use super::pages::{Elements, Setting, choice, group, placeholder, send};
 use super::system_draft::{Field, SystemMsg};
 use super::{SettingsMsg, State};
 use crate::keys::KeyPress;
+use crate::locale::Measure;
 use crate::pictures::PictureKey;
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
@@ -519,7 +520,23 @@ pub(super) fn region(settings: &State, state: &ShellState, ctx: &mut ViewContext
             ctx,
         ),
     ];
-    let mut page = vec![group("", rows, state)];
+    let units = [
+        ("Follow formats", Measure::Formats),
+        ("Metric", Measure::Metric),
+        ("Imperial", Measure::Imperial),
+    ]
+    .map(|(label, measure)| {
+        (
+            label.to_owned(),
+            locales.measure == measure,
+            SettingsMsg::Measure(measure),
+        )
+    });
+    let units = Setting::new("Units")
+        .subtitle("Temperature, distance and other measurements")
+        .below(choice("settings-units", units, state))
+        .build(state);
+    let mut page = vec![group("", rows, state), group("", [units], state)];
     page.push(note(
         "Changes apply the next time you sign in.",
         false,

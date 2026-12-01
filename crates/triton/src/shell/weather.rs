@@ -42,7 +42,9 @@ impl TritonShell {
 
     /// Temperatures and wind as the locale measures them.
     pub fn use_locale_units(&mut self) {
-        self.state.imperial = crate::locale::imperial();
+        let chosen = triton_services::xdg::config_home()
+            .and_then(|dir| crate::locale::chosen_measurement(&dir));
+        self.state.imperial = crate::locale::imperial(chosen.as_deref());
     }
 
     /// The machine may have woken or reconnected somewhere else.

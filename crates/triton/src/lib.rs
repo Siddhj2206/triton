@@ -67,6 +67,7 @@ pub use ipc::{
     ThemeCommand, resolve_socket_path, send_command,
 };
 pub use keys::KeyPress;
+pub use locale::Measure;
 pub use media::{Media, MediaMsg, PAUSE_FADE};
 pub use niri_ipc::{NiriAction, NiriIpc, NiriIpcError};
 pub use notifications::card::NotifyMsg;

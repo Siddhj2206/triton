@@ -330,7 +330,12 @@ const ENTRIES: &[Entry] = &[
     entry("Language", "locale translation", Page::Region),
     entry(
         "Formats",
-        "region numbers dates currency units paper",
+        "region numbers dates currency paper",
+        Page::Region,
+    ),
+    entry(
+        "Units",
+        "metric imperial celsius fahrenheit measurement",
         Page::Region,
     ),
     entry("About Triton", "version configuration file", Page::About),

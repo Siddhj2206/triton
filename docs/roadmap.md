@@ -71,7 +71,8 @@ dux-shell's `dms/*.kdl`.
 - [x] **Users:** name, avatar, password, fingerprint enrollment. Still to try
   on the real session: changing the password and enrolling a finger.
 - [x] **Date & time, Region:** time zone (automatic), 12 or 24 hour,
-  language and formats. Automatic time zone needs `mise run install` (GeoClue
+  language, formats, and units (metric or imperial) apart from the formats.
+  Automatic time zone needs `mise run install` (GeoClue
   is told of Triton there); still to try on the real session. The greeter
   stays 24-hour.
 - [x] **Sound:** per-app volume, alert sound. Still to hear on the real
