@@ -14,7 +14,7 @@ use triton_engine::{
 };
 use triton_kit::{
     Button, ButtonSize, ButtonTone, CapPart, Chip, ChipKind, IconButton, KeyHint, PickerRow,
-    ScrollAreaOptions, SearchField, SearchMode, button, chip, disc, icon_button, panel,
+    ScrollAreaOptions, SearchField, SearchMode, button, chip, icon_button, panel, picker_disc,
     picker_inks, picker_row, scroll_area, search_field, wavy_ring,
 };
 use triton_services::{ClipContent, ClipEntry, SECRET_TTL};
@@ -208,7 +208,7 @@ fn entry_row(
     let now = SystemTime::now();
     let (ink, sub) = picker_inks(selected, theme);
     let kind = kind(clip);
-    let leading = disc(
+    let leading = picker_disc(
         picker::DISC,
         icon(
             entry::glyph(kind),

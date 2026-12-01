@@ -12,8 +12,8 @@ use triton_engine::{
 };
 use triton_kit::{
     Button, ButtonSize, ButtonTone, CapPart, Chip, ChipKind, DividerStyle, KeyHint, KeycapStyle,
-    Orientation, PickerRow, ScrollAreaOptions, SearchHeader, button, chip, disc, divider, keycap,
-    panel, picker_inks, picker_row, scroll_area, search_header,
+    Orientation, PickerRow, ScrollAreaOptions, SearchHeader, button, chip, divider, keycap, panel,
+    picker_disc, picker_inks, picker_row, scroll_area, search_header,
 };
 
 use super::results::{self, Mode, Row, RowIcon};
@@ -273,7 +273,7 @@ fn result_icon(result: &Row, size: f32, ink: Rgba, state: &ShellState) -> Elemen
                 |id| image(id, ImageStyle::default()).size(inner, inner),
             ),
     };
-    disc(size, content, &state.theme)
+    picker_disc(size, content, &state.theme)
 }
 
 fn action_button(

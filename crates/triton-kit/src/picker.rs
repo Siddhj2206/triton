@@ -6,7 +6,7 @@ use triton_design::typography::TypeStyle;
 use triton_engine::{Element, NodeKey, Rgba, Theme, box_, col, row, text};
 
 /// A round holder for an app icon, a picture or a glyph.
-pub fn disc<M>(size: f32, content: Element<M>, theme: &Theme) -> Element<M> {
+pub fn picker_disc<M>(size: f32, content: Element<M>, theme: &Theme) -> Element<M> {
     box_()
         .size(size, size)
         .flex_shrink(0.0)
@@ -20,7 +20,7 @@ pub fn disc<M>(size: f32, content: Element<M>, theme: &Theme) -> Element<M> {
 /// Content and behavior of a [`picker_row`].
 pub struct PickerRow<M> {
     pub key: NodeKey,
-    /// Usually a [`disc`].
+    /// Usually a [`picker_disc`].
     pub leading: Element<M>,
     pub title: String,
     /// What sits under the title: text, or the row's actions.
