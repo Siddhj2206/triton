@@ -2,7 +2,7 @@
 //! zero-dependency PNG encoding, and displayless offscreen GPU rendering.
 //!
 //! 100% safe Rust: all GLES3/EGL FFI stays quarantined inside
-//! [`crate::platform::egl`] and [`crate::gpu`].
+//! `platform::egl` and [`crate::gpu`].
 
 #![forbid(unsafe_code)]
 
@@ -936,7 +936,7 @@ fn parse_key(name: &str) -> Key {
 
 // ── Offscreen GPU renderer ───────────────────────────────────────────────────
 
-/// Offscreen displayless renderer binding [`Egl::headless`] + [`Gpu`] to
+/// Offscreen displayless renderer binding `Egl::headless` + [`Gpu`] to
 /// render any [`HeadlessSession`] directly to straight RGBA8 or PNG files.
 ///
 /// Field drop order is load-bearing: `gpu` drops before `egl` so GLES3 objects

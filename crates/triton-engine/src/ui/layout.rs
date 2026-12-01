@@ -22,7 +22,7 @@ pub struct LayoutTree {
     root: Option<NodeId>,
     /// Reused child-id stack for reconciliation (no per-container allocation).
     scratch: Vec<NodeId>,
-    /// Record [`NodeInfo`] semantic snapshots during paint (headless
+    /// Record [`crate::ui::NodeInfo`] semantic snapshots during paint (headless
     /// inspection / tests). The live Wayland runtime turns this off so a frame
     /// allocates no per-node key paths or text copies.
     pub record_nodes: bool,
@@ -54,7 +54,7 @@ impl LayoutTree {
         }
     }
 
-    /// Builder: skip [`NodeInfo`] recording (the live runtime's setting).
+    /// Builder: skip [`crate::ui::NodeInfo`] recording (the live runtime's setting).
     #[must_use]
     pub fn without_node_records(mut self) -> Self {
         self.record_nodes = false;

@@ -1,7 +1,7 @@
 //! Declarative UI node tree, Taffy layout solver, and automatic interaction/hit-testing.
 //!
 //! Shell authors build UI in 100% safe Rust using [`col`], [`row`], [`box_`],
-//! [`text`], [`icon`], and widgets in [`crate::widgets`]. No manual `HitRect`
+//! [`text`], [`icon`], and widgets in `triton-kit`. No manual `HitRect`
 //! tables, no raw coordinates, no GL calls.
 
 use std::collections::HashMap;
@@ -656,7 +656,7 @@ pub struct Element<M> {
     pub wave: Option<(f32, f32)>,
     /// Optional edge-fade widths (logical px) applied to this element's children.
     pub edge_fade: Option<Edges>,
-    /// Optional [`LayerCache`] key: rasterize this subtree into an offscreen FBO
+    /// Optional `LayerCache` key: rasterize this subtree into an offscreen FBO
     /// once and composite it as a textured quad while its `content_hash` holds.
     pub layer_key: Option<NodeKey>,
 }
@@ -1354,7 +1354,7 @@ pub fn icon<M>(glyph: Icon, style: IconStyle, size: f32, color: impl Into<Rgba>)
         .flex_shrink(0.0)
 }
 
-/// Textured image leaf backed by the engine's [`ImageStore`] (wallpapers,
+/// Textured image leaf backed by the engine's [`crate::ImageStore`] (wallpapers,
 /// album art, avatars, live screencopy previews).
 ///
 /// Supports the standard layout/visual builders: `.w()`, `.h()`, `.size()`,

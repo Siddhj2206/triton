@@ -135,7 +135,7 @@ pub enum DrawBatch {
         edge_fade: Option<EdgeFade>,
         instances: Vec<ImageInstance>,
     },
-    /// A subtree rasterized into an offscreen [`LayerCache`] FBO and composited
+    /// A subtree rasterized into an offscreen `LayerCache` FBO and composited
     /// as a single premultiplied textured quad at `dst`.
     CachedLayer {
         /// [`crate::ui::NodeKey`] identity; stable across frames for cache hits.

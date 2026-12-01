@@ -159,7 +159,7 @@ pub struct NodeFlags {
     pub has_shadow: bool,
 }
 
-/// Semantic snapshot of one laid-out element, recorded during [`layout_and_paint`].
+/// Semantic snapshot of one laid-out element, recorded during [`super::LayoutTree::layout_and_paint`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct NodeInfo {
     pub key: Option<NodeKey>,
@@ -172,7 +172,7 @@ pub struct NodeInfo {
     /// Active clip rectangle in logical surface coordinates, if clipped by an ancestor.
     pub clip: Option<Rect>,
     pub kind: NodeKind,
-    /// Compounded [`SubtreeTransform`] opacity (`0.0..=1.0`).
+    /// Compounded [`crate::SubtreeTransform`] opacity (`0.0..=1.0`).
     pub opacity: f32,
     pub flags: NodeFlags,
 }

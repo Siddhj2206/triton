@@ -359,7 +359,7 @@ impl Gpu {
     /// (un-premultiplied) `RGBA8` pixels in top-to-bottom row order.
     ///
     /// Requires a current GLES3 context on the calling thread (for example via
-    /// [`crate::platform::egl::Egl::headless`]).
+    /// `Egl::headless`).
     pub fn render_to_rgba(
         &mut self,
         width: u32,
