@@ -539,16 +539,11 @@ impl Gpu {
                         // inserted) without panicking or raising GL errors.
                         if let Some(entry) = self.image_textures.get(image_id) {
                             let tex0 = entry.tex;
-                            let tex1_entry =
-                                crossfade_to.and_then(|to| self.image_textures.get(&to));
-                            let (tex1, has_tex1) = match tex1_entry {
-                                Some(e) => (e.tex, true),
-                                None => (tex0, false),
-                            };
+                            let tex1 = crossfade_to
+                                .and_then(|to| self.image_textures.get(&to))
+                                .map(|e| e.tex);
                             self.apply_scissor(hi, intersect_scissor(*scissor, clip_damage));
-                            self.draw_images_inner(
-                                w, h, *edge_fade, tex0, tex1, has_tex1, instances,
-                            );
+                            self.draw_images_inner(w, h, *edge_fade, tex0, tex1, instances);
                         }
                     }
                     DrawBatch::CachedLayer {
@@ -625,8 +620,7 @@ impl Gpu {
                                 h,
                                 *edge_fade,
                                 tex,
-                                tex,
-                                false,
+                                None,
                                 std::slice::from_ref(&inst),
                             );
                         }
@@ -769,15 +763,14 @@ impl Gpu {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    /// Draw `images` from `tex0`, crossfading into `tex1` where there is one.
     unsafe fn draw_images_inner(
         &self,
         w: u32,
         h: u32,
         edge_fade: Option<EdgeFade>,
         tex0: glow::Texture,
-        tex1: glow::Texture,
-        has_tex1: bool,
+        tex1: Option<glow::Texture>,
         images: &[ImageInstance],
     ) {
         let gl = &self.gl;
@@ -795,7 +788,7 @@ impl Gpu {
                 gl.uniform_1_i32(Some(loc), 1);
             }
             if let Some(loc) = &self.has_tex1_loc {
-                gl.uniform_1_f32(Some(loc), if has_tex1 { 1.0 } else { 0.0 });
+                gl.uniform_1_f32(Some(loc), if tex1.is_some() { 1.0 } else { 0.0 });
             }
             if let Some(loc) = &self.image_lut_loc {
                 gl.uniform_1_i32(Some(loc), 2);
@@ -815,7 +808,8 @@ impl Gpu {
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D, Some(tex0));
             gl.active_texture(glow::TEXTURE1);
-            gl.bind_texture(glow::TEXTURE_2D, Some(tex1));
+            // Something must be bound to the sampler even when unused.
+            gl.bind_texture(glow::TEXTURE_2D, Some(tex1.unwrap_or(tex0)));
             gl.active_texture(glow::TEXTURE2);
             gl.bind_texture(glow::TEXTURE_2D, Some(self.corner_lut_tex));
             gl.bind_vertex_array(Some(self.vao));

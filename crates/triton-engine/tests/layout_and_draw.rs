@@ -1584,21 +1584,27 @@ fn quad_at(x: f32, y: f32, w: f32, h: f32) -> QuadInstance {
     }
 }
 
+/// An empty cached layer 100 x 50 at `dst`.
+fn empty_layer(content_hash: u64, dst: [f32; 4]) -> DrawBatch {
+    DrawBatch::CachedLayer {
+        key: 7,
+        width: 100,
+        height: 50,
+        content_hash,
+        dst,
+        opacity: 1.0,
+        rotation: 0.0,
+        scissor: None,
+        edge_fade: None,
+        content: Box::default(),
+    }
+}
+
 #[test]
 fn diff_bounds_identical_frames_return_none() {
     let mut a = DrawList::default();
     a.push_quad(None, quad_at(10.0, 10.0, 20.0, 20.0));
-    a.push_cached_layer(
-        7,
-        100,
-        50,
-        42,
-        [0.0, 0.0, 100.0, 50.0],
-        1.0,
-        None,
-        None,
-        DrawList::default(),
-    );
+    a.batches.push(empty_layer(42, [0.0, 0.0, 100.0, 50.0]));
     let b = a.clone();
     assert_eq!(a.diff_bounds(&b), None);
     assert_eq!(DrawList::default().diff_bounds(&DrawList::default()), None);
@@ -1670,29 +1676,9 @@ fn diff_bounds_moved_or_removed_quad_unions_old_and_new() {
 #[test]
 fn diff_bounds_cached_layer_dst_change_unions_old_and_new() {
     let mut a = DrawList::default();
-    a.push_cached_layer(
-        7,
-        100,
-        50,
-        42,
-        [0.0, 0.0, 100.0, 50.0],
-        1.0,
-        None,
-        None,
-        DrawList::default(),
-    );
+    a.batches.push(empty_layer(42, [0.0, 0.0, 100.0, 50.0]));
     let mut b = DrawList::default();
-    b.push_cached_layer(
-        7,
-        100,
-        50,
-        42,
-        [10.0, 0.0, 100.0, 50.0],
-        1.0,
-        None,
-        None,
-        DrawList::default(),
-    );
+    b.batches.push(empty_layer(42, [10.0, 0.0, 100.0, 50.0]));
 
     // union ((-2,-2,104,54), (8,-2,104,54)) -> (-2,-2,114,54).
     assert_eq!(
@@ -1707,17 +1693,7 @@ fn diff_bounds_cached_layer_dst_change_unions_old_and_new() {
 
     // Content-hash-only change still dirties the whole dst.
     let mut c = DrawList::default();
-    c.push_cached_layer(
-        7,
-        100,
-        50,
-        99,
-        [0.0, 0.0, 100.0, 50.0],
-        1.0,
-        None,
-        None,
-        DrawList::default(),
-    );
+    c.batches.push(empty_layer(99, [0.0, 0.0, 100.0, 50.0]));
     assert_eq!(
         c.diff_bounds(&a),
         Some(DamageRect {

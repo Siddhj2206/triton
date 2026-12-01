@@ -12,9 +12,9 @@ use super::{
     ScrollUpdate, TextAlign, TextOverflow,
 };
 use crate::gpu::{
-    DrawList, EdgeFade, GlyphInstance, IMAGE_CLIP_ROUNDED, IMAGE_CLIP_WAVE, ImageInstance,
-    KIND_CAPSULE, KIND_FILL, KIND_SHADOW, KIND_TOP_HIGHLIGHT, KIND_WAVE, MASK_GRADIENT_LINEAR,
-    MASK_SOLID, QuadInstance, ScissorRect,
+    DrawBatch, DrawList, EdgeFade, GlyphInstance, IMAGE_CLIP_ROUNDED, IMAGE_CLIP_WAVE,
+    ImageInstance, KIND_CAPSULE, KIND_FILL, KIND_SHADOW, KIND_TOP_HIGHLIGHT, KIND_WAVE,
+    MASK_GRADIENT_LINEAR, MASK_SOLID, QuadInstance, ScissorRect,
 };
 use crate::image::{ImageFit, ImageStore, compute_contain_dst, compute_uv_rect};
 use crate::style::{DropShadow, Edges, Rect, Rgba, SubtreeTransform};
@@ -244,22 +244,23 @@ pub(super) fn paint_node<M>(
             snapped_lh,
         ));
         let mark = draw_list.mark();
-        draw_list.push_cached_layer(
-            layer_key.0,
-            fbo_w,
-            fbo_h,
+        draw_list.batches.push(DrawBatch::CachedLayer {
+            key: layer_key.0,
+            width: fbo_w,
+            height: fbo_h,
             content_hash,
-            [
+            dst: [
                 dst_r.x * scale,
                 dst_r.y * scale,
                 dst_r.w * scale,
                 dst_r.h * scale,
             ],
-            tf.opacity,
+            opacity: tf.opacity,
+            rotation: 0.0,
             scissor,
             edge_fade,
-            layer_draw_list,
-        );
+            content: Box::new(layer_draw_list),
+        });
         if tf.is_rotated() {
             let (lcx, lcy) = tf.map_point(
                 local_rect.x - local_pad.left + snapped_lw * 0.5,

@@ -329,34 +329,6 @@ impl DrawList {
             .sum()
     }
 
-    /// Append a cached-layer composite batch for an `Element::layer(key)` subtree.
-    #[allow(clippy::too_many_arguments)]
-    pub fn push_cached_layer(
-        &mut self,
-        key: u64,
-        width: u32,
-        height: u32,
-        content_hash: u64,
-        dst: [f32; 4],
-        opacity: f32,
-        scissor: Option<ScissorRect>,
-        edge_fade: Option<EdgeFade>,
-        content: DrawList,
-    ) {
-        self.batches.push(DrawBatch::CachedLayer {
-            key,
-            width,
-            height,
-            content_hash,
-            dst,
-            opacity,
-            rotation: 0.0,
-            scissor,
-            edge_fade,
-            content: Box::new(content),
-        });
-    }
-
     /// Number of [`DrawBatch::CachedLayer`] composite batches in this frame.
     pub fn layer_count(&self) -> usize {
         self.batches
