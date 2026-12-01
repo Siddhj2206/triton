@@ -12,7 +12,7 @@ use tokio::sync::mpsc;
 use tracing::{debug, warn};
 
 use crate::model::{Audio, AudioDevice, AudioStream, Command, Update};
-use crate::runtime::{Sink, drain_latest};
+use crate::runtime::{Event, Failure, Sink, drain_latest};
 
 /// Collect a burst of events (a volume drag) before re-reading.
 const SETTLE: Duration = Duration::from_millis(60);
@@ -347,6 +347,7 @@ pub(crate) async fn run(pactl: PathBuf, mut commands: mpsc::Receiver<Command>, s
                 for command in drain_latest(command, &mut commands) {
                     if let Err(err) = run_command(&pactl, &command).await {
                         warn!(%err, ?command, "audio command failed");
+                        sink.event(Event::Failed(Failure::Sound));
                     }
                 }
             }

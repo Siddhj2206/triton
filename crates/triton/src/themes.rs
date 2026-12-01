@@ -109,15 +109,19 @@ fn with_key(text: &str, key: &str, value: &str) -> String {
 }
 
 /// Set the icon theme in GTK's own files, which Triton's icons also follow.
-pub fn write_gtk_icon_theme(config: &Path, name: &str) {
+/// `false` when one of them could not be written.
+pub fn write_gtk_icon_theme(config: &Path, name: &str) -> bool {
+    let mut written = true;
     for version in ["gtk-3.0", "gtk-4.0"] {
         let path = config.join(version).join("settings.ini");
         let held = std::fs::read_to_string(&path).unwrap_or_default();
         let new = with_key(&held, "gtk-icon-theme-name", name);
         if let Err((_, path, err)) = atomic_write(&path, &new, "settings.ini") {
             warn!(%err, path = %path.display(), "failed to set the icon theme");
+            written = false;
         }
     }
+    written
 }
 
 #[cfg(test)]

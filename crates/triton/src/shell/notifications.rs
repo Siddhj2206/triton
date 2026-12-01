@@ -98,6 +98,7 @@ impl TritonShell {
         let word = if dnd { "on" } else { "off" };
         if let Err((op, path, err)) = fs_util::atomic_write(file, word, "dnd") {
             warn!(op, path = %path.display(), %err, "failed to remember do not disturb");
+            self.unsaid.push("Could not remember Do Not Disturb");
         }
     }
 

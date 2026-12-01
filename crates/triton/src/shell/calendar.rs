@@ -57,6 +57,7 @@ impl TritonShell {
                 fs_util::private_write(file, &self.calendar_links.join("\n"))
         {
             warn!(op, path = %path.display(), %err, "failed to keep the calendar links");
+            self.unsaid.push("Could not save the calendar links");
         }
         let command = follow(&self.calendar_links);
         self.send(command, now)

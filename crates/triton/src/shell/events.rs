@@ -19,6 +19,7 @@ impl TritonShell {
     /// Handle an external [`ShellEvent`] and return resulting [`AppCommand`]s.
     pub fn handle_event(&mut self, event: ShellEvent, now: Instant) -> Commands {
         let mut cmds = self.dispatch_event(event, now);
+        cmds.extend(self.say_failures(now));
         cmds.extend(self.sync_bar_clearance(now));
         cmds
     }
@@ -56,6 +57,7 @@ impl TritonShell {
 
     fn dispatch_event(&mut self, event: ShellEvent, now: Instant) -> Commands {
         match event {
+            ShellEvent::NotSaved(what) => self.system_note(what, now),
             ShellEvent::Ipc { command, reply } => {
                 let (response, cmds) = self.handle_ipc_command(command, now);
                 let _ = reply.send(response);

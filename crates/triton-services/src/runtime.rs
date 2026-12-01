@@ -36,6 +36,15 @@ pub enum Failure {
     Time,
     Location,
     Drive,
+    /// Switching Wi-Fi or a VPN, or changing a saved network.
+    Network,
+    /// Turning Bluetooth on or off, or changing a device.
+    BluetoothSettings,
+    Airplane,
+    Sound,
+    PowerProfile,
+    ChargeLimit,
+    Brightness,
 }
 
 /// Something the services tell the shell.

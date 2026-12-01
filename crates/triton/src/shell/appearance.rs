@@ -75,7 +75,9 @@ impl TritonShell {
         if self.state.backend == BackendMode::RealServices
             && let Some(sync) = &self.theme_sync
         {
-            themes::write_gtk_icon_theme(&sync.config_root, &name);
+            if !themes::write_gtk_icon_theme(&sync.config_root, &name) {
+                self.unsaid.push("Could not set the icon theme");
+            }
             themes::set_gsettings("icon-theme", name.clone());
         }
         self.state.icon_theme = Some(name);

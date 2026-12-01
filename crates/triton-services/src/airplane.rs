@@ -11,7 +11,7 @@ use tokio::sync::mpsc;
 use tracing::warn;
 
 use crate::model::{Command, Update};
-use crate::runtime::Sink;
+use crate::runtime::{Event, Failure, Sink};
 
 /// `None` without a radio. On once each of them is blocked, by software or by a
 /// switch on the machine.
@@ -101,6 +101,7 @@ pub(crate) async fn run(
                     && let Err(err) = set(&rfkill, on).await
                 {
                     warn!(%err, "airplane mode was not changed");
+                    sink.event(Event::Failed(Failure::Airplane));
                 }
             }
         }

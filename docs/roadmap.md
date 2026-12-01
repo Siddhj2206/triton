@@ -200,8 +200,9 @@ session will find bugs no nested session can.
 - [x] **Notification clicks raise the app** (`ActivationToken` through
   xdg-activation); honour `DBusActivatable` and `Path=` when launching.
   Not yet seen with a real app on the real session.
-- [ ] **Failures show on screen** everywhere a user action can fail (partly
-  done: failed actions; check every Settings write).
+- [x] **Failures show on screen** everywhere a user action can fail: actions
+  and Settings writes say so as a notification. The copies kept for GTK apps
+  through `gsettings` are only logged.
 
 **Engine follow-ups** (`docs/engine-requests.md` says what to change)
 

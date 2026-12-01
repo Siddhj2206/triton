@@ -124,9 +124,17 @@ impl TritonShell {
         if let Some(file) = self.wallpaper_file.clone() {
             let path = path.clone();
             // `fsync` can stall; never on the UI thread.
+            let events = self.event_sender.clone();
             let spawned = thread::Builder::new()
                 .name("triton-wallpaper-choice".to_owned())
-                .spawn(move || wallpaper_library::save_choice(&file, &path));
+                .spawn(move || {
+                    if !wallpaper_library::save_choice(&file, &path)
+                        && let Some(events) = events
+                    {
+                        let _ =
+                            events.send(ShellEvent::NotSaved("Could not remember the wallpaper"));
+                    }
+                });
             if let Err(err) = spawned {
                 warn!(%err, "cannot remember the wallpaper");
             }
@@ -275,7 +283,7 @@ impl TritonShell {
 
     /// Write GTK3/4 `gtk.css`, `triton/colors.kdl`, and (if enabled) invoke
     /// `gsettings`. Strictly gated behind [`BackendMode::RealServices`].
-    pub(super) fn sync_external_theme(&self) {
+    pub(super) fn sync_external_theme(&mut self) {
         // A wallpaper only being tried on does not reach other programs.
         let previewing = self.state.panel.as_ref().is_some_and(|p| {
             p.is_open() && matches!(&p.view, PanelView::Wallpapers(v) if v.tried.is_some())
@@ -296,6 +304,7 @@ impl TritonShell {
                 error = %err,
                 "failed to sync GTK/niri theme files"
             );
+            self.unsaid.push("Could not give apps the new colours");
         }
         if cfg.apply_gsettings
             && let Some(path) = self.state.wallpaper.default_path.clone()
@@ -320,7 +329,7 @@ impl TritonShell {
 
     /// Regenerate `<config_root>/niri/triton/layer-rules.kdl` when bar mode
     /// or theme variant changes. Strictly gated behind [`BackendMode::RealServices`].
-    pub(super) fn sync_layer_rules(&self) {
+    pub(super) fn sync_layer_rules(&mut self) {
         if self.state.backend != BackendMode::RealServices {
             return;
         }
@@ -336,6 +345,7 @@ impl TritonShell {
                 error = %err,
                 "failed to sync niri layer-rules.kdl"
             );
+            self.unsaid.push("Could not update niri's layer rules");
         }
     }
 }

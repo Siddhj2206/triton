@@ -621,6 +621,8 @@ pub enum ShellEvent {
         command: IpcCommand,
         reply: mpsc::Sender<IpcResponse>,
     },
+    /// Something a background thread could not write down.
+    NotSaved(&'static str),
     /// Change the top bar presentation mode.
     SetBarMode(BarMode),
     /// Toggle bar visibility (`Hidden` <-> last visible mode).

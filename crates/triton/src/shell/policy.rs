@@ -94,7 +94,9 @@ impl TritonShell {
     // ── Notifications and locking ────────────────────────────────────────────
 
     pub(super) fn set_notice_app(&mut self, name: &str, enabled: bool, banners: bool) -> Commands {
-        self.state.notice_apps.set(name, enabled, banners);
+        if !self.state.notice_apps.set(name, enabled, banners) {
+            self.unsaid.push("Could not save the notification choice");
+        }
         Vec::new()
     }
 

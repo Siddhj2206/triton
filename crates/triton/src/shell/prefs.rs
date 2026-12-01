@@ -86,6 +86,9 @@ impl TritonShell {
         let before = std::mem::replace(held, prefs);
         if let Err(err) = prefs.save(&before, file) {
             warn!(%err, path = %file.display(), "failed to save the settings");
+            // Still unwritten, so the next choice writes it too.
+            *held = before;
+            self.unsaid.push("Could not save the settings");
         }
     }
 
@@ -136,5 +139,30 @@ impl TritonShell {
         self.bar.set_reveal_delay(delay);
         self.remember_prefs();
         redraw()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::*;
+    use crate::state::BackendMode;
+
+    #[test]
+    fn settings_that_cannot_be_written_are_said_once() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        // A file where the directory should be.
+        std::fs::write(dir.path().join("triton"), "").expect("block");
+        let mut shell = TritonShell::new(BackendMode::Fake);
+        let mut held = shell.prefs();
+        held.key_hints = !held.key_hints;
+        shell.prefs_file = Some((dir.path().join("triton/config.kdl"), held));
+        let now = Instant::now();
+        for _ in 0..2 {
+            shell.remember_prefs();
+            let _ = shell.say_failures(now);
+        }
+        assert_eq!(shell.state().inbox.toasts().count(), 1);
     }
 }

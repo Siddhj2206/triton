@@ -281,18 +281,44 @@ impl TritonShell {
             Failure::Time => "Could not change the time settings".to_owned(),
             Failure::Location => "Could not find the location".to_owned(),
             Failure::Drive => "Could not use the drive".to_owned(),
+            Failure::Network => "Could not change the network".to_owned(),
+            Failure::BluetoothSettings => "Could not change Bluetooth".to_owned(),
+            Failure::Airplane => "Could not change airplane mode".to_owned(),
+            Failure::Sound => "Could not change the sound".to_owned(),
+            Failure::PowerProfile => "Could not change the power mode".to_owned(),
+            Failure::ChargeLimit => "Could not set the charge limit".to_owned(),
+            Failure::Brightness => "Could not change the brightness".to_owned(),
         };
         self.system_note(summary, now)
     }
 
+    /// Say what could not be done from where nothing can be returned.
+    pub(super) fn say_failures(&mut self, now: Instant) -> Commands {
+        std::mem::take(&mut self.unsaid)
+            .into_iter()
+            .flat_map(|summary| self.system_note(summary, now))
+            .collect()
+    }
+
     /// Something the shell itself has to say, as a notification.
     pub(super) fn system_note(&mut self, summary: impl Into<String>, now: Instant) -> Commands {
-        // Counted down from the top, clear of the ids the server hands out.
-        self.own_notes = self.own_notes.wrapping_sub(1);
+        let summary = summary.into();
+        // A dragged slider fails many times over: one note says it.
+        let said = self
+            .last_note
+            .as_ref()
+            .filter(|(text, id)| *text == summary && self.state.inbox.get(*id).is_some())
+            .map(|(_, id)| *id);
+        let id = said.unwrap_or_else(|| {
+            // Counted down from the top, clear of the ids the server hands out.
+            self.own_notes = self.own_notes.wrapping_sub(1);
+            self.own_notes
+        });
+        self.last_note = Some((summary.clone(), id));
         let note = Notification {
-            id: self.own_notes,
+            id,
             app_name: "System".to_owned(),
-            summary: summary.into(),
+            summary,
             transient: true,
             ..Notification::default()
         };

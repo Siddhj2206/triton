@@ -152,16 +152,18 @@ pub(crate) fn load_choice(file: &Path) -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
-/// Remember the choice. Blocking.
-pub(crate) fn save_choice(file: &Path, wallpaper: &Path) {
+/// Remember the choice. Blocking. `false` when it could not be written.
+pub(crate) fn save_choice(file: &Path, wallpaper: &Path) -> bool {
     let Some(text) = wallpaper.to_str() else {
         warn!(path = %wallpaper.display(), "wallpaper path is not UTF-8; not remembered");
-        return;
+        return false;
     };
     let text = format!("{text}\n");
     if let Err((op, path, err)) = fs_util::atomic_write(file, &text, "wallpaper") {
         warn!(%err, op, path = %path.display(), "cannot remember the wallpaper");
+        return false;
     }
+    true
 }
 
 #[cfg(test)]
@@ -195,7 +197,7 @@ mod tests {
         assert_eq!(start_dir(Some(&inside), &pictures), first.join("trip"));
 
         let state = dir.path().join("state/wallpaper");
-        save_choice(&state, &inside);
+        assert!(save_choice(&state, &inside));
         assert_eq!(load_choice(&state), Some(inside.clone()));
         std::fs::remove_file(&inside).expect("remove");
         assert_eq!(load_choice(&state), None);

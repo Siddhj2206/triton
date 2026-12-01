@@ -130,9 +130,13 @@ impl TritonShell {
         if self.state.backend != BackendMode::RealServices {
             return;
         }
+        let events = self.event_sender.clone();
         let remove = move || {
             if let Err(err) = std::fs::remove_file(&path) {
                 warn!(path = %path.display(), %err, "failed to delete the screenshot");
+                if let Some(events) = events {
+                    let _ = events.send(ShellEvent::NotSaved("Could not delete the screenshot"));
+                }
             }
         };
         if let Err(err) = thread::Builder::new()

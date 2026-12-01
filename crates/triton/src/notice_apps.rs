@@ -49,21 +49,25 @@ impl NoticeApps {
         (true, true)
     }
 
-    pub fn set(&mut self, name: &str, enabled: bool, banners: bool) {
-        if let Some(app) = self.apps.iter_mut().find(|a| a.name == name) {
-            app.enabled = enabled;
-            app.banners = banners;
-            self.save();
-        }
+    /// `false` when the choice could not be written down.
+    pub fn set(&mut self, name: &str, enabled: bool, banners: bool) -> bool {
+        let Some(app) = self.apps.iter_mut().find(|a| a.name == name) else {
+            return true;
+        };
+        app.enabled = enabled;
+        app.banners = banners;
+        self.save()
     }
 
-    fn save(&self) {
+    fn save(&self) -> bool {
         let Some(file) = &self.file else {
-            return;
+            return true;
         };
         if let Err((op, path, err)) = fs_util::atomic_write(file, &render(&self.apps), "notices") {
             warn!(op, %err, path = %path.display(), "failed to save the notification choices");
+            return false;
         }
+        true
     }
 }
 

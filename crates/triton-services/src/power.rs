@@ -9,7 +9,7 @@ use zbus::{OwnedVariant, Variant};
 use crate::charge::ChargeControl;
 use crate::dbus::{self, Changes, Props};
 use crate::model::{Battery, Command, KeyboardLight, Power, PowerProfile, Update};
-use crate::runtime::Sink;
+use crate::runtime::{Event, Failure, Sink};
 
 const UPOWER: &str = "org.freedesktop.UPower";
 const KBD_PATH: &str = "/org/freedesktop/UPower/KbdBacklight";
@@ -136,13 +136,17 @@ pub(crate) async fn run(
                         .await;
                         if let Err(err) = set {
                             warn!(%err, "setting the power profile failed");
+                            sink.event(Event::Failed(Failure::PowerProfile));
                         }
                     }
                     Some(Command::SetChargeLimit(percent)) => {
                         let charge = charge.clone();
                         let written = written_tx.clone();
+                        let failed = sink.clone();
                         tokio::spawn(async move {
-                            charge.write(percent).await;
+                            if !charge.write(percent).await {
+                                failed.event(Event::Failed(Failure::ChargeLimit));
+                            }
                             let _ = written.send(()).await;
                         });
                     }

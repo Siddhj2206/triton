@@ -313,7 +313,10 @@ async fn handle(conn: &Connection, backlight: Option<&Backlight>, command: Comma
                 .await;
             match result {
                 Ok(_) => sink.update(Update::Brightness(Some(percent.min(100)))),
-                Err(err) => warn!(%err, "setting brightness failed"),
+                Err(err) => {
+                    warn!(%err, "setting brightness failed");
+                    sink.event(Event::Failed(Failure::Brightness));
+                }
             }
         }
         // Hardware or other tools may have moved the backlight.

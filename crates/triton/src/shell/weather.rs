@@ -76,12 +76,13 @@ impl TritonShell {
         }
     }
 
-    fn keep_weather(&self) {
+    fn keep_weather(&mut self) {
         if self.state.backend == BackendMode::RealServices
             && let Some(file) = &self.weather_file
             && let Err((op, path, err)) = fs_util::private_write(file, &self.state.weather.write())
         {
             warn!(op, path = %path.display(), %err, "failed to keep the weather choices");
+            self.unsaid.push("Could not save the weather settings");
         }
     }
 

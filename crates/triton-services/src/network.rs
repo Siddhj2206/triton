@@ -10,7 +10,7 @@ use zbus::Connection;
 
 use crate::dbus::{self, Changes, Objects};
 use crate::model::{AccessPoint, Command, LinkState, Network, Secret, Update, Vpn, WifiSecurity};
-use crate::runtime::Sink;
+use crate::runtime::{Event, Failure, Sink};
 
 const SERVICE: &str = "org.freedesktop.NetworkManager";
 const PATH: &str = "/org/freedesktop/NetworkManager";
@@ -552,7 +552,7 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
         }
     };
     let mut publisher = Publisher {
-        sink,
+        sink: sink.clone(),
         last: None,
         failed_ssid: None,
         scan_from: None,
@@ -610,6 +610,10 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
                         if let Err(err) = run_command(&conn, &snapshot, &command).await {
                             warn!(%err, ?command, "NetworkManager command failed");
                             publisher.scan_from = None;
+                            // Scans are also asked for on our own account.
+                            if command != Command::ScanWifi {
+                                sink.event(Event::Failed(Failure::Network));
+                            }
                         }
                         snapshot = read(&conn).await;
                     }

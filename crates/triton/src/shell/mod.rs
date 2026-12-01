@@ -178,6 +178,10 @@ pub struct TritonShell {
     lock_notes: Option<PathBuf>,
     /// The id of the last notification the shell raised itself.
     own_notes: u32,
+    /// The latest of the shell's own notes, to say it once while it is up.
+    last_note: Option<(String, u32)>,
+    /// Failures not yet put on screen.
+    unsaid: Vec<&'static str>,
     /// The drive each of the shell's notes offers to open or eject.
     drive_notes: HashMap<u32, String>,
     /// Answers to a notification, held until there is a token to send first
@@ -234,6 +238,8 @@ impl TritonShell {
             lock_notes: None,
             battery_warned: None,
             own_notes: 0,
+            last_note: None,
+            unsaid: Vec::new(),
             drive_notes: HashMap::new(),
             awaiting_token: HashMap::new(),
             toasts_output: None,
@@ -478,6 +484,143 @@ impl TritonShell {
     }
 }
 
+impl TritonShell {
+    fn dispatch_message(
+        &mut self,
+        id: SurfaceId,
+        msg: ShellMessage,
+        now: Instant,
+    ) -> Vec<AppCommand<SurfaceId>> {
+        match msg {
+            ShellMessage::FocusWorkspace(ws_id) => {
+                let mut cmds = self.close_preview(now);
+                cmds.extend(self.focus_workspace(ws_id));
+                cmds
+            }
+            ShellMessage::Preview(msg) => self.update_preview(id, msg, now),
+            ShellMessage::Switcher(msg) => self.update_switcher(msg, now),
+            ShellMessage::ScrollWorkspaces(dy) => {
+                let steps = self.workspace_wheel.notches(dy);
+                self.walk_workspaces(id, steps)
+            }
+            ShellMessage::ScrollVolume(dy) => {
+                let steps = self.volume_wheel.notches(dy);
+                self.wheel_volume(steps, now)
+            }
+            ShellMessage::StatusPillClicked => {
+                let output = self.output_name(id.output).map(str::to_owned);
+                self.toggle_panel(PanelKind::QuickSettings, output, now)
+            }
+            ShellMessage::DismissPanel => self.close_panel(now),
+            ShellMessage::QuickSettings(msg) if id.role == SurfaceRole::Settings => {
+                self.update_settings_controls(msg, now)
+            }
+            ShellMessage::QuickSettings(msg) => self.update_quick_settings(msg, now),
+            ShellMessage::Settings(msg) => self.update_settings(msg, now),
+            ShellMessage::Launcher(msg) => self.update_launcher(msg, now),
+            ShellMessage::Clipboard(msg) => self.update_clipboard(msg, now),
+            ShellMessage::Tray(msg) => self.update_tray(msg, now),
+            ShellMessage::Wallpapers(msg) => self.update_wallpapers(msg, now),
+            ShellMessage::Screenshot(msg) => self.update_screenshot(msg),
+            ShellMessage::Auth(msg) => self.update_auth(msg, now),
+            ShellMessage::Trial(msg) => self.update_trial(msg, now),
+            ShellMessage::NextLayout => {
+                self.niri_action(NiriAction::NextLayout);
+                Vec::new()
+            }
+            ShellMessage::StopSharing => {
+                let mut sessions: Vec<u64> = self
+                    .state
+                    .casts
+                    .iter()
+                    .filter(|c| c.stoppable)
+                    .map(|c| c.session_id)
+                    .collect();
+                sessions.sort_unstable();
+                sessions.dedup();
+                for session in sessions {
+                    self.niri_action(NiriAction::StopCast(session));
+                }
+                Vec::new()
+            }
+            ShellMessage::TrayButton(output, center) => {
+                self.state.tray_button = Some((output, center));
+                Vec::new()
+            }
+            ShellMessage::BarEdge(output) => match self.output_name(output).map(str::to_owned) {
+                Some(name) => self.bar.on_edge(output, &self.state, &name),
+                None => Vec::new(),
+            },
+            ShellMessage::TrayClicked => {
+                let output = self.output_name(id.output).map(str::to_owned);
+                self.toggle_panel(PanelKind::Tray, output, now)
+            }
+            ShellMessage::Power(msg) => self.update_power(msg, now),
+            ShellMessage::PowerSaver => {
+                let mut cmds = self.hide_osd();
+                let saver = Command::SetPowerProfile(PowerProfile::PowerSaver);
+                cmds.extend(self.send(saver, now));
+                cmds
+            }
+            ShellMessage::LauncherClicked => {
+                let output = self.output_name(id.output).map(str::to_owned);
+                self.toggle_panel(PanelKind::Launcher, output, now)
+            }
+            ShellMessage::Notify(msg) => self.update_notifications(msg, now),
+            ShellMessage::Media(msg) => self.update_media(Some(id), msg, now),
+            ShellMessage::Centre(msg) => self.update_centre(Some(id), msg, now),
+            ShellMessage::NotificationBellClicked => {
+                let output = self.output_name(id.output).map(str::to_owned);
+                self.toggle_panel(PanelKind::Notifications, output, now)
+            }
+            ShellMessage::None => Vec::new(),
+        }
+    }
+}
+
+impl TritonShell {
+    fn dispatch_timer(&mut self, tag: u32, now: Instant) -> Vec<AppCommand<SurfaceId>> {
+        let Some(timer_tag) = TimerTag::from_u32(tag) else {
+            return Vec::new();
+        };
+        match timer_tag {
+            TimerTag::WallpaperSettle => self.settle_wallpapers(now),
+            TimerTag::PowerCountdown => self.power_elapsed(now),
+            TimerTag::Toasts => self.toasts_elapsed(now),
+            TimerTag::MediaFade => self.media_faded(),
+            TimerTag::MediaTick => self.media_ticked(),
+            TimerTag::MediaAnnounce => self.announce_track(),
+            TimerTag::Paste => self.paste_keys(now),
+            TimerTag::ScreenshotHide => self.hide_screenshot(),
+            TimerTag::OsdHide => self.hide_osd(),
+            TimerTag::PreviewShow => self.open_preview(now),
+            TimerTag::PreviewHide => self.close_preview(now),
+            TimerTag::DisplayRevert => self.revert_displays(now),
+            TimerTag::DisplayRead => {
+                self.read_displays();
+                Vec::new()
+            }
+            TimerTag::DisplayCheck => {
+                self.check_displays();
+                Vec::new()
+            }
+            TimerTag::BarClock => {
+                let mut cmds = self.bar.on_timer(tag, &self.state, now).unwrap_or_default();
+                cmds.extend(self.follow_schedule(now));
+                self.follow_night();
+                cmds
+            }
+            TimerTag::AutoLock => {
+                self.lock_screen();
+                Vec::new()
+            }
+            TimerTag::BarReveal(_) | TimerTag::BarHide(_) => {
+                self.bar.on_timer(tag, &self.state, now).unwrap_or_default()
+            }
+        }
+    }
+}
+
 impl ShellApp for TritonShell {
     type SurfaceId = SurfaceId;
     type Message = ShellMessage;
@@ -613,90 +756,9 @@ impl ShellApp for TritonShell {
         msg: Self::Message,
         now: Instant,
     ) -> Vec<AppCommand<Self::SurfaceId>> {
-        match msg {
-            ShellMessage::FocusWorkspace(ws_id) => {
-                let mut cmds = self.close_preview(now);
-                cmds.extend(self.focus_workspace(ws_id));
-                cmds
-            }
-            ShellMessage::Preview(msg) => self.update_preview(id, msg, now),
-            ShellMessage::Switcher(msg) => self.update_switcher(msg, now),
-            ShellMessage::ScrollWorkspaces(dy) => {
-                let steps = self.workspace_wheel.notches(dy);
-                self.walk_workspaces(id, steps)
-            }
-            ShellMessage::ScrollVolume(dy) => {
-                let steps = self.volume_wheel.notches(dy);
-                self.wheel_volume(steps, now)
-            }
-            ShellMessage::StatusPillClicked => {
-                let output = self.output_name(id.output).map(str::to_owned);
-                self.toggle_panel(PanelKind::QuickSettings, output, now)
-            }
-            ShellMessage::DismissPanel => self.close_panel(now),
-            ShellMessage::QuickSettings(msg) if id.role == SurfaceRole::Settings => {
-                self.update_settings_controls(msg, now)
-            }
-            ShellMessage::QuickSettings(msg) => self.update_quick_settings(msg, now),
-            ShellMessage::Settings(msg) => self.update_settings(msg, now),
-            ShellMessage::Launcher(msg) => self.update_launcher(msg, now),
-            ShellMessage::Clipboard(msg) => self.update_clipboard(msg, now),
-            ShellMessage::Tray(msg) => self.update_tray(msg, now),
-            ShellMessage::Wallpapers(msg) => self.update_wallpapers(msg, now),
-            ShellMessage::Screenshot(msg) => self.update_screenshot(msg),
-            ShellMessage::Auth(msg) => self.update_auth(msg, now),
-            ShellMessage::Trial(msg) => self.update_trial(msg, now),
-            ShellMessage::NextLayout => {
-                self.niri_action(NiriAction::NextLayout);
-                Vec::new()
-            }
-            ShellMessage::StopSharing => {
-                let mut sessions: Vec<u64> = self
-                    .state
-                    .casts
-                    .iter()
-                    .filter(|c| c.stoppable)
-                    .map(|c| c.session_id)
-                    .collect();
-                sessions.sort_unstable();
-                sessions.dedup();
-                for session in sessions {
-                    self.niri_action(NiriAction::StopCast(session));
-                }
-                Vec::new()
-            }
-            ShellMessage::TrayButton(output, center) => {
-                self.state.tray_button = Some((output, center));
-                Vec::new()
-            }
-            ShellMessage::BarEdge(output) => match self.output_name(output).map(str::to_owned) {
-                Some(name) => self.bar.on_edge(output, &self.state, &name),
-                None => Vec::new(),
-            },
-            ShellMessage::TrayClicked => {
-                let output = self.output_name(id.output).map(str::to_owned);
-                self.toggle_panel(PanelKind::Tray, output, now)
-            }
-            ShellMessage::Power(msg) => self.update_power(msg, now),
-            ShellMessage::PowerSaver => {
-                let mut cmds = self.hide_osd();
-                let saver = Command::SetPowerProfile(PowerProfile::PowerSaver);
-                cmds.extend(self.send(saver, now));
-                cmds
-            }
-            ShellMessage::LauncherClicked => {
-                let output = self.output_name(id.output).map(str::to_owned);
-                self.toggle_panel(PanelKind::Launcher, output, now)
-            }
-            ShellMessage::Notify(msg) => self.update_notifications(msg, now),
-            ShellMessage::Media(msg) => self.update_media(Some(id), msg, now),
-            ShellMessage::Centre(msg) => self.update_centre(Some(id), msg, now),
-            ShellMessage::NotificationBellClicked => {
-                let output = self.output_name(id.output).map(str::to_owned);
-                self.toggle_panel(PanelKind::Notifications, output, now)
-            }
-            ShellMessage::None => Vec::new(),
-        }
+        let mut cmds = self.dispatch_message(id, msg, now);
+        cmds.extend(self.say_failures(now));
+        cmds
     }
 
     fn is_animating(&self, id: Self::SurfaceId, now: Instant) -> bool {
@@ -826,43 +888,8 @@ impl ShellApp for TritonShell {
     }
 
     fn on_timer(&mut self, tag: u32, now: Instant) -> Vec<AppCommand<Self::SurfaceId>> {
-        let Some(timer_tag) = TimerTag::from_u32(tag) else {
-            return Vec::new();
-        };
-        match timer_tag {
-            TimerTag::WallpaperSettle => self.settle_wallpapers(now),
-            TimerTag::PowerCountdown => self.power_elapsed(now),
-            TimerTag::Toasts => self.toasts_elapsed(now),
-            TimerTag::MediaFade => self.media_faded(),
-            TimerTag::MediaTick => self.media_ticked(),
-            TimerTag::MediaAnnounce => self.announce_track(),
-            TimerTag::Paste => self.paste_keys(now),
-            TimerTag::ScreenshotHide => self.hide_screenshot(),
-            TimerTag::OsdHide => self.hide_osd(),
-            TimerTag::PreviewShow => self.open_preview(now),
-            TimerTag::PreviewHide => self.close_preview(now),
-            TimerTag::DisplayRevert => self.revert_displays(now),
-            TimerTag::DisplayRead => {
-                self.read_displays();
-                Vec::new()
-            }
-            TimerTag::DisplayCheck => {
-                self.check_displays();
-                Vec::new()
-            }
-            TimerTag::BarClock => {
-                let mut cmds = self.bar.on_timer(tag, &self.state, now).unwrap_or_default();
-                cmds.extend(self.follow_schedule(now));
-                self.follow_night();
-                cmds
-            }
-            TimerTag::AutoLock => {
-                self.lock_screen();
-                Vec::new()
-            }
-            TimerTag::BarReveal(_) | TimerTag::BarHide(_) => {
-                self.bar.on_timer(tag, &self.state, now).unwrap_or_default()
-            }
-        }
+        let mut cmds = self.dispatch_timer(tag, now);
+        cmds.extend(self.say_failures(now));
+        cmds
     }
 }

@@ -61,8 +61,10 @@ impl ChargeControl {
     }
 
     /// Ask for `percent`; the user may be prompted for a password.
-    pub(crate) async fn write(&self, percent: u8) {
-        let Some(file) = self.file() else { return };
+    pub(crate) async fn write(&self, percent: u8) -> bool {
+        let Some(file) = self.file() else {
+            return false;
+        };
         let status = tokio::process::Command::new(&self.elevate)
             .args(["sh", "-c", SCRIPT, "sh"])
             .arg(file)
@@ -70,9 +72,11 @@ impl ChargeControl {
             .arg(&self.keep)
             .status()
             .await;
-        if !status.as_ref().is_ok_and(std::process::ExitStatus::success) {
+        let set = status.as_ref().is_ok_and(std::process::ExitStatus::success);
+        if !set {
             warn!(?status, "the charge limit was not set");
         }
+        set
     }
 }
 

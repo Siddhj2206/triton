@@ -217,6 +217,10 @@ pub(crate) async fn run(
                             && let Err(err) = run_command(&conn, adapter, &command).await
                         {
                             warn!(%err, ?command, "BlueZ command failed");
+                            // Discovery starts and stops with the page.
+                            if !matches!(command, Command::SetDiscovery(_)) {
+                                sink.event(Event::Failed(Failure::BluetoothSettings));
+                            }
                         }
                     }
                 }
