@@ -1,5 +1,5 @@
-//! The centre panel: one card of a fixed size under the bar's clock, showing
-//! the player or the calendar, switched in place.
+//! The centre panel: one card under the bar's clock, showing the player, the
+//! calendar or the weather, and changing shape as it is switched between them.
 
 use std::collections::HashSet;
 use std::time::Duration;
@@ -12,6 +12,7 @@ use triton_design::icon::Icon;
 use triton_design::material::Material;
 use triton_design::metric::agenda::{DOT, DOT_INSET};
 use triton_design::metric::centre as m;
+use triton_design::motion::Spring;
 use triton_design::typography::TypeStyle;
 use triton_engine::{
     Easing, Edges, Element, FontSpec, Key, NodeKey, Rgba, Transition, ViewContext, box_, col, row,
@@ -137,12 +138,26 @@ fn send(message: CentreMsg) -> ShellMessage {
     ShellMessage::Centre(message)
 }
 
+/// The card's width and height and its left column's width, for a view.
+fn shape(view: CentreView, state: &ShellState) -> (f32, f32, f32) {
+    match view {
+        CentreView::Calendar => (m::WIDTH, m::HEIGHT, m::LEFT),
+        // Other players are listed under the controls, which takes the height.
+        CentreView::Music if state.system.media.len() > 1 => {
+            (m::MUSIC_WIDTH, m::PLAYERS_HEIGHT, m::MUSIC_LEFT)
+        }
+        CentreView::Music => (m::MUSIC_WIDTH, m::MUSIC_HEIGHT, m::MUSIC_LEFT),
+        CentreView::Weather => (m::WEATHER_WIDTH, m::HEIGHT, m::LEFT),
+    }
+}
+
 pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Card {
     let theme = &state.theme;
-    let width = m::WIDTH.min(ctx.logical_size.0 as f32 - 2.0 * m::PAD);
-    let right = width - 2.0 * m::PAD - m::LEFT - m::GAP;
+    let (width, height, left_width) = shape(view.view, state);
+    let width = width.min(ctx.logical_size.0 as f32 - 2.0 * m::PAD);
+    let right = width - 2.0 * m::PAD - left_width - m::GAP;
     let (left, right_column) = match view.view {
-        CentreView::Music => media::view(right, state, ctx),
+        CentreView::Music => media::view(left_width, right, state, ctx),
         CentreView::Calendar => calendar(view, state, ctx),
         CentreView::Weather => weather::view(right, view.at, state),
     };
@@ -156,17 +171,28 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
             Transition::tween(FADE, Easing::OUT_STRONG),
         )
     };
+    // The glass morphs from one view's shape to the next, like the OSD pill,
+    // while the view is laid out at its own size and clipped.
     let columns = row()
-        .w_full()
-        .h_full()
+        .size(width, height)
+        .flex_shrink(0.0)
+        .p(Edges::all(m::PAD))
         .gap(m::GAP)
         .opacity(fade)
-        .child(left.w(m::LEFT).flex_shrink(0.0))
+        .child(left.w(left_width).flex_shrink(0.0))
         .child(right_column.flex_1().min_w(0.0));
     let element = panel(Material::Glass, m::RADIUS, theme)
         .id(NodeKey::named("centre-panel"))
-        .size(width, m::HEIGHT)
-        .p(Edges::all(m::PAD))
+        .w(ctx
+            .anim
+            .spring_px(NodeKey::named("centre-width"), width, Spring::SPATIAL_FAST))
+        .h(ctx.anim.spring_px(
+            NodeKey::named("centre-height"),
+            height,
+            Spring::SPATIAL_FAST,
+        ))
+        .items_center()
+        .clip()
         .child(columns);
     Card {
         element,

@@ -1,6 +1,7 @@
 //! The centre panel, driven at the `TritonShell` seam: the bar's islands open
 //! it, switch it and close it.
 
+use std::time::{Duration, Instant};
 use triton::{
     BackendMode, CentreMsg, CentreView, KeyPress, PanelView, ShellEvent, ShellMessage, TritonShell,
 };
@@ -78,4 +79,39 @@ fn islands_open_switch_and_close_one_panel() {
     assert_eq!(showing(&shell), Some(CentreView::Weather));
     click(&mut shell, &session, press(Key::Tab, true));
     assert_eq!(showing(&shell), Some(CentreView::Calendar));
+}
+
+#[test]
+fn the_glass_springs_from_one_views_shape_to_the_next() {
+    let mut shell = TritonShell::new(BackendMode::Fake);
+    let mut session = HeadlessSession::new((1920.0, 1080.0), 1.0);
+    click(
+        &mut shell,
+        &session,
+        CentreMsg::Island(CentreView::Calendar),
+    );
+    let (id, spec) = shell
+        .surfaces()
+        .into_iter()
+        .find(|(_, spec)| spec.namespace == "triton-centre")
+        .expect("the panel");
+    let mut width = |shell: &mut TritonShell, ms| {
+        session.advance(Duration::from_millis(ms));
+        session.render_surface(shell, id, spec.sizing);
+        // Nothing yet on the first frame of the entrance.
+        let blur = &session.frame().blur_rects;
+        blur.first().map_or(0.0, |glass| glass.rect.w)
+    };
+    // Let the panel finish arriving.
+    width(&mut shell, 0);
+    let before = width(&mut shell, 1000);
+    let now = Instant::now();
+    let msg = ShellMessage::Centre(CentreMsg::Island(CentreView::Weather));
+    let _ = shell.update(id, msg, now);
+    width(&mut shell, 0);
+    let between = width(&mut shell, 40);
+    let after = width(&mut shell, 1000);
+    assert!((before - 720.0).abs() < 1.0, "{before}");
+    assert!((after - 800.0).abs() < 1.0, "{after}");
+    assert!(between > before && between < after, "{between}");
 }

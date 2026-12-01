@@ -45,9 +45,10 @@ pub(crate) fn key_message(press: &KeyPress, player: &MediaPlayer) -> Option<Medi
     }
 }
 
-/// The music view's two columns: the cover, and everything about what plays
-/// in a column `width` wide.
+/// The music view's two columns: the cover `cover` wide, and everything about
+/// what plays in a column `width` wide.
 pub(super) fn view(
+    cover: f32,
     width: f32,
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
@@ -55,11 +56,10 @@ pub(super) fn view(
     let Some(player) = state.media.current(&state.system.media) else {
         return (box_(), box_());
     };
-    let left =
-        col()
-            .h_full()
-            .justify_center()
-            .child(media::art(player, metric::centre::LEFT, state));
+    let left = col()
+        .h_full()
+        .justify_center()
+        .child(media::art(player, cover, state));
     let mut body = col().h_full().child(header(player, state));
     if player.length_us > 0 {
         body = body.child(
