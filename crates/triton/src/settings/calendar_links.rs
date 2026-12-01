@@ -127,6 +127,9 @@ pub(super) fn links(
         let found = match held.state {
             CalendarState::Loading => "Fetching…".to_owned(),
             CalendarState::Failed => "Could not be fetched".to_owned(),
+            CalendarState::NotPublic => {
+                "Not public: add its secret address in iCal format instead".to_owned()
+            }
             CalendarState::Read => match held.events.len() {
                 1 => "1 event".to_owned(),
                 n => format!("{n} events"),

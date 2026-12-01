@@ -53,6 +53,12 @@ pub fn calendar_link(input: &str) -> Option<String> {
     (!rest.is_empty() && !rest.starts_with('/')).then(|| format!("{scheme}://{rest}"))
 }
 
+/// Google's address for a calendar shared with everyone, which it refuses for
+/// any other; those have a secret address instead. No password is taken.
+fn google_public(link: &str) -> bool {
+    web::link_host(link) == "calendar.google.com" && link.contains("/public/")
+}
+
 #[derive(Debug, Default, PartialEq)]
 struct Feed {
     name: Option<String>,
@@ -274,16 +280,17 @@ async fn kept(dir: Option<&Path>, link: &str) -> Calendar {
 async fn refreshed(curl: &Path, dir: Option<&Path>, link: &str, before: Calendar) -> Calendar {
     let text = web::fetch(curl, link).await;
     let feed = match &text {
-        Some(text) => parse(text.clone()).await,
-        None => None,
+        Ok(text) => parse(text.clone()).await,
+        Err(_) => None,
     };
     let Some(feed) = feed else {
-        return Calendar {
-            state: CalendarState::Failed,
-            ..before
+        let state = match text {
+            Err(web::Unfetched::Refused) if google_public(link) => CalendarState::NotPublic,
+            _ => CalendarState::Failed,
         };
+        return Calendar { state, ..before };
     };
-    if let (Some(dir), Some(text)) = (dir, text)
+    if let (Some(dir), Ok(text)) = (dir, text)
         && let Err(err) = web::keep(&copy_of(dir, link), &text)
     {
         warn!(%err, "could not keep a calendar");
@@ -342,6 +349,14 @@ mod tests {
     use jiff::civil::date;
 
     use super::*;
+
+    #[test]
+    fn googles_public_address_is_known_for_what_it_is() {
+        let link = |kind| format!("https://calendar.google.com/calendar/ical/a/{kind}/basic.ics");
+        assert!(google_public(&link("public")));
+        assert!(!google_public(&link("private-abc")));
+        assert!(!google_public("https://host.test/public/a.ics"));
+    }
 
     const FEED: &str = "BEGIN:VCALENDAR\r
 VERSION:2.0\r

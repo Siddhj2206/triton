@@ -266,7 +266,9 @@ pub(super) fn view(
         let title = view.picked.strftime("%A %-d %B").to_string();
         days = days.child(day(title, &listed(view.picked), theme));
     }
-    let failed = calendars.iter().find(|c| c.state == CalendarState::Failed);
+    let failed = calendars
+        .iter()
+        .find(|c| matches!(c.state, CalendarState::Failed | CalendarState::NotPublic));
     let room = centre::HEIGHT - 2.0 * centre::PAD - failed.map_or(0.0, |_| m::FAILED);
     let list = scroll_area(
         NodeKey::named("calendar-events"),

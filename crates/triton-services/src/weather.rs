@@ -264,6 +264,7 @@ pub(crate) async fn run(
                 Some(Command::SearchPlaces(query)) => {
                     let found = web::fetch(&curl, &search_url(&source.search, &query))
                         .await
+                        .ok()
                         .and_then(|text| places(&text));
                     sink.update(Update::Places(Some(Places { query, found })));
                     false
@@ -277,7 +278,9 @@ pub(crate) async fn run(
         let Some(wanted) = place.as_ref().filter(|_| due) else {
             continue;
         };
-        let text = web::fetch(&curl, &forecast_url(&source.forecast, wanted)).await;
+        let text = web::fetch(&curl, &forecast_url(&source.forecast, wanted))
+            .await
+            .ok();
         let weather = text
             .as_deref()
             .and_then(|text| read(text, wanted, Timestamp::now()));

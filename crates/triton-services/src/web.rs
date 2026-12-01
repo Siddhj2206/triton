@@ -18,8 +18,16 @@ pub fn link_host(link: &str) -> &str {
     authority.rsplit('@').next().unwrap_or(authority)
 }
 
+/// Why there is no page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unfetched {
+    /// The server answered, and would not give it.
+    Refused,
+    Failed,
+}
+
 /// Ask `curl` for the address, which reaches it on standard input.
-pub(crate) async fn fetch(curl: &Path, link: &str) -> Option<String> {
+pub(crate) async fn fetch(curl: &Path, link: &str) -> Result<String, Unfetched> {
     let mut child = tokio::process::Command::new(curl)
         .args([
             "--silent",
@@ -40,21 +48,30 @@ pub(crate) async fn fetch(curl: &Path, link: &str) -> Option<String> {
         .stderr(Stdio::null())
         .kill_on_drop(true)
         .spawn()
-        .map_err(|err| warn!(%err, "could not run curl"))
-        .ok()?;
+        .map_err(|err| {
+            warn!(%err, "could not run curl");
+            Unfetched::Failed
+        })?;
     let quoted = link.replace('\\', "\\\\").replace('"', "\\\"");
-    let mut input = child.stdin.take()?;
+    let mut input = child.stdin.take().ok_or(Unfetched::Failed)?;
     input
         .write_all(format!("url = \"{quoted}\"\n").as_bytes())
         .await
-        .ok()?;
+        .map_err(|_| Unfetched::Failed)?;
     drop(input);
-    let output = child.wait_with_output().await.ok()?;
+    let output = child
+        .wait_with_output()
+        .await
+        .map_err(|_| Unfetched::Failed)?;
     if !output.status.success() {
         warn!(host = link_host(link), status = %output.status, "could not fetch");
-        return None;
+        // What `--fail` exits with on an HTTP error.
+        return Err(match output.status.code() {
+            Some(22) => Unfetched::Refused,
+            _ => Unfetched::Failed,
+        });
     }
-    String::from_utf8(output.stdout).ok()
+    String::from_utf8(output.stdout).map_err(|_| Unfetched::Failed)
 }
 
 /// Where the last answer to `key` is kept.

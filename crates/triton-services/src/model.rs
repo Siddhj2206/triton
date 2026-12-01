@@ -683,6 +683,8 @@ pub enum CalendarState {
     Loading,
     Read,
     Failed,
+    /// A public address of a calendar that is not public.
+    NotPublic,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
