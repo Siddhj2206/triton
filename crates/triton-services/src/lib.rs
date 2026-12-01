@@ -19,6 +19,7 @@ mod calendar;
 mod charge;
 mod clipboard;
 mod dbus;
+mod ddc;
 pub mod defaults;
 mod drives;
 pub mod fake;
@@ -53,7 +54,7 @@ pub use model::{
     AccessPoint, Account, Audio, AudioDevice, AudioStream, AuthRequest, BLUETOOTH_PROMPTS, Battery,
     Bluetooth, BluetoothDevice, Calendar, CalendarEvent, CalendarState, CloseReason, Command,
     DayWeather, DeviceKind, Enroll, EventTime, HourWeather, Inhibitor, KeyboardLight, LinkState,
-    MediaAction, MediaPlayer, NETWORK_PROMPTS, Network, Notification, NotificationImage,
+    MediaAction, MediaPlayer, Monitor, NETWORK_PROMPTS, Network, Notification, NotificationImage,
     NotificationTimeout, Place, Places, Power, PowerProfile, PromptKind, Repeat, Secret,
     SessionAction, SessionCaps, SystemState, TimeState, TrayEntry, TrayIcon, TrayItem, TrayMenu,
     Update, Urgency, Vpn, Weather, WeatherNow, WifiSecurity,

@@ -139,6 +139,21 @@ pub(crate) async fn run(
                             sink.event(Event::Failed(Failure::PowerProfile));
                         }
                     }
+                    Some(Command::SetKeyboardLight(level)) => {
+                        let set: zbus::Result<()> = dbus::call(
+                            &conn,
+                            UPOWER,
+                            KBD_PATH,
+                            KBD,
+                            "SetBrightness",
+                            &(i32::from(level),),
+                        )
+                        .await;
+                        if let Err(err) = set {
+                            warn!(%err, "setting the keyboard light failed");
+                            sink.event(Event::Failed(Failure::Brightness));
+                        }
+                    }
                     Some(Command::SetChargeLimit(percent)) => {
                         let charge = charge.clone();
                         let written = written_tx.clone();

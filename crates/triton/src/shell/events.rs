@@ -256,6 +256,18 @@ impl TritonShell {
     }
 
     pub(super) fn reconcile_outputs(&mut self, outputs: &[OutputInfo], now: Instant) -> Commands {
+        // Built-in panels have a backlight; the others are asked over DDC.
+        let external = |outputs: &[OutputInfo]| -> Vec<String> {
+            let built_in = ["eDP", "LVDS", "DSI"];
+            outputs
+                .iter()
+                .map(|o| o.name.clone())
+                .filter(|name| !built_in.iter().any(|kind| name.starts_with(kind)))
+                .collect()
+        };
+        if external(outputs) != external(&self.state.outputs) {
+            self.tell(triton_services::Command::DetectMonitors);
+        }
         self.state.outputs = outputs.to_vec();
         let mut cmds = self.sync_output_registry(outputs, now);
 

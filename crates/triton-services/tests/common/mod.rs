@@ -96,6 +96,7 @@ impl Bus {
             passwd: self.dir.path().join("no-passwd"),
             rfkill: self.dir.path().join("no-rfkill"),
             rfkill_root: self.dir.path().join("rfkill"),
+            ddcutil: self.dir.path().join("no-ddcutil"),
             curl: self.dir.path().join("no-curl"),
             calendar_cache: None,
             weather: WeatherSource {

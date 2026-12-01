@@ -16,13 +16,14 @@ use crate::niri_config;
 const NIRI: (u32, u32) = (26, 4);
 
 /// What stops working without each program.
-const PROGRAMS: [(&str, &str); 6] = [
+const PROGRAMS: [(&str, &str); 7] = [
     ("pactl", "sound"),
     ("rfkill", "airplane mode"),
     ("curl", "weather and calendar links"),
     ("gsettings", "colours and fonts of GTK apps"),
     ("gapplication", "starting D-Bus activated apps"),
     ("passwd", "changing the password"),
+    ("ddcutil", "brightness of external monitors"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

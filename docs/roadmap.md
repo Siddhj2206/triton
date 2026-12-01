@@ -217,7 +217,9 @@ session will find bugs no nested session can.
   version, includes, PAM files, portals.
 - [x] Watch `config.kdl` and Triton's own config for hand edits while running
   (niri's reloads are followed through its IPC; ours through inotify).
-- [ ] External monitor brightness (DDC) and keyboard backlight.
+- [~] External monitor brightness (DDC) and keyboard backlight: sliders in
+  Quick Settings. Still to try on the real session, the DDC one with an
+  external monitor plugged in.
 - [ ] Input methods (`text-input-v3`), accessibility baseline, translations.
 - [ ] CI running `mise run check`; a LICENSE.
 

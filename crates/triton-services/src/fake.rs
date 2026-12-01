@@ -13,10 +13,10 @@ use crate::history::{ClipContent, ClipEntry, History};
 use crate::model::{
     AccessPoint, Account, Audio, AudioDevice, AudioStream, AuthRequest, Battery, Bluetooth,
     BluetoothDevice, Calendar, CalendarEvent, CalendarState, Command, DayWeather, DeviceKind,
-    EventTime, HourWeather, LinkState, MediaAction, MediaPlayer, Network, Notification,
-    NotificationImage, NotificationTimeout, Place, Places, Power, PowerProfile, PromptKind, Repeat,
-    SessionCaps, SystemState, TimeState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency,
-    Vpn, Weather, WeatherNow, WifiSecurity,
+    EventTime, HourWeather, KeyboardLight, LinkState, MediaAction, MediaPlayer, Network,
+    Notification, NotificationImage, NotificationTimeout, Place, Places, Power, PowerProfile,
+    PromptKind, Repeat, SessionCaps, SystemState, TimeState, TrayEntry, TrayIcon, TrayItem,
+    TrayMenu, Update, Urgency, Vpn, Weather, WeatherNow, WifiSecurity,
 };
 use crate::web::link_host;
 
@@ -137,6 +137,7 @@ pub fn state() -> SystemState {
         audio: initial_audio(),
         power: initial_power(),
         brightness: Some(70),
+        monitors: Vec::new(),
         media: initial_players(),
         session: SessionCaps {
             lock: true,
@@ -536,7 +537,7 @@ fn initial_power() -> Power {
         ],
         active_profile: Some(PowerProfile::Balanced),
         charge_limit: Some(100),
-        keyboard_light: None,
+        keyboard_light: Some(KeyboardLight { level: 1, max: 3 }),
     }
 }
 
@@ -628,6 +629,18 @@ pub fn apply(current: &SystemState, command: &Command) -> Vec<Update> {
         }
         Command::SetPowerProfile(profile) => next.power.active_profile = Some(*profile),
         Command::SetChargeLimit(percent) => next.power.charge_limit = Some(*percent),
+        Command::SetKeyboardLight(level) => {
+            if let Some(light) = &mut next.power.keyboard_light {
+                light.level = (*level).min(light.max);
+            }
+        }
+        // The pretend machine has no external monitor to find.
+        Command::DetectMonitors => {}
+        Command::SetMonitorBrightness(bus, percent) => {
+            for monitor in next.monitors.iter_mut().filter(|m| m.bus == *bus) {
+                monitor.percent = (*percent).min(100);
+            }
+        }
         Command::SetNightLight(on) => next.night_light = next.night_light.map(|_| *on),
         Command::SetAirplane(on) => {
             next.airplane = Some(*on);
@@ -752,6 +765,9 @@ fn diff(old: &SystemState, new: SystemState) -> Vec<Update> {
     }
     if old.brightness != new.brightness {
         updates.push(Update::Brightness(new.brightness));
+    }
+    if old.monitors != new.monitors {
+        updates.push(Update::Monitors(new.monitors));
     }
     if old.media != new.media {
         updates.push(Update::Media(new.media));

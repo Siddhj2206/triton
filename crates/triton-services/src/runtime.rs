@@ -16,7 +16,7 @@ use crate::model::{BLUETOOTH_PROMPTS, NETWORK_PROMPTS};
 use crate::model::{Command, Notification, SessionAction, Update};
 use crate::weather::WeatherSource;
 use crate::{
-    accounts, airplane, audio, bluetooth, calendar, clipboard, drives, media, network,
+    accounts, airplane, audio, bluetooth, calendar, clipboard, ddc, drives, media, network,
     network_agent, night_light, notifications, polkit, power, session, timedate, tray, weather,
 };
 
@@ -110,6 +110,8 @@ pub struct Config {
     pub rfkill: PathBuf,
     /// Where the kernel lists them.
     pub rfkill_root: PathBuf,
+    /// What sets the brightness of external monitors.
+    pub ddcutil: PathBuf,
     /// What fetches calendar links.
     pub curl: PathBuf,
     /// Where the last answer of each link is kept; `None` keeps nothing.
@@ -144,6 +146,7 @@ impl Default for Config {
             passwd: PathBuf::from("passwd"),
             rfkill: PathBuf::from("rfkill"),
             rfkill_root: PathBuf::from("/sys/class/rfkill"),
+            ddcutil: PathBuf::from("ddcutil"),
             curl: PathBuf::from("curl"),
             calendar_cache: None,
             weather: WeatherSource::default(),
@@ -187,6 +190,7 @@ enum Domain {
     Media,
     NightLight,
     Airplane,
+    Monitors,
     Clipboard,
     Notifications,
     Tray,
@@ -231,7 +235,9 @@ fn domain(command: &Command) -> Domain {
         | Command::SetMicMuted(_)
         | Command::SetOutput(_)
         | Command::SetInput(_) => Domain::Audio,
-        Command::SetPowerProfile(_) | Command::SetChargeLimit(_) => Domain::Power,
+        Command::SetPowerProfile(_) | Command::SetChargeLimit(_) | Command::SetKeyboardLight(_) => {
+            Domain::Power
+        }
         Command::SetBrightness(_)
         | Command::Session(_)
         | Command::Locked(_)
@@ -245,6 +251,7 @@ fn domain(command: &Command) -> Domain {
         | Command::SetMediaVolume(..) => Domain::Media,
         Command::SetNightLight(_) | Command::SetNightLightTemperature(_) => Domain::NightLight,
         Command::SetAirplane(_) => Domain::Airplane,
+        Command::DetectMonitors | Command::SetMonitorBrightness(..) => Domain::Monitors,
         Command::CopyClip(_)
         | Command::CopyText(_)
         | Command::PinClip(..)
@@ -315,6 +322,11 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
     let all = !config.status_only;
     tokio::spawn(audio::run(config.pactl, route(Domain::Audio), sink.clone()));
     if all {
+        tokio::spawn(ddc::run(
+            config.ddcutil,
+            route(Domain::Monitors),
+            sink.clone(),
+        ));
         tokio::spawn(airplane::run(
             config.rfkill,
             config.rfkill_root,

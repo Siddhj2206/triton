@@ -289,6 +289,29 @@ fn dark_mode_airplane_and_vpn_tiles() {
 }
 
 #[test]
+fn keyboard_light_and_monitor_sliders() {
+    let mut rig = Rig::open();
+    let monitor = triton_services::Monitor {
+        bus: 5,
+        name: "Desk".to_owned(),
+        percent: 40,
+    };
+    rig.update(Update::Monitors(vec![monitor]));
+    rig.render();
+    for key in ["qs-monitor-5", "qs-keyboard-light"] {
+        let track = rig.session.hit_rect(key).expect(key);
+        rig.click_at(track.x + track.w * 0.98, track.y + track.h * 0.5);
+        rig.render();
+    }
+    assert!(
+        rig.sent()
+            .iter()
+            .any(|c| matches!(c, Command::SetMonitorBrightness(5, level) if *level > 90))
+    );
+    assert!(rig.sent().contains(&Command::SetKeyboardLight(3)));
+}
+
+#[test]
 fn volume_slider_sets_level_and_unmutes() {
     let mut rig = Rig::open();
     rig.tap("qs-sound");

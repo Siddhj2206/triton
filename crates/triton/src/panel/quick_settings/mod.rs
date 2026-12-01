@@ -80,6 +80,10 @@ pub enum QsMessage {
     SelectPowerProfile(PowerProfile),
     ToggleKeepAwake,
     SetBrightness(u8),
+    /// A monitor's bus and its level.
+    SetMonitorBrightness(u8, u8),
+    /// The keyboard light as a share of its range.
+    SetKeyboardLight(u8),
     SetVolume(u8),
     SetMicVolume(u8),
     ToggleMicMute,
@@ -168,6 +172,21 @@ impl State {
             QsMessage::SetBrightness(percent) => {
                 vec![service(Command::SetBrightness(percent))]
             }
+            QsMessage::SetMonitorBrightness(bus, percent) => {
+                vec![service(Command::SetMonitorBrightness(bus, percent))]
+            }
+            // The keyboard has a few steps; the slider goes to the nearest.
+            QsMessage::SetKeyboardLight(percent) => system
+                .power
+                .keyboard_light
+                .map(|light| {
+                    let step = (u32::from(percent) * u32::from(light.max) + 50) / 100;
+                    u8::try_from(step).unwrap_or(light.max)
+                })
+                .filter(|step| Some(*step) != system.power.keyboard_light.map(|l| l.level))
+                .map(|step| service(Command::SetKeyboardLight(step)))
+                .into_iter()
+                .collect(),
             // Dragging the level is also how you unmute.
             QsMessage::SetVolume(percent) => {
                 let mut effects = vec![service(Command::SetVolume(percent))];
@@ -422,6 +441,30 @@ fn main_page(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMess
             ctx,
         ));
     }
+    for monitor in &system.monitors {
+        let bus = monitor.bus;
+        let lead = level_icon(Icon::Monitor, theme);
+        sliders = sliders.child(level_row(
+            &format!("qs-monitor-{bus}"),
+            lead,
+            monitor.percent,
+            move |percent| QsMessage::SetMonitorBrightness(bus, percent),
+            theme,
+            ctx,
+        ));
+    }
+    if let Some(light) = system.power.keyboard_light {
+        let lead = level_icon(Icon::Keyboard, theme);
+        let percent = u32::from(light.level) * 100 / u32::from(light.max);
+        sliders = sliders.child(level_row(
+            "qs-keyboard-light",
+            lead,
+            u8::try_from(percent).unwrap_or(100),
+            QsMessage::SetKeyboardLight,
+            theme,
+            ctx,
+        ));
+    }
     if system.audio.available {
         let muted = system.audio.muted;
         let lead = mute_button(muted, theme, ctx);
@@ -434,7 +477,11 @@ fn main_page(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMess
             ctx,
         ));
     }
-    if system.brightness.is_some() || system.audio.available {
+    let any_level = system.brightness.is_some()
+        || !system.monitors.is_empty()
+        || system.power.keyboard_light.is_some()
+        || system.audio.available;
+    if any_level {
         page = page.child(sliders);
     }
     page
@@ -701,10 +748,10 @@ fn mute_button(muted: bool, theme: &Theme, ctx: &mut ViewContext<'_>) -> Element
 
 /// A leading control plus an on-glass slider filling the rest of the panel.
 fn level_row(
-    key: &'static str,
+    key: &str,
     lead: Element<ShellMessage>,
     percent: u8,
-    msg: fn(u8) -> QsMessage,
+    msg: impl Fn(u8) -> QsMessage + 'static,
     theme: &Theme,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {

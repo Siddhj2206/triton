@@ -77,6 +77,15 @@ pub struct Vpn {
     pub state: LinkState,
 }
 
+/// An external monitor whose brightness can be set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Monitor {
+    /// Its I2C bus, which names it in commands.
+    pub bus: u8,
+    pub name: String,
+    pub percent: u8,
+}
+
 /// How to get into a network typed in by hand.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WifiSecurity {
@@ -490,6 +499,8 @@ pub struct SystemState {
     pub power: Power,
     /// Backlight level in percent; `None` without a controllable backlight.
     pub brightness: Option<u8>,
+    /// External monitors that answer over DDC.
+    pub monitors: Vec<Monitor>,
     /// Every player with something to show, in a stable order.
     pub media: Vec<MediaPlayer>,
     pub session: SessionCaps,
@@ -580,6 +591,7 @@ pub enum Update {
     Audio(Audio),
     Power(Power),
     Brightness(Option<u8>),
+    Monitors(Vec<Monitor>),
     Media(Vec<MediaPlayer>),
     Session(SessionCaps),
     NightLight(Option<bool>),
@@ -619,6 +631,7 @@ impl SystemState {
             Update::Audio(v) => set(&mut self.audio, v),
             Update::Power(v) => set(&mut self.power, v),
             Update::Brightness(v) => set(&mut self.brightness, v),
+            Update::Monitors(v) => set(&mut self.monitors, v),
             Update::Media(v) => set(&mut self.media, v),
             Update::Session(v) => set(&mut self.session, v),
             Update::NightLight(v) => set(&mut self.night_light, v),
@@ -656,6 +669,11 @@ impl Command {
         if let (Self::SetStreamVolume(new, _), Self::SetStreamVolume(old, _)) = (self, older) {
             return new == old;
         }
+        if let (Self::SetMonitorBrightness(new, _), Self::SetMonitorBrightness(old, _)) =
+            (self, older)
+        {
+            return new == old;
+        }
         matches!(
             (self, older),
             (Self::SetVolume(_), Self::SetVolume(_))
@@ -665,6 +683,7 @@ impl Command {
                 )
                 | (Self::SetMicVolume(_), Self::SetMicVolume(_))
                 | (Self::SetBrightness(_), Self::SetBrightness(_))
+                | (Self::SetKeyboardLight(_), Self::SetKeyboardLight(_))
                 | (Self::SeekMedia(..), Self::SeekMedia(..))
                 | (Self::SetMediaVolume(..), Self::SetMediaVolume(..))
         )
@@ -829,6 +848,12 @@ pub enum Command {
     SetOutput(String),
     SetInput(String),
     SetBrightness(u8),
+    /// Look for monitors that take a brightness over DDC.
+    DetectMonitors,
+    /// A monitor's bus and its brightness in percent.
+    SetMonitorBrightness(u8, u8),
+    /// A step of the keyboard's backlight, from 0 to its highest.
+    SetKeyboardLight(u8),
     SetPowerProfile(PowerProfile),
     /// Stop charging at this percent; 100 for no limit. Needs a password.
     SetChargeLimit(u8),
