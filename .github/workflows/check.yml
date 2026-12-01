@@ -1,0 +1,15 @@
+name: check
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    container: registry.fedoraproject.org/fedora:45
+    steps:
+      - run: dnf install -y git-core
+      - uses: actions/checkout@v4
+      - run: sh dev/ci.sh

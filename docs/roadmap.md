@@ -221,7 +221,9 @@ session will find bugs no nested session can.
   Quick Settings. Still to try on the real session, the DDC one with an
   external monitor plugged in.
 - [ ] Input methods (`text-input-v3`), accessibility baseline, translations.
-- [ ] CI running `mise run check`; a LICENSE.
+- [x] CI running `mise run check`; a LICENSE. The workflow runs the same steps
+  (`dev/ci.sh`) in a Fedora container; it passes there under podman and has not
+  yet run on GitHub.
 
 ## Later
 
