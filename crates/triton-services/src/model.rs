@@ -513,6 +513,8 @@ pub struct SystemState {
     pub account: Option<Account>,
     pub enroll: Option<Enroll>,
     pub time: Option<TimeState>,
+    /// In the order of the links last given.
+    pub calendars: Vec<Calendar>,
 }
 
 /// Serials from here up are `NetworkManager`'s prompts, the rest polkit's.
@@ -586,6 +588,7 @@ pub enum Update {
     Account(Option<Account>),
     Enroll(Option<Enroll>),
     Time(Option<TimeState>),
+    Calendars(Vec<Calendar>),
 }
 
 impl SystemState {
@@ -600,6 +603,7 @@ impl SystemState {
             Update::Account(v) => set(&mut self.account, v),
             Update::Enroll(v) => set(&mut self.enroll, v),
             Update::Time(v) => set(&mut self.time, v),
+            Update::Calendars(v) => set(&mut self.calendars, v),
             Update::Network(v) => set(&mut self.network, v),
             Update::Bluetooth(v) => set(&mut self.bluetooth, v),
             Update::Audio(v) => set(&mut self.audio, v),
@@ -656,9 +660,52 @@ impl Command {
     }
 }
 
+/// One calendar followed by its link.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Calendar {
+    /// What the calendar calls itself, else the server it comes from.
+    pub name: String,
+    pub state: CalendarState,
+    /// A year either side of today. Kept from before if the last read failed.
+    pub events: Vec<CalendarEvent>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CalendarState {
+    /// Showing what is on disk while the link is fetched.
+    Loading,
+    Read,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CalendarEvent {
+    pub title: String,
+    /// Empty when the event has none.
+    pub place: String,
+    pub when: EventTime,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EventTime {
+    /// Whole days, both counted.
+    Days {
+        first: jiff::civil::Date,
+        last: jiff::civil::Date,
+    },
+    At {
+        start: jiff::Timestamp,
+        end: jiff::Timestamp,
+    },
+}
+
 /// A request from the shell to a service.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
+    /// Follow these calendar links, in place of any followed before.
+    SetCalendars(Vec<Secret>),
+    /// Fetch the links again now.
+    RefreshCalendars,
     /// The app's main action, by item id.
     TrayActivate(String),
     TraySecondary(String),

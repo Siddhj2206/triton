@@ -1,24 +1,25 @@
 //! The centre panel: one card of a fixed size under the bar's clock, showing
 //! the player or the calendar, switched in place.
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use jiff::ToSpan;
 use jiff::civil::Date;
+use jiff::tz::TimeZone;
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::Icon;
 use triton_design::material::Material;
+use triton_design::metric::agenda::{DOT, DOT_INSET};
 use triton_design::metric::centre as m;
 use triton_design::typography::TypeStyle;
 use triton_engine::{
     Easing, Edges, Element, FontSpec, Key, NodeKey, Rgba, Transition, ViewContext, box_, col, row,
     text,
 };
-use triton_kit::{
-    Button, ButtonSize, ButtonTone, IconButton, button, empty_state, icon_button, panel,
-};
+use triton_kit::{Button, ButtonSize, ButtonTone, IconButton, button, icon_button, panel};
 
-use super::{Card, Placement, media};
+use super::{Card, Placement, agenda, media};
 use crate::keys::KeyPress;
 use crate::month;
 use crate::shell::ShellMessage;
@@ -44,6 +45,8 @@ pub enum CentreMsg {
     /// Back or forward by months.
     Month(i32),
     Today,
+    /// Go to where calendar links are added.
+    AddCalendar,
     Key(KeyPress),
 }
 
@@ -247,27 +250,36 @@ fn calendar(
             .child(text(letter, TypeStyle::LABEL_S, quiet))
     }));
     let days = month::grid(view.picked, state.week_start);
-    let weeks = col().children(
-        days.chunks(7)
-            .map(|week| row().children(week.iter().map(|&day| day_cell(view, day, cell, state)))),
-    );
+    let marked = match (days.first(), days.last()) {
+        (Some(&from), Some(&to)) => {
+            agenda::marked(&state.system.calendars, &TimeZone::system(), from, to)
+        }
+        _ => HashSet::new(),
+    };
+    let weeks = col().children(days.chunks(7).map(|week| {
+        row().children(
+            week.iter()
+                .map(|&day| day_cell(view, day, marked.contains(&day), cell, state)),
+        )
+    }));
 
     let left = col()
         .gap(m::SPACE)
         .child(heading)
         .child(col().child(month_row).child(letters).child(weeks));
-    let right = col().child(empty_state(
-        Some(Icon::Event),
-        "Events are not shown yet",
-        None,
-        theme,
-    ));
+    let right = agenda::view(view, state, ctx);
     (left, right)
 }
 
-/// Today is filled with primary, a picked day squares off, and the days of the
-/// months either side are faint.
-fn day_cell(view: &State, day: Date, width: f32, state: &ShellState) -> Element<ShellMessage> {
+/// Today is filled with primary, a picked day squares off, the days of the
+/// months either side are faint, and a dot marks a day with something on.
+fn day_cell(
+    view: &State,
+    day: Date,
+    marked: bool,
+    width: f32,
+    state: &ShellState,
+) -> Element<ShellMessage> {
     let s = &state.theme.scheme;
     let on = Rgba::from_color(s.on_surface);
     let today = day == view.today;
@@ -293,6 +305,18 @@ fn day_cell(view: &State, day: Date, width: f32, state: &ShellState) -> Element<
     } else {
         m::DAY * 0.5
     };
+    let dot = marked.then(|| {
+        box_()
+            .absolute()
+            .inset_xy((m::DAY - DOT) * 0.5, m::DAY - DOT - DOT_INSET)
+            .size(DOT, DOT)
+            .rounded(DOT * 0.5)
+            .bg(if today {
+                ink
+            } else {
+                Rgba::from_color(s.primary)
+            })
+    });
     let number = box_()
         .size(m::DAY, m::DAY)
         .items_center()
@@ -303,7 +327,8 @@ fn day_cell(view: &State, day: Date, width: f32, state: &ShellState) -> Element<
             day.day().to_string(),
             FontSpec::from(TypeStyle::BODY_M).tabular(),
             ink,
-        ));
+        ))
+        .child_opt(dot);
     row()
         .id(NodeKey::named(&format!("calendar-day-{day}")))
         .size(width, m::CELL)

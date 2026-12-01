@@ -51,7 +51,7 @@ pub(super) fn body(
         Page::Pointer => super::pointer_page::body(state, width, ctx),
         Page::Shortcuts => super::keys_page::body(settings, state, width, ctx),
         Page::Appearance => appearance(settings, state, width, ctx),
-        Page::Bar => bar(state),
+        Page::Bar => bar(settings, state, ctx),
         Page::Notifications => notifications(state, ctx),
         Page::Windows => super::manage_pages::windows(settings, state, width, ctx),
         Page::Apps => super::manage_pages::apps(settings, state, ctx),
@@ -1160,7 +1160,7 @@ fn accents(state: &ShellState) -> Element<ShellMessage> {
     group("Accent", [card], state)
 }
 
-fn bar(state: &ShellState) -> Elements {
+fn bar(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
     let choices = [
         (
             BarMode::Autohide,
@@ -1183,6 +1183,7 @@ fn bar(state: &ShellState) -> Elements {
     if state.bar_mode == BarMode::Autohide {
         page.push(group("", [reveal_delay(state)], state));
     }
+    page.push(super::calendar_links::links(&settings.calendar, state, ctx));
     page
 }
 

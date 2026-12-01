@@ -173,10 +173,10 @@ session will find bugs no nested session can.
   side with its own item. Still to see on the real session. Boards
   `BarLayout`, `BarClock`.
 - [~] **Centre panel:** the clock and the player's text open one panel under
-  the clock and switch in place; calendar and music views. Missing: today's and
-  tomorrow's events and their dots, from Evolution Data Server (GNOME
-  `dateMenu.js`), which is not installed on this system. Still to see on the
-  real session. Boards `CentrePanel`, `Calendar`.
+  the clock and switch in place; calendar and music views. Events and their
+  dots come from calendar links added in Settings → Bar & Shell (Sid's choice
+  over Evolution Data Server, which is not installed). Still to see on the
+  real session with a real calendar. Boards `CentrePanel`, `Calendar`.
 - [ ] **Weather:** the island and its view, Open-Meteo, settings in Bar &
   Shell (city search; automatic location opt-in). Board `Weather`.
 - [ ] **Shell icons to Phosphor** (ADR 0009): build the icon fonts from

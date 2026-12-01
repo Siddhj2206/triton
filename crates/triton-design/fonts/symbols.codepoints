@@ -67,6 +67,7 @@ edit f097
 edit_note e745
 error f8b6
 event e878
+event_available e614
 expand_less e5ce
 expand_more e5cf
 fiber_manual_record e061

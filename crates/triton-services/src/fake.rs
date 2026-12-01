@@ -5,13 +5,18 @@
 
 use std::time::{Duration, SystemTime};
 
+use jiff::Timestamp;
+use jiff::civil::date;
+use jiff::tz::TimeZone;
+
+use crate::calendar::link_host;
 use crate::history::{ClipContent, ClipEntry, History};
 use crate::model::{
     AccessPoint, Account, Audio, AudioDevice, AudioStream, AuthRequest, Battery, Bluetooth,
-    BluetoothDevice, Command, DeviceKind, LinkState, MediaAction, MediaPlayer, Network,
-    Notification, NotificationImage, NotificationTimeout, Power, PowerProfile, PromptKind, Repeat,
-    SessionCaps, SystemState, TimeState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency,
-    Vpn, WifiSecurity,
+    BluetoothDevice, Calendar, CalendarEvent, CalendarState, Command, DeviceKind, EventTime,
+    LinkState, MediaAction, MediaPlayer, Network, Notification, NotificationImage,
+    NotificationTimeout, Power, PowerProfile, PromptKind, Repeat, SessionCaps, SystemState,
+    TimeState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency, Vpn, WifiSecurity,
 };
 
 /// The password the fake secure networks accept.
@@ -159,7 +164,58 @@ pub fn state() -> SystemState {
             ntp: true,
             can_ntp: true,
         }),
+        calendars: initial_calendars(),
     }
+}
+
+/// Two calendars with a few things on around 15 October 2025, the day the
+/// headless snapshots are taken.
+fn initial_calendars() -> Vec<Calendar> {
+    let timed = |day: i8, from: (i8, i8), to: (i8, i8), title: &str, place: &str| {
+        let at = |(hour, minute): (i8, i8)| {
+            date(2025, 10, day)
+                .at(hour, minute, 0, 0)
+                .to_zoned(TimeZone::system())
+                .map_or(Timestamp::UNIX_EPOCH, |zoned| zoned.timestamp())
+        };
+        CalendarEvent {
+            title: title.to_owned(),
+            place: place.to_owned(),
+            when: EventTime::At {
+                start: at(from),
+                end: at(to),
+            },
+        }
+    };
+    let whole = |day: i8, title: &str| CalendarEvent {
+        title: title.to_owned(),
+        place: String::new(),
+        when: EventTime::Days {
+            first: date(2025, 10, day),
+            last: date(2025, 10, day),
+        },
+    };
+    vec![
+        Calendar {
+            name: "Work".to_owned(),
+            state: CalendarState::Read,
+            events: vec![
+                timed(15, (10, 0), (11, 0), "Design review", "Meet"),
+                whole(16, "Release day"),
+                timed(16, (9, 30), (10, 0), "Stand-up", ""),
+                timed(3, (15, 0), (16, 0), "Planning", ""),
+            ],
+        },
+        Calendar {
+            name: "Personal".to_owned(),
+            state: CalendarState::Read,
+            events: vec![
+                timed(15, (14, 30), (15, 0), "Dentist", "Indiranagar"),
+                timed(15, (19, 0), (21, 0), "Dinner with Asha", ""),
+                whole(24, "Trip"),
+            ],
+        },
+    ]
 }
 
 /// A drawn square standing in for an icon an app sends as pixels.
@@ -458,6 +514,16 @@ fn initial_players() -> Vec<MediaPlayer> {
 pub fn apply(current: &SystemState, command: &Command) -> Vec<Update> {
     let mut next = current.clone();
     match command {
+        Command::SetCalendars(links) => {
+            next.calendars = links
+                .iter()
+                .map(|link| Calendar {
+                    name: link_host(link.expose()).to_owned(),
+                    state: CalendarState::Read,
+                    events: Vec::new(),
+                })
+                .collect();
+        }
         Command::SetWifi(..)
         | Command::ScanWifi
         | Command::ConnectWifi { .. }
@@ -487,6 +553,7 @@ pub fn apply(current: &SystemState, command: &Command) -> Vec<Update> {
         | Command::EnrollFinger(_)
         | Command::StopEnroll
         | Command::Locate
+        | Command::RefreshCalendars
         | Command::OpenDrive(_)
         | Command::EjectDrive(_) => {}
         Command::SetStreamVolume(index, volume) => {
@@ -605,6 +672,9 @@ fn diff(old: &SystemState, new: SystemState) -> Vec<Update> {
     }
     if old.account != new.account {
         updates.push(Update::Account(new.account));
+    }
+    if old.calendars != new.calendars {
+        updates.push(Update::Calendars(new.calendars));
     }
     if old.time != new.time {
         updates.push(Update::Time(new.time));

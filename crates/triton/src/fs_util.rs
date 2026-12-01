@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::io::Write as _;
+use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -64,6 +65,26 @@ pub(crate) fn atomic_write(
     Ok(())
 }
 
+/// [`atomic_write`] for a file only the user may read.
+pub(crate) fn private_write(
+    dest: &Path,
+    content: &str,
+) -> Result<(), (&'static str, PathBuf, std::io::Error)> {
+    // The write keeps an existing file's permissions, so set them first.
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|source| ("create directory", parent.to_path_buf(), source))?;
+    }
+    fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .mode(0o600)
+        .open(dest)
+        .and_then(|file| file.set_permissions(fs::Permissions::from_mode(0o600)))
+        .map_err(|source| ("protect", dest.to_path_buf(), source))?;
+    atomic_write(dest, content, "private")
+}
+
 /// Follow `path` through symlinks, including ones that point at nothing yet.
 fn resolve_links(path: &Path) -> PathBuf {
     let mut path = path.to_path_buf();
@@ -81,7 +102,7 @@ fn resolve_links(path: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::{PermissionsExt as _, symlink};
+    use std::os::unix::fs::symlink;
 
     use super::*;
 

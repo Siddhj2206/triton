@@ -18,6 +18,7 @@ use crate::panel::quick_settings::QsMessage;
 use crate::panel::tray::TrayMsg;
 use crate::panel::wallpapers::WallpaperMsg;
 use crate::panel::{Effect, Panel, PanelKind, PanelView, tray};
+use crate::settings::Page;
 use crate::state::{BackendMode, BarMode, ShellEvent, ShellState, SurfaceRole};
 use crate::timer::TimerTag;
 
@@ -169,6 +170,9 @@ impl TritonShell {
     ) -> Commands {
         let has_player = self.state.media.current(&self.state.system.media).is_some();
         let mut cmds = Vec::new();
+        if msg == CentreMsg::AddCalendar {
+            return self.open_settings(Some(Page::Bar), now);
+        }
         if let CentreMsg::Island(view) = msg {
             if view == CentreView::Music && !has_player {
                 return cmds;
@@ -198,6 +202,8 @@ impl TritonShell {
             CentreMsg::Pick(day) => view.pick(day),
             CentreMsg::Month(months) => view.by_months(months),
             CentreMsg::Today => view.set_today(view.today),
+            // Taken above: it leaves the panel.
+            CentreMsg::AddCalendar => {}
             CentreMsg::Key(press) if press.ctrl && press.key == Key::Tab => {
                 view.step(press.shift, has_player);
             }

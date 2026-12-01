@@ -6,6 +6,7 @@
 //! services seam and `wallpaper`.
 
 mod appearance;
+mod calendar;
 mod displays;
 mod events;
 mod input;
@@ -184,6 +185,8 @@ pub struct TritonShell {
     toasts_output: Option<String>,
     /// Where Do Not Disturb is remembered, and what it last held.
     dnd_file: Option<(PathBuf, bool)>,
+    calendars_file: Option<PathBuf>,
+    calendar_links: Vec<String>,
     /// Where the user's choices are kept, and what it last held.
     prefs_file: Option<(PathBuf, Prefs)>,
     /// Where the chosen wallpaper is remembered.
@@ -229,6 +232,8 @@ impl TritonShell {
             drive_notes: HashMap::new(),
             toasts_output: None,
             dnd_file: None,
+            calendars_file: None,
+            calendar_links: Vec::new(),
             prefs_file: None,
             wallpaper_file: None,
             before_preview: None,

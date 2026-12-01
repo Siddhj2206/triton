@@ -14,6 +14,7 @@ pub mod apps;
 mod audio;
 mod bluetooth;
 mod bluetooth_agent;
+mod calendar;
 mod charge;
 mod clipboard;
 mod dbus;
@@ -40,16 +41,17 @@ mod tray;
 mod wire;
 pub mod xdg;
 
+pub use calendar::{calendar_link, link_host};
 pub use charge::ChargeControl;
 pub use history::{ClipContent, ClipEntry, History, SECRET_TTL};
 pub use idle::{Idle, IdleTimes};
 pub use model::{
     AccessPoint, Account, Audio, AudioDevice, AudioStream, AuthRequest, BLUETOOTH_PROMPTS, Battery,
-    Bluetooth, BluetoothDevice, CloseReason, Command, DeviceKind, Enroll, Inhibitor, KeyboardLight,
-    LinkState, MediaAction, MediaPlayer, NETWORK_PROMPTS, Network, Notification, NotificationImage,
-    NotificationTimeout, Power, PowerProfile, PromptKind, Repeat, Secret, SessionAction,
-    SessionCaps, SystemState, TimeState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency,
-    Vpn, WifiSecurity,
+    Bluetooth, BluetoothDevice, Calendar, CalendarEvent, CalendarState, CloseReason, Command,
+    DeviceKind, Enroll, EventTime, Inhibitor, KeyboardLight, LinkState, MediaAction, MediaPlayer,
+    NETWORK_PROMPTS, Network, Notification, NotificationImage, NotificationTimeout, Power,
+    PowerProfile, PromptKind, Repeat, Secret, SessionAction, SessionCaps, SystemState, TimeState,
+    TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency, Vpn, WifiSecurity,
 };
 pub use night_light::wayland_socket_from_env;
 pub use polkit::Helper as PolkitHelper;

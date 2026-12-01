@@ -5,6 +5,7 @@
 //! panel provides its card, its key handling and its messages; placement,
 //! motion and lifetime live here.
 
+mod agenda;
 pub mod auth;
 pub mod centre;
 pub mod clipboard;

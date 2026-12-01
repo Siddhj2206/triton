@@ -3,6 +3,7 @@
 //!
 //! A setting is shown only if something obeys it.
 
+pub mod calendar_links;
 mod catalog;
 mod displays;
 mod keyboard;
@@ -27,6 +28,7 @@ use triton_kit::TextInputState;
 use triton_services::defaults::Kind;
 use triton_services::{Command, PowerProfile};
 
+pub use calendar_links::CalendarMsg;
 pub use catalog::{Page, search};
 pub use displays::{DisplayMsg, Draft, Fit, Picker};
 pub use keyboard::{Draft as KeyboardDraft, KeyboardMsg, Part as KeyboardPart};
@@ -121,6 +123,7 @@ pub enum SettingsMsg {
     /// The language, and the formats.
     Locale(String, String),
     Alert(Option<PathBuf>),
+    Calendar(CalendarMsg),
 }
 
 /// A picker on the Windows or Apps page.
@@ -151,6 +154,7 @@ pub struct State {
     pub network: NetworkDraft,
     pub picking: Option<Picking>,
     pub system: SystemDraft,
+    pub calendar: calendar_links::Draft,
 }
 
 impl State {
@@ -167,6 +171,7 @@ impl State {
             network: NetworkDraft::default(),
             picking: None,
             system: SystemDraft::default(),
+            calendar: calendar_links::Draft::default(),
         }
     }
 

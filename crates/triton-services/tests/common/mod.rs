@@ -93,6 +93,8 @@ impl Bus {
             session_bus: Some(self.address.clone()),
             pactl: self.dir.path().join("no-pactl"),
             passwd: self.dir.path().join("no-passwd"),
+            curl: self.dir.path().join("no-curl"),
+            calendar_cache: None,
             backlight_root: self.dir.path().join("backlight"),
             charge: ChargeControl {
                 supplies: self.dir.path().join("supplies"),

@@ -68,6 +68,7 @@ edit
 edit_note
 error
 event
+event_available
 expand_less
 expand_more
 fiber_manual_record

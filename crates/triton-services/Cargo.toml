@@ -11,6 +11,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+calcard.workspace = true
+jiff.workspace = true
 futures-util = { workspace = true, features = ["std"] }
 rustix = { version = "1", default-features = false, features = ["std", "event"] }
 serde = { workspace = true, features = ["derive", "std"] }

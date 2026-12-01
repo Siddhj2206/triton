@@ -217,6 +217,9 @@ impl TritonShell {
                 Vec::new()
             }
             Event::Woke => {
+                if !self.calendar_links.is_empty() {
+                    self.tell(Command::RefreshCalendars);
+                }
                 // The machine may have woken somewhere else.
                 if self.state.auto_zone {
                     self.tell(Command::Locate);

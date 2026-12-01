@@ -15,8 +15,8 @@ use crate::idle::{self, Idle, IdleTimes};
 use crate::model::{BLUETOOTH_PROMPTS, NETWORK_PROMPTS};
 use crate::model::{Command, Notification, SessionAction, Update};
 use crate::{
-    accounts, audio, bluetooth, clipboard, drives, media, network, network_agent, night_light,
-    notifications, polkit, power, session, timedate, tray,
+    accounts, audio, bluetooth, calendar, clipboard, drives, media, network, network_agent,
+    night_light, notifications, polkit, power, session, timedate, tray,
 };
 
 /// Commands queued per domain before new ones are dropped.
@@ -96,6 +96,10 @@ pub struct Config {
     pub pactl: PathBuf,
     /// What changes the user's password.
     pub passwd: PathBuf,
+    /// What fetches calendar links.
+    pub curl: PathBuf,
+    /// Where the last answer of each link is kept; `None` keeps nothing.
+    pub calendar_cache: Option<PathBuf>,
     pub backlight_root: PathBuf,
     pub charge: ChargeControl,
     /// A screen locker is installed to answer logind's lock signal.
@@ -118,6 +122,8 @@ impl Default for Config {
             session_bus: None,
             pactl: PathBuf::from("pactl"),
             passwd: PathBuf::from("passwd"),
+            curl: PathBuf::from("curl"),
+            calendar_cache: None,
             backlight_root: PathBuf::from("/sys/class/backlight"),
             charge: ChargeControl::default(),
             has_locker: false,
@@ -162,6 +168,7 @@ enum Domain {
     Accounts,
     Time,
     Drives,
+    Calendar,
 }
 
 fn domain(command: &Command) -> Domain {
@@ -185,6 +192,7 @@ fn domain(command: &Command) -> Domain {
         | Command::DeleteFingers => Domain::Accounts,
         Command::SetTimezone(_) | Command::SetNtp(_) | Command::Locate => Domain::Time,
         Command::OpenDrive(_) | Command::EjectDrive(_) => Domain::Drives,
+        Command::SetCalendars(_) | Command::RefreshCalendars => Domain::Calendar,
         Command::SetStreamVolume(..)
         | Command::SetStreamMuted(..)
         | Command::SetVolume(_)
@@ -273,6 +281,12 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
     };
 
     tokio::spawn(audio::run(config.pactl, route(Domain::Audio), sink.clone()));
+    tokio::spawn(calendar::run(
+        config.curl,
+        config.calendar_cache,
+        route(Domain::Calendar),
+        sink.clone(),
+    ));
     if let Some(socket) = config.wayland_socket {
         if let Some(times) = config.idle {
             tokio::spawn(idle::run(socket.clone(), times, sink.clone()));
