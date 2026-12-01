@@ -18,7 +18,7 @@ use wayland_protocols_wlr::gamma_control::v1::client::{
 };
 
 use crate::model::{Command, Update};
-use crate::runtime::Sink;
+use crate::runtime::{Sink, drain_latest};
 use crate::wire::{Failure, Wire};
 
 /// The warmth until told otherwise, in kelvin.
@@ -246,12 +246,17 @@ async fn serve(
         }
         tokio::select! {
             read = wire.read() => read?,
-            command = commands.recv() => match command {
-                Some(Command::SetNightLight(on)) => state.set(on, &handle),
-                Some(Command::SetNightLightTemperature(kelvin)) => state.set_temperature(kelvin),
-                Some(_) => {}
-                None => return Ok(()),
-            },
+            command = commands.recv() => {
+                let Some(first) = command else { return Ok(()) };
+                // A temperature drag becomes one ramp.
+                for command in drain_latest(first, &mut commands) {
+                    match command {
+                        Command::SetNightLight(on) => state.set(on, &handle),
+                        Command::SetNightLightTemperature(kelvin) => state.set_temperature(kelvin),
+                        _ => {}
+                    }
+                }
+            }
         }
     }
 }

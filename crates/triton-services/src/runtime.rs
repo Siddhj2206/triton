@@ -28,7 +28,7 @@ const QUEUE: usize = 64;
 pub enum Failure {
     Session(SessionAction),
     /// Connecting the Bluetooth device of this name.
-    Bluetooth(String),
+    BluetoothConnect(String),
     /// Changing the name or picture.
     Account,
     Fingerprint,
@@ -39,13 +39,30 @@ pub enum Failure {
     /// Switching Wi-Fi or a VPN, or changing a saved network.
     Network,
     /// Turning Bluetooth on or off, or changing a device.
-    BluetoothSettings,
+    BluetoothSwitch,
     Airplane,
     Sound,
     PowerProfile,
     ChargeLimit,
     Brightness,
 }
+
+/// A place on Earth, in degrees.
+#[derive(Debug, Clone, Copy)]
+pub struct Coordinates {
+    pub latitude: f64,
+    pub longitude: f64,
+}
+
+// Compared bit for bit, so events can be told apart exactly.
+impl PartialEq for Coordinates {
+    fn eq(&self, other: &Self) -> bool {
+        self.latitude.to_bits() == other.latitude.to_bits()
+            && self.longitude.to_bits() == other.longitude.to_bits()
+    }
+}
+
+impl Eq for Coordinates {}
 
 /// Something the services tell the shell.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,8 +87,8 @@ pub enum Event {
     Idle(Idle),
     /// Whether the password was changed.
     PasswordChanged(bool),
-    /// Latitude and longitude, as `f64` bits.
-    Located(u64, u64),
+    /// Where the machine is.
+    Located(Coordinates),
     /// A filesystem on a removable drive appeared.
     DriveAdded {
         path: String,

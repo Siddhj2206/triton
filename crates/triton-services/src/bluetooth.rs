@@ -207,7 +207,7 @@ pub(crate) async fn run(
                         tokio::spawn(async move {
                             if let Err(err) = connect(&conn, &id, paired).await {
                                 warn!(%err, "Bluetooth connect failed");
-                                failed.event(Event::Failed(Failure::Bluetooth(name)));
+                                failed.event(Event::Failed(Failure::BluetoothConnect(name)));
                             }
                             let _ = done.send(id).await;
                         });
@@ -219,7 +219,7 @@ pub(crate) async fn run(
                             warn!(%err, ?command, "BlueZ command failed");
                             // Discovery starts and stops with the page.
                             if !matches!(command, Command::SetDiscovery(_)) {
-                                sink.event(Event::Failed(Failure::BluetoothSettings));
+                                sink.event(Event::Failed(Failure::BluetoothSwitch));
                             }
                         }
                     }

@@ -9,7 +9,7 @@ use zbus::{OwnedVariant, Variant};
 use crate::charge::ChargeControl;
 use crate::dbus::{self, Changes, Props};
 use crate::model::{Battery, Command, KeyboardLight, Power, PowerProfile, Update};
-use crate::runtime::{Event, Failure, Sink};
+use crate::runtime::{Event, Failure, Sink, drain_latest};
 
 const UPOWER: &str = "org.freedesktop.UPower";
 const KBD_PATH: &str = "/org/freedesktop/UPower/KbdBacklight";
@@ -122,50 +122,53 @@ pub(crate) async fn run(
             // sysfs does not announce the write.
             Some(()) = written.recv() => {}
             command = commands.recv() => {
-                match command {
-                    None => return,
-                    Some(Command::SetPowerProfile(profile)) => {
-                        let set = dbus::set_property(
-                            &conn,
-                            PROFILES,
-                            PROFILES_PATH,
-                            PROFILES,
-                            "ActiveProfile",
-                            Variant::from(profile.wire_name()),
-                        )
-                        .await;
-                        if let Err(err) = set {
-                            warn!(%err, "setting the power profile failed");
-                            sink.event(Event::Failed(Failure::PowerProfile));
-                        }
-                    }
-                    Some(Command::SetKeyboardLight(level)) => {
-                        let set: zbus::Result<()> = dbus::call(
-                            &conn,
-                            UPOWER,
-                            KBD_PATH,
-                            KBD,
-                            "SetBrightness",
-                            &(i32::from(level),),
-                        )
-                        .await;
-                        if let Err(err) = set {
-                            warn!(%err, "setting the keyboard light failed");
-                            sink.event(Event::Failed(Failure::Brightness));
-                        }
-                    }
-                    Some(Command::SetChargeLimit(percent)) => {
-                        let charge = charge.clone();
-                        let written = written_tx.clone();
-                        let failed = sink.clone();
-                        tokio::spawn(async move {
-                            if !charge.write(percent).await {
-                                failed.event(Event::Failed(Failure::ChargeLimit));
+                let Some(first) = command else { return };
+                // A slider drag becomes one write.
+                for command in drain_latest(first, &mut commands) {
+                    match command {
+                        Command::SetPowerProfile(profile) => {
+                            let set = dbus::set_property(
+                                &conn,
+                                PROFILES,
+                                PROFILES_PATH,
+                                PROFILES,
+                                "ActiveProfile",
+                                Variant::from(profile.wire_name()),
+                            )
+                            .await;
+                            if let Err(err) = set {
+                                warn!(%err, "setting the power profile failed");
+                                sink.event(Event::Failed(Failure::PowerProfile));
                             }
-                            let _ = written.send(()).await;
-                        });
+                        }
+                        Command::SetKeyboardLight(level) => {
+                            let set: zbus::Result<()> = dbus::call(
+                                &conn,
+                                UPOWER,
+                                KBD_PATH,
+                                KBD,
+                                "SetBrightness",
+                                &(i32::from(level),),
+                            )
+                            .await;
+                            if let Err(err) = set {
+                                warn!(%err, "setting the keyboard light failed");
+                                sink.event(Event::Failed(Failure::Brightness));
+                            }
+                        }
+                        Command::SetChargeLimit(percent) => {
+                            let charge = charge.clone();
+                            let written = written_tx.clone();
+                            let failed = sink.clone();
+                            tokio::spawn(async move {
+                                if !charge.write(percent).await {
+                                    failed.event(Event::Failed(Failure::ChargeLimit));
+                                }
+                                let _ = written.send(()).await;
+                            });
+                        }
+                        _ => {}
                     }
-                    Some(_) => {}
                 }
             }
         }

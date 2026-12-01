@@ -247,9 +247,9 @@ impl TritonShell {
                 }
                 redraw()
             }
-            Event::Located(latitude, longitude) => {
-                self.located(f64::from_bits(latitude), f64::from_bits(longitude));
-                self.weather_located(f64::from_bits(latitude), f64::from_bits(longitude));
+            Event::Located(at) => {
+                self.located(at.latitude, at.longitude);
+                self.weather_located(at.latitude, at.longitude);
                 Vec::new()
             }
             Event::DriveAdded { path, label } => self.drive_added(path, label, now),
@@ -275,14 +275,14 @@ impl TritonShell {
                 };
                 format!("Could not {what}")
             }
-            Failure::Bluetooth(name) => format!("Could not connect {name}"),
+            Failure::BluetoothConnect(name) => format!("Could not connect {name}"),
             Failure::Account => "Could not change the account".to_owned(),
             Failure::Fingerprint => "Could not use the fingerprint reader".to_owned(),
             Failure::Time => "Could not change the time settings".to_owned(),
             Failure::Location => "Could not find the location".to_owned(),
             Failure::Drive => "Could not use the drive".to_owned(),
             Failure::Network => "Could not change the network".to_owned(),
-            Failure::BluetoothSettings => "Could not change Bluetooth".to_owned(),
+            Failure::BluetoothSwitch => "Could not change Bluetooth".to_owned(),
             Failure::Airplane => "Could not change airplane mode".to_owned(),
             Failure::Sound => "Could not change the sound".to_owned(),
             Failure::PowerProfile => "Could not change the power mode".to_owned(),

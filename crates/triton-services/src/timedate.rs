@@ -10,7 +10,7 @@ use zbus::{Connection, MatchRule, MessageStream, Variant, message};
 
 use crate::dbus::{self, Changes};
 use crate::model::{Command, TimeState, Update};
-use crate::runtime::{Event, Failure, Sink};
+use crate::runtime::{Coordinates, Event, Failure, Sink};
 
 const TIMEDATE: &str = "org.freedesktop.timedate1";
 const PATH: &str = "/org/freedesktop/timedate1";
@@ -119,8 +119,7 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
                         tokio::spawn(async move {
                             match locate(&conn).await {
                                 Ok((latitude, longitude)) => sink.event(Event::Located(
-                                    latitude.to_bits(),
-                                    longitude.to_bits(),
+                                    Coordinates { latitude, longitude },
                                 )),
                                 Err(err) => {
                                     warn!(%err, "cannot find the location");
