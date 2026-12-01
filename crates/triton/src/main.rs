@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 use std::io::IsTerminal;
+use std::path::Path;
 use std::process::ExitCode;
 
 use anyhow::{Context, Result};
@@ -170,7 +171,9 @@ fn run_daemon(args: &DaemonArgs) -> Result<()> {
     if args.backend == BackendMode::RealServices
         && let Some(config_home) = triton_services::xdg::config_home()
     {
-        app.set_prefs_file(config_home.join("triton/config.kdl"));
+        let dir = config_home.join("triton");
+        app.set_prefs_file(dir.join("config.kdl"));
+        watch_prefs(&dir, event_tx.clone());
     }
 
     // ADR-0004: the only write the host `config.kdl` ever gets, and only under
@@ -244,6 +247,19 @@ fn connect_services(app: &mut TritonShell, events: EventSender<ShellEvent>) {
     match triton_services::spawn(config, sink) {
         Ok(handle) => app.set_services(handle),
         Err(err) => error!(%err, "system services failed to start"),
+    }
+}
+
+/// Take up hand edits to the settings files while running.
+fn watch_prefs(dir: &Path, events: EventSender<ShellEvent>) {
+    let files = [dir.join("config.kdl"), dir.join("notifications.kdl")];
+    let watched = std::fs::create_dir_all(dir).and_then(|()| {
+        triton_services::watch_files(&files, move || {
+            let _ = events.send(ShellEvent::PrefsEdited);
+        })
+    });
+    if let Err(err) = watched {
+        warn!(%err, "hand edits to the settings need a restart");
     }
 }
 

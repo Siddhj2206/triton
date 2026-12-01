@@ -215,7 +215,8 @@ session will find bugs no nested session can.
 
 - [x] Unit readiness (`Type=notify`); `triton doctor` that checks niri
   version, includes, PAM files, portals.
-- [ ] Watch `config.kdl` and Triton's own config for hand edits while running.
+- [x] Watch `config.kdl` and Triton's own config for hand edits while running
+  (niri's reloads are followed through its IPC; ours through inotify).
 - [ ] External monitor brightness (DDC) and keyboard backlight.
 - [ ] Input methods (`text-input-v3`), accessibility baseline, translations.
 - [ ] CI running `mise run check`; a LICENSE.

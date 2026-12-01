@@ -39,6 +39,7 @@ mod runtime;
 mod session;
 mod timedate;
 mod tray;
+mod watch;
 mod weather;
 mod web;
 mod wire;
@@ -60,5 +61,6 @@ pub use model::{
 pub use night_light::wayland_socket_from_env;
 pub use polkit::Helper as PolkitHelper;
 pub use runtime::{Config, Event, Failure, ServiceHandle, spawn};
+pub use watch::watch_files;
 pub use weather::WeatherSource;
 pub use web::link_host;

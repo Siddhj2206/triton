@@ -1,6 +1,6 @@
 //! The choices that outlast the session, and the colours they decide.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use tracing::warn;
@@ -11,7 +11,9 @@ use super::events::redraw;
 use super::{SurfaceId, TritonShell};
 use crate::notice_apps::NoticeApps;
 use crate::prefs::{Accent, Prefs, SuspendAfter, seed_color};
+use crate::state::ShellEvent;
 use crate::theme_pipeline;
+use triton_services::Command;
 
 type Commands = Vec<AppCommand<SurfaceId>>;
 
@@ -44,13 +46,57 @@ impl TritonShell {
     /// Keep the user's choices in `file`, and start with what it holds.
     pub fn set_prefs_file(&mut self, file: PathBuf) {
         let prefs = Prefs::load(&file);
-        let now = Instant::now();
-        self.state.theme.variant = prefs.variant;
-        self.state.accent = prefs.accent;
-        self.state.theme.scheme = self.scheme_for(prefs.variant);
         // There is nothing on screen yet for these to move.
-        let _ = self.set_reduce_motion(prefs.reduce_motion, now);
-        let _ = self.set_bar_mode(prefs.bar_mode, now);
+        let _ = self.use_prefs(&prefs, Instant::now());
+        self.load_notice_apps(&file);
+        self.prefs_file = Some((file, prefs));
+    }
+
+    fn load_notice_apps(&mut self, prefs_file: &Path) {
+        if let Some(dir) = prefs_file.parent() {
+            self.state.notice_apps = NoticeApps::load(dir.join("notifications.kdl"));
+        }
+    }
+
+    /// One of the shell's own files was written: take up what it now says.
+    pub(super) fn reload_prefs(&mut self, now: Instant) -> Commands {
+        // Out of the way, so that nothing applied here is written back.
+        let Some((file, held)) = self.prefs_file.take() else {
+            return Vec::new();
+        };
+        self.load_notice_apps(&file);
+        let Some(prefs) = Prefs::reload(&file) else {
+            self.prefs_file = Some((file, held));
+            return self.system_note("config.kdl has a mistake; nothing was changed", now);
+        };
+        let mut cmds = redraw();
+        if prefs != held {
+            cmds.extend(self.use_prefs(&prefs, now));
+            cmds.extend(self.follow_schedule(now));
+            self.follow_night();
+            if prefs.night_temperature != held.night_temperature {
+                self.tell(Command::SetNightLightTemperature(prefs.night_temperature));
+            }
+            self.hold_keys();
+        }
+        self.prefs_file = Some((file, prefs));
+        cmds
+    }
+
+    /// Put `prefs` in force. The caller keeps them from being written back.
+    fn use_prefs(&mut self, prefs: &Prefs, now: Instant) -> Commands {
+        self.state.accent = prefs.accent;
+        let scheme = self.scheme_for(prefs.variant);
+        let mut cmds = self.handle_event(
+            ShellEvent::ApplyTheme {
+                scheme: Some(Box::new(scheme)),
+                variant: Some(prefs.variant),
+                mean_luminance: None,
+            },
+            now,
+        );
+        cmds.extend(self.set_reduce_motion(prefs.reduce_motion, now));
+        cmds.extend(self.set_bar_mode(prefs.bar_mode, now));
         self.state.reveal_delay = prefs.reveal_delay;
         self.bar.set_reveal_delay(prefs.reveal_delay);
         self.state.key_hints = prefs.key_hints;
@@ -58,7 +104,10 @@ impl TritonShell {
         self.state.dim_after = prefs.dim_after;
         self.state.blank_after = prefs.blank_after;
         self.state.lid_suspends = prefs.lid_suspends;
-        self.state.theme_schedule = prefs.theme_schedule;
+        if self.state.theme_schedule != prefs.theme_schedule {
+            self.state.theme_schedule = prefs.theme_schedule;
+            self.was_day = None;
+        }
         self.state.night_light_wanted = prefs.night_light;
         self.state.night_schedule = prefs.night_schedule;
         self.state.night_temperature = prefs.night_temperature;
@@ -68,10 +117,7 @@ impl TritonShell {
         self.state.lock_notifications = prefs.lock_notifications;
         self.use_twelve_hour(prefs.twelve_hour);
         self.state.auto_zone = prefs.auto_zone;
-        if let Some(dir) = file.parent() {
-            self.state.notice_apps = NoticeApps::load(dir.join("notifications.kdl"));
-        }
-        self.prefs_file = Some((file, prefs));
+        cmds
     }
 
     /// Write the choices down if any has changed.
@@ -163,6 +209,30 @@ mod tests {
             shell.remember_prefs();
             let _ = shell.say_failures(now);
         }
+        assert_eq!(shell.state().inbox.toasts().count(), 1);
+    }
+
+    #[test]
+    fn a_hand_edit_is_taken_up_and_a_broken_one_is_not() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("config.kdl");
+        let mut shell = TritonShell::new(BackendMode::Fake);
+        shell.set_prefs_file(file.clone());
+        let now = Instant::now();
+        assert!(shell.state.key_hints);
+
+        std::fs::write(&file, "bar {\n    key-hints #false\n}\n").expect("write");
+        let _ = shell.reload_prefs(now);
+        assert!(!shell.state.key_hints);
+        assert_eq!(
+            std::fs::read_to_string(&file).expect("read"),
+            "bar {\n    key-hints #false\n}\n",
+            "nothing is written back"
+        );
+
+        std::fs::write(&file, "bar {{{").expect("write");
+        let _ = shell.reload_prefs(now);
+        assert!(!shell.state.key_hints);
         assert_eq!(shell.state().inbox.toasts().count(), 1);
     }
 }

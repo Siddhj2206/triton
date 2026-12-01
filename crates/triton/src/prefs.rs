@@ -174,6 +174,11 @@ fn set(doc: &mut KdlDocument, section: &str, key: &str, wanted: KdlValue) {
 }
 
 impl Prefs {
+    /// What `path` holds, or `None` when it is there and cannot be read.
+    pub fn reload(path: &Path) -> Option<Self> {
+        read(path).ok().map(|_| Self::load(path))
+    }
+
     /// What `path` holds over the defaults. A missing or broken file, or a
     /// value that makes no sense, leaves the default.
     pub fn load(path: &Path) -> Self {

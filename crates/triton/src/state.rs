@@ -621,6 +621,10 @@ pub enum ShellEvent {
         command: IpcCommand,
         reply: mpsc::Sender<IpcResponse>,
     },
+    /// One of Triton's own settings files was written.
+    PrefsEdited,
+    /// niri read its configuration again.
+    NiriConfigLoaded,
     /// Something a background thread could not write down.
     NotSaved(&'static str),
     /// Change the top bar presentation mode.

@@ -23,6 +23,16 @@ impl TritonShell {
         }
     }
 
+    /// niri's files may have been edited by hand: what Settings shows of them
+    /// is read again.
+    pub(super) fn reread_niri(&mut self) -> Vec<AppCommand<SurfaceId>> {
+        self.read_input();
+        self.read_shortcuts();
+        self.read_layout();
+        self.hold_keys();
+        vec![AppCommand::RedrawAll]
+    }
+
     /// niri takes the new file up by itself.
     fn keep_input(&mut self, input: Input, now: Instant) -> Commands {
         if input == self.state.input {

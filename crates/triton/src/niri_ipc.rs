@@ -602,6 +602,8 @@ impl StreamState {
             wire::Event::ConfigLoaded { failed } => {
                 if failed {
                     warn!("niri configuration reload failed");
+                } else {
+                    let _ = events.send(ShellEvent::NiriConfigLoaded);
                 }
                 true
             }
