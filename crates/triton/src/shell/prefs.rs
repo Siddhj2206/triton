@@ -51,6 +51,9 @@ impl TritonShell {
         // There is nothing on screen yet for these to move.
         let _ = self.use_prefs(&prefs, Instant::now());
         self.load_notice_apps(&file);
+        if let Some(profiles) = crate::display_profiles::file_beside(&file) {
+            self.state.display_profiles = crate::display_profiles::Profiles::load(profiles);
+        }
         self.prefs_file = Some((file, prefs));
     }
 

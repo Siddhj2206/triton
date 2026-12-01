@@ -46,6 +46,7 @@ use triton_services::{Command, PowerProfile, ServiceHandle};
 
 use crate::bar::BarController;
 use crate::clock::Clock;
+use crate::display_label;
 use crate::history::LaunchHistory;
 use crate::locker::{self, LockerCommand};
 use crate::media::MediaMsg;
@@ -491,7 +492,8 @@ impl TritonShell {
             | SurfaceRole::Toasts
             | SurfaceRole::Settings
             | SurfaceRole::Lock
-            | SurfaceRole::Greeter => {}
+            | SurfaceRole::Greeter
+            | SurfaceRole::DisplayLabel => {}
         }
         Vec::new()
     }
@@ -702,6 +704,20 @@ impl ShellApp for TritonShell {
             specs.push((settings::WINDOW, prefs_window::surface_spec()));
         }
 
+        // Which screen is which, while they are being arranged.
+        let arranging = self
+            .state
+            .settings
+            .as_ref()
+            .is_some_and(|s| s.page == crate::settings::Page::Displays);
+        if arranging && self.state.displays.iter().filter(|d| d.setup.on).count() > 1 {
+            for display in self.state.displays.iter().filter(|d| d.setup.on) {
+                if let Some(id) = self.surface_id(SurfaceRole::DisplayLabel, &display.name) {
+                    specs.push((id, display_label::surface_spec(&display.name)));
+                }
+            }
+        }
+
         specs
     }
 
@@ -762,6 +778,19 @@ impl ShellApp for TritonShell {
                 Some(open) if here(&open.output) => peek::view(open, &self.state, ctx),
                 _ => box_(),
             },
+            SurfaceRole::DisplayLabel => {
+                let name = self.output_name(id.output).unwrap_or("");
+                let displays = &self.state.displays;
+                match (
+                    display_label::number(displays, name),
+                    displays.iter().find(|d| d.name == name),
+                ) {
+                    (Some(number), Some(display)) => {
+                        display_label::view(number, display, &self.state.theme)
+                    }
+                    _ => box_(),
+                }
+            }
         }
     }
 
@@ -787,6 +816,7 @@ impl ShellApp for TritonShell {
             | SurfaceRole::Lock
             | SurfaceRole::Greeter
             | SurfaceRole::Settings
+            | SurfaceRole::DisplayLabel
             | SurfaceRole::Panel(_) => false,
             SurfaceRole::Toasts => self.state.inbox.is_animating(now),
             SurfaceRole::Screenshot => self

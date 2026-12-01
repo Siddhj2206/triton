@@ -101,3 +101,43 @@ fn closing_settings_does_not_keep_a_change() {
     answer(&mut shell, TrialMsg::Revert);
     assert_eq!(scale(&shell), 210);
 }
+
+#[test]
+fn a_kept_arrangement_comes_back_with_the_same_screens() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut shell = on_displays_page();
+    shell.set_prefs_file(dir.path().join("config.kdl"));
+    choose(&mut shell, DisplayMsg::Scale(240));
+    choose(&mut shell, DisplayMsg::Apply);
+    answer(&mut shell, TrialMsg::Keep);
+    assert_eq!(shell.state().display_profiles.profiles.len(), 1);
+    assert!(dir.path().join("display-profiles.kdl").exists());
+
+    // The second screen goes, and comes back with niri's own defaults.
+    let screens = triton::displays::fake();
+    let now = Instant::now();
+    let _ = shell.handle_event(ShellEvent::Displays(screens[..1].to_vec()), now);
+    assert_eq!(scale(&shell), 210, "one screen alone was never arranged");
+    let _ = shell.handle_event(ShellEvent::Displays(screens), now);
+    assert_eq!(scale(&shell), 240, "put back as it was kept");
+}
+
+#[test]
+fn each_screen_is_labelled_while_they_are_arranged() {
+    let mut shell = on_displays_page();
+    let outputs = vec![
+        triton_engine::OutputInfo::new("eDP-1", (1920, 1080)),
+        triton_engine::OutputInfo::new("DP-1", (2560, 1440)),
+    ];
+    let _ = shell.handle_event(ShellEvent::OutputsChanged(outputs), Instant::now());
+    let labels = shell
+        .surfaces()
+        .into_iter()
+        .filter(|(id, _)| id.role == SurfaceRole::DisplayLabel)
+        .count();
+    let on = shell.state().displays.iter().filter(|d| d.setup.on).count();
+    assert!(on > 1);
+    assert_eq!(labels, on);
+    let closed = TritonShell::new(BackendMode::Fake);
+    assert!(surface(&closed, SurfaceRole::DisplayLabel).is_none());
+}

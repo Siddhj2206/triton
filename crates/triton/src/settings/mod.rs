@@ -132,6 +132,8 @@ pub enum SettingsMsg {
     Alert(Option<PathBuf>),
     /// Let the volume go past 100 %.
     OverAmplify(bool),
+    /// Stop putting back this remembered arrangement of screens.
+    ForgetArrangement(usize),
     Calendar(CalendarMsg),
     Weather(WeatherMsg),
 }

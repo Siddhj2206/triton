@@ -6,12 +6,12 @@ use std::time::{Duration, Instant};
 use triton_engine::AppCommand;
 
 use super::{SurfaceId, TritonShell};
+use crate::display_profiles;
 use crate::displays::Display;
 use crate::niri_config;
 use crate::niri_ipc::NiriAction;
 use crate::panel::PanelKind;
 use crate::panel::keep_display::TrialMsg;
-use crate::settings::Page;
 use crate::state::{DisplayCheck, DisplayTrial};
 use crate::timer::TimerTag;
 
@@ -114,6 +114,10 @@ impl TritonShell {
             let write = move || niri_config::write_outputs(&dir, &kept);
             cmds.extend(self.write_niri("Could not save the display settings", write, now));
         }
+        // The next time these screens connect, they come back like this.
+        if !self.state.display_profiles.remember(&trial.wanted) {
+            cmds.extend(self.system_note("Could not remember the display arrangement", now));
+        }
         self.state.display_check = Some(DisplayCheck {
             wanted: trial.wanted,
             due: false,
@@ -155,24 +159,47 @@ impl TritonShell {
                 ));
             }
         }
+        let set = display_profiles::set_of(&displays);
+        let arrived = self.state.display_set.as_ref() != Some(&set);
+        self.state.display_set = Some(set);
         self.state.displays = displays;
         if let Some(open) = &mut self.state.settings {
             open.displays.sync(&self.state.displays);
+        }
+        // A set of screens arranged before is put back as it was.
+        if arrived
+            && self.state.display_trial.is_none()
+            && let Some(wanted) = self
+                .state
+                .display_profiles
+                .for_screens(&self.state.displays)
+            && wanted
+                .iter()
+                .zip(&self.state.displays)
+                .any(|(w, live)| !is_as(w, live))
+        {
+            cmds.extend(self.set_up(&wanted));
+            if let Some(dir) = self.niri_dir() {
+                let write = move || niri_config::write_outputs(&dir, &wanted);
+                cmds.extend(self.write_niri("Could not save the display settings", write, now));
+            }
         }
         cmds.push(AppCommand::RedrawAll);
         cmds
     }
 
-    /// The screens changed under us: look again if anything shows them.
-    pub(super) fn outputs_changed(&mut self, now: Instant) -> Commands {
-        let shown = self
-            .state
-            .settings
-            .as_ref()
-            .is_some_and(|s| s.page == Page::Displays);
-        if shown || self.state.display_trial.is_some() {
-            self.read_displays();
+    pub(super) fn forget_arrangement(&mut self, at: usize, now: Instant) -> Commands {
+        if self.state.display_profiles.forget(at) {
+            vec![AppCommand::RedrawAll]
+        } else {
+            self.system_note("Could not forget the display arrangement", now)
         }
+    }
+
+    /// The screens changed under us: look again, to show them and to put a
+    /// known set back as it was arranged.
+    pub(super) fn outputs_changed(&mut self, now: Instant) -> Commands {
+        self.read_displays();
         // The question must not go away with the screen it was on.
         if self.state.display_trial.is_some() && self.state.panel.is_none() {
             return self.open_panel(PanelKind::KeepDisplay, None, now);

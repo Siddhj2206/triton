@@ -236,6 +236,7 @@ impl TritonShell {
             SettingsMsg::Measure(measure) => self.set_measure(measure, now),
             SettingsMsg::Alert(sound) => self.set_alert(sound, now),
             SettingsMsg::OverAmplify(on) => self.set_over_amplify(on, now),
+            SettingsMsg::ForgetArrangement(at) => self.forget_arrangement(at, now),
             SettingsMsg::Calendar(msg) => self.update_calendar_links(msg, now),
             SettingsMsg::Weather(msg) => self.update_weather(msg, now),
             SettingsMsg::Pick(picking) => {

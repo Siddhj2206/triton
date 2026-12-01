@@ -98,6 +98,8 @@ pub enum SurfaceRole {
     Settings,
     /// A popover or modal panel (`Layer::Overlay`).
     Panel(PanelKind),
+    /// A screen's number and name while the Displays page is up.
+    DisplayLabel,
 }
 
 impl SurfaceRole {
@@ -115,6 +117,7 @@ impl SurfaceRole {
             Self::Greeter => "triton-greeter",
             Self::Settings => crate::settings::APP_ID,
             Self::Panel(kind) => kind.namespace(),
+            Self::DisplayLabel => "triton-display-label",
         }
     }
 
@@ -132,6 +135,7 @@ impl SurfaceRole {
             Self::Greeter => "greeter",
             Self::Settings => "settings",
             Self::Panel(kind) => kind.as_str(),
+            Self::DisplayLabel => "display-label",
         }
     }
 }
@@ -350,6 +354,10 @@ pub struct ShellState {
     pub display_trial: Option<DisplayTrial>,
     /// A kept change still to be compared with what niri does.
     pub display_check: Option<DisplayCheck>,
+    /// How each set of screens was last arranged.
+    pub display_profiles: crate::display_profiles::Profiles,
+    /// The screens last seen connected, by their `output` names.
+    pub display_set: Option<Vec<String>>,
     pub twelve_hour: bool,
     /// The calendar's first column, 0 for Sunday.
     pub week_start: u8,
@@ -441,6 +449,8 @@ impl ShellState {
                 Vec::new()
             },
             display_trial: None,
+            display_profiles: crate::display_profiles::Profiles::default(),
+            display_set: None,
             niri_binds: shortcuts::Config::default(),
             bind_changes: shortcuts::Changes::default(),
             input: niri_input::Input::default(),

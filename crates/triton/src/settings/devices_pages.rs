@@ -69,10 +69,62 @@ pub(super) fn displays(
     if let Some(on) = state.system.night_light {
         groups.push(night_light(on, state, width, ctx));
     }
+    let remembered = arrangements(state, ctx);
+    if !remembered.is_empty() {
+        groups.push(group("Remembered arrangements", remembered, state));
+    }
     if groups.is_empty() {
         return placeholder(Icon::Monitor, "Nothing to adjust on this display", state);
     }
     groups
+}
+
+/// Each set of screens arranged before, which comes back when it connects.
+fn arrangements(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
+    let now = crate::display_profiles::set_of(&state.displays);
+    state
+        .display_profiles
+        .profiles
+        .iter()
+        .enumerate()
+        .map(|(at, profile)| {
+            let set = profile.set();
+            let title = set
+                .iter()
+                .map(|name| {
+                    state
+                        .displays
+                        .iter()
+                        .find(|d| d.config_name() == *name)
+                        .map_or_else(|| name.clone(), Display::title)
+                })
+                .collect::<Vec<_>>()
+                .join(" + ");
+            let on = profile.screens.iter().filter(|(_, s)| s.on).count();
+            let mut about = format!("{on} of {} on", profile.screens.len());
+            if set == now {
+                about.push_str(" · connected now");
+            }
+            let forget = button(
+                &state.theme,
+                ctx.interaction,
+                ctx.anim,
+                Button {
+                    key: NodeKey::named(&format!("settings-arrangement-{at}")),
+                    label: "Forget".to_owned(),
+                    tone: ButtonTone::Text,
+                    size: ButtonSize::S,
+                    on_click: Some(Box::new(send(SettingsMsg::ForgetArrangement(at)))),
+                    ..Button::default()
+                },
+            );
+            Setting::new(title)
+                .glyph(Icon::Monitor)
+                .subtitle(about)
+                .control(forget)
+                .build(state)
+        })
+        .collect()
 }
 
 fn night_light(
@@ -233,6 +285,11 @@ fn arrangement(
             (s.surface_container_highest, s.on_surface)
         };
         let name = display.name.clone();
+        // Numbered as the label on the screen itself is.
+        let numbered = match crate::display_label::number(shown, &display.name) {
+            Some(n) => format!("{n}  {}", display.title()),
+            None => display.title(),
+        };
         // A hairline of the stage between neighbours.
         let tile = col()
             .id(screen_key(&display.name))
@@ -253,7 +310,7 @@ fn arrangement(
             .child(
                 row()
                     .max_w((w as f32 * fit.scale - 2.0 * m::ROW_PAD).max(0.0))
-                    .child(text(display.title(), TypeStyle::LABEL_L, ink).truncate()),
+                    .child(text(numbered, TypeStyle::LABEL_L, ink).truncate()),
             )
             .child(text(display.name.clone(), TypeStyle::BODY_S, ink))
             .on_drag_gesture(move |event: DragEvent| {

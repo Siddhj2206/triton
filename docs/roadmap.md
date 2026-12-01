@@ -92,9 +92,12 @@ dux-shell's `dms/*.kdl`.
   Downloads or typed in (`nmcli connection import`). Read from the real
   NetworkManager; saving a connection and importing are still to try on the
   real session, wired with a port to try it on.
-- [ ] **Displays, more:** identify labels on each screen
-  (`osdMonitorLabeler.js`); display profiles that reapply an arrangement when
-  the same monitors connect (dux `BuiltinPlugins/DisplayProfilesWidget.qml`).
+- [x] **Displays, more:** a numbered label on each screen while the Displays
+  page is up, matching the numbered arrangement (`osdMonitorLabeler.js`);
+  each kept arrangement is remembered for its set of screens
+  (`triton/display-profiles.kdl`) and put back when that set connects again,
+  as `monitors.xml` and dux do; remembered ones are listed to forget. Still to
+  try with a second monitor.
 - [ ] **Mouse & touchpad, more:** primary button, scroll speed, middle-click
   paste, test area (GNOME `panels/mouse/`).
 - [ ] **Power, more:** automatic suspend separately on battery and mains,

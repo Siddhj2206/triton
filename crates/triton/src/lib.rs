@@ -13,6 +13,8 @@ mod alert;
 mod backdrop;
 mod calc;
 pub mod clock;
+mod display_label;
+pub mod display_profiles;
 pub mod doctor;
 mod fs_util;
 mod fuzzy;

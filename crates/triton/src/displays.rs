@@ -55,6 +55,11 @@ impl Transform {
         Self::Flipped270,
     ];
 
+    /// From the config file's spelling.
+    pub fn from_config(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|t| t.config() == text)
+    }
+
     /// As the config file spells it.
     pub const fn config(self) -> &'static str {
         match self {
