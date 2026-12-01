@@ -171,9 +171,26 @@ session will find bugs no nested session can.
 
 ## 4. Shell basics
 
-- [ ] **Calendar popover** on the clock: month grid, today, upcoming events
-  if any, the media player (also once paused too long for the bar), with the notification list beside it (GNOME `dateMenu.js`). No
-  board: use the notification center's panel and kit components.
+- [ ] **Bar layout:** clock pinned to the centre, the player island to its
+  left, weather to its right; the right island is `⋯`, tray, CPU and memory
+  (opt-in), status pill, bell. Clock in Google Sans Flex; `⋯` gets the bell's
+  disc. Boards `BarLayout`, `BarClock`.
+- [ ] **Centre panel:** music, calendar and weather open one panel under the
+  clock and switch in place; replaces the media popover. The calendar is the
+  month grid and today's and tomorrow's events from Evolution Data Server
+  (GNOME `dateMenu.js`). Boards `CentrePanel`, `Calendar`.
+- [ ] **Weather:** the island and its view, Open-Meteo, settings in Bar &
+  Shell (city search; automatic location opt-in). Board `Weather`.
+- [ ] **Shell icons to Phosphor** (ADR 0009): build the icon fonts from
+  Phosphor in `dev/fonts/build.py`, map `icons.txt`, Bold at 16 and under.
+  Board `IconSets`.
+- [ ] **Lock screen** as redrawn after dux-shell 2.0. Boards `Lock`,
+  `LockStates`.
+- [ ] **Key hints:** one glass strip under the launcher, power menu, switcher,
+  wallpaper picker and clipboard. Board `KeyHints`.
+- [ ] **Window switcher shows the windows:** capture through niri's
+  `ext-image-copy-capture` (a client in `triton-services`, textures from shm in
+  the engine); no heading. Boards `WindowSwitcher`, `WindowSwitcherStates`.
 - [ ] **Quick Settings:** dark mode, VPN and airplane mode tiles (power profile
   and caffeine are in); output and input device pickers on the Sound page
   (check what the drill-down has now).
@@ -202,13 +219,13 @@ session will find bugs no nested session can.
 
 Lock screen media and notifications, unlock animation; greeter status and
 the user's own wallpaper; switcher type-to-find and live
-previews (when niri offers toplevel capture); dynamic and per-display
+dynamic and per-display
 wallpapers; overview chrome; screen recording; screenshot markup.
 
-Future, maybe: a dock, weather, CPU and memory in the bar, a notepad, a
-Tailscale widget (Sid has these in DMS; not GNOME features).
+Drawn, for later: a dock (board `Dock`) and Tailscale as a Quick Settings
+tile and page, never in the bar (board `Tailscale`). Future, maybe: a notepad.
 
 ## Known risks
 
-- **Window previews** wait for a niri release with toplevel capture; cards
-  show app icons until then.
+- **Window previews** need a niri with `ext-image-copy-capture` (in niri's
+  main branch; check the installed release). Cards show app icons until then.
