@@ -3,7 +3,10 @@
 The visual specification of the desktop (Material 3 Futura), one file per screen
 or component set, drawn at 1646 × 1029 logical pixels. Their sizes are larger
 than what the shell uses: `docs/design-spec.md` has the compact sizes and the
-decisions made where boards disagree, and wins over a board. Values live in
+decisions made where boards disagree, and wins over a board. Boards from
+December 2026 (`Lock`, `LockStates`, `BarClock`, `Calendar`, `WindowSwitcher`,
+`WindowSwitcherStates`, `KeyHints`, `Dock`, `Tailscale`) are drawn at the
+compact sizes, one board pixel to one logical pixel. Values live in
 `crates/triton-design/tokens.json`.
 
 ## Viewing
@@ -23,8 +26,8 @@ python3 -I design/render.py target/boards Greeter Settings
 |---|---|
 | Overview | `Main`, `Adwaita` |
 | Foundations | `Color`, `Type`, `Materials` |
-| Components | `Controls`, `Containers`, `ComponentIndex` |
-| Bar and panels | `BarStates`, `MediaBar`, `Notifications`, `OSD`, `QuickSettings` |
+| Components | `Controls`, `Containers`, `ComponentIndex`, `KeyHints` |
+| Bar and panels | `BarStates`, `BarClock`, `MediaBar`, `Notifications`, `OSD`, `QuickSettings`, `Calendar`, `Dock`, `Tailscale` |
 | Launch and switch | `Launcher`, `Overview`, `WindowSwitcher`, `WindowSwitcherStates`, `Clipboard`, `ClipboardStates` |
-| Session | `Lock`, `Greeter`, `LoginStates`, `Power`, `PowerStates` |
+| Session | `Lock`, `LockStates`, `Greeter`, `LoginStates`, `Power`, `PowerStates` |
 | Settings and capture | `Settings`, `SettingsStates`, `Wallpaper`, `WallpaperStates`, `Screenshot`, `ScreenshotStates` |

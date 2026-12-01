@@ -12,7 +12,7 @@
 <helmet>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:wght@400..700&family=Jost:wght@400..700&family=JetBrains+Mono:wght@400;500&family=Material+Symbols+Rounded:FILL,GRAD,opsz,wght@0..1,-25..200,20..48,100..700&display=block" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,wght,ROND@6..144,1..1000,0..100&family=Jost:wght@400..700&family=JetBrains+Mono:wght@400;500&family=Material+Symbols+Rounded:FILL,GRAD,opsz,wght@0..1,-25..200,20..48,100..700&display=block" rel="stylesheet">
 <style>
 /* triton:begin */
 /* Triton / Material 3 Futura: design tokens. Generated from tokens.json. Logical px at 1.75x. */
@@ -172,69 +172,141 @@
 
 /* triton:end */
 
-
-
-
-
 body{margin:0}
-/* Layout: date and a very large clock centered high; the login card centered low; quiet pills in the corners. The wallpaper blurs and dims when the session locks. */
-:root{--on:#E2E2E9;--onv:#C4C6D0;--primary:#B0C6FF;--onp:#002D6E;--pc:#00429B;--sc:#3F4759;--osc:#DBE2F9;--tertiary:#FFB59B;--tc:#7C3114;--otc:#FFDBCE;--hst:#33353A;
---font:'Google Sans Flex','Roboto Flex',system-ui,sans-serif;--display:'Jost','Google Sans Flex',sans-serif;--mono:'JetBrains Mono',ui-monospace,monospace}
-.root{position:relative;width:1646px;height:1029px;overflow:hidden;background:#0d2552;color:#fff;font-family:var(--font);font-size:15px;line-height:1.35}
-.pill{position:absolute;box-sizing:border-box;display:flex;align-items:center}
-.lbl{font-size:12px;font-weight:600;letter-spacing:.14em;text-transform:uppercase}
-.nc{display:flex;align-items:center;gap:14px;padding:12px 18px 12px 12px;border-radius:24px;box-sizing:border-box}
-.nc b{display:block;font-size:15px;font-weight:600}
-.nc span{display:block;font-size:13px;color:var(--onv)}
+/* Boards from Dec 2026 are drawn at the shell's real compact sizes: 1646 x 1029 is the laptop screen in logical px, so 1 board px = 1 logical px. */
+.root{position:relative;overflow:hidden;background:var(--t-surface-container-lowest);color:var(--t-on-surface);font-family:var(--t-font);font-size:14px;line-height:20px}
+.hdr{position:absolute;left:64px;top:56px}
+.hdr h1{margin:10px 0 0;font-family:var(--t-display);font-size:72px;line-height:1;font-weight:600;letter-spacing:-2px}
+.lede{font-size:15px;line-height:22px;color:var(--t-on-surface-variant);max-width:760px;margin:14px 0 0}
+.sec{font-size:12px;line-height:16px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--t-on-surface-variant);margin:0 0 12px}
+.stage{position:relative;overflow:hidden;border-radius:20px;background:#0d2552}
+.wall{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover}
+.cap{margin:10px 0 0;font-size:13px;line-height:18px;color:var(--t-on-surface-variant)}
+.cap b{color:var(--t-on-surface);font-weight:600}
+.spec{background:var(--t-surface-container-low);border-radius:20px;padding:18px 20px;box-sizing:border-box}
+.spec dl{margin:0;display:grid;grid-template-columns:132px 1fr;gap:6px 14px;font-size:13px;line-height:18px}
+.spec dt{color:var(--t-on-surface-variant);font-weight:600}
+.spec dd{margin:0}
+.abs{position:absolute}
+.row{display:flex;align-items:center}
+.col{display:flex;flex-direction:column}
+.dim{color:var(--t-on-surface-variant)}
+.num{font-variant-numeric:tabular-nums}
+.callout{position:absolute;display:flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:10px;background:var(--t-tertiary);color:var(--t-on-tertiary);font:700 11px/1 var(--t-font)}
+.bad{font-size:13px;line-height:18px;color:var(--t-on-surface-variant);display:flex;gap:10px;align-items:flex-start}
+/* compact bar pieces (36 island, 28 items) */
+.isl{position:absolute;top:6px;height:36px;border-radius:18px;box-sizing:border-box;display:flex;align-items:center;padding:0 4px;gap:2px;color:var(--t-on-surface)}
+.it{height:28px;border-radius:14px;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;padding:0 10px;gap:8px;white-space:nowrap}
+.it .t-ms{font-size:16px}
+.it.ic{width:28px;padding:0}
+.it.hov{background:var(--t-veil)}
+.it.open{background:var(--t-secondary-container);color:var(--t-on-secondary-container)}
+.ws{height:24px;min-width:24px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;font:600 13px/16px var(--t-display);color:var(--t-on-surface-variant)}
+.ws.on{min-width:36px;background:var(--t-primary);color:var(--t-on-primary)}
+.clock{font-family:var(--t-display);font-size:15px;line-height:20px;font-variant-numeric:tabular-nums}
+.clock b{font-weight:600;color:var(--t-on-surface)}
+.clock span{font-weight:500;color:var(--t-on-surface-variant)}
+/* new key hints: a filled cap in the UI font, glyphs for named keys, sentence-case label */
+.kc{display:inline-flex;align-items:center;justify-content:center;gap:1px;min-width:20px;height:20px;padding:0 5px;box-sizing:border-box;border-radius:6px;background:var(--t-veil-hi);color:var(--t-on-surface);font:600 11px/1 var(--t-font);letter-spacing:.02em}
+.kc .t-ms{font-size:14px}
+.hint{display:inline-flex;align-items:center;gap:6px;font-size:12px;line-height:16px;color:var(--t-on-surface-variant);white-space:nowrap}
+.hints{display:inline-flex;align-items:center;gap:14px;height:32px;padding:0 12px 0 6px;border-radius:16px;box-sizing:border-box}
+/* list rows on Glass: veil fill, 16 outer / 4 inner corners */
+.vl{display:flex;flex-direction:column;gap:2px}
+.vl>*{background:var(--t-veil);border-radius:4px;box-sizing:border-box}
+.vl>:first-child{border-top-left-radius:16px;border-top-right-radius:16px}
+.vl>:last-child{border-bottom-left-radius:16px;border-bottom-right-radius:16px}
+.panel{position:absolute;box-sizing:border-box;border-radius:24px;padding:14px}
+.ptitle{font-size:15px;line-height:20px;font-weight:600}
+.lbl{font-size:12px;line-height:16px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--t-on-surface-variant)}
+.appi{display:inline-flex;align-items:center;justify-content:center;flex:none;border-radius:22%;color:#fff}
+.sw{position:relative;width:40px;height:22px;border-radius:11px;box-sizing:border-box;background:var(--t-surface-container-highest);border:2px solid var(--t-outline);flex:none}
+.sw>i{position:absolute;left:4px;top:4px;width:10px;height:10px;border-radius:5px;background:var(--t-outline)}
+.sw.on{background:var(--t-primary);border-color:var(--t-primary)}
+.sw.on>i{left:20px;top:2px;width:14px;height:14px;border-radius:7px;background:var(--t-on-primary)}
+.tile{height:52px;border-radius:26px;display:flex;align-items:center;gap:10px;padding:0 10px 0 14px;box-sizing:border-box;background:var(--t-veil)}
+.tile.on{background:var(--t-primary);color:var(--t-on-primary)}
+.tile .t-ms{font-size:18px}
+.tile b{display:block;font-size:13px;line-height:18px;font-weight:600}
+.tile small{display:block;font-size:12px;line-height:16px;opacity:.8}
+/* Lock, Dec 2026. Taken from dux-shell 2.0's lock as Sid runs it: the overlapping clock (DOverlapClockFace) on the left, short date, status row top right, round power button; with Triton's own password pill and waiting-app counts. Nothing sits on a card. Always dark. */
+.lk{position:relative;width:1646px;height:1029px;overflow:hidden;background:#0d2552;color:#fff;font-family:var(--t-font)}
+.shade{position:absolute;inset:0;background:linear-gradient(90deg,rgb(0 6 20 / .30) 0%,rgb(0 6 20 / 0) 35%),linear-gradient(180deg,rgb(0 6 20 / .25) 0%,rgb(0 6 20 / 0) 12%)}
+.sh{text-shadow:0 1px 16px rgb(0 0 0 / .45)}
+/* tones as dux picks them: the dark tone is primary-container; the other is primary if it reaches 3:1 against it, else on-primary-container. Drawn here with Sid's palette (primary #9DB4F8, container #889FE0, on-container #001F57). */
+/* the face: Google Sans Flex wght 1000, ROND 20, opsz 18 at 230 px; cells as wide as the widest digit, tracking -22%, rows 0.7 em apart */
+.ck text{font-family:'Google Sans Flex',sans-serif;font-size:230px;font-variation-settings:'wght' 1000,'ROND' 20,'opsz' 18}
+.ck .cut{fill:#000;stroke:#000;stroke-width:11.5px;stroke-linejoin:round}
+.ncnt{display:inline-flex;align-items:center;gap:6px;font-size:13px;line-height:18px;font-weight:500}
+.ncnt .t-ms{font-size:16px;color:var(--t-on-surface-variant)}
+.ncnt u{text-decoration:none;min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:9px;background:var(--t-veil-hi);font:600 11px/18px var(--t-font);text-align:center}
+.st{display:inline-flex;align-items:center;gap:6px;font-size:14px;line-height:20px;font-weight:500}
+.st .t-ms{font-size:18px}
+.sep{width:1px;height:18px;background:rgb(255 255 255 / .28)}
 </style>
 </helmet>
-
-<div class="root">
+<div class="lk">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="blob" viewBox="0 0 100 100"><path d="M50.00,9.80 L51.40,9.98 L52.76,10.51 L54.06,11.33 L55.29,12.38 L56.42,13.56 L57.49,14.78 L58.50,15.92 L59.48,16.92 L60.49,17.71 L61.56,18.24 L62.72,18.52 L64.00,18.56 L65.40,18.44 L66.91,18.20 L68.50,17.96 L70.13,17.78 L71.74,17.77 L73.27,17.97 L74.65,18.45 L75.84,19.21 L76.79,20.24 L77.50,21.52 L77.97,22.99 L78.23,24.58 L78.34,26.22 L78.38,27.83 L78.41,29.36 L78.53,30.76 L78.80,32.01 L79.27,33.10 L79.98,34.06 L80.93,34.92 L82.08,35.72 L83.39,36.51 L84.77,37.35 L86.13,38.26 L87.37,39.28 L88.41,40.42 L89.17,41.67 L89.59,43.02 L89.65,44.43 L89.37,45.86 L88.79,47.29 L87.97,48.67 L87.00,50.00 L85.99,51.26 L85.03,52.45 L84.22,53.60 L83.63,54.73 L83.29,55.87 L83.21,57.06 L83.39,58.32 L83.76,59.68 L84.25,61.13 L84.77,62.65 L85.22,64.23 L85.52,65.81 L85.58,67.35 L85.36,68.80 L84.81,70.10 L83.96,71.22 L82.82,72.14 L81.46,72.85 L79.94,73.39 L78.34,73.78 L76.76,74.10 L75.26,74.40 L73.90,74.75 L72.72,75.23 L71.73,75.89 L70.91,76.76 L70.23,77.84 L69.64,79.12 L69.08,80.54 L68.50,82.04 L67.83,83.54 L67.04,84.95 L66.10,86.17 L65.00,87.13 L63.75,87.78 L62.37,88.08 L60.91,88.06 L59.41,87.73 L57.90,87.16 L56.42,86.44 L55.01,85.66 L53.67,84.93 L52.40,84.33 L51.19,83.94 L50.00,83.80 L48.81,83.94 L47.60,84.33 L46.33,84.93 L44.99,85.66 L43.58,86.44 L42.10,87.16 L40.59,87.73 L39.09,88.06 L37.63,88.08 L36.25,87.78 L35.00,87.13 L33.90,86.17 L32.96,84.95 L32.17,83.54 L31.50,82.04 L30.92,80.54 L30.36,79.12 L29.77,77.84 L29.09,76.76 L28.27,75.89 L27.28,75.23 L26.10,74.75 L24.74,74.40 L23.24,74.10 L21.66,73.78 L20.06,73.39 L18.54,72.85 L17.18,72.14 L16.04,71.22 L15.19,70.10 L14.64,68.80 L14.42,67.35 L14.48,65.81 L14.78,64.23 L15.23,62.65 L15.75,61.13 L16.24,59.68 L16.61,58.32 L16.79,57.06 L16.71,55.87 L16.37,54.73 L15.78,53.60 L14.97,52.45 L14.01,51.26 L13.00,50.00 L12.03,48.67 L11.21,47.29 L10.63,45.86 L10.35,44.43 L10.41,43.02 L10.83,41.67 L11.59,40.42 L12.63,39.28 L13.87,38.26 L15.23,37.35 L16.61,36.51 L17.92,35.72 L19.07,34.92 L20.02,34.06 L20.73,33.10 L21.20,32.01 L21.47,30.76 L21.59,29.36 L21.62,27.83 L21.66,26.22 L21.77,24.58 L22.03,22.99 L22.50,21.52 L23.21,20.24 L24.16,19.21 L25.35,18.45 L26.73,17.97 L28.26,17.77 L29.87,17.78 L31.50,17.96 L33.09,18.20 L34.60,18.44 L36.00,18.56 L37.28,18.52 L38.44,18.24 L39.51,17.71 L40.52,16.92 L41.50,15.92 L42.51,14.78 L43.58,13.56 L44.71,12.38 L45.94,11.33 L47.24,10.51 L48.60,9.98Z"/></symbol><clipPath id="waveclip" clipPathUnits="objectBoundingBox"><path d="M0.5000,0.0980 L0.5140,0.0998 L0.5276,0.1051 L0.5406,0.1133 L0.5529,0.1238 L0.5642,0.1356 L0.5749,0.1478 L0.5850,0.1592 L0.5948,0.1692 L0.6049,0.1771 L0.6156,0.1824 L0.6272,0.1852 L0.6400,0.1856 L0.6540,0.1844 L0.6691,0.1820 L0.6850,0.1796 L0.7013,0.1778 L0.7174,0.1777 L0.7327,0.1797 L0.7465,0.1845 L0.7584,0.1921 L0.7679,0.2024 L0.7750,0.2152 L0.7797,0.2299 L0.7823,0.2458 L0.7834,0.2622 L0.7838,0.2783 L0.7841,0.2936 L0.7853,0.3076 L0.7880,0.3201 L0.7927,0.3310 L0.7998,0.3406 L0.8093,0.3492 L0.8208,0.3572 L0.8339,0.3651 L0.8477,0.3735 L0.8613,0.3826 L0.8737,0.3928 L0.8841,0.4042 L0.8917,0.4167 L0.8959,0.4302 L0.8965,0.4443 L0.8937,0.4586 L0.8879,0.4729 L0.8797,0.4867 L0.8700,0.5000 L0.8599,0.5126 L0.8503,0.5245 L0.8422,0.5360 L0.8363,0.5473 L0.8329,0.5587 L0.8321,0.5706 L0.8339,0.5832 L0.8376,0.5968 L0.8425,0.6113 L0.8477,0.6265 L0.8522,0.6423 L0.8552,0.6581 L0.8558,0.6735 L0.8536,0.6880 L0.8481,0.7010 L0.8396,0.7122 L0.8282,0.7214 L0.8146,0.7285 L0.7994,0.7339 L0.7834,0.7378 L0.7676,0.7410 L0.7526,0.7440 L0.7390,0.7475 L0.7272,0.7523 L0.7173,0.7589 L0.7091,0.7676 L0.7023,0.7784 L0.6964,0.7912 L0.6908,0.8054 L0.6850,0.8204 L0.6783,0.8354 L0.6704,0.8495 L0.6610,0.8617 L0.6500,0.8713 L0.6375,0.8778 L0.6237,0.8808 L0.6091,0.8806 L0.5941,0.8773 L0.5790,0.8716 L0.5642,0.8644 L0.5501,0.8566 L0.5367,0.8493 L0.5240,0.8433 L0.5119,0.8394 L0.5000,0.8380 L0.4881,0.8394 L0.4760,0.8433 L0.4633,0.8493 L0.4499,0.8566 L0.4358,0.8644 L0.4210,0.8716 L0.4059,0.8773 L0.3909,0.8806 L0.3763,0.8808 L0.3625,0.8778 L0.3500,0.8713 L0.3390,0.8617 L0.3296,0.8495 L0.3217,0.8354 L0.3150,0.8204 L0.3092,0.8054 L0.3036,0.7912 L0.2977,0.7784 L0.2909,0.7676 L0.2827,0.7589 L0.2728,0.7523 L0.2610,0.7475 L0.2474,0.7440 L0.2324,0.7410 L0.2166,0.7378 L0.2006,0.7339 L0.1854,0.7285 L0.1718,0.7214 L0.1604,0.7122 L0.1519,0.7010 L0.1464,0.6880 L0.1442,0.6735 L0.1448,0.6581 L0.1478,0.6423 L0.1523,0.6265 L0.1575,0.6113 L0.1624,0.5968 L0.1661,0.5832 L0.1679,0.5706 L0.1671,0.5587 L0.1637,0.5473 L0.1578,0.5360 L0.1497,0.5245 L0.1401,0.5126 L0.1300,0.5000 L0.1203,0.4867 L0.1121,0.4729 L0.1063,0.4586 L0.1035,0.4443 L0.1041,0.4302 L0.1083,0.4167 L0.1159,0.4042 L0.1263,0.3928 L0.1387,0.3826 L0.1523,0.3735 L0.1661,0.3651 L0.1792,0.3572 L0.1907,0.3492 L0.2002,0.3406 L0.2073,0.3310 L0.2120,0.3201 L0.2147,0.3076 L0.2159,0.2936 L0.2162,0.2783 L0.2166,0.2622 L0.2177,0.2458 L0.2203,0.2299 L0.2250,0.2152 L0.2321,0.2024 L0.2416,0.1921 L0.2535,0.1845 L0.2673,0.1797 L0.2826,0.1777 L0.2987,0.1778 L0.3150,0.1796 L0.3309,0.1820 L0.3460,0.1844 L0.3600,0.1856 L0.3728,0.1852 L0.3844,0.1824 L0.3951,0.1771 L0.4052,0.1692 L0.4150,0.1592 L0.4251,0.1478 L0.4358,0.1356 L0.4471,0.1238 L0.4594,0.1133 L0.4724,0.1051 L0.4860,0.0998Z"/></clipPath></svg>
-<img src="./assets/wallpaper.jpg" alt="" style="position:absolute;left:-24px;top:-24px;width:1694px;height:1077px;object-fit:cover;filter:blur(10px) brightness(.72) saturate(1.1)">
-<div style="position:absolute;inset:0;background:rgb(0 10 30 / .2)"></div>
 
-<!-- date + clock -->
-<div style="position:absolute;left:0;right:0;top:92px;text-align:center;text-shadow:0 2px 30px rgb(0 0 0 / .35)">
-  <div style="font-size:26px;font-weight:500;letter-spacing:.01em;opacity:.95">Saturday, 21 November</div>
-  <div style="font-family:var(--display);font-size:250px;line-height:.92;font-weight:600;letter-spacing:-10px;margin-top:6px">21:41</div>
+<img class="wall" src="./assets/wallpaper.jpg" alt="" style="filter:brightness(.82)">
+<div class="shade"></div>
+
+<!-- the overlapping clock: 2x2 checkerboard of tones (first hour and second minute dark, the others light); each digit cuts a 5.75 px gap out of the ones drawn before it -->
+<svg class="ck abs" style="left:48px;top:338px" width="288" height="352" viewBox="0 0 288 352" role="img" aria-label="21:41">
+  <defs>
+    <text id="lk-h1" x="89.7" y="177" text-anchor="middle" style="font-family:'Google Sans Flex',sans-serif;font-size:230px;font-variation-settings:'wght' 1000,'ROND' 20,'opsz' 18">2</text>
+    <text id="lk-h2" x="198.4" y="177" text-anchor="middle" style="font-family:'Google Sans Flex',sans-serif;font-size:230px;font-variation-settings:'wght' 1000,'ROND' 20,'opsz' 18">1</text>
+    <text id="lk-m1" x="89.7" y="338" text-anchor="middle" style="font-family:'Google Sans Flex',sans-serif;font-size:230px;font-variation-settings:'wght' 1000,'ROND' 20,'opsz' 18">4</text>
+    <text id="lk-m2" x="198.4" y="338" text-anchor="middle" style="font-family:'Google Sans Flex',sans-serif;font-size:230px;font-variation-settings:'wght' 1000,'ROND' 20,'opsz' 18">1</text>
+    <mask id="lk-k1" maskUnits="userSpaceOnUse" x="0" y="0" width="288" height="352"><rect width="288" height="352" fill="#fff"/><use href="#lk-h2" class="cut"/><use href="#lk-m1" class="cut"/><use href="#lk-m2" class="cut"/></mask>
+    <mask id="lk-k2" maskUnits="userSpaceOnUse" x="0" y="0" width="288" height="352"><rect width="288" height="352" fill="#fff"/><use href="#lk-m1" class="cut"/><use href="#lk-m2" class="cut"/></mask>
+    <mask id="lk-k3" maskUnits="userSpaceOnUse" x="0" y="0" width="288" height="352"><rect width="288" height="352" fill="#fff"/><use href="#lk-m2" class="cut"/></mask>
+  </defs>
+  <use href="#lk-h1" fill="#889FE0" mask="url(#lk-k1)"/>
+  <use href="#lk-h2" fill="#001F57" mask="url(#lk-k2)"/>
+  <use href="#lk-m1" fill="#001F57" mask="url(#lk-k3)"/>
+  <use href="#lk-m2" fill="#889FE0"/>
+</svg>
+<div class="abs sh" style="left:48px;top:44px;font-size:20px;line-height:28px;font-weight:500;color:#F4F5FA">Sat, 21 Nov</div>
+
+<!-- waiting notifications: app and count only -->
+<div class="abs t-glass" style="left:50%;transform:translateX(-50%);top:574px;height:32px;border-radius:16px;padding:0 12px;display:flex;align-items:center;gap:16px;box-sizing:border-box">
+  <span class="ncnt"><i class="t-ms f">chat</i>Fractal<u>3</u></span>
+  <span class="ncnt"><i class="t-ms f">mail</i>Geary<u>2</u></span>
+  <span class="ncnt"><i class="t-ms f">event</i>Calendar<u>1</u></span>
 </div>
-<div class="pill t-glass" style="left:50%;transform:translateX(-50%);top:420px;height:44px;border-radius:22px;padding:0 20px 0 14px;gap:10px;font-size:15px;font-weight:500"><i class="t-ms" style="font-size:22px;color:var(--primary)">event</i>Tomorrow, 10:00 · Design review</div>
 
-<!-- notifications -->
-<div style="position:absolute;left:64px;bottom:64px;width:380px;display:flex;flex-direction:column;gap:8px">
-  <div class="lbl" style="display:flex;align-items:center;gap:8px;padding:0 6px 4px;color:#fff;text-shadow:0 1px 12px rgb(0 0 0 / .5)"><i class="t-ms" style="font-size:16px">visibility_off</i>3 notifications · content hidden</div>
-  <div class="nc t-glass"><span class="t-ic" style="background:#7C3114;color:#FFDBCE"><i class="t-ms f">chat</i></span><div><b>Mia</b><span>Message</span></div></div>
-  <div class="nc t-glass"><span class="t-ic" style="background:#3F4759;color:#DBE2F9"><i class="t-ms f">event</i></span><div><b>Calendar</b><span>Event reminder</span></div></div>
-  <div class="nc t-glass"><span class="t-ic" style="background:#33353A;color:#C4C6D0"><i class="t-ms">system_update</i></span><div><b>Software</b><span>Updates ready</span></div></div>
+<!-- status row, top right, no container: player, then devices, then battery -->
+<div class="abs sh row" style="right:24px;top:20px;height:32px;gap:14px">
+  <span class="st"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="5" width="2" height="6" rx="1" fill="#fff"/><rect x="5" y="2" width="2" height="12" rx="1" fill="#fff"/><rect x="9" y="4" width="2" height="8" rx="1" fill="#fff"/><rect x="13" y="6" width="2" height="4" rx="1" fill="#fff"/></svg>Triton Rising · The Moons</span>
+  <button aria-label="Previous" style="border:0;background:transparent;color:#fff;padding:0;display:flex"><i class="t-ms" style="font-size:18px">skip_previous</i></button>
+  <button aria-label="Pause" style="border:0;width:24px;height:24px;border-radius:12px;background:#fff;color:#111318;padding:0;display:flex;align-items:center;justify-content:center"><i class="t-ms f" style="font-size:16px">pause</i></button>
+  <button aria-label="Next" style="border:0;background:transparent;color:#fff;padding:0;display:flex"><i class="t-ms" style="font-size:18px">skip_next</i></button>
+  <span class="sep"></span>
+  <span class="st"><i class="t-ms">wifi</i></span>
+  <span class="st"><i class="t-ms">bluetooth</i></span>
+  <span class="st"><i class="t-ms">volume_up</i></span>
+  <span class="sep"></span>
+  <span class="st"><i class="t-ms">battery_5_bar</i>82%</span>
 </div>
 
-<!-- login card -->
-<div class="t-glass" style="position:absolute;left:613px;top:590px;width:420px;box-sizing:border-box;border-radius:32px;padding:26px 28px 24px;display:flex;flex-direction:column;align-items:center;gap:14px">
-  <div style="position:relative;width:96px;height:96px"><svg width="96" height="96" viewBox="0 0 96 96" aria-hidden="true"><use href="#blob" fill="#7C3114"/></svg><span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:600 34px var(--display);color:#FFDBCE">SK</span></div>
-  <div style="text-align:center"><div style="font-family:var(--display);font-size:34px;font-weight:600;line-height:1;letter-spacing:-.4px">Sid</div><div style="font-size:13px;color:var(--onv);margin-top:6px">Locked 4 minutes ago</div></div>
-  <div style="width:100%;height:56px;border-radius:28px;background:rgb(255 255 255 / .12);box-shadow:inset 0 0 0 2px var(--primary);display:flex;align-items:center;gap:12px;padding:0 8px 0 18px;box-sizing:border-box">
-    <i class="t-ms" style="color:var(--onv)">lock</i>
-    <span style="flex:1;font-size:22px;letter-spacing:.3em;line-height:1;padding-top:6px">••••••<i style="display:inline-block;width:2px;height:22px;background:var(--primary);vertical-align:middle;margin-left:4px"></i></span>
-    <i class="t-ms" style="color:var(--onv)">visibility</i>
-    <span style="width:44px;height:44px;border-radius:22px;background:var(--primary);color:var(--onp);display:flex;align-items:center;justify-content:center"><i class="t-ms">arrow_forward</i></span>
+<!-- sign-in: the avatar beside one pill that holds the whole field, centred on the screen -->
+<div class="abs row" style="left:635px;top:492px;width:376px;gap:12px">
+  <div style="position:relative;width:44px;height:44px;flex:none"><svg width="44" height="44" viewBox="0 0 44 44" aria-hidden="true"><use href="#blob" fill="#7C3114"/></svg><span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:600 16px var(--t-display);color:#FFDBCE">S</span></div>
+  <div class="t-glass" style="width:320px;height:44px;border-radius:22px;box-shadow:var(--t-highlight),var(--t-shadow-float),inset 0 0 0 2px var(--t-primary);display:flex;align-items:center;gap:10px;padding:0 4px 0 14px;box-sizing:border-box">
+    <i class="t-ms" style="font-size:18px;color:var(--t-primary)">fingerprint</i>
+    <span style="flex:1;font-size:16px;letter-spacing:.3em;line-height:1;padding-top:3px">•••••••<i style="display:inline-block;width:2px;height:16px;background:var(--t-primary);vertical-align:middle;margin-left:2px"></i></span>
+    <button aria-label="Show password" style="border:0;background:transparent;color:var(--t-on-surface-variant);width:28px;height:28px;padding:0;display:flex;align-items:center;justify-content:center"><i class="t-ms" style="font-size:18px">visibility</i></button>
+    <button aria-label="Unlock" style="border:0;width:36px;height:36px;border-radius:18px;background:var(--t-primary);color:var(--t-on-primary);padding:0;display:flex;align-items:center;justify-content:center"><i class="t-ms" style="font-size:20px">arrow_forward</i></button>
   </div>
-  <div style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--onv)"><i class="t-ms" style="font-size:20px">fingerprint</i>or touch the fingerprint sensor</div>
 </div>
+<div class="abs sh" style="left:691px;top:542px;width:320px;text-align:center;font-size:12px;line-height:16px;color:#E6E8F0">Sid · type your password or touch the sensor</div>
 
-<!-- media + status -->
-<div class="pill t-glass" style="right:64px;bottom:134px;width:360px;height:64px;border-radius:32px;padding:0 12px 0 12px;gap:12px">
-  <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true" style="flex:none"><use href="#blob" fill="#FFB59B"/><circle cx="20" cy="20" r="5" fill="#7C3114"/></svg>
-  <div style="flex:1;min-width:0"><b style="display:block;font-size:15px;font-weight:600;white-space:nowrap">Lofi Windows</b><span style="font-size:13px;color:var(--onv)">Tomppabeats</span></div>
-  <span style="width:44px;height:44px;border-radius:14px;background:var(--primary);color:var(--onp);display:flex;align-items:center;justify-content:center"><i class="t-ms f">pause</i></span>
-</div>
-<div class="pill t-glass" style="right:64px;bottom:64px;height:56px;border-radius:28px;padding:0 22px;gap:20px;font-size:15px;font-weight:600">
-  <i class="t-ms">wifi</i><span style="display:flex;align-items:center;gap:6px"><i class="t-ms">battery_5_bar</i>82%</span><span style="font-family:var(--mono);font-size:13px;font-weight:500;color:var(--onv)">US</span>
-</div>
-
+<!-- bottom left: the power button -->
+<button aria-label="Power" class="abs" style="left:24px;bottom:24px;border:0;width:44px;height:44px;border-radius:22px;background:var(--t-secondary-container);color:var(--t-on-secondary-container);display:flex;align-items:center;justify-content:center;padding:0"><i class="t-ms" style="font-size:20px">power_settings_new</i></button>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1646,"height":1029}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 1646, "height": 1029}}'>
 class Component extends DCLogic {
   renderVals() { return {}; }
 }

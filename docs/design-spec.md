@@ -28,7 +28,7 @@ Triton is a desktop shell, not a touch one. The boards' sizes are too large in r
 | Power menu cell | `104`, focused `232` |
 | Settings window | `920×640`, minimum `560×440` |
 
-Type, as size/line: display `36/44`, headline `28/32` and `22/26`, title `15/20` and `14/20`, body `14/20`, `13/18` and `12/16`, label `13/18` and `12/16`. Jost numerals have their own roles: bar clock `16/20`, workspace `13/16`, OSD number `18/22`.
+Type, as size/line: display `36/44`, headline `28/32` and `22/26`, title `15/20` and `14/20`, body `14/20`, `13/18` and `12/16`, label `13/18` and `12/16`. Jost numerals have their own roles: workspace `13/16`, OSD number `18/22`. The bar clock is Google Sans Flex `14/20` with tabular figures, time `650` and date `500` in on-surface-variant on one baseline (`BarClock` board; was Jost `16/20` beside a `12/16` date).
 
 ## Surface Layouts
 
@@ -64,6 +64,13 @@ Type, as size/line: display `36/44`, headline `28/32` and `22/26`, title `15/20`
 - **Notification Center:** everything not yet dealt with, newest group first, up to three cards a group until asked for more; folded groups peek the next card. Opening it takes the toasts down and marks all as seen. `↑↓` select, `Enter` open, `Delete` dismiss, `←→` fold, `c` clear the group. Opened by the bell, the count pill or `Super+N`.
 - **Scrolling lists:** every list that scrolls shows a scrollbar in a gutter of its own, never over a row or a button. The launcher and clipboard follow the keyboard selection.
 - **Controls that do nothing are not shown.** A tile or setting for absent hardware or an unimplemented feature is hidden.
+- **Drawn, not built (boards from Dec 2026, at these compact sizes):**
+  - *Lock* (`Lock`, `LockStates`): after dux-shell 2.0 as Sid runs it. dux's overlapping two-tone clock (Google Sans Flex wght `1000`, ROND `20`, each digit cutting a gap out of the ones before) on the left; short date top left; avatar and a `320×44` password pill at the exact centre, waiting apps under it; status row top right (player, devices, battery) with no container; round power button bottom left.
+  - *Bar right island* (`BarClock`): colours stay as built (primary-container status pill, veil disc on the bell, and now on `⋯` too); only the clock changes, as above.
+  - *Calendar* (`Calendar`): popover under the clock, `340` wide: day and date, month grid with event dots, today's and tomorrow's events (Evolution Data Server), the player last. Notifications stay on the bell.
+  - *Window switcher* (`WindowSwitcher`, `WindowSwitcherStates`): `88` icon tiles with the bar's workspace badge, selection primary-container at `r24`, one title line under the row, up to seven tiles; `` Alt+` `` shows title cards.
+  - *Key hints* (`KeyHints`): one glass strip, `32` high, `12` under its surface (above a bottom shelf, `48` from the bottom when full screen); filled caps in the UI font, glyphs for named keys, sentence-case verbs, four at most.
+  - *Dock* (`Dock`) and *Tailscale* (`Tailscale`): for the roadmap's "Later". The dock has no app-grid button.
 - **Light mode:** lock, greeter, power menu, overview chrome and screenshot overlay are always dark. Everything else follows the scheme.
 
 ## Resolved Board Conflicts

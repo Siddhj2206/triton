@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Triton Dock</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,wght,ROND@6..144,1..1000,0..100&family=Jost:wght@400..700&family=JetBrains+Mono:wght@400;500&family=Material+Symbols+Rounded:FILL,GRAD,opsz,wght@0..1,-25..200,20..48,100..700&display=block" rel="stylesheet">
+<style>
+/* triton:begin */
+/* Triton / Material 3 Futura: design tokens. Generated from tokens.json. Logical px at 1.75x. */
+:root{
+  --t-primary:#B0C6FF;
+  --t-on-primary:#002D6E;
+  --t-primary-container:#00429B;
+  --t-on-primary-container:#D9E2FF;
+  --t-secondary:#BFC6DC;
+  --t-on-secondary:#293041;
+  --t-secondary-container:#3F4759;
+  --t-on-secondary-container:#DBE2F9;
+  --t-tertiary:#FFB59B;
+  --t-on-tertiary:#5A1B00;
+  --t-tertiary-container:#7C3114;
+  --t-on-tertiary-container:#FFDBCE;
+  --t-error:#FFB4AB;
+  --t-on-error:#690005;
+  --t-error-container:#93000A;
+  --t-on-error-container:#FFDAD6;
+  --t-surface:#111318;
+  --t-surface-container-lowest:#0C0E13;
+  --t-surface-container-low:#191C20;
+  --t-surface-container:#1D2024;
+  --t-surface-container-high:#282A2F;
+  --t-surface-container-highest:#33353A;
+  --t-on-surface:#E2E2E9;
+  --t-on-surface-variant:#C4C6D0;
+  --t-outline:#8E9099;
+  --t-outline-variant:#44474F;
+  --t-signal-warn:#FFC857;
+  --t-signal-info:#6FE0F5;
+  --t-font:'Google Sans Flex','Roboto Flex',system-ui,sans-serif;--t-display:'Jost','Google Sans Flex',sans-serif;--t-mono:'JetBrains Mono',ui-monospace,monospace;
+  --t-r-xs:8px;--t-r-sm:12px;--t-r-md:16px;--t-r-lg:20px;--t-r-xl:28px;--t-r-full:9999px;--t-r-list-outer:24px;--t-r-list-inner:6px;
+  --t-sp-1:4px;--t-sp-2:8px;--t-sp-3:12px;--t-sp-4:16px;--t-sp-5:20px;--t-sp-6:24px;--t-sp-8:32px;--t-sp-10:40px;
+  --t-h-s:32px;--t-h-m:40px;--t-h-l:48px;--t-h-xl:56px;
+  --t-mica:rgb(25 28 32 / .72);--t-glass:rgb(40 42 47 / .70);--t-thick:rgb(40 42 47 / .88);
+  /* veil: the fill for controls that sit on Glass or a scrim (a solid container would read as a hole) */
+  --t-veil:rgb(255 255 255 / .10);--t-veil-hi:rgb(255 255 255 / .16);
+  /* adaptive Mica: the bar adds this much alpha when the wallpaper under it is bright (mean luminance over .6) */
+  --t-mica-adaptive:.08;
+  --t-mica-fx:blur(48px) saturate(1.4) brightness(.8);--t-glass-fx:blur(32px) saturate(1.5) brightness(.85);--t-thick-fx:blur(40px) saturate(1.4) brightness(.8);
+  --t-shadow-float:0 16px 40px rgb(0 0 0 / .45);--t-shadow-float-lg:0 30px 80px rgb(0 0 0 / .55);--t-highlight:inset 0 1px 0 rgb(255 255 255 / .14);
+  /* springs as CSS: approximate with linear() in your runtime, or use stiffness and damping directly */
+  --t-spring-spatial-fast:800 .6;--t-spring-spatial:380 .8;--t-spring-spatial-slow:200 .8;--t-spring-fx-fast:3800 1;--t-spring-fx:1600 1;--t-spring-fx-slow:800 1;
+}
+:root[data-scheme="light"]{
+  --t-primary:#2F5AC0;
+  --t-on-primary:#FFFFFF;
+  --t-primary-container:#D9E2FF;
+  --t-on-primary-container:#001945;
+  --t-secondary:#565E71;
+  --t-on-secondary:#FFFFFF;
+  --t-secondary-container:#DBE2F9;
+  --t-on-secondary-container:#131C2B;
+  --t-tertiary:#8C4A2B;
+  --t-on-tertiary:#FFFFFF;
+  --t-tertiary-container:#FFDBCE;
+  --t-on-tertiary-container:#380D00;
+  --t-error:#BA1A1A;
+  --t-on-error:#FFFFFF;
+  --t-error-container:#FFDAD6;
+  --t-on-error-container:#410002;
+  --t-surface:#F9F9FF;
+  --t-surface-container-lowest:#FFFFFF;
+  --t-surface-container-low:#F3F3FA;
+  --t-surface-container:#EDEDF4;
+  --t-surface-container-high:#E7E8EE;
+  --t-surface-container-highest:#E2E2E9;
+  --t-on-surface:#191B20;
+  --t-on-surface-variant:#44474F;
+  --t-outline:#74777F;
+  --t-outline-variant:#C4C6D0;
+  --t-signal-warn:#FFC857;
+  --t-signal-info:#6FE0F5;
+  --t-mica:rgb(243 243 250 / .78);--t-glass:rgb(231 232 238 / .82);--t-thick:rgb(231 232 238 / .90);
+  --t-veil:rgb(25 28 32 / .06);--t-veil-hi:rgb(25 28 32 / .10);--t-mica-adaptive:.06;
+  /* light: never dim the backdrop, it costs dark text its contrast */
+  --t-mica-fx:blur(48px) saturate(1.2) brightness(1.05);--t-glass-fx:blur(32px) saturate(1.3) brightness(1.05);--t-thick-fx:blur(40px) saturate(1.2) brightness(1.05);
+}
+
+/* Triton / Material 3 Futura: shell-wide components. Needs tokens.css and the Material Symbols Rounded font. Class prefix t-. */
+.t-ms{font-family:'Material Symbols Rounded';font-weight:400;font-style:normal;font-size:24px;line-height:1;letter-spacing:normal;text-transform:none;display:inline-block;white-space:nowrap;font-variation-settings:'FILL' 0,'wght' 500,'GRAD' 0,'opsz' 24;flex:none}
+.t-ms.f{font-variation-settings:'FILL' 1,'wght' 500,'GRAD' 0,'opsz' 24}
+/* materials */
+.t-solid{background:var(--t-surface-container-low)}
+.t-mica{background:var(--t-mica);backdrop-filter:var(--t-mica-fx)}
+.t-glass{background:var(--t-glass);backdrop-filter:var(--t-glass-fx);box-shadow:var(--t-highlight),var(--t-shadow-float)}
+.t-thick{background:var(--t-thick);backdrop-filter:var(--t-thick-fx);box-shadow:var(--t-highlight),var(--t-shadow-float-lg)}
+/* windows */
+.t-window-tiled{border-radius:0;gap:0}
+.t-window-floating{border-radius:var(--t-r-xl);overflow:hidden;box-shadow:0 0 0 1px rgb(255 255 255 / .12),var(--t-shadow-float-lg)}
+.t-island{height:56px;border-radius:var(--t-r-full);display:flex;align-items:center;color:var(--t-on-surface)}
+/* buttons */
+.t-btn{height:var(--t-h-m);padding:0 24px;border:0;border-radius:20px;display:inline-flex;align-items:center;justify-content:center;gap:8px;font:600 14px var(--t-font);box-sizing:border-box;white-space:nowrap;background:var(--t-primary);color:var(--t-on-primary)}
+.t-btn.tonal{background:var(--t-secondary-container);color:var(--t-on-secondary-container)}
+.t-btn.outlined{background:transparent;color:var(--t-primary);box-shadow:inset 0 0 0 1px var(--t-outline)}
+.t-btn.text{background:transparent;color:var(--t-primary);padding:0 14px}
+.t-btn.s{height:var(--t-h-s);padding:0 16px;font-size:13px;border-radius:16px}.t-btn.l{height:var(--t-h-l);padding:0 28px;font-size:16px;border-radius:24px}.t-btn.xl{height:var(--t-h-xl);padding:0 32px;font-size:17px;border-radius:28px}
+.t-btn:active{border-radius:12px}
+.t-btn[disabled]{background:rgb(226 226 233 / .12);color:rgb(226 226 233 / .38)}
+/* on Glass or a scrim: the veil replaces the solid container */
+.t-btn.veil,.t-ibtn.veil{background:var(--t-veil);color:var(--t-on-surface)}
+/* a button that is itself a floating thing (greeter session, keyboard layout) */
+.t-btn.t-glass{background:var(--t-glass);color:var(--t-on-surface)}
+.t-ibtn{width:var(--t-h-m);height:var(--t-h-m);border-radius:20px;display:inline-flex;align-items:center;justify-content:center;border:0;padding:0;background:transparent;color:var(--t-on-surface-variant)}
+.t-ibtn.filled{background:var(--t-primary);color:var(--t-on-primary)}.t-ibtn.tonal{background:var(--t-secondary-container);color:var(--t-on-secondary-container)}
+.t-ibtn.toggled{border-radius:12px}
+.t-ibtn.outlined{box-shadow:inset 0 0 0 1px var(--t-outline);color:var(--t-on-surface-variant)}
+/* unselected toggle: neutral fill, selection adds color and squares the corners (.toggled) */
+.t-ibtn.neutral{background:var(--t-surface-container-highest);color:var(--t-on-surface-variant)}
+.t-ibtn.l{width:var(--t-h-l);height:var(--t-h-l);border-radius:24px}.t-ibtn.l.toggled{border-radius:14px}
+.t-ibtn.s{width:var(--t-h-s);height:var(--t-h-s);border-radius:16px}
+/* connected group: container .t-seg, children are plain elements, .on marks the selection */
+.t-seg{display:flex;gap:3px}
+.t-seg>*{flex:1;height:44px;display:flex;align-items:center;justify-content:center;gap:8px;padding:0 20px;font-size:14px;font-weight:600;background:var(--t-surface-container-high);color:var(--t-on-surface);border-radius:8px;box-sizing:border-box}
+.t-seg>:first-child{border-radius:22px 8px 8px 22px}.t-seg>:last-child{border-radius:8px 22px 22px 8px}.t-seg>.on{background:var(--t-primary);color:var(--t-on-primary)}
+.t-seg .t-ms{font-size:20px}
+.t-seg.l>*{height:var(--t-h-l);font-size:15px}.t-seg.l>:first-child{border-radius:24px 8px 8px 24px}.t-seg.l>:last-child{border-radius:8px 24px 24px 8px}
+.t-seg.veil>:not(.on){background:var(--t-veil)}
+/* switch: <span class="t-switch on"><i><span class="t-ms f">check</span></i></span>; the <i> is the thumb and may hold the check */
+.t-switch{position:relative;width:52px;height:32px;border-radius:16px;box-sizing:border-box;background:var(--t-surface-container-highest);border:2px solid var(--t-outline);flex:none}
+.t-switch>i{position:absolute;left:6px;top:6px;width:16px;height:16px;border-radius:8px;background:var(--t-outline)}
+.t-switch.on{background:var(--t-primary);border-color:var(--t-primary)}
+.t-switch.on>i{left:22px;top:2px;width:24px;height:24px;border-radius:12px;background:var(--t-on-primary);display:flex;align-items:center;justify-content:center}
+.t-switch.on>i .t-ms{font-size:16px;color:var(--t-primary)}
+.t-slider{position:relative;height:44px}.t-slider .a{position:absolute;left:0;top:14px;height:16px;border-radius:8px 2px 2px 8px;background:var(--t-primary)}.t-slider .b{position:absolute;right:0;top:14px;height:16px;border-radius:2px 8px 8px 2px;background:var(--t-surface-container-highest)}.t-slider .h{position:absolute;top:0;width:4px;height:44px;border-radius:2px;background:var(--t-primary);margin-left:-2px}
+.t-chip{height:36px;border-radius:10px;padding:0 14px;display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:500;box-sizing:border-box;box-shadow:inset 0 0 0 1px var(--t-outline);color:var(--t-on-surface-variant)}
+.t-chip.on{background:var(--t-secondary-container);color:var(--t-on-secondary-container);box-shadow:none}
+.t-chip .t-ms{font-size:18px}
+.t-field{height:52px;border-radius:26px;background:rgb(255 255 255 / .1);display:flex;align-items:center;gap:12px;padding:0 18px;color:var(--t-on-surface-variant)}
+/* lists: .t-list > .t-li; inside a row .g is the growing text block, .t the title, .s the supporting line */
+.t-list{display:flex;flex-direction:column;gap:2px}
+.t-li{background:var(--t-surface-container);min-height:64px;box-sizing:border-box;padding:12px 20px;display:flex;align-items:center;gap:16px;border-radius:var(--t-r-list-inner)}
+.t-li:first-child{border-radius:24px 24px 6px 6px}.t-li:last-child{border-radius:6px 6px 24px 24px}.t-li:only-child{border-radius:24px}
+.t-li .t{font-size:16px;font-weight:500}.t-li .s{font-size:13px;color:var(--t-on-surface-variant);margin-top:1px}.t-li .g{flex:1;min-width:0}
+.t-ic{width:40px;height:40px;border-radius:20px;background:var(--t-secondary-container);color:var(--t-on-secondary-container);display:flex;align-items:center;justify-content:center;flex:none}
+.t-ic .t-ms{font-size:22px}
+/* selected row (pickers, file lists) */
+.t-li.on{background:var(--t-secondary-container);color:var(--t-on-secondary-container)}.t-li.on .s{color:inherit;opacity:.8}
+/* navigation: sidebar items and their group labels */
+.t-nav-label{font-size:12px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--t-on-surface-variant);opacity:.8;padding:18px 16px 6px}
+.t-nav{height:48px;border-radius:24px;display:flex;align-items:center;gap:16px;padding:0 16px;font-size:15px;font-weight:500;color:var(--t-on-surface)}
+.t-nav.on{background:var(--t-primary-container);color:var(--t-on-primary-container);font-weight:600}
+.t-nav .t-ms{font-size:22px;color:var(--t-on-surface-variant)}.t-nav.on .t-ms{color:var(--t-on-primary-container)}
+.t-card{background:var(--t-surface-container-low);border-radius:24px;padding:20px 22px}
+/* rows sit one tone above what is behind them: on a card they step up to container-high */
+.t-card .t-li:not(.on){background:var(--t-surface-container-high)}
+.t-tag{font-size:12px;font-weight:600;letter-spacing:.04em;padding:3px 10px;border-radius:10px;background:var(--t-tertiary-container);color:var(--t-on-tertiary-container)}
+/* floating label: window names in the overview, capture hints. Not interactive, so not a chip. Pair with .t-glass */
+.t-pill{height:36px;border-radius:18px;padding:0 14px 0 10px;display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:600;box-sizing:border-box;white-space:nowrap;color:var(--t-on-surface)}
+.t-pill .t-ms{font-size:18px}
+.t-kbd{text-decoration:none;min-width:24px;height:24px;border-radius:7px;padding:0 6px;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;font:600 12px var(--t-mono);box-shadow:inset 0 0 0 1px rgb(255 255 255 / .35)}
+.t-eyebrow{font-size:13px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--t-primary)}
+/* wave: use the path in tokens.json (shape.wave.path, viewBox 0 0 100 100) as an SVG symbol or clip-path */
+.t-wave{display:inline-block}
+
+/* triton:end */
+
+body{margin:0}
+/* Boards from Dec 2026 are drawn at the shell's real compact sizes: 1646 x 1029 is the laptop screen in logical px, so 1 board px = 1 logical px. */
+.root{position:relative;overflow:hidden;background:var(--t-surface-container-lowest);color:var(--t-on-surface);font-family:var(--t-font);font-size:14px;line-height:20px}
+.hdr{position:absolute;left:64px;top:56px}
+.hdr h1{margin:10px 0 0;font-family:var(--t-display);font-size:72px;line-height:1;font-weight:600;letter-spacing:-2px}
+.lede{font-size:15px;line-height:22px;color:var(--t-on-surface-variant);max-width:760px;margin:14px 0 0}
+.sec{font-size:12px;line-height:16px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--t-on-surface-variant);margin:0 0 12px}
+.stage{position:relative;overflow:hidden;border-radius:20px;background:#0d2552}
+.wall{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover}
+.cap{margin:10px 0 0;font-size:13px;line-height:18px;color:var(--t-on-surface-variant)}
+.cap b{color:var(--t-on-surface);font-weight:600}
+.spec{background:var(--t-surface-container-low);border-radius:20px;padding:18px 20px;box-sizing:border-box}
+.spec dl{margin:0;display:grid;grid-template-columns:132px 1fr;gap:6px 14px;font-size:13px;line-height:18px}
+.spec dt{color:var(--t-on-surface-variant);font-weight:600}
+.spec dd{margin:0}
+.abs{position:absolute}
+.row{display:flex;align-items:center}
+.col{display:flex;flex-direction:column}
+.dim{color:var(--t-on-surface-variant)}
+.num{font-variant-numeric:tabular-nums}
+.callout{position:absolute;display:flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:10px;background:var(--t-tertiary);color:var(--t-on-tertiary);font:700 11px/1 var(--t-font)}
+.bad{font-size:13px;line-height:18px;color:var(--t-on-surface-variant);display:flex;gap:10px;align-items:flex-start}
+/* compact bar pieces (36 island, 28 items) */
+.isl{position:absolute;top:6px;height:36px;border-radius:18px;box-sizing:border-box;display:flex;align-items:center;padding:0 4px;gap:2px;color:var(--t-on-surface)}
+.it{height:28px;border-radius:14px;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;padding:0 10px;gap:8px;white-space:nowrap}
+.it .t-ms{font-size:16px}
+.it.ic{width:28px;padding:0}
+.it.hov{background:var(--t-veil)}
+.it.open{background:var(--t-secondary-container);color:var(--t-on-secondary-container)}
+.ws{height:24px;min-width:24px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;font:600 13px/16px var(--t-display);color:var(--t-on-surface-variant)}
+.ws.on{min-width:36px;background:var(--t-primary);color:var(--t-on-primary)}
+.clock{font-family:var(--t-display);font-size:15px;line-height:20px;font-variant-numeric:tabular-nums}
+.clock b{font-weight:600;color:var(--t-on-surface)}
+.clock span{font-weight:500;color:var(--t-on-surface-variant)}
+/* new key hints: a filled cap in the UI font, glyphs for named keys, sentence-case label */
+.kc{display:inline-flex;align-items:center;justify-content:center;gap:1px;min-width:20px;height:20px;padding:0 5px;box-sizing:border-box;border-radius:6px;background:var(--t-veil-hi);color:var(--t-on-surface);font:600 11px/1 var(--t-font);letter-spacing:.02em}
+.kc .t-ms{font-size:14px}
+.hint{display:inline-flex;align-items:center;gap:6px;font-size:12px;line-height:16px;color:var(--t-on-surface-variant);white-space:nowrap}
+.hints{display:inline-flex;align-items:center;gap:14px;height:32px;padding:0 12px 0 6px;border-radius:16px;box-sizing:border-box}
+/* list rows on Glass: veil fill, 16 outer / 4 inner corners */
+.vl{display:flex;flex-direction:column;gap:2px}
+.vl>*{background:var(--t-veil);border-radius:4px;box-sizing:border-box}
+.vl>:first-child{border-top-left-radius:16px;border-top-right-radius:16px}
+.vl>:last-child{border-bottom-left-radius:16px;border-bottom-right-radius:16px}
+.panel{position:absolute;box-sizing:border-box;border-radius:24px;padding:14px}
+.ptitle{font-size:15px;line-height:20px;font-weight:600}
+.lbl{font-size:12px;line-height:16px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--t-on-surface-variant)}
+.appi{display:inline-flex;align-items:center;justify-content:center;flex:none;border-radius:22%;color:#fff}
+.sw{position:relative;width:40px;height:22px;border-radius:11px;box-sizing:border-box;background:var(--t-surface-container-highest);border:2px solid var(--t-outline);flex:none}
+.sw>i{position:absolute;left:4px;top:4px;width:10px;height:10px;border-radius:5px;background:var(--t-outline)}
+.sw.on{background:var(--t-primary);border-color:var(--t-primary)}
+.sw.on>i{left:20px;top:2px;width:14px;height:14px;border-radius:7px;background:var(--t-on-primary)}
+.tile{height:52px;border-radius:26px;display:flex;align-items:center;gap:10px;padding:0 10px 0 14px;box-sizing:border-box;background:var(--t-veil)}
+.tile.on{background:var(--t-primary);color:var(--t-on-primary)}
+.tile .t-ms{font-size:18px}
+.tile b{display:block;font-size:13px;line-height:18px;font-weight:600}
+.tile small{display:block;font-size:12px;line-height:16px;opacity:.8}
+.dk{position:absolute;display:flex;align-items:center;gap:2px;height:60px;padding:0 6px;border-radius:24px;box-sizing:border-box}
+.dc{position:relative;width:48px;height:52px;border-radius:16px;display:flex;align-items:center;justify-content:center}
+.dc.hov{background:var(--t-veil)}
+.inds{position:absolute;left:0;right:0;bottom:1px;display:flex;justify-content:center;gap:3px}
+.ind{display:block;width:5px;height:4px;border-radius:2px;background:var(--t-on-surface-variant)}
+.ind.on{width:16px;background:var(--t-primary)}
+.ind.at{width:8px;background:var(--t-tertiary)}
+.dsep{width:1px;height:28px;background:var(--t-outline-variant);margin:0 6px}
+.tip{position:absolute;height:28px;border-radius:14px;padding:0 12px;display:flex;align-items:center;font-size:13px;font-weight:600;box-sizing:border-box;white-space:nowrap}
+.menu{position:absolute;width:248px;border-radius:20px;padding:8px;box-sizing:border-box}
+.mi{height:36px;border-radius:12px;display:flex;align-items:center;gap:10px;padding:0 10px;font-size:13px}
+.mi .t-ms{font-size:18px;color:var(--t-on-surface-variant)}
+.mi.hv{background:var(--t-veil)}
+.mi small{margin-left:auto;font:600 11px var(--t-display);color:var(--t-on-surface-variant)}
+.msep{height:1px;background:var(--t-outline-variant);margin:6px 4px}
+.badge{position:absolute;top:2px;right:2px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:var(--t-error);color:var(--t-on-error);font:700 10px/16px var(--t-font);text-align:center}
+.mini{position:absolute;width:356px}
+.mini .stage{height:150px;background:var(--t-surface-container-low)}
+</style>
+</helmet>
+<div class="root" style="width:1646px;height:2000px">
+<div class="hdr">
+  <div class="t-eyebrow">Triton · Panels</div>
+  <h1>Dock</h1>
+  <p class="lede">A Glass island at the bottom centre that shows pinned apps and everything running, the way the bar shows workspaces. It hides whenever a window would touch it and comes back when the pointer reaches the bottom edge. Off by default: the launcher and the switcher already cover the keyboard; the dock is for the mouse.</p>
+</div>
+<div class="spec abs" style="left:1010px;top:56px;width:572px">
+  <dl>
+    <dt>Island</dt><dd>Glass, 60 high, r24, padding 0 6, 8 above the screen edge. Same material and float as the bar.</dd>
+    <dt>Cell</dt><dd>48 × 52, icon 40. Hover: veil r16 and a tooltip 8 above. Press: 0.94.</dd>
+    <dt>Indicator</dt><dd>Under the icon: 5 × 4 dot per window (up to 3), a 16-wide primary pill when focused, 8-wide tertiary when it wants attention.</dd>
+    <dt>Groups</dt><dd>Pinned, then running-but-unpinned after a divider. No app grid button: Super opens the launcher. Drag to reorder or to unpin.</dd>
+    <dt>Hide</dt><dd>Intelligent: hidden while a window overlaps its rectangle, shown on an empty workspace, at the edge, or with Super held. Slides 68 down on the spatial spring.</dd>
+    <dt>Click</dt><dd>Not running: launch. One window: focus; focused already: niri <code>focus-window-previous</code>. Several: the window menu. Middle: new window. Scroll: cycle windows.</dd>
+  </dl>
+</div>
+
+<div class="abs" style="left:64px;top:470px;width:1518px"><div class="sec">At the bottom of the screen, real size</div>
+  <div class="stage" style="height:420px"><img class="wall" src="./assets/wallpaper.jpg" alt="" style="object-position:50% 80%">
+    <div class="dk t-glass" style="left:50%;transform:translateX(-50%);bottom:8px"><div class="dc"><span class="appi" style="width:40px;height:40px;background:#3B8ED8"><i class="t-ms f" style="font-size:22px">folder</i></span><span class="inds"><i class="ind"></i></span></div><div class="dc"><span class="appi" style="width:40px;height:40px;background:#E25C1D"><i class="t-ms f" style="font-size:22px">public</i></span><span class="inds"><i class="ind on"></i></span></div><div class="dc"><span class="appi" style="width:40px;height:40px;background:#2F6FD6"><i class="t-ms f" style="font-size:22px">mail</i></span><span class="inds"><i class="ind at"></i></span></div><div class="dc"><span class="appi" style="width:40px;height:40px;background:#2A2D35"><i class="t-ms f" style="font-size:22px">terminal</i></span><span class="inds"><i class="ind"></i><i class="ind"></i></span></div><div class="dc"><span class="appi" style="width:40px;height:40px;background:#1F7A6E"><i class="t-ms f" style="font-size:22px">code</i></span><span class="inds"><i class="ind"></i></span></div><div class="dc"><span class="appi" style="width:40px;height:40px;background:#D33A62"><i class="t-ms f" style="font-size:22px">music_note</i></span><span class="inds"></span></div><span class="dsep"></span><div class="dc"><span class="appi" style="width:40px;height:40px;background:#7A4FD0"><i class="t-ms f" style="font-size:22px">forum</i></span><span class="inds"><i class="ind"></i></span></div><div class="dc"><span class="appi" style="width:40px;height:40px;background:#C2861B"><i class="t-ms f" style="font-size:22px">image</i></span><span class="inds"><i class="ind"></i></span></div></div>
+    <div class="tip t-glass" style="left:50%;transform:translateX(-50%);margin-left:-178px;bottom:76px">Firefox</div>
+  </div>
+  <p class="cap"><b>Firefox focused</b> (primary pill), Geary wants attention (tertiary), Ghostty has two windows, Music is pinned but closed, Fractal and Image Viewer run without a pin.</p>
+</div>
+
+<div class="abs" style="left:64px;top:970px;width:1518px"><div class="sec">Right click, and several windows</div>
+  <div class="row" style="gap:24px;align-items:flex-start">
+    <div style="flex:1"><div class="stage" style="height:380px;background:var(--t-surface-container-low)">
+      <div class="dk t-glass" style="left:50%;transform:translateX(-50%);bottom:8px"><div class="dc"><span class="appi" style="width:40px;height:40px;background:#3B8ED8"><i class="t-ms f" style="font-size:22px">folder</i></span><span class="inds"><i class="ind"></i></span></div><div class="dc"><span class="appi" style="width:40px;height:40px;background:#E25C1D"><i class="t-ms f" style="font-size:22px">public</i></span><span class="inds"><i class="ind"></i></span></div><div class="dc hov"><span class="appi" style="width:40px;height:40px;background:#2A2D35"><i class="t-ms f" style="font-size:22px">terminal</i></span><span class="inds"><i class="ind on"></i><i class="ind"></i></span></div><div class="dc"><span class="appi" style="width:40px;height:40px;background:#1F7A6E"><i class="t-ms f" style="font-size:22px">code</i></span><span class="inds"><i class="ind"></i></span></div></div>
+      <div class="menu t-thick" style="left:50%;margin-left:-100px;bottom:76px">
+        <div class="lbl" style="padding:4px 10px 6px">Ghostty</div>
+        <div class="mi hv"><i class="t-ms">terminal</i>~/triton — nvim<small>1</small></div>
+        <div class="mi"><i class="t-ms">terminal</i>sid@zenbook: ~/Downloads<small>3</small></div>
+        <div class="msep"></div>
+        <div class="mi"><i class="t-ms">add</i>New window</div>
+        <div class="mi"><i class="t-ms">keep_off</i>Unpin</div>
+        <div class="mi"><i class="t-ms">close</i>Close all</div>
+      </div>
+    </div><p class="cap"><b>The menu lists windows first</b> with their workspace, then actions. Same Thick panel and rows as the bar's menus; app actions from the .desktop file go above "New window".</p></div>
+    <div style="flex:1"><div class="stage" style="height:380px;background:var(--t-surface-container-low)">
+      <div class="dk t-glass" style="left:50%;transform:translateX(-50%);bottom:8px"><div class="dc"><span class="appi" style="width:40px;height:40px;background:#3B8ED8"><i class="t-ms f" style="font-size:22px">folder</i></span><span class="inds"><i class="ind"></i></span></div><div class="dc"><span class="appi" style="width:40px;height:40px;background:#E25C1D"><i class="t-ms f" style="font-size:22px">public</i></span><span class="inds"><i class="ind"></i></span></div><div class="dc"><span class="appi" style="width:40px;height:40px;background:#2F6FD6"><i class="t-ms f" style="font-size:22px">mail</i></span><span class="badge">3</span><span class="inds"><i class="ind at"></i></span></div><div class="dc"><span class="appi" style="width:40px;height:40px;background:#1F7A6E"><i class="t-ms f" style="font-size:22px">code</i></span><span class="inds"><i class="ind"></i></span></div></div>
+      <div class="abs" style="left:24px;right:24px;top:24px" ><div class="spec"><dl>
+        <dt>Badge</dt><dd>Unread count from the app's notifications or its launcher-entry count, error colour, top right of the icon. Hidden under Do Not Disturb.</dd>
+        <dt>Attention</dt><dd>niri's urgent flag: tertiary indicator; the icon bounces once (8 px, spring), never loops.</dd>
+        <dt>Progress</dt><dd>Launcher-entry progress draws as a 3 px primary arc round the cell.</dd>
+      </dl></div></div>
+    </div><p class="cap"><b>Attention and counts.</b> Colour says "look", the number says how much.</p></div>
+  </div>
+</div>
+
+<div class="abs" style="left:64px;top:1470px;width:1518px"><div class="sec">States</div></div>
+<div class="mini" style="left:64px;top:1502px"><div class="stage"><div class="dk t-glass" style="left:50%;transform:translateX(-50%);bottom:8px"><div class="dc"><span class="appi" style="width:40px;height:40px;background:#3B8ED8"><i class="t-ms f" style="font-size:22px">folder</i></span><span class="inds"><i class="ind"></i></span></div><div class="dc"><span class="appi" style="width:40px;height:40px;background:#E25C1D"><i class="t-ms f" style="font-size:22px">public</i></span><span class="inds"><i class="ind on"></i></span></div><div class="dc"><span class="appi" style="width:40px;height:40px;background:#2F6FD6"><i class="t-ms f" style="font-size:22px">mail</i></span><span class="inds"></span></div></div></div><p class="cap"><b>Few apps.</b> The island shrinks to fit; never a fixed width.</p></div>
+<div class="mini" style="left:445px;top:1502px"><div class="stage"><div class="dk t-glass" style="left:50%;transform:translateX(-50%);bottom:-52px"><div class="dc"><span class="appi" style="width:40px;height:40px;background:#3B8ED8"><i class="t-ms f" style="font-size:22px">folder</i></span><span class="inds"><i class="ind"></i></span></div><div class="dc"><span class="appi" style="width:40px;height:40px;background:#E25C1D"><i class="t-ms f" style="font-size:22px">public</i></span><span class="inds"><i class="ind on"></i></span></div><div class="dc"><span class="appi" style="width:40px;height:40px;background:#2F6FD6"><i class="t-ms f" style="font-size:22px">mail</i></span><span class="inds"></span></div></div><div class="abs" style="left:0;right:0;bottom:0;height:3px;background:var(--t-primary);opacity:.5"></div></div><p class="cap"><b>Hidden.</b> 8 px of it stays as a hot zone; a soft glow when the pointer arrives.</p></div>
+<div class="mini" style="left:826px;top:1502px"><div class="stage"><div class="dk t-glass" style="left:50%;transform:translateX(-50%);bottom:8px"><div class="dc"><span class="appi" style="width:40px;height:40px;background:#3B8ED8"><i class="t-ms f" style="font-size:22px">folder</i></span><span class="inds"><i class="ind"></i></span></div><div class="dc" style="outline:2px dashed var(--t-primary);outline-offset:-2px"></div><div class="dc"><span class="appi" style="width:40px;height:40px;background:#2F6FD6"><i class="t-ms f" style="font-size:22px">mail</i></span><span class="inds"></span></div></div><div class="abs" style="left:166px;top:30px;transform:rotate(-6deg)"><span class="appi" style="width:40px;height:40px;background:#E25C1D"><i class="t-ms f" style="font-size:22px">public</i></span></div></div><p class="cap"><b>Dragging.</b> Neighbours part to show the drop place; drag off the island to unpin.</p></div>
+<div class="mini" style="left:1207px;top:1502px"><div class="stage"><div class="dk t-glass" style="left:50%;transform:translateX(-50%);bottom:8px"><div class="dc"><span class="appi" style="width:40px;height:40px;background:#3B8ED8"><i class="t-ms f" style="font-size:22px">folder</i></span><span class="inds"><i class="ind"></i></span></div><div class="dc" style="transform:translateY(-6px)"><span class="appi" style="width:40px;height:40px;background:#1F7A6E"><i class="t-ms f" style="font-size:22px">code</i></span><span class="inds" style="bottom:-5px"><i class="ind" style="opacity:.5"></i></span></div><div class="dc"><span class="appi" style="width:40px;height:40px;background:#2F6FD6"><i class="t-ms f" style="font-size:22px">mail</i></span><span class="inds"></span></div></div></div><p class="cap"><b>Launching.</b> The icon lifts 6 and its dot pulses until the first window maps, then settles.</p></div>
+
+<div class="abs" style="left:64px;top:1740px;width:1518px"><div class="spec"><dl>
+  <dt>Settings</dt><dd>Bar &amp; Shell → Dock: Show dock (off), Hide (intelligent / always / never), Show running apps that aren't pinned (on), Icon size (40 / 48), Show on all displays (off: the focused one).</dd>
+  <dt>niri</dt><dd>Windows and focus from the event stream (<code>WindowsChanged</code>, <code>WindowFocusChanged</code>, <code>WindowUrgencyChanged</code>); actions are <code>focus-window --id</code> and <code>close-window --id</code>. Pins in Triton's config.</dd>
+</dl></div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 1646, "height": 1860}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

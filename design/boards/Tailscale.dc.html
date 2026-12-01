@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Triton Tailscale</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,wght,ROND@6..144,1..1000,0..100&family=Jost:wght@400..700&family=JetBrains+Mono:wght@400;500&family=Material+Symbols+Rounded:FILL,GRAD,opsz,wght@0..1,-25..200,20..48,100..700&display=block" rel="stylesheet">
+<style>
+/* triton:begin */
+/* Triton / Material 3 Futura: design tokens. Generated from tokens.json. Logical px at 1.75x. */
+:root{
+  --t-primary:#B0C6FF;
+  --t-on-primary:#002D6E;
+  --t-primary-container:#00429B;
+  --t-on-primary-container:#D9E2FF;
+  --t-secondary:#BFC6DC;
+  --t-on-secondary:#293041;
+  --t-secondary-container:#3F4759;
+  --t-on-secondary-container:#DBE2F9;
+  --t-tertiary:#FFB59B;
+  --t-on-tertiary:#5A1B00;
+  --t-tertiary-container:#7C3114;
+  --t-on-tertiary-container:#FFDBCE;
+  --t-error:#FFB4AB;
+  --t-on-error:#690005;
+  --t-error-container:#93000A;
+  --t-on-error-container:#FFDAD6;
+  --t-surface:#111318;
+  --t-surface-container-lowest:#0C0E13;
+  --t-surface-container-low:#191C20;
+  --t-surface-container:#1D2024;
+  --t-surface-container-high:#282A2F;
+  --t-surface-container-highest:#33353A;
+  --t-on-surface:#E2E2E9;
+  --t-on-surface-variant:#C4C6D0;
+  --t-outline:#8E9099;
+  --t-outline-variant:#44474F;
+  --t-signal-warn:#FFC857;
+  --t-signal-info:#6FE0F5;
+  --t-font:'Google Sans Flex','Roboto Flex',system-ui,sans-serif;--t-display:'Jost','Google Sans Flex',sans-serif;--t-mono:'JetBrains Mono',ui-monospace,monospace;
+  --t-r-xs:8px;--t-r-sm:12px;--t-r-md:16px;--t-r-lg:20px;--t-r-xl:28px;--t-r-full:9999px;--t-r-list-outer:24px;--t-r-list-inner:6px;
+  --t-sp-1:4px;--t-sp-2:8px;--t-sp-3:12px;--t-sp-4:16px;--t-sp-5:20px;--t-sp-6:24px;--t-sp-8:32px;--t-sp-10:40px;
+  --t-h-s:32px;--t-h-m:40px;--t-h-l:48px;--t-h-xl:56px;
+  --t-mica:rgb(25 28 32 / .72);--t-glass:rgb(40 42 47 / .70);--t-thick:rgb(40 42 47 / .88);
+  /* veil: the fill for controls that sit on Glass or a scrim (a solid container would read as a hole) */
+  --t-veil:rgb(255 255 255 / .10);--t-veil-hi:rgb(255 255 255 / .16);
+  /* adaptive Mica: the bar adds this much alpha when the wallpaper under it is bright (mean luminance over .6) */
+  --t-mica-adaptive:.08;
+  --t-mica-fx:blur(48px) saturate(1.4) brightness(.8);--t-glass-fx:blur(32px) saturate(1.5) brightness(.85);--t-thick-fx:blur(40px) saturate(1.4) brightness(.8);
+  --t-shadow-float:0 16px 40px rgb(0 0 0 / .45);--t-shadow-float-lg:0 30px 80px rgb(0 0 0 / .55);--t-highlight:inset 0 1px 0 rgb(255 255 255 / .14);
+  /* springs as CSS: approximate with linear() in your runtime, or use stiffness and damping directly */
+  --t-spring-spatial-fast:800 .6;--t-spring-spatial:380 .8;--t-spring-spatial-slow:200 .8;--t-spring-fx-fast:3800 1;--t-spring-fx:1600 1;--t-spring-fx-slow:800 1;
+}
+:root[data-scheme="light"]{
+  --t-primary:#2F5AC0;
+  --t-on-primary:#FFFFFF;
+  --t-primary-container:#D9E2FF;
+  --t-on-primary-container:#001945;
+  --t-secondary:#565E71;
+  --t-on-secondary:#FFFFFF;
+  --t-secondary-container:#DBE2F9;
+  --t-on-secondary-container:#131C2B;
+  --t-tertiary:#8C4A2B;
+  --t-on-tertiary:#FFFFFF;
+  --t-tertiary-container:#FFDBCE;
+  --t-on-tertiary-container:#380D00;
+  --t-error:#BA1A1A;
+  --t-on-error:#FFFFFF;
+  --t-error-container:#FFDAD6;
+  --t-on-error-container:#410002;
+  --t-surface:#F9F9FF;
+  --t-surface-container-lowest:#FFFFFF;
+  --t-surface-container-low:#F3F3FA;
+  --t-surface-container:#EDEDF4;
+  --t-surface-container-high:#E7E8EE;
+  --t-surface-container-highest:#E2E2E9;
+  --t-on-surface:#191B20;
+  --t-on-surface-variant:#44474F;
+  --t-outline:#74777F;
+  --t-outline-variant:#C4C6D0;
+  --t-signal-warn:#FFC857;
+  --t-signal-info:#6FE0F5;
+  --t-mica:rgb(243 243 250 / .78);--t-glass:rgb(231 232 238 / .82);--t-thick:rgb(231 232 238 / .90);
+  --t-veil:rgb(25 28 32 / .06);--t-veil-hi:rgb(25 28 32 / .10);--t-mica-adaptive:.06;
+  /* light: never dim the backdrop, it costs dark text its contrast */
+  --t-mica-fx:blur(48px) saturate(1.2) brightness(1.05);--t-glass-fx:blur(32px) saturate(1.3) brightness(1.05);--t-thick-fx:blur(40px) saturate(1.2) brightness(1.05);
+}
+
+/* Triton / Material 3 Futura: shell-wide components. Needs tokens.css and the Material Symbols Rounded font. Class prefix t-. */
+.t-ms{font-family:'Material Symbols Rounded';font-weight:400;font-style:normal;font-size:24px;line-height:1;letter-spacing:normal;text-transform:none;display:inline-block;white-space:nowrap;font-variation-settings:'FILL' 0,'wght' 500,'GRAD' 0,'opsz' 24;flex:none}
+.t-ms.f{font-variation-settings:'FILL' 1,'wght' 500,'GRAD' 0,'opsz' 24}
+/* materials */
+.t-solid{background:var(--t-surface-container-low)}
+.t-mica{background:var(--t-mica);backdrop-filter:var(--t-mica-fx)}
+.t-glass{background:var(--t-glass);backdrop-filter:var(--t-glass-fx);box-shadow:var(--t-highlight),var(--t-shadow-float)}
+.t-thick{background:var(--t-thick);backdrop-filter:var(--t-thick-fx);box-shadow:var(--t-highlight),var(--t-shadow-float-lg)}
+/* windows */
+.t-window-tiled{border-radius:0;gap:0}
+.t-window-floating{border-radius:var(--t-r-xl);overflow:hidden;box-shadow:0 0 0 1px rgb(255 255 255 / .12),var(--t-shadow-float-lg)}
+.t-island{height:56px;border-radius:var(--t-r-full);display:flex;align-items:center;color:var(--t-on-surface)}
+/* buttons */
+.t-btn{height:var(--t-h-m);padding:0 24px;border:0;border-radius:20px;display:inline-flex;align-items:center;justify-content:center;gap:8px;font:600 14px var(--t-font);box-sizing:border-box;white-space:nowrap;background:var(--t-primary);color:var(--t-on-primary)}
+.t-btn.tonal{background:var(--t-secondary-container);color:var(--t-on-secondary-container)}
+.t-btn.outlined{background:transparent;color:var(--t-primary);box-shadow:inset 0 0 0 1px var(--t-outline)}
+.t-btn.text{background:transparent;color:var(--t-primary);padding:0 14px}
+.t-btn.s{height:var(--t-h-s);padding:0 16px;font-size:13px;border-radius:16px}.t-btn.l{height:var(--t-h-l);padding:0 28px;font-size:16px;border-radius:24px}.t-btn.xl{height:var(--t-h-xl);padding:0 32px;font-size:17px;border-radius:28px}
+.t-btn:active{border-radius:12px}
+.t-btn[disabled]{background:rgb(226 226 233 / .12);color:rgb(226 226 233 / .38)}
+/* on Glass or a scrim: the veil replaces the solid container */
+.t-btn.veil,.t-ibtn.veil{background:var(--t-veil);color:var(--t-on-surface)}
+/* a button that is itself a floating thing (greeter session, keyboard layout) */
+.t-btn.t-glass{background:var(--t-glass);color:var(--t-on-surface)}
+.t-ibtn{width:var(--t-h-m);height:var(--t-h-m);border-radius:20px;display:inline-flex;align-items:center;justify-content:center;border:0;padding:0;background:transparent;color:var(--t-on-surface-variant)}
+.t-ibtn.filled{background:var(--t-primary);color:var(--t-on-primary)}.t-ibtn.tonal{background:var(--t-secondary-container);color:var(--t-on-secondary-container)}
+.t-ibtn.toggled{border-radius:12px}
+.t-ibtn.outlined{box-shadow:inset 0 0 0 1px var(--t-outline);color:var(--t-on-surface-variant)}
+/* unselected toggle: neutral fill, selection adds color and squares the corners (.toggled) */
+.t-ibtn.neutral{background:var(--t-surface-container-highest);color:var(--t-on-surface-variant)}
+.t-ibtn.l{width:var(--t-h-l);height:var(--t-h-l);border-radius:24px}.t-ibtn.l.toggled{border-radius:14px}
+.t-ibtn.s{width:var(--t-h-s);height:var(--t-h-s);border-radius:16px}
+/* connected group: container .t-seg, children are plain elements, .on marks the selection */
+.t-seg{display:flex;gap:3px}
+.t-seg>*{flex:1;height:44px;display:flex;align-items:center;justify-content:center;gap:8px;padding:0 20px;font-size:14px;font-weight:600;background:var(--t-surface-container-high);color:var(--t-on-surface);border-radius:8px;box-sizing:border-box}
+.t-seg>:first-child{border-radius:22px 8px 8px 22px}.t-seg>:last-child{border-radius:8px 22px 22px 8px}.t-seg>.on{background:var(--t-primary);color:var(--t-on-primary)}
+.t-seg .t-ms{font-size:20px}
+.t-seg.l>*{height:var(--t-h-l);font-size:15px}.t-seg.l>:first-child{border-radius:24px 8px 8px 24px}.t-seg.l>:last-child{border-radius:8px 24px 24px 8px}
+.t-seg.veil>:not(.on){background:var(--t-veil)}
+/* switch: <span class="t-switch on"><i><span class="t-ms f">check</span></i></span>; the <i> is the thumb and may hold the check */
+.t-switch{position:relative;width:52px;height:32px;border-radius:16px;box-sizing:border-box;background:var(--t-surface-container-highest);border:2px solid var(--t-outline);flex:none}
+.t-switch>i{position:absolute;left:6px;top:6px;width:16px;height:16px;border-radius:8px;background:var(--t-outline)}
+.t-switch.on{background:var(--t-primary);border-color:var(--t-primary)}
+.t-switch.on>i{left:22px;top:2px;width:24px;height:24px;border-radius:12px;background:var(--t-on-primary);display:flex;align-items:center;justify-content:center}
+.t-switch.on>i .t-ms{font-size:16px;color:var(--t-primary)}
+.t-slider{position:relative;height:44px}.t-slider .a{position:absolute;left:0;top:14px;height:16px;border-radius:8px 2px 2px 8px;background:var(--t-primary)}.t-slider .b{position:absolute;right:0;top:14px;height:16px;border-radius:2px 8px 8px 2px;background:var(--t-surface-container-highest)}.t-slider .h{position:absolute;top:0;width:4px;height:44px;border-radius:2px;background:var(--t-primary);margin-left:-2px}
+.t-chip{height:36px;border-radius:10px;padding:0 14px;display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:500;box-sizing:border-box;box-shadow:inset 0 0 0 1px var(--t-outline);color:var(--t-on-surface-variant)}
+.t-chip.on{background:var(--t-secondary-container);color:var(--t-on-secondary-container);box-shadow:none}
+.t-chip .t-ms{font-size:18px}
+.t-field{height:52px;border-radius:26px;background:rgb(255 255 255 / .1);display:flex;align-items:center;gap:12px;padding:0 18px;color:var(--t-on-surface-variant)}
+/* lists: .t-list > .t-li; inside a row .g is the growing text block, .t the title, .s the supporting line */
+.t-list{display:flex;flex-direction:column;gap:2px}
+.t-li{background:var(--t-surface-container);min-height:64px;box-sizing:border-box;padding:12px 20px;display:flex;align-items:center;gap:16px;border-radius:var(--t-r-list-inner)}
+.t-li:first-child{border-radius:24px 24px 6px 6px}.t-li:last-child{border-radius:6px 6px 24px 24px}.t-li:only-child{border-radius:24px}
+.t-li .t{font-size:16px;font-weight:500}.t-li .s{font-size:13px;color:var(--t-on-surface-variant);margin-top:1px}.t-li .g{flex:1;min-width:0}
+.t-ic{width:40px;height:40px;border-radius:20px;background:var(--t-secondary-container);color:var(--t-on-secondary-container);display:flex;align-items:center;justify-content:center;flex:none}
+.t-ic .t-ms{font-size:22px}
+/* selected row (pickers, file lists) */
+.t-li.on{background:var(--t-secondary-container);color:var(--t-on-secondary-container)}.t-li.on .s{color:inherit;opacity:.8}
+/* navigation: sidebar items and their group labels */
+.t-nav-label{font-size:12px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--t-on-surface-variant);opacity:.8;padding:18px 16px 6px}
+.t-nav{height:48px;border-radius:24px;display:flex;align-items:center;gap:16px;padding:0 16px;font-size:15px;font-weight:500;color:var(--t-on-surface)}
+.t-nav.on{background:var(--t-primary-container);color:var(--t-on-primary-container);font-weight:600}
+.t-nav .t-ms{font-size:22px;color:var(--t-on-surface-variant)}.t-nav.on .t-ms{color:var(--t-on-primary-container)}
+.t-card{background:var(--t-surface-container-low);border-radius:24px;padding:20px 22px}
+/* rows sit one tone above what is behind them: on a card they step up to container-high */
+.t-card .t-li:not(.on){background:var(--t-surface-container-high)}
+.t-tag{font-size:12px;font-weight:600;letter-spacing:.04em;padding:3px 10px;border-radius:10px;background:var(--t-tertiary-container);color:var(--t-on-tertiary-container)}
+/* floating label: window names in the overview, capture hints. Not interactive, so not a chip. Pair with .t-glass */
+.t-pill{height:36px;border-radius:18px;padding:0 14px 0 10px;display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:600;box-sizing:border-box;white-space:nowrap;color:var(--t-on-surface)}
+.t-pill .t-ms{font-size:18px}
+.t-kbd{text-decoration:none;min-width:24px;height:24px;border-radius:7px;padding:0 6px;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;font:600 12px var(--t-mono);box-shadow:inset 0 0 0 1px rgb(255 255 255 / .35)}
+.t-eyebrow{font-size:13px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--t-primary)}
+/* wave: use the path in tokens.json (shape.wave.path, viewBox 0 0 100 100) as an SVG symbol or clip-path */
+.t-wave{display:inline-block}
+
+/* triton:end */
+
+body{margin:0}
+/* Boards from Dec 2026 are drawn at the shell's real compact sizes: 1646 x 1029 is the laptop screen in logical px, so 1 board px = 1 logical px. */
+.root{position:relative;overflow:hidden;background:var(--t-surface-container-lowest);color:var(--t-on-surface);font-family:var(--t-font);font-size:14px;line-height:20px}
+.hdr{position:absolute;left:64px;top:56px}
+.hdr h1{margin:10px 0 0;font-family:var(--t-display);font-size:72px;line-height:1;font-weight:600;letter-spacing:-2px}
+.lede{font-size:15px;line-height:22px;color:var(--t-on-surface-variant);max-width:760px;margin:14px 0 0}
+.sec{font-size:12px;line-height:16px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--t-on-surface-variant);margin:0 0 12px}
+.stage{position:relative;overflow:hidden;border-radius:20px;background:#0d2552}
+.wall{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover}
+.cap{margin:10px 0 0;font-size:13px;line-height:18px;color:var(--t-on-surface-variant)}
+.cap b{color:var(--t-on-surface);font-weight:600}
+.spec{background:var(--t-surface-container-low);border-radius:20px;padding:18px 20px;box-sizing:border-box}
+.spec dl{margin:0;display:grid;grid-template-columns:132px 1fr;gap:6px 14px;font-size:13px;line-height:18px}
+.spec dt{color:var(--t-on-surface-variant);font-weight:600}
+.spec dd{margin:0}
+.abs{position:absolute}
+.row{display:flex;align-items:center}
+.col{display:flex;flex-direction:column}
+.dim{color:var(--t-on-surface-variant)}
+.num{font-variant-numeric:tabular-nums}
+.callout{position:absolute;display:flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:10px;background:var(--t-tertiary);color:var(--t-on-tertiary);font:700 11px/1 var(--t-font)}
+.bad{font-size:13px;line-height:18px;color:var(--t-on-surface-variant);display:flex;gap:10px;align-items:flex-start}
+/* compact bar pieces (36 island, 28 items) */
+.isl{position:absolute;top:6px;height:36px;border-radius:18px;box-sizing:border-box;display:flex;align-items:center;padding:0 4px;gap:2px;color:var(--t-on-surface)}
+.it{height:28px;border-radius:14px;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;padding:0 10px;gap:8px;white-space:nowrap}
+.it .t-ms{font-size:16px}
+.it.ic{width:28px;padding:0}
+.it.hov{background:var(--t-veil)}
+.it.open{background:var(--t-secondary-container);color:var(--t-on-secondary-container)}
+.ws{height:24px;min-width:24px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;font:600 13px/16px var(--t-display);color:var(--t-on-surface-variant)}
+.ws.on{min-width:36px;background:var(--t-primary);color:var(--t-on-primary)}
+.clock{font-family:var(--t-display);font-size:15px;line-height:20px;font-variant-numeric:tabular-nums}
+.clock b{font-weight:600;color:var(--t-on-surface)}
+.clock span{font-weight:500;color:var(--t-on-surface-variant)}
+/* new key hints: a filled cap in the UI font, glyphs for named keys, sentence-case label */
+.kc{display:inline-flex;align-items:center;justify-content:center;gap:1px;min-width:20px;height:20px;padding:0 5px;box-sizing:border-box;border-radius:6px;background:var(--t-veil-hi);color:var(--t-on-surface);font:600 11px/1 var(--t-font);letter-spacing:.02em}
+.kc .t-ms{font-size:14px}
+.hint{display:inline-flex;align-items:center;gap:6px;font-size:12px;line-height:16px;color:var(--t-on-surface-variant);white-space:nowrap}
+.hints{display:inline-flex;align-items:center;gap:14px;height:32px;padding:0 12px 0 6px;border-radius:16px;box-sizing:border-box}
+/* list rows on Glass: veil fill, 16 outer / 4 inner corners */
+.vl{display:flex;flex-direction:column;gap:2px}
+.vl>*{background:var(--t-veil);border-radius:4px;box-sizing:border-box}
+.vl>:first-child{border-top-left-radius:16px;border-top-right-radius:16px}
+.vl>:last-child{border-bottom-left-radius:16px;border-bottom-right-radius:16px}
+.panel{position:absolute;box-sizing:border-box;border-radius:24px;padding:14px}
+.ptitle{font-size:15px;line-height:20px;font-weight:600}
+.lbl{font-size:12px;line-height:16px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--t-on-surface-variant)}
+.appi{display:inline-flex;align-items:center;justify-content:center;flex:none;border-radius:22%;color:#fff}
+.sw{position:relative;width:40px;height:22px;border-radius:11px;box-sizing:border-box;background:var(--t-surface-container-highest);border:2px solid var(--t-outline);flex:none}
+.sw>i{position:absolute;left:4px;top:4px;width:10px;height:10px;border-radius:5px;background:var(--t-outline)}
+.sw.on{background:var(--t-primary);border-color:var(--t-primary)}
+.sw.on>i{left:20px;top:2px;width:14px;height:14px;border-radius:7px;background:var(--t-on-primary)}
+.tile{height:52px;border-radius:26px;display:flex;align-items:center;gap:10px;padding:0 10px 0 14px;box-sizing:border-box;background:var(--t-veil)}
+.tile.on{background:var(--t-primary);color:var(--t-on-primary)}
+.tile .t-ms{font-size:18px}
+.tile b{display:block;font-size:13px;line-height:18px;font-weight:600}
+.tile small{display:block;font-size:12px;line-height:16px;opacity:.8}
+.qs{position:absolute;width:340px;border-radius:24px;padding:14px;box-sizing:border-box}
+.qsg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.hd{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.back{width:32px;height:32px;border-radius:16px;display:flex;align-items:center;justify-content:center;background:var(--t-veil)}
+.back .t-ms{font-size:18px}
+.dev{display:flex;align-items:center;gap:10px;padding:8px 10px;min-height:48px}
+.dev .t-ms{font-size:20px;color:var(--t-on-surface-variant)}
+.dev b{display:block;font-size:13px;line-height:18px;font-weight:600}
+.dev small{display:block;font-size:12px;line-height:16px;color:var(--t-on-surface-variant)}
+.dot{width:8px;height:8px;border-radius:4px;flex:none}
+.chip{height:28px;border-radius:8px;padding:0 10px;display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;box-sizing:border-box;box-shadow:inset 0 0 0 1px var(--t-outline-variant)}
+.chip.on{background:var(--t-secondary-container);color:var(--t-on-secondary-container);box-shadow:none}
+.mono{font:500 12px var(--t-mono)}
+.btn{height:36px;border-radius:18px;padding:0 16px;display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;box-sizing:border-box}
+.btn.f{background:var(--t-primary);color:var(--t-on-primary)}
+.btn.t{background:var(--t-veil)}
+.sr{display:flex;align-items:center;gap:10px;padding:10px 12px;font-size:13px}
+.sr .t-ms{font-size:20px;color:var(--t-on-surface-variant)}
+.mini{position:absolute;width:356px}
+.tile>div{flex:1}
+.tile b,.tile small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style>
+</helmet>
+<div class="root" style="width:1646px;height:1900px">
+<div class="hdr">
+  <div class="t-eyebrow">Triton · Panels</div>
+  <h1>Tailscale</h1>
+  <p class="lede">Tailscale has no GNOME panel, and the tray icon it ships is a menu of plain text. Triton gives it a Quick Settings tile that works like Wi-Fi: tap to connect or disconnect, the arrow opens a page with this device's address, the exit node and the other machines on the tailnet. Only shown when <code>tailscaled</code> is running.</p>
+</div>
+<div class="spec abs" style="left:1010px;top:56px;width:572px">
+  <dl>
+    <dt>Tile</dt><dd>Same 52-high tile as Wi-Fi. Primary while connected; subtitle "Connected · n online", "Exit node: tower", "Off", or "Log in".</dd>
+    <dt>Page</dt><dd>Quick Settings drill page: switch in the header, this device first (hostname, 100.x address, copy), exit node, LAN access, then devices.</dd>
+    <dt>Devices</dt><dd>Veil rows: OS glyph, name, address and path. Dot: primary when direct, tertiary through a relay, outline offline with "last seen 2 h ago". Click copies the address; the row's menu offers SSH in the terminal and copying the MagicDNS name.</dd>
+    <dt>Filter</dt><dd>Online (default) / All chips, as in the Bluetooth page.</dd>
+    <dt>Service</dt><dd><code>tailscaled</code>'s local API over its socket (<code>/localapi/v0/status</code>, <code>prefs</code>, watch IPN bus). Changing prefs needs Sid to be the operator once.</dd>
+    <dt>Bar</dt><dd>Nothing by default. With an exit node on, a small <i class="t-ms" style="font-size:14px;vertical-align:-2px">vpn_lock</i> joins the status pill.</dd>
+  </dl>
+</div>
+
+<div class="abs" style="left:64px;top:520px;width:1518px"><div class="sec">Tile and page, real size</div>
+  <div class="stage" style="height:520px"><img class="wall" src="./assets/wallpaper.jpg" alt="">
+    <div class="qs t-thick" style="left:220px;top:24px"><div class="qsg"><div class="tile on"><i class="t-ms f">wifi</i><div style="min-width:0"><b>Wi-Fi</b><small>Pixel hotspot</small></div><i class="t-ms" style="margin-left:auto">chevron_right</i></div><div class="tile on"><i class="t-ms f">bluetooth</i><div style="min-width:0"><b>Bluetooth</b><small>Pixel Buds</small></div><i class="t-ms" style="margin-left:auto">chevron_right</i></div><div class="tile on"><i class="t-ms f">vpn_lock</i><div style="min-width:0"><b>Tailscale</b><small>Connected · 3 online</small></div><i class="t-ms" style="margin-left:auto">chevron_right</i></div><div class="tile"><i class="t-ms f">bedtime</i><div style="min-width:0"><b>Night Light</b><small>Off</small></div></div></div></div>
+    <div class="abs" style="left:578px;top:110px;color:var(--t-on-surface);font-size:28px">→</div>
+    <div class="qs t-thick" style="left:640px;top:24px"><div class="hd"><span class="back"><i class="t-ms">arrow_back</i></span><span class="ptitle" style="flex:1">Tailscale</span><span class="sw on"><i></i></span></div>
+<div class="vl" style="margin-bottom:12px">
+  <div class="dev" style="min-height:56px"><i class="t-ms" style="color:var(--t-primary)">laptop_chromebook</i><div style="flex:1"><b>zenbook <span class="dim" style="font-weight:500">· this device</span></b><small class="mono">100.101.7.42</small></div><span class="back" style="width:28px;height:28px"><i class="t-ms" style="font-size:16px">content_copy</i></span></div>
+  <div class="dev"><i class="t-ms">alt_route</i><div style="flex:1"><b>Exit node</b><small>None</small></div><i class="t-ms">chevron_right</i></div>
+  <div class="dev"><i class="t-ms">lan</i><div style="flex:1"><b>Allow LAN access</b><small>While using an exit node</small></div><span class="sw"><i></i></span></div>
+</div>
+<div class="row" style="gap:6px;margin-bottom:8px"><span class="chip on"><i class="t-ms" style="font-size:14px">check</i>Online 3</span><span class="chip">All 5</span><span style="flex:1"></span><span class="lbl">sid@ tailnet</span></div>
+<div class="vl">
+  <div class="dev"><i class="t-ms">dns</i><div style="flex:1;min-width:0"><b>homeserver</b><small>100.88.3.10 · direct</small></div><span class="dot" style="background:var(--t-primary)"></span></div>
+  <div class="dev"><i class="t-ms">smartphone</i><div style="flex:1;min-width:0"><b>pixel-9</b><small>100.72.40.3 · via relay (Bangalore)</small></div><span class="dot" style="background:var(--t-tertiary)"></span></div>
+  <div class="dev"><i class="t-ms">desktop_windows</i><div style="flex:1;min-width:0"><b>tower</b><small>100.64.11.2 · direct</small></div><span class="dot" style="background:var(--t-primary)"></span></div>
+</div></div>
+  </div>
+  <p class="cap"><b>The tile is one more Quick Settings tile,</b> no new kind of object. The page reuses the Wi-Fi page's parts: header switch, veil rows, filter chips.</p>
+</div>
+
+<div class="abs" style="left:64px;top:1120px;width:1518px"><div class="sec">States</div></div>
+<div class="mini" style="left:64px;top:1152px"><div class="stage" style="height:300px;background:var(--t-surface-container-low)"><div class="qs t-thick" style="left:8px;top:16px">
+  <div class="hd"><span class="back"><i class="t-ms">arrow_back</i></span><span class="ptitle" style="flex:1">Tailscale</span><span class="sw"><i></i></span></div>
+  <div class="col" style="align-items:center;gap:10px;padding:20px 0 8px;text-align:center"><i class="t-ms" style="font-size:32px;color:var(--t-on-surface-variant)">vpn_key_off</i><span class="dim" style="font-size:13px">Not signed in to a tailnet</span><span class="btn f"><i class="t-ms" style="font-size:18px">open_in_new</i>Log in</span></div>
+</div></div><p class="cap"><b>Logged out.</b> Log in opens the browser at the auth URL Tailscale gives.</p></div>
+
+<div class="mini" style="left:445px;top:1152px"><div class="stage" style="height:300px;background:var(--t-surface-container-low)"><div class="qs t-thick" style="left:8px;top:16px">
+  <div class="hd"><span class="back"><i class="t-ms">arrow_back</i></span><span class="ptitle" style="flex:1">Tailscale</span><span class="sw on"><i></i></span></div>
+  <div style="background:var(--t-tertiary-container);color:var(--t-on-tertiary-container);border-radius:16px;padding:12px;font-size:13px;line-height:18px">Triton can see Tailscale but can't change it. Run once:<div class="mono" style="margin-top:8px;padding:8px 10px;border-radius:8px;background:rgb(0 0 0 / .2)">sudo tailscale set --operator=$USER</div></div>
+</div></div><p class="cap"><b>Not operator.</b> The page still lists devices; switches are disabled until this is done.</p></div>
+
+<div class="mini" style="left:826px;top:1152px"><div class="stage" style="height:300px;background:var(--t-surface-container-low)"><div class="qs t-thick" style="left:8px;top:16px">
+  <div class="hd"><span class="back"><i class="t-ms">arrow_back</i></span><span class="ptitle" style="flex:1">Exit node</span></div>
+  <div class="vl">
+    <div class="dev"><i class="t-ms">block</i><div style="flex:1"><b>None</b></div></div>
+    <div class="dev" style="background:var(--t-secondary-container);color:var(--t-on-secondary-container)"><i class="t-ms" style="color:inherit">dns</i><div style="flex:1"><b>homeserver</b><small style="color:inherit;opacity:.8">Mumbai · 12 ms</small></div><i class="t-ms" style="color:inherit">check</i></div>
+    <div class="dev"><i class="t-ms">desktop_windows</i><div style="flex:1"><b>tower</b><small>Pune · 31 ms</small></div></div>
+  </div>
+</div></div><p class="cap"><b>Exit node picker:</b> a second level, like choosing a sound output.</p></div>
+
+<div class="mini" style="left:1207px;top:1152px"><div class="stage" style="height:300px;background:var(--t-surface-container-low)"><div class="qs t-thick" style="left:8px;top:16px"><div class="qsg">
+  <div class="tile"><i class="t-ms f">vpn_lock</i><div style="min-width:0"><b>Tailscale</b><small>Off</small></div><i class="t-ms" style="margin-left:auto">chevron_right</i></div><div class="tile on"><i class="t-ms f">vpn_lock</i><div style="min-width:0"><b>Tailscale</b><small>Connecting…</small></div><i class="t-ms" style="margin-left:auto">chevron_right</i></div><div class="tile on"><i class="t-ms f">vpn_lock</i><div style="min-width:0"><b>Tailscale</b><small>Exit: homeserver</small></div><i class="t-ms" style="margin-left:auto">chevron_right</i></div><div class="tile"><i class="t-ms f">vpn_key_off</i><div style="min-width:0"><b>Tailscale</b><small>Log in</small></div><i class="t-ms" style="margin-left:auto">chevron_right</i></div>
+</div></div></div><p class="cap"><b>Tile subtitles.</b> Off, connecting, through an exit node, signed out. Not installed: no tile at all.</p></div>
+
+<div class="abs" style="left:64px;top:1560px;width:1518px"><div class="spec"><dl>
+  <dt>Not built</dt><dd>Taildrop (send and receive files) and serve/funnel. Taildrop would arrive as a notification with Save; worth adding if Sid uses it.</dd>
+  <dt>Learned from</dt><dd>dux-shell's Tailscale widget (device list, exit node, copy IP) and GNOME's Wi-Fi page (header switch, rows, second-level pickers). Roadmap: "Later".</dd>
+</dl></div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 1646, "height": 1700}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
