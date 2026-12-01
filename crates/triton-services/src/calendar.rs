@@ -5,11 +5,8 @@
 //! is never logged, never put on a command line, and its copy on disk is
 //! readable by the user only.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::io::Write;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -23,13 +20,13 @@ use futures_util::future::join_all;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan};
-use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tracing::warn;
 
 use crate::model::{Calendar, CalendarEvent, CalendarState, Command, EventTime, Secret, Update};
 use crate::runtime::Sink;
+use crate::web;
 
 /// How often every link is read again.
 const EVERY: Duration = Duration::from_secs(15 * 60);
@@ -54,13 +51,6 @@ pub fn calendar_link(input: &str) -> Option<String> {
         _ => return None,
     };
     (!rest.is_empty() && !rest.starts_with('/')).then(|| format!("{scheme}://{rest}"))
-}
-
-/// The server a link points at, which is safe to show.
-pub fn link_host(link: &str) -> &str {
-    let rest = link.split_once("://").map_or(link, |(_, rest)| rest);
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
-    authority.rsplit('@').next().unwrap_or(authority)
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -241,87 +231,8 @@ fn unescape(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Where one link's last answer is kept.
-fn cache_file(dir: &Path, link: &str) -> PathBuf {
-    // FNV-1a: the name only has to be the same from one run to the next.
-    let hash = link.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-    });
-    dir.join(format!("{hash:016x}.ics"))
-}
-
-fn keep(file: &Path, text: &str) -> std::io::Result<()> {
-    if let Some(dir) = file.parent() {
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)?;
-    }
-    let part = file.with_extension("part");
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&part)?
-        .write_all(text.as_bytes())?;
-    std::fs::rename(part, file)
-}
-
-/// Drop the copies of links that were removed.
-fn forget_others(dir: &Path, links: &[Secret]) {
-    let kept: BTreeSet<PathBuf> = links
-        .iter()
-        .map(|link| cache_file(dir, link.expose()))
-        .collect();
-    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        let path = entry.path();
-        if path.extension().is_some_and(|e| e == "ics")
-            && !kept.contains(&path)
-            && let Err(err) = std::fs::remove_file(&path)
-        {
-            warn!(%err, "could not forget a calendar");
-        }
-    }
-}
-
-/// Ask `curl` for the link, which reaches it on standard input.
-async fn fetch(curl: &Path, link: &str) -> Option<String> {
-    let mut child = tokio::process::Command::new(curl)
-        .args([
-            "--silent",
-            "--fail",
-            "--location",
-            "--compressed",
-            "--max-time",
-            "30",
-            "--max-filesize",
-            "20000000",
-            "--proto",
-            "=http,https",
-            "--config",
-            "-",
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|err| warn!(%err, "could not run curl"))
-        .ok()?;
-    let quoted = link.replace('\\', "\\\\").replace('"', "\\\"");
-    let mut input = child.stdin.take()?;
-    input
-        .write_all(format!("url = \"{quoted}\"\n").as_bytes())
-        .await
-        .ok()?;
-    drop(input);
-    let output = child.wait_with_output().await.ok()?;
-    if !output.status.success() {
-        warn!(host = link_host(link), status = %output.status, "could not fetch a calendar");
-        return None;
-    }
-    String::from_utf8(output.stdout).ok()
+fn copy_of(dir: &Path, link: &str) -> PathBuf {
+    web::cache_file(dir, link, "ics")
 }
 
 fn window() -> (TimeZone, Date, Date) {
@@ -343,7 +254,7 @@ async fn parse(text: String) -> Option<Feed> {
 
 fn calendar(link: &str, feed: Feed, state: CalendarState) -> Calendar {
     Calendar {
-        name: feed.name.unwrap_or_else(|| link_host(link).to_owned()),
+        name: feed.name.unwrap_or_else(|| web::link_host(link).to_owned()),
         state,
         events: feed.events,
     }
@@ -351,7 +262,7 @@ fn calendar(link: &str, feed: Feed, state: CalendarState) -> Calendar {
 
 /// What is already known of a link, before asking for it.
 async fn kept(dir: Option<&Path>, link: &str) -> Calendar {
-    let text = dir.and_then(|dir| std::fs::read_to_string(cache_file(dir, link)).ok());
+    let text = dir.and_then(|dir| std::fs::read_to_string(copy_of(dir, link)).ok());
     let feed = match text {
         Some(text) => parse(text).await,
         None => None,
@@ -361,7 +272,7 @@ async fn kept(dir: Option<&Path>, link: &str) -> Calendar {
 
 /// Fetch one link; `before` is what to go on showing if it cannot be.
 async fn refreshed(curl: &Path, dir: Option<&Path>, link: &str, before: Calendar) -> Calendar {
-    let text = fetch(curl, link).await;
+    let text = web::fetch(curl, link).await;
     let feed = match &text {
         Some(text) => parse(text.clone()).await,
         None => None,
@@ -373,7 +284,7 @@ async fn refreshed(curl: &Path, dir: Option<&Path>, link: &str, before: Calendar
         };
     };
     if let (Some(dir), Some(text)) = (dir, text)
-        && let Err(err) = keep(&cache_file(dir, link), &text)
+        && let Err(err) = web::keep(&copy_of(dir, link), &text)
     {
         warn!(%err, "could not keep a calendar");
     }
@@ -406,7 +317,8 @@ pub(crate) async fn run(
         };
         if changed {
             if let Some(dir) = &dir {
-                forget_others(dir, &links);
+                let kept = links.iter().map(|l| copy_of(dir, l.expose())).collect();
+                web::forget_others(dir, &kept, "ics");
             }
             shown = join_all(links.iter().map(|l| kept(dir.as_deref(), l.expose()))).await;
             sink.update(Update::Calendars(shown.clone()));
@@ -536,6 +448,9 @@ END:VCALENDAR\r
         assert_eq!(calendar_link("file:///etc/passwd"), None);
         assert_eq!(calendar_link("https://a b"), None);
         assert_eq!(calendar_link("holiday"), None);
-        assert_eq!(link_host("https://me:pw@host.test/x?key=1"), "host.test");
+        assert_eq!(
+            web::link_host("https://me:pw@host.test/x?key=1"),
+            "host.test"
+        );
     }
 }

@@ -125,6 +125,16 @@ fn describe(code: &str, languages: &[(String, String)], countries: &[(String, St
     }
 }
 
+/// Whether the locale measures in Fahrenheit and miles.
+#[expect(clippy::disallowed_methods, reason = "once, before the shell starts")]
+pub(crate) fn imperial() -> bool {
+    let out = std::process::Command::new("locale")
+        .arg("measurement")
+        .output();
+    // 1 is metric, 2 is imperial.
+    out.is_ok_and(|out| String::from_utf8_lossy(&out.stdout).trim() == "2")
+}
+
 /// The day the locale starts its week on, 0 for Sunday, worked out as GNOME
 /// does from the C library's `week-1stday` and `first_weekday`.
 #[expect(clippy::disallowed_methods, reason = "once, before the shell starts")]

@@ -147,6 +147,7 @@ fn run_daemon(args: &DaemonArgs) -> Result<()> {
         app.set_wallpaper_file(state_home.join("triton/wallpaper"));
         app.set_dnd_file(state_home.join("triton/dnd"));
         app.set_calendars_file(state_home.join("triton/calendars"));
+        app.set_weather_file(state_home.join("triton/weather"));
     }
     if args.backend == BackendMode::RealServices
         && let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR")
@@ -167,6 +168,7 @@ fn run_daemon(args: &DaemonArgs) -> Result<()> {
         install_niri_config(&app);
         configure_theme_sync(&mut app);
         app.use_locale_week();
+        app.use_locale_units();
     }
 
     if args.backend == BackendMode::RealServices {
@@ -177,6 +179,7 @@ fn run_daemon(args: &DaemonArgs) -> Result<()> {
             connect_services(&mut app, event_tx.clone());
         }
         app.follow_calendars();
+        app.follow_weather();
         // Simulated services must not check the real password either.
         match LockerCommand::this_binary(app.simulates_services()) {
             Ok(locker) => app.set_locker(locker),
@@ -216,6 +219,7 @@ fn connect_services(app: &mut TritonShell, events: EventSender<ShellEvent>) {
         wayland_socket: triton_services::wayland_socket_from_env(),
         has_locker: true,
         calendar_cache: triton_services::xdg::state_home().map(|home| home.join("triton/calendar")),
+        weather_cache: triton_services::xdg::state_home().map(|home| home.join("triton/forecast")),
         ..triton_services::Config::default()
     };
     let sink = move |event| {

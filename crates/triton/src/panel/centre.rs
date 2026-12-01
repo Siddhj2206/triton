@@ -4,9 +4,9 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use jiff::ToSpan;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
+use jiff::{Timestamp, ToSpan};
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::Icon;
 use triton_design::material::Material;
@@ -19,7 +19,7 @@ use triton_engine::{
 };
 use triton_kit::{Button, ButtonSize, ButtonTone, IconButton, button, icon_button, panel};
 
-use super::{Card, Placement, agenda, media};
+use super::{Card, Placement, agenda, media, weather};
 use crate::keys::KeyPress;
 use crate::month;
 use crate::shell::ShellMessage;
@@ -34,6 +34,7 @@ pub enum CentreView {
     Music,
     #[default]
     Calendar,
+    Weather,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,6 +55,8 @@ pub enum CentreMsg {
 pub struct State {
     pub view: CentreView,
     pub today: Date,
+    /// When the panel was opened, to tell how old the weather is.
+    pub at: Timestamp,
     /// The day picked; the month shown is the one it is in.
     pub picked: Date,
     /// Counts the switches between views, so each one fades in.
@@ -65,6 +68,7 @@ impl Default for State {
         Self {
             view: CentreView::default(),
             today: Date::ZERO,
+            at: Timestamp::UNIX_EPOCH,
             picked: Date::ZERO,
             swaps: 0,
         }
@@ -93,18 +97,21 @@ impl State {
         self.picked = self.picked.saturating_add(i64::from(months).months());
     }
 
-    /// The views on offer: no player, no music.
-    fn views(has_player: bool) -> &'static [CentreView] {
-        if has_player {
-            &[CentreView::Music, CentreView::Calendar]
-        } else {
-            &[CentreView::Calendar]
-        }
+    /// The views on offer: no player, no music; weather off, no weather.
+    fn views(has_player: bool, has_weather: bool) -> Vec<CentreView> {
+        [
+            has_player.then_some(CentreView::Music),
+            Some(CentreView::Calendar),
+            has_weather.then_some(CentreView::Weather),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
     }
 
     /// The next view, or the one before.
-    pub(crate) fn step(&mut self, back: bool, has_player: bool) {
-        let views = Self::views(has_player);
+    pub(crate) fn step(&mut self, back: bool, has_player: bool, has_weather: bool) {
+        let views = Self::views(has_player, has_weather);
         let at = views.iter().position(|v| *v == self.view).unwrap_or(0);
         let by = if back { views.len() - 1 } else { 1 };
         self.show(views[(at + by) % views.len()]);
@@ -137,6 +144,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
     let (left, right_column) = match view.view {
         CentreView::Music => media::view(right, state, ctx),
         CentreView::Calendar => calendar(view, state, ctx),
+        CentreView::Weather => weather::view(right, view.at, state),
     };
     let fade = if view.swaps == 0 {
         1.0
@@ -361,11 +369,11 @@ mod tests {
     #[test]
     fn without_a_player_there_is_only_the_calendar() {
         let mut state = State::default();
-        state.step(false, false);
+        state.step(false, false, false);
         assert_eq!(state.view, CentreView::Calendar);
-        state.step(false, true);
+        state.step(false, true, false);
         assert_eq!(state.view, CentreView::Music);
-        state.step(true, true);
-        assert_eq!(state.view, CentreView::Calendar);
+        state.step(true, true, true);
+        assert_eq!(state.view, CentreView::Weather);
     }
 }

@@ -84,8 +84,8 @@ fn autohide_enforces_reveal_fullscreen_and_hide_delays_with_a_top_zone() {
     session.render_surface(&mut shell, bar_id, bar_spec.sizing);
     assert_eq!(
         session.frame().blur_rects.len(),
-        4,
-        "left, clock, right, and the player while there is one"
+        5,
+        "left, clock, weather, right, and the player while there is one"
     );
     // The clock is at the exact centre, with the player 6px to its left.
     let clock = session.hit_rect("bar-island-clock-eDP-1").unwrap();
@@ -608,7 +608,7 @@ fn multi_output_autohide_isolates_reveal_timers_per_output() {
     session.advance(Duration::from_millis(900));
 
     session.render_surface(&mut shell, *bar_a, spec_a.sizing);
-    assert_eq!(session.frame().blur_rects.len(), 3);
+    assert_eq!(session.frame().blur_rects.len(), 4);
 
     session.render_surface(&mut shell, *bar_b, spec_b.sizing);
     assert_eq!(session.frame().blur_rects.len(), 0);

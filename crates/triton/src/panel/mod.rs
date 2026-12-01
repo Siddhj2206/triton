@@ -17,6 +17,7 @@ pub mod power;
 pub mod quick_settings;
 pub mod tray;
 pub mod wallpapers;
+mod weather;
 
 use std::path::PathBuf;
 use std::time::Duration;

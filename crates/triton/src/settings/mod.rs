@@ -18,6 +18,7 @@ mod shortcuts;
 mod system_draft;
 mod system_pages;
 mod view;
+mod weather_page;
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -37,6 +38,7 @@ pub(crate) use pages::hero_key;
 pub use shortcuts::{Draft as ShortcutDraft, Field, Form, ShortcutMsg, Taken, Target};
 pub use system_draft::{Draft as SystemDraft, Field as SystemField, SystemMsg};
 pub(crate) use view::{closes, nav_key, view};
+pub use weather_page::WeatherMsg;
 
 use crate::keys::KeyPress;
 use crate::niri_input::PowerKey;
@@ -124,6 +126,7 @@ pub enum SettingsMsg {
     Locale(String, String),
     Alert(Option<PathBuf>),
     Calendar(CalendarMsg),
+    Weather(WeatherMsg),
 }
 
 /// A picker on the Windows or Apps page.
@@ -155,6 +158,7 @@ pub struct State {
     pub picking: Option<Picking>,
     pub system: SystemDraft,
     pub calendar: calendar_links::Draft,
+    pub weather: weather_page::Draft,
 }
 
 impl State {
@@ -172,6 +176,7 @@ impl State {
             picking: None,
             system: SystemDraft::default(),
             calendar: calendar_links::Draft::default(),
+            weather: weather_page::Draft::default(),
         }
     }
 

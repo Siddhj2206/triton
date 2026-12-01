@@ -9,15 +9,16 @@ use jiff::Timestamp;
 use jiff::civil::date;
 use jiff::tz::TimeZone;
 
-use crate::calendar::link_host;
 use crate::history::{ClipContent, ClipEntry, History};
 use crate::model::{
     AccessPoint, Account, Audio, AudioDevice, AudioStream, AuthRequest, Battery, Bluetooth,
-    BluetoothDevice, Calendar, CalendarEvent, CalendarState, Command, DeviceKind, EventTime,
-    LinkState, MediaAction, MediaPlayer, Network, Notification, NotificationImage,
-    NotificationTimeout, Power, PowerProfile, PromptKind, Repeat, SessionCaps, SystemState,
-    TimeState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency, Vpn, WifiSecurity,
+    BluetoothDevice, Calendar, CalendarEvent, CalendarState, Command, DayWeather, DeviceKind,
+    EventTime, HourWeather, LinkState, MediaAction, MediaPlayer, Network, Notification,
+    NotificationImage, NotificationTimeout, Place, Places, Power, PowerProfile, PromptKind, Repeat,
+    SessionCaps, SystemState, TimeState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency,
+    Vpn, Weather, WeatherNow, WifiSecurity,
 };
+use crate::web::link_host;
 
 /// The password the fake secure networks accept.
 pub const FAKE_PASSWORD: &str = "password123";
@@ -165,6 +166,69 @@ pub fn state() -> SystemState {
             can_ntp: true,
         }),
         calendars: initial_calendars(),
+        weather: Some(initial_weather()),
+        places: None,
+    }
+}
+
+/// A mild day, in the middle of the week the snapshots are taken.
+fn initial_weather() -> Weather {
+    let today = date(2025, 10, 15);
+    let ahead = |days: i64| today.saturating_add(jiff::Span::new().days(days));
+    let hours = (9..18)
+        .map(|hour: i8| HourWeather {
+            at: today.at(hour, 0, 0, 0),
+            temperature: 210 + i16::from(hour - 9) * 8,
+            code: if hour < 12 { 1 } else { 3 },
+            day: true,
+            rain: if hour == 10 { 30 } else { 0 },
+        })
+        .collect();
+    let days = [
+        (2, 271, 188, 20),
+        (61, 249, 191, 80),
+        (80, 236, 184, 65),
+        (3, 255, 179, 10),
+        (1, 268, 173, 0),
+        (0, 279, 181, 0),
+        (95, 252, 190, 90),
+    ]
+    .into_iter()
+    .zip(0..)
+    .map(|((code, high, low, rain), after)| DayWeather {
+        date: ahead(after),
+        code,
+        high,
+        low,
+        rain,
+        sunrise: Some(jiff::civil::time(6, 12, 0, 0)),
+        sunset: Some(jiff::civil::time(17, 58, 0, 0)),
+    })
+    .collect();
+    Weather {
+        place: Place {
+            name: "Bengaluru".to_owned(),
+            region: "Karnataka, India".to_owned(),
+            latitude: 129_716,
+            longitude: 775_946,
+        },
+        // Twelve minutes before the snapshots' clock, which reads UTC.
+        fetched: today
+            .at(9, 29, 0, 0)
+            .to_zoned(TimeZone::UTC)
+            .map_or(Timestamp::UNIX_EPOCH, |zoned| zoned.timestamp()),
+        now: WeatherNow {
+            temperature: 214,
+            feels: 223,
+            humidity: 68,
+            wind: 12,
+            wind_from: 225,
+            uv: 4,
+            code: 1,
+            day: true,
+        },
+        hours,
+        days,
     }
 }
 
@@ -514,6 +578,23 @@ fn initial_players() -> Vec<MediaPlayer> {
 pub fn apply(current: &SystemState, command: &Command) -> Vec<Update> {
     let mut next = current.clone();
     match command {
+        Command::SetWeather(place) => {
+            next.weather = place.as_ref().map(|place| Weather {
+                place: place.clone(),
+                ..initial_weather()
+            });
+        }
+        Command::SearchPlaces(query) => {
+            next.places = Some(Places {
+                query: query.clone(),
+                found: Some(vec![Place {
+                    name: query.clone(),
+                    region: "Karnataka, India".to_owned(),
+                    latitude: 129_716,
+                    longitude: 775_946,
+                }]),
+            });
+        }
         Command::SetCalendars(links) => {
             next.calendars = links
                 .iter()
@@ -554,6 +635,7 @@ pub fn apply(current: &SystemState, command: &Command) -> Vec<Update> {
         | Command::StopEnroll
         | Command::Locate
         | Command::RefreshCalendars
+        | Command::RefreshWeather
         | Command::OpenDrive(_)
         | Command::EjectDrive(_) => {}
         Command::SetStreamVolume(index, volume) => {
@@ -672,6 +754,12 @@ fn diff(old: &SystemState, new: SystemState) -> Vec<Update> {
     }
     if old.account != new.account {
         updates.push(Update::Account(new.account));
+    }
+    if old.weather != new.weather {
+        updates.push(Update::Weather(new.weather));
+    }
+    if old.places != new.places {
+        updates.push(Update::Places(new.places));
     }
     if old.calendars != new.calendars {
         updates.push(Update::Calendars(new.calendars));

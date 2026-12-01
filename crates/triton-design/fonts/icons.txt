@@ -4,6 +4,7 @@ accessibility_new
 add
 add_photo_alternate
 ads_click
+air
 alt_route
 animation
 apps
@@ -47,6 +48,7 @@ chevron_left
 chevron_right
 close
 close_fullscreen
+cloud
 cloud_done
 code
 coffee
@@ -74,6 +76,7 @@ expand_more
 fiber_manual_record
 file_copy
 fingerprint
+foggy
 folder
 folder_copy
 folder_open
@@ -96,6 +99,7 @@ laptop_mac
 light_mode
 lightbulb
 link
+location_off
 lock
 logout
 mail
@@ -106,6 +110,7 @@ more_horiz
 mouse
 movie
 music_note
+near_me
 network_wifi
 network_wifi_1_bar
 network_wifi_2_bar
@@ -118,6 +123,8 @@ open_in_full
 open_in_new
 palette
 pan_tool_alt
+partly_cloudy_day
+partly_cloudy_night
 pause
 person
 photo_camera
@@ -128,6 +135,7 @@ progress_activity
 public
 push_pin
 radio_button_checked
+rainy
 rectangle
 redo
 remove
@@ -154,14 +162,17 @@ sports_esports
 stacks
 star
 stop
+sunny
 sync
 system_update
 terminal
+thunderstorm
 timer
 title
 toolbar
 tune
 tv
+umbrella
 undo
 videocam
 view_list
@@ -174,7 +185,10 @@ volume_up
 vpn_key
 wallpaper
 warning
+water_drop
 wb_sunny
+wb_twilight
+weather_snowy
 web_asset
 wifi
 wifi_lock

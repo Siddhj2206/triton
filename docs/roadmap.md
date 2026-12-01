@@ -177,8 +177,9 @@ session will find bugs no nested session can.
   dots come from calendar links added in Settings → Bar & Shell (Sid's choice
   over Evolution Data Server, which is not installed). Still to see on the
   real session with a real calendar. Boards `CentrePanel`, `Calendar`.
-- [ ] **Weather:** the island and its view, Open-Meteo, settings in Bar &
-  Shell (city search; automatic location opt-in). Board `Weather`.
+- [~] **Weather:** the island and its view, Open-Meteo, settings in Bar &
+  Shell (city search; automatic location opt-in). Board `Weather`. Still to see
+  on the real session: choose a city, and try automatic location.
 - [ ] **Shell icons to Phosphor** (ADR 0009): build the icon fonts from
   Phosphor in `dev/fonts/build.py`, map `icons.txt`, Bold at 16 and under.
   Board `IconSets`.

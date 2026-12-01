@@ -12,6 +12,8 @@ use crate::notice_apps::NoticeApps;
 use serde::{Deserialize, Serialize};
 use triton_design::color::{Scheme, Variant};
 use triton_engine::{OutputInfo, Theme};
+
+use crate::weather::WeatherPrefs;
 use triton_services::SystemState;
 use triton_services::apps::{self, App};
 use triton_services::defaults::{Autostart, Kind};
@@ -347,6 +349,9 @@ pub struct ShellState {
     pub twelve_hour: bool,
     /// The calendar's first column, 0 for Sunday.
     pub week_start: u8,
+    pub weather: WeatherPrefs,
+    /// The locale measures in Fahrenheit and miles.
+    pub imperial: bool,
     pub auto_zone: bool,
     /// The time zones to choose from.
     pub(crate) zones: Vec<String>,
@@ -430,6 +435,8 @@ impl ShellState {
             display_check: None,
             twelve_hour: false,
             week_start: 1,
+            weather: WeatherPrefs::default(),
+            imperial: false,
             auto_zone: false,
             zones: Vec::new(),
             faces: Vec::new(),
@@ -489,6 +496,13 @@ impl ShellState {
             ..Self::empty(BackendMode::Fake)
         }
         .with_media_synced()
+        .with_pretend_place()
+    }
+
+    /// The pretend forecast's place, as though it had been chosen.
+    fn with_pretend_place(mut self) -> Self {
+        self.weather.place = self.system.weather.as_ref().map(|w| w.place.clone());
+        self
     }
 
     fn with_media_synced(mut self) -> Self {

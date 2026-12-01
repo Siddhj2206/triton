@@ -1,0 +1,98 @@
+//! Fetching a page with `curl` and keeping the answer on disk. An address may
+//! be a secret or say where the user is, so it is never logged or put on a
+//! command line, and its copy is readable by the user only.
+
+use std::collections::BTreeSet;
+use std::io::Write;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+
+use tokio::io::AsyncWriteExt;
+use tracing::warn;
+
+/// The server an address points at, which is safe to show.
+pub fn link_host(link: &str) -> &str {
+    let rest = link.split_once("://").map_or(link, |(_, rest)| rest);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    authority.rsplit('@').next().unwrap_or(authority)
+}
+
+/// Ask `curl` for the address, which reaches it on standard input.
+pub(crate) async fn fetch(curl: &Path, link: &str) -> Option<String> {
+    let mut child = tokio::process::Command::new(curl)
+        .args([
+            "--silent",
+            "--fail",
+            "--location",
+            "--compressed",
+            "--max-time",
+            "30",
+            "--max-filesize",
+            "20000000",
+            "--proto",
+            "=http,https",
+            "--config",
+            "-",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|err| warn!(%err, "could not run curl"))
+        .ok()?;
+    let quoted = link.replace('\\', "\\\\").replace('"', "\\\"");
+    let mut input = child.stdin.take()?;
+    input
+        .write_all(format!("url = \"{quoted}\"\n").as_bytes())
+        .await
+        .ok()?;
+    drop(input);
+    let output = child.wait_with_output().await.ok()?;
+    if !output.status.success() {
+        warn!(host = link_host(link), status = %output.status, "could not fetch");
+        return None;
+    }
+    String::from_utf8(output.stdout).ok()
+}
+
+/// Where the last answer to `key` is kept.
+pub(crate) fn cache_file(dir: &Path, key: &str, extension: &str) -> PathBuf {
+    // FNV-1a: the name only has to be the same from one run to the next.
+    let hash = key.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    dir.join(format!("{hash:016x}.{extension}"))
+}
+
+pub(crate) fn keep(file: &Path, text: &str) -> std::io::Result<()> {
+    if let Some(dir) = file.parent() {
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)?;
+    }
+    let part = file.with_extension("part");
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&part)?
+        .write_all(text.as_bytes())?;
+    std::fs::rename(part, file)
+}
+
+/// Drop the copies in `dir` of anything but `kept`.
+pub(crate) fn forget_others(dir: &Path, kept: &BTreeSet<PathBuf>, extension: &str) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.extension().is_some_and(|e| e == extension)
+            && !kept.contains(&path)
+            && let Err(err) = std::fs::remove_file(&path)
+        {
+            warn!(%err, "could not forget what was fetched");
+        }
+    }
+}

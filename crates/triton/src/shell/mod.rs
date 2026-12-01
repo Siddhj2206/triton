@@ -25,6 +25,7 @@ mod shortcuts;
 mod switcher;
 mod system;
 mod wallpaper;
+mod weather;
 mod wheel;
 
 pub use displays::REVERT_AFTER;
@@ -187,6 +188,7 @@ pub struct TritonShell {
     dnd_file: Option<(PathBuf, bool)>,
     calendars_file: Option<PathBuf>,
     calendar_links: Vec<String>,
+    weather_file: Option<PathBuf>,
     /// Where the user's choices are kept, and what it last held.
     prefs_file: Option<(PathBuf, Prefs)>,
     /// Where the chosen wallpaper is remembered.
@@ -234,6 +236,7 @@ impl TritonShell {
             dnd_file: None,
             calendars_file: None,
             calendar_links: Vec::new(),
+            weather_file: None,
             prefs_file: None,
             wallpaper_file: None,
             before_preview: None,

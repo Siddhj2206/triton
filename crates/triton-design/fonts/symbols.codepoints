@@ -3,6 +3,7 @@ accessibility_new e92c
 add e145
 add_photo_alternate e43e
 ads_click e762
+air efd8
 alt_route f184
 animation e71c
 apps e5c3
@@ -46,6 +47,7 @@ chevron_left e5cb
 chevron_right e5cc
 close e5cd
 close_fullscreen f1cf
+cloud f15c
 cloud_done e2bf
 code e86f
 coffee efef
@@ -73,6 +75,7 @@ expand_more e5cf
 fiber_manual_record e061
 file_copy e173
 fingerprint e90d
+foggy e818
 folder e2c7
 folder_copy ebbd
 folder_open e2c8
@@ -95,6 +98,7 @@ laptop_mac e320
 light_mode e518
 lightbulb e90f
 link e250
+location_off e0c7
 lock e899
 logout e9ba
 mail e159
@@ -105,6 +109,7 @@ more_horiz e5d3
 mouse e323
 movie e404
 music_note e405
+near_me e569
 network_wifi e1ba
 network_wifi_1_bar ebe4
 network_wifi_2_bar ebd6
@@ -117,6 +122,8 @@ open_in_full f1ce
 open_in_new e89e
 palette e40a
 pan_tool_alt ebb9
+partly_cloudy_day f172
+partly_cloudy_night f174
 pause e034
 person f0d3
 photo_camera e412
@@ -127,6 +134,7 @@ progress_activity e9d0
 public e80b
 push_pin f10d
 radio_button_checked e837
+rainy f176
 rectangle eb54
 redo e15a
 remove e15b
@@ -153,14 +161,17 @@ sports_esports ea28
 stacks f500
 star f09a
 stop e047
+sunny e81a
 sync e627
 system_update f2cd
 terminal eb8e
+thunderstorm ebdb
 timer e425
 title e264
 toolbar e9f7
 tune e429
 tv e63b
+umbrella f1ad
 undo e166
 videocam e04b
 view_list e8ef
@@ -173,7 +184,10 @@ volume_up e050
 vpn_key e0da
 wallpaper e1bc
 warning f083
+water_drop e798
 wb_sunny e430
+wb_twilight e1c6
+weather_snowy e2cd
 web_asset e069
 wifi e63e
 wifi_lock e1e1

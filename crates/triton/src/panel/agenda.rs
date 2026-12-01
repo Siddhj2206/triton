@@ -206,30 +206,24 @@ fn day(title: String, entries: &[Entry], theme: &Theme) -> Element<ShellMessage>
         .child(list_group(ListFill::Veil, theme, rows))
 }
 
-/// What the events were read from, or what went wrong.
-fn source(calendars: &[Calendar], theme: &Theme) -> Element<ShellMessage> {
-    let s = &theme.scheme;
-    let failed = calendars.iter().find(|c| c.state == CalendarState::Failed);
-    let (words, ink) = if let Some(failed) = failed {
-        (format!("Could not update {}", failed.name), s.error)
-    } else if calendars.iter().any(|c| c.state == CalendarState::Loading) {
-        ("Fetching calendars…".to_owned(), s.on_surface_variant)
-    } else if let [only] = calendars {
-        (format!("From {}", only.name), s.on_surface_variant)
-    } else {
-        (
-            format!("From {} calendars", calendars.len()),
-            s.on_surface_variant,
-        )
-    };
+/// Says which calendar could not be brought up to date.
+fn failure(failed: &Calendar, theme: &Theme) -> Element<ShellMessage> {
+    let ink = theme.scheme.error;
     row()
         .w_full()
         .flex_shrink(0.0)
         .px(m::HEADING_PAD)
         .gap(m::HEADING_GAP)
         .items_center()
-        .child(icon(Icon::Event, IconStyle::Outlined, SIZE.icon_s, ink))
-        .child(text(words, TypeStyle::BODY_S, ink).truncate())
+        .child(icon(Icon::Warning, IconStyle::Outlined, SIZE.icon_s, ink))
+        .child(
+            text(
+                format!("Could not update {}", failed.name),
+                TypeStyle::BODY_S,
+                ink,
+            )
+            .truncate(),
+        )
 }
 
 pub(super) fn view(
@@ -272,9 +266,11 @@ pub(super) fn view(
         let title = view.picked.strftime("%A %-d %B").to_string();
         days = days.child(day(title, &listed(view.picked), theme));
     }
+    let failed = calendars.iter().find(|c| c.state == CalendarState::Failed);
+    let room = centre::HEIGHT - 2.0 * centre::PAD - failed.map_or(0.0, |_| m::FAILED);
     let list = scroll_area(
         NodeKey::named("calendar-events"),
-        centre::HEIGHT - 2.0 * centre::PAD - m::SOURCE,
+        room,
         ScrollAreaOptions {
             shrink: true,
             ..ScrollAreaOptions::default()
@@ -288,7 +284,7 @@ pub(super) fn view(
         .h_full()
         .child(list)
         .child(box_().flex_1())
-        .child(source(calendars, theme))
+        .child_opt(failed.map(|failed| failure(failed, theme)))
 }
 
 #[cfg(test)]

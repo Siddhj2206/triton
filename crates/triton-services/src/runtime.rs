@@ -14,9 +14,10 @@ use crate::charge::ChargeControl;
 use crate::idle::{self, Idle, IdleTimes};
 use crate::model::{BLUETOOTH_PROMPTS, NETWORK_PROMPTS};
 use crate::model::{Command, Notification, SessionAction, Update};
+use crate::weather::WeatherSource;
 use crate::{
     accounts, audio, bluetooth, calendar, clipboard, drives, media, network, network_agent,
-    night_light, notifications, polkit, power, session, timedate, tray,
+    night_light, notifications, polkit, power, session, timedate, tray, weather,
 };
 
 /// Commands queued per domain before new ones are dropped.
@@ -100,6 +101,9 @@ pub struct Config {
     pub curl: PathBuf,
     /// Where the last answer of each link is kept; `None` keeps nothing.
     pub calendar_cache: Option<PathBuf>,
+    pub weather: WeatherSource,
+    /// Where the last forecast is kept; `None` keeps nothing.
+    pub weather_cache: Option<PathBuf>,
     pub backlight_root: PathBuf,
     pub charge: ChargeControl,
     /// A screen locker is installed to answer logind's lock signal.
@@ -124,6 +128,8 @@ impl Default for Config {
             passwd: PathBuf::from("passwd"),
             curl: PathBuf::from("curl"),
             calendar_cache: None,
+            weather: WeatherSource::default(),
+            weather_cache: None,
             backlight_root: PathBuf::from("/sys/class/backlight"),
             charge: ChargeControl::default(),
             has_locker: false,
@@ -169,6 +175,7 @@ enum Domain {
     Time,
     Drives,
     Calendar,
+    Weather,
 }
 
 fn domain(command: &Command) -> Domain {
@@ -193,6 +200,9 @@ fn domain(command: &Command) -> Domain {
         Command::SetTimezone(_) | Command::SetNtp(_) | Command::Locate => Domain::Time,
         Command::OpenDrive(_) | Command::EjectDrive(_) => Domain::Drives,
         Command::SetCalendars(_) | Command::RefreshCalendars => Domain::Calendar,
+        Command::SetWeather(_) | Command::RefreshWeather | Command::SearchPlaces(_) => {
+            Domain::Weather
+        }
         Command::SetStreamVolume(..)
         | Command::SetStreamMuted(..)
         | Command::SetVolume(_)
@@ -281,6 +291,13 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
     };
 
     tokio::spawn(audio::run(config.pactl, route(Domain::Audio), sink.clone()));
+    tokio::spawn(weather::run(
+        config.curl.clone(),
+        config.weather,
+        config.weather_cache,
+        route(Domain::Weather),
+        sink.clone(),
+    ));
     tokio::spawn(calendar::run(
         config.curl,
         config.calendar_cache,

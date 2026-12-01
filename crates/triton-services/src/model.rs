@@ -515,6 +515,9 @@ pub struct SystemState {
     pub time: Option<TimeState>,
     /// In the order of the links last given.
     pub calendars: Vec<Calendar>,
+    /// `None` until a place is given and answered for.
+    pub weather: Option<Weather>,
+    pub places: Option<Places>,
 }
 
 /// Serials from here up are `NetworkManager`'s prompts, the rest polkit's.
@@ -589,6 +592,8 @@ pub enum Update {
     Enroll(Option<Enroll>),
     Time(Option<TimeState>),
     Calendars(Vec<Calendar>),
+    Weather(Option<Weather>),
+    Places(Option<Places>),
 }
 
 impl SystemState {
@@ -604,6 +609,8 @@ impl SystemState {
             Update::Enroll(v) => set(&mut self.enroll, v),
             Update::Time(v) => set(&mut self.time, v),
             Update::Calendars(v) => set(&mut self.calendars, v),
+            Update::Weather(v) => set(&mut self.weather, v),
+            Update::Places(v) => set(&mut self.places, v),
             Update::Network(v) => set(&mut self.network, v),
             Update::Bluetooth(v) => set(&mut self.bluetooth, v),
             Update::Audio(v) => set(&mut self.audio, v),
@@ -699,6 +706,71 @@ pub enum EventTime {
     },
 }
 
+/// Somewhere weather can be asked for, in ten-thousandths of a degree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    pub name: String,
+    /// What tells it from others of the same name; may be empty.
+    pub region: String,
+    pub latitude: i32,
+    pub longitude: i32,
+}
+
+/// The places found for a search.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Places {
+    pub query: String,
+    /// `None` when the search could not be made.
+    pub found: Option<Vec<Place>>,
+}
+
+/// The weather at a place. Temperatures are tenths of a degree Celsius, wind
+/// is km/h, clock times are the place's own, and codes are WMO's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Weather {
+    pub place: Place,
+    pub fetched: jiff::Timestamp,
+    pub now: WeatherNow,
+    /// From the current hour on.
+    pub hours: Vec<HourWeather>,
+    /// From today on.
+    pub days: Vec<DayWeather>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WeatherNow {
+    pub temperature: i16,
+    pub feels: i16,
+    pub humidity: u8,
+    pub wind: u16,
+    /// Degrees clockwise from north the wind blows from.
+    pub wind_from: u16,
+    pub uv: u8,
+    pub code: u8,
+    pub day: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HourWeather {
+    pub at: jiff::civil::DateTime,
+    pub temperature: i16,
+    pub code: u8,
+    pub day: bool,
+    /// Chance of rain, in percent.
+    pub rain: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DayWeather {
+    pub date: jiff::civil::Date,
+    pub code: u8,
+    pub high: i16,
+    pub low: i16,
+    pub rain: u8,
+    pub sunrise: Option<jiff::civil::Time>,
+    pub sunset: Option<jiff::civil::Time>,
+}
+
 /// A request from the shell to a service.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
@@ -706,6 +778,11 @@ pub enum Command {
     SetCalendars(Vec<Secret>),
     /// Fetch the links again now.
     RefreshCalendars,
+    /// Where to report the weather for; `None` stops.
+    SetWeather(Option<Place>),
+    /// Fetch the weather again now.
+    RefreshWeather,
+    SearchPlaces(String),
     /// The app's main action, by item id.
     TrayActivate(String),
     TraySecondary(String),

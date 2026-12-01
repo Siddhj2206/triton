@@ -213,6 +213,7 @@ impl TritonShell {
             SettingsMsg::Locale(language, formats) => self.set_locale(language, formats, now),
             SettingsMsg::Alert(sound) => self.set_alert(sound, now),
             SettingsMsg::Calendar(msg) => self.update_calendar_links(msg, now),
+            SettingsMsg::Weather(msg) => self.update_weather(msg, now),
             SettingsMsg::Pick(picking) => {
                 if let Some(open) = &mut self.state.settings {
                     open.picking = (open.picking != Some(picking)).then_some(picking);

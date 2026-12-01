@@ -12,7 +12,7 @@ use std::time::Instant;
 use tracing::warn;
 use triton_engine::AppCommand;
 use triton_services::{
-    Battery, ClipContent, ClipEntry, Command, Event, Failure, Idle, Notification,
+    Battery, ClipContent, ClipEntry, Command, Event, Failure, Idle, LinkState, Notification,
     NotificationImage, SessionAction, SystemState, TrayIcon, Update, apps, fake, xdg,
 };
 
@@ -104,6 +104,17 @@ fn battery_warning(warned: &mut Option<u8>, battery: Option<Battery>) -> Option<
             .filter(|&s| s > 0)
             .and_then(|s| u32::try_from(s.div_ceil(60)).ok()),
     })
+}
+
+/// What the machine is connected to, if anything.
+fn joined(system: &SystemState) -> Option<Option<&str>> {
+    let network = &system.network;
+    let wifi = network
+        .access_points
+        .iter()
+        .find(|ap| ap.state == LinkState::Connected)
+        .map(|ap| ap.ssid.as_str());
+    (network.wired_connected || wifi.is_some()).then_some(wifi)
 }
 
 impl TritonShell {
@@ -220,6 +231,7 @@ impl TritonShell {
                 if !self.calendar_links.is_empty() {
                     self.tell(Command::RefreshCalendars);
                 }
+                self.refresh_weather();
                 // The machine may have woken somewhere else.
                 if self.state.auto_zone {
                     self.tell(Command::Locate);
@@ -237,6 +249,7 @@ impl TritonShell {
             }
             Event::Located(latitude, longitude) => {
                 self.located(f64::from_bits(latitude), f64::from_bits(longitude));
+                self.weather_located(f64::from_bits(latitude), f64::from_bits(longitude));
                 Vec::new()
             }
             Event::DriveAdded { path, label } => self.drive_added(path, label, now),
@@ -396,6 +409,14 @@ impl TritonShell {
         }
         if before.tray != self.state.system.tray {
             cmds.extend(self.tray_changed(now));
+        }
+        // Back online: what is fetched from the web is likely old.
+        let online = joined(&self.state.system);
+        if online.is_some() && joined(&before) != online {
+            self.refresh_weather();
+            if !self.calendar_links.is_empty() {
+                self.tell(Command::RefreshCalendars);
+            }
         }
 
         // Quick Settings already shows the level being changed.

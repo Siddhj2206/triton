@@ -13,6 +13,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use triton_services::ChargeControl;
+use triton_services::WeatherSource;
 use triton_services::{Config, Event, SystemState};
 
 pub const WAIT: Duration = Duration::from_secs(10);
@@ -95,6 +96,11 @@ impl Bus {
             passwd: self.dir.path().join("no-passwd"),
             curl: self.dir.path().join("no-curl"),
             calendar_cache: None,
+            weather: WeatherSource {
+                forecast: "http://127.0.0.1:9".to_owned(),
+                search: "http://127.0.0.1:9".to_owned(),
+            },
+            weather_cache: None,
             backlight_root: self.dir.path().join("backlight"),
             charge: ChargeControl {
                 supplies: self.dir.path().join("supplies"),

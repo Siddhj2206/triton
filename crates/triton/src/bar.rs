@@ -15,6 +15,7 @@ use crate::keyboard::Rules;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
+use jiff::Timestamp;
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::{Material, ShadowToken};
@@ -43,6 +44,7 @@ use crate::state::{
     BarMode, NetworkGlyph, OutputKey, ShellState, StatusSummary, SurfaceRole, WorkspaceInfo,
 };
 use crate::timer::TimerTag;
+use crate::weather;
 
 /// Timer tag for minute-aligned live clock ticks (0% idle CPU between ticks).
 pub const TIMER_BAR_CLOCK: u32 = TimerTag::BarClock.to_u32();
@@ -539,10 +541,15 @@ impl BarController {
             .gap(SPACE[2])
             .child(parts.left)
             .child(parts.right);
-        let centre = centre_row(parts.media, parts.clock, metric::bar::ISLAND_GAP)
-            .absolute()
-            .inset_xy(0.0, 0.0)
-            .h(SIZE.bar_height);
+        let centre = centre_row(
+            parts.media,
+            parts.clock,
+            parts.weather,
+            metric::bar::ISLAND_GAP,
+        )
+        .absolute()
+        .inset_xy(0.0, 0.0)
+        .h(SIZE.bar_height);
 
         panel(Material::Mica, RADII.tiled, theme)
             .id(NodeKey::named(&format!("bar-pinned-{output_name}")))
@@ -587,14 +594,24 @@ impl BarController {
         let mut right = frame(view_right_cluster(output_name, state, true, ctx));
         let right_width = width_of(&right, ctx) + metric::bar::SIDE;
 
+        let at = self.clock.timestamp(ctx.now);
+        let mut weather = view_weather(output_name, state, at).map(&frame);
+        let beside = weather.as_ref().map_or(0.0, |island| {
+            width_of(island, ctx) + metric::bar::ISLAND_GAP
+        });
+
         let mut clock = frame(view_clock(&self.clock, output_name, state, true, ctx.now));
         let mut room = (screen - width_of(&clock, ctx)) * 0.5 - metric::bar::ISLAND_GAP;
-        if right_width > room || left_width + compact > room {
+        if right_width + beside > room || left_width + compact > room {
             clock = frame(view_clock(&self.clock, output_name, state, false, ctx.now));
             room = (screen - width_of(&clock, ctx)) * 0.5 - metric::bar::ISLAND_GAP;
         }
-        if right_width > room {
+        if right_width + beside > room {
             right = frame(view_right_cluster(output_name, state, false, ctx));
+            // The weather is the next thing to go.
+            if width_of(&right, ctx) + metric::bar::SIDE + beside > room {
+                weather = None;
+            }
         }
 
         let room = room - left_width;
@@ -612,6 +629,8 @@ impl BarController {
             left,
             media: media.map(|m| m.id(NodeKey::named(&format!("bar-island-media-{output_name}")))),
             clock: clock.id(NodeKey::named(&format!("bar-island-clock-{output_name}"))),
+            weather: weather
+                .map(|w| w.id(NodeKey::named(&format!("bar-island-weather-{output_name}")))),
             right: right.id(NodeKey::named(&format!("bar-island-right-{output_name}"))),
         }
     }
@@ -704,6 +723,7 @@ impl BarController {
             let centre = centre_row(
                 parts.media.map(shadow_gutter),
                 shadow_gutter(parts.clock),
+                parts.weather.map(shadow_gutter),
                 metric::bar::ISLAND_GAP - gutter.left - gutter.right,
             )
             .absolute()
@@ -717,11 +737,12 @@ impl BarController {
     }
 }
 
-/// The bar's four pieces, ready to be placed.
+/// The bar's pieces, ready to be placed.
 struct Parts {
     left: Element<ShellMessage>,
     media: Option<Element<ShellMessage>>,
     clock: Element<ShellMessage>,
+    weather: Option<Element<ShellMessage>>,
     right: Element<ShellMessage>,
 }
 
@@ -729,11 +750,13 @@ fn width_of(element: &Element<ShellMessage>, ctx: &mut ViewContext<'_>) -> f32 {
     measure_tree(element, (None, None), ctx.text).0
 }
 
-/// The clock in the exact centre and the player growing out to its left. Two
-/// equal columns keep the clock where it is whatever comes and goes.
+/// The clock in the exact centre, the player growing out to its left and the
+/// weather to its right. Two equal columns keep the clock where it is whatever
+/// comes and goes.
 fn centre_row(
     media: Option<Element<ShellMessage>>,
     clock: Element<ShellMessage>,
+    weather: Option<Element<ShellMessage>>,
     gap: f32,
 ) -> Element<ShellMessage> {
     row()
@@ -741,7 +764,7 @@ fn centre_row(
         .items_center()
         .child(row().flex_1().min_w(0.0).justify_end().child_opt(media))
         .child(clock.flex_shrink(0.0).m(Edges::new(0.0, gap, 0.0, gap)))
-        .child(box_().flex_1().min_w(0.0))
+        .child(row().flex_1().min_w(0.0).child_opt(weather))
 }
 
 fn view_right_cluster(
@@ -985,6 +1008,86 @@ pub(crate) fn centre_shows(state: &ShellState, output_name: &str, view: CentreVi
             && p.output == output_name
             && matches!(&p.view, PanelView::Centre(open) if open.view == view)
     })
+}
+
+/// The sky and the temperature, which open the weather view; with no place
+/// set, the way to set one. Nothing before the first reading.
+fn view_weather(
+    output_name: &str,
+    state: &ShellState,
+    at: Timestamp,
+) -> Option<Element<ShellMessage>> {
+    if !state.weather.show {
+        return None;
+    }
+    let theme = &state.theme;
+    let scheme = &theme.scheme;
+    let lit = centre_shows(state, output_name, CentreView::Weather);
+    let (fill, ink) = if lit {
+        (
+            Rgba::from_color(scheme.secondary_container),
+            Rgba::from_color(scheme.on_secondary_container),
+        )
+    } else {
+        (Rgba::TRANSPARENT, Rgba::from_color(scheme.on_surface))
+    };
+    let hover = if lit {
+        fill.over(ink, STATE_LAYER.hover)
+    } else {
+        theme.veil()
+    };
+    let item = row()
+        .id(NodeKey::named(&format!("bar-weather-{output_name}")))
+        .rounded(metric::bar::ITEM * 0.5)
+        .smoothing(0.0)
+        .bg(fill)
+        .hover_bg(hover)
+        .press_bg(theme.veil_hi())
+        .on_click(|| ShellMessage::Centre(CentreMsg::Island(CentreView::Weather)))
+        .h(metric::bar::ITEM)
+        .px(metric::bar::CLOCK_PAD)
+        .gap(metric::weather::GAP)
+        .items_center();
+    let words = |text_of: String| text(text_of, FontSpec::from(TypeStyle::LABEL_L).tabular(), ink);
+    if state.weather.place.is_none() && !state.weather.automatic {
+        return Some(
+            item.child(icon(
+                Icon::LocationOff,
+                IconStyle::Outlined,
+                metric::weather::GLYPH,
+                ink,
+            ))
+            .child(words("Set location".to_owned())),
+        );
+    }
+    let held = state.system.weather.as_ref()?;
+    let far = weather::imperial(state.weather.units, state.imperial);
+    let (glyph, _) = weather::condition(held.now.code, held.now.day);
+    let warning = weather::severe(held.now.code).then(|| {
+        row()
+            .size(metric::weather::GLYPH, metric::weather::GLYPH)
+            .rounded(metric::weather::GLYPH * 0.5)
+            .items_center()
+            .justify_center()
+            .bg(Rgba::from_color(scheme.tertiary_container))
+            .child(icon(
+                Icon::Warning,
+                IconStyle::Filled,
+                metric::weather::GLYPH - metric::weather::GAP,
+                scheme.on_tertiary_container,
+            ))
+    });
+    let dim = if weather::stale(held, at) {
+        metric::weather::STALE
+    } else {
+        1.0
+    };
+    Some(
+        item.opacity(dim)
+            .child(icon(glyph, IconStyle::Filled, metric::weather::GLYPH, ink))
+            .child(words(weather::degrees(held.now.temperature, far)))
+            .child_opt(warning),
+    )
 }
 
 /// Time and date on one baseline, one size, told apart by weight and tone. It

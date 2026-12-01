@@ -119,6 +119,7 @@ impl TritonShell {
         }
         if let Some(PanelView::Centre(view)) = self.state.panel.as_mut().map(|p| &mut p.view) {
             view.set_today(self.bar.clock().today(now));
+            view.at = self.bar.clock().timestamp(now);
         }
         if let Some(PanelView::Auth(view)) = self.state.panel.as_mut().map(|p| &mut p.view) {
             view.serial = self.state.system.prompt().map(|r| r.serial);
@@ -169,8 +170,11 @@ impl TritonShell {
         now: Instant,
     ) -> Commands {
         let has_player = self.state.media.current(&self.state.system.media).is_some();
+        let has_weather = self.state.weather.show && self.state.system.weather.is_some();
         let mut cmds = Vec::new();
-        if msg == CentreMsg::AddCalendar {
+        // Without weather to show, its island leads to where it is set up.
+        let unset = msg == CentreMsg::Island(CentreView::Weather) && !has_weather;
+        if unset || msg == CentreMsg::AddCalendar {
             return self.open_settings(Some(Page::Bar), now);
         }
         if let CentreMsg::Island(view) = msg {
@@ -205,11 +209,12 @@ impl TritonShell {
             // Taken above: it leaves the panel.
             CentreMsg::AddCalendar => {}
             CentreMsg::Key(press) if press.ctrl && press.key == Key::Tab => {
-                view.step(press.shift, has_player);
+                view.step(press.shift, has_player, has_weather);
             }
             CentreMsg::Key(press) => match view.view {
                 CentreView::Calendar => view.calendar_key(press.key),
                 CentreView::Music => media_key = Some(press),
+                CentreView::Weather => {}
             },
         }
         if let Some(press) = media_key {

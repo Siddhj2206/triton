@@ -35,6 +35,7 @@ mod shell;
 mod signin;
 mod timer;
 mod wallpaper;
+mod weather;
 
 pub mod bar;
 pub mod cli;

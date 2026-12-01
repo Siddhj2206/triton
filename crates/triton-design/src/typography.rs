@@ -87,6 +87,8 @@ impl TypeStyle {
     /// Jost numerals: workspace labels, OSD value.
     pub const WORKSPACE: TypeStyle = tokens::TYPE_WORKSPACE;
     pub const NUMERAL: TypeStyle = tokens::TYPE_NUMERAL;
+    /// The weather view's temperature now.
+    pub const TEMPERATURE: TypeStyle = tokens::TYPE_TEMPERATURE;
 
     /// Line height as a multiple of the size.
     pub fn line_height_relative(self) -> f32 {

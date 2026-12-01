@@ -1183,6 +1183,7 @@ fn bar(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Eleme
     if state.bar_mode == BarMode::Autohide {
         page.push(group("", [reveal_delay(state)], state));
     }
+    page.push(super::weather_page::section(&settings.weather, state, ctx));
     page.push(super::calendar_links::links(&settings.calendar, state, ctx));
     page
 }

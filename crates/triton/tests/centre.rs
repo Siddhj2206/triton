@@ -51,5 +51,7 @@ fn islands_open_switch_and_close_one_panel() {
     assert_eq!(showing(&shell), None);
     click(&mut shell, &session, clock());
     click(&mut shell, &session, press(Key::Tab, true));
+    assert_eq!(showing(&shell), Some(CentreView::Weather));
+    click(&mut shell, &session, press(Key::Tab, true));
     assert_eq!(showing(&shell), Some(CentreView::Calendar));
 }

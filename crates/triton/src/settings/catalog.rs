@@ -240,6 +240,11 @@ const ENTRIES: &[Entry] = &[
     entry("Reveal delay", "bar edge hover", Page::Bar),
     entry("Calendars", "events ics ical google agenda", Page::Bar),
     entry(
+        "Weather",
+        "forecast city location temperature units",
+        Page::Bar,
+    ),
+    entry(
         "Do not disturb",
         "notifications quiet silence",
         Page::Notifications,

@@ -38,21 +38,26 @@ mod runtime;
 mod session;
 mod timedate;
 mod tray;
+mod weather;
+mod web;
 mod wire;
 pub mod xdg;
 
-pub use calendar::{calendar_link, link_host};
+pub use calendar::calendar_link;
 pub use charge::ChargeControl;
 pub use history::{ClipContent, ClipEntry, History, SECRET_TTL};
 pub use idle::{Idle, IdleTimes};
 pub use model::{
     AccessPoint, Account, Audio, AudioDevice, AudioStream, AuthRequest, BLUETOOTH_PROMPTS, Battery,
     Bluetooth, BluetoothDevice, Calendar, CalendarEvent, CalendarState, CloseReason, Command,
-    DeviceKind, Enroll, EventTime, Inhibitor, KeyboardLight, LinkState, MediaAction, MediaPlayer,
-    NETWORK_PROMPTS, Network, Notification, NotificationImage, NotificationTimeout, Power,
-    PowerProfile, PromptKind, Repeat, Secret, SessionAction, SessionCaps, SystemState, TimeState,
-    TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency, Vpn, WifiSecurity,
+    DayWeather, DeviceKind, Enroll, EventTime, HourWeather, Inhibitor, KeyboardLight, LinkState,
+    MediaAction, MediaPlayer, NETWORK_PROMPTS, Network, Notification, NotificationImage,
+    NotificationTimeout, Place, Places, Power, PowerProfile, PromptKind, Repeat, Secret,
+    SessionAction, SessionCaps, SystemState, TimeState, TrayEntry, TrayIcon, TrayItem, TrayMenu,
+    Update, Urgency, Vpn, Weather, WeatherNow, WifiSecurity,
 };
 pub use night_light::wayland_socket_from_env;
 pub use polkit::Helper as PolkitHelper;
 pub use runtime::{Config, Event, Failure, ServiceHandle, spawn};
+pub use weather::WeatherSource;
+pub use web::link_host;
