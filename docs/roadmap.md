@@ -80,6 +80,36 @@ dux-shell's `dms/*.kdl`.
 - [x] **Settings search** finds every option, not only page names.
 - [x] Removable drives: a notification on insert with Open and Eject. Still to
   try with a real drive.
+- [ ] **Sound, more:** balance, over-amplification on or off, input level
+  meter, speaker test, alert volume (GNOME `panels/sound/`).
+- [ ] **Network, more:** proxy, wired settings, IPv4/IPv6/DNS editing, metered
+  connection, VPN import from `.ovpn` or WireGuard files (GNOME
+  `panels/network/`, dux `Modules/Network/VpnImportBrowser.qml`).
+- [ ] **Displays, more:** identify labels on each screen
+  (`osdMonitorLabeler.js`); display profiles that reapply an arrangement when
+  the same monitors connect (dux `BuiltinPlugins/DisplayProfilesWidget.qml`).
+- [ ] **Mouse & touchpad, more:** primary button, scroll speed, middle-click
+  paste, test area (GNOME `panels/mouse/`).
+- [ ] **Power, more:** automatic suspend separately on battery and mains,
+  automatic power saver at low battery (`cc-power-panel.c`); critical battery
+  action (hibernate or power off, UPower `CriticalPowerAction`) with a warning;
+  what is keeping the machine awake (logind inhibitors).
+- [ ] **Screen off sooner once locked** (DMS `acPostLockMonitorTimeout` 60 s,
+  `batteryPostLockMonitorTimeout` 300 s, which Sid uses).
+- [ ] **Privacy, more:** empty trash and temporary files after N days (GNOME
+  `panels/privacy/`); camera and mic kill switch where the hardware has one.
+- [ ] **About, more:** rename the device (`hostnamed`), firmware and kernel
+  versions.
+- [ ] **Users, more:** automatic login (greetd `initial_session`).
+- [ ] **Printers** (CUPS): GNOME `panels/printers/`, dux `PrinterTab.qml`,
+  `BuiltinPlugins/CupsWidget.qml`.
+- [ ] **Colour profiles** (ICC through colord): GNOME `panels/color/`, dux
+  `Services/ICCService.qml`.
+- [ ] **Global shortcuts portal**, so apps (Discord, OBS) can register
+  push-to-talk keys; niri has no backend for it (dux `GlobalShortcutsTab.qml`,
+  `core/internal/server/globalshortcuts/`).
+- [ ] **Drawing tablet:** map to an output (niri `tablet { map-to-output }`,
+  GNOME `panels/wacom/`), only with a tablet to try.
 
 ## 2. Sign-in and the greeter
 
@@ -209,6 +239,52 @@ session will find bugs no nested session can.
   and Settings writes say so as a notification. The copies kept for GTK apps
   through `gsettings` are only logged.
 
+- [ ] **Rename workspace** (Sid binds dux `workspace-rename`): a prompt that
+  calls niri's `set-workspace-name`.
+- [ ] **Process list** (Sid binds dux `processlist`): CPU, memory, end a
+  process (dux `Modules/ProcessList/`, kept small).
+- [ ] **Caffeinate for a set time:** for N minutes, until turned off, and
+  stay awake with the lid closed (dux `Details/IdleInhibitorDetail.qml`).
+- [ ] **Do Not Disturb for a set time:** for 1 hour, until 8 AM, until turned
+  off (dux `Notifications/DndPresets.qml`, `Details/DoNotDisturbDetail.qml`).
+- [ ] **Power menu:** hold to confirm (Sid uses `powerActionConfirm`, 0.5 s);
+  restart into firmware setup or another boot entry (logind
+  `SetRebootToFirmwareSetup`, dux `Services/BootEntryService.qml`); before
+  ending the session, list the apps inhibiting it and other signed-in users
+  (`endSessionDialog.js`).
+- [ ] **Quick Settings, Bluetooth:** audio codec picker (SBC, AAC, LDAC, aptX)
+  and the headset profile for the mic (dux `Details/BluetoothCodecSelector.qml`);
+  trust, forget, battery in the list, pairing failed state
+  (`Details/BluetoothDetail.qml`).
+- [ ] **Quick Settings, Sound:** port picker (speakers, headphones, HDMI) and
+  card profile (dux `Details/AudioPortSelector.qml`); mic level slider.
+- [ ] **Quick Settings, Wi-Fi:** share as a QR code, hotspot, "Log in to
+  network" for captive portals (NetworkManager connectivity `PORTAL`),
+  autoconnect, connection details (dux `Details/NetworkDetail.qml`,
+  `Modules/Network/WifiQRCodeDialog.qml`).
+- [ ] **Privacy indicators:** camera and location (`status/camera.js`,
+  `status/location.js`); stop sharing from the screencast chip
+  (`status/remoteAccess.js`).
+- [ ] **More OSDs:** Caps Lock, Num Lock, audio output changed, airplane mode,
+  Do Not Disturb, Caffeinate, touchpad toggled, power profile (Sid uses it),
+  mic level (dux `Modules/OSD/`).
+- [ ] **Notifications, more:** per-app rules (mute, urgency, hide from
+  history; dux `NotificationRulesTab.qml`); keyboard navigation in the centre
+  and a context menu with "turn off for this app"; "X is ready" when a window
+  asks for attention (`windowAttentionHandler.js`).
+- [ ] **Event sounds:** notification, charger plugged in, volume change, low
+  battery (dux `SoundsTab.qml`, `Services/AudioSoundPlayers.qml`).
+- [ ] **Drives, more:** passphrase prompt for an encrypted (LUKS) drive, and
+  the apps still using a drive on eject (`shellMountOperation.js`).
+- [ ] **Launcher, more:** settings search, clipboard and power actions as
+  results (Sid's DMS triggers `?`, `cb`, `pw`); emoji and symbols; files;
+  unit and currency conversion; web search fallback; QR code from text (Sid's
+  `qrg`) (dux `Modals/DLauncherV2/`).
+- [ ] **Media volume keys** reach the player's own volume (Sid binds dux
+  `mpris increment/decrement`).
+- [ ] **Bar:** scroll on the volume or brightness icon to change it,
+  middle-click to mute.
+
 **Engine follow-ups** (`docs/engine-requests.md` says what to change)
 
 - [x] Use `Presence::value` in `presence::surface`; centre the wallpaper
@@ -226,6 +302,15 @@ session will find bugs no nested session can.
   Quick Settings. Still to try on the real session, the DDC one with an
   external monitor plugged in.
 - [ ] Input methods (`text-input-v3`), accessibility baseline, translations.
+  The accessibility page: reduce motion, larger cursor, text scaling, high
+  contrast, sticky keys, locate the pointer with Ctrl (GNOME
+  `panels/universal-access/`, `locatePointer.js`; dux `AccessibilityTab.qml`).
+- [ ] Headset plug-in prompt on combo jacks ("headphones, headset or
+  microphone?", `audioDeviceSelection.js`).
+- [ ] Thunderbolt device authorisation through boltd (`status/thunderbolt.js`).
+- [ ] Keyring password prompt (gcr system prompter, `components/keyring.js`),
+  once a Secret Service provider is installed.
+- [ ] Rotation lock tile on devices that rotate (`status/autoRotate.js`).
 - [x] CI running `mise run check`; a LICENSE. The workflow runs the same steps
   (`dev/ci.sh`) in a Fedora container; it passes there under podman and has not
   yet run on GitHub.
@@ -239,7 +324,11 @@ wallpapers; overview chrome; screen recording; screenshot markup.
 
 Drawn, for later: tray icons and CPU and memory (opt-in) in the bar's right
 island (board `BarLayout`), a dock (board `Dock`) and Tailscale as a Quick Settings
-tile and page, never in the bar (board `Tailscale`). Future, maybe: a notepad.
+tile and page, never in the bar (board `Tailscale`). A notepad (Sid binds dux
+`notepad toggle`). Rounded screen corners (dux `ScreenCorners`), a screen
+colour picker, a software updates count for rpm-ostree and flatpak (dux
+`Modules/SystemUpdate/`), wallpaper cycling, and wellbeing (screen time and
+break reminders; GNOME `panels/wellbeing/`).
 
 ## Known risks
 
