@@ -101,6 +101,8 @@ pub enum PillStatus {
     Attention,
     /// `error_container`/`on_error_container` — urgent.
     Urgent,
+    /// `primary`/`on_primary` — what it opens is open.
+    Open,
 }
 
 impl PillStatus {
@@ -115,6 +117,7 @@ impl PillStatus {
                 theme.scheme.tertiary_container,
                 theme.scheme.on_tertiary_container,
             ),
+            Self::Open => (theme.scheme.primary, theme.scheme.on_primary),
             Self::Urgent => (
                 theme.scheme.error_container,
                 theme.scheme.on_error_container,

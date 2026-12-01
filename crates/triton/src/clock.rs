@@ -68,9 +68,9 @@ impl Clock {
         self.read(now).strftime(form).to_string()
     }
 
-    /// `Thu 01 Jan`.
+    /// `Thu 1 Jan`.
     pub fn format_date(&self, now: Instant) -> String {
-        self.read(now).strftime("%a %d %b").to_string()
+        self.read(now).strftime("%a %-d %b").to_string()
     }
 
     /// `Thursday, 1 January`.

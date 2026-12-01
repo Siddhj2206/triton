@@ -2,7 +2,8 @@
 //! every machine and in tests. Rebuild with `mise run fonts`; licenses are in
 //! `fonts/licenses/`.
 //!
-//! Each family ships as static instances at 400, 500 and 600. cosmic-text picks a
+//! Each family ships as static instances at 400, 500 and 600 (Google Sans Flex
+//! also at 650). cosmic-text picks a
 //! family's face only on an exact weight match, and fontdb sees a variable font as a
 //! single weight, so variable files would make every other weight fall back to a
 //! different family. Text fonts are OFL 1.1 instances of the upstream fonts; the
@@ -19,10 +20,11 @@ pub const JOST: [&[u8]; 3] = [
     font!("Jost-Medium.ttf"),
     font!("Jost-SemiBold.ttf"),
 ];
-pub const GOOGLE_SANS_FLEX: [&[u8]; 3] = [
+pub const GOOGLE_SANS_FLEX: [&[u8]; 4] = [
     font!("GoogleSansFlex-Regular.ttf"),
     font!("GoogleSansFlex-Medium.ttf"),
     font!("GoogleSansFlex-SemiBold.ttf"),
+    font!("GoogleSansFlex-Emphatic.ttf"),
 ];
 pub const JETBRAINS_MONO: [&[u8]; 3] = [
     font!("JetBrainsMono-Regular.ttf"),
@@ -33,13 +35,14 @@ pub const SYMBOLS: &[u8] = font!("TritonSymbols.ttf");
 pub const SYMBOLS_FILLED: &[u8] = font!("TritonSymbols-Filled.ttf");
 
 /// Every font, to load into the text engine.
-pub const ALL: [&[u8]; 11] = [
+pub const ALL: [&[u8]; 12] = [
     JOST[0],
     JOST[1],
     JOST[2],
     GOOGLE_SANS_FLEX[0],
     GOOGLE_SANS_FLEX[1],
     GOOGLE_SANS_FLEX[2],
+    GOOGLE_SANS_FLEX[3],
     JETBRAINS_MONO[0],
     JETBRAINS_MONO[1],
     JETBRAINS_MONO[2],

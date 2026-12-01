@@ -23,9 +23,9 @@ use triton_design::motion::{Animated, Motion};
 use triton_design::shape::{RADII, SIZE, SPACE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{
-    AppCommand, DragPhase, DropShadow, Edges, Element, ImageStyle, NodeKey, OutputInfo, Rgba,
-    SubtreeTransform, SurfaceAnchor, SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec,
-    TextOverflow, Theme, ViewContext, box_, icon, image, row, text,
+    AppCommand, DragPhase, DropShadow, Edges, Element, FontSpec, ImageStyle, NodeKey, OutputInfo,
+    Rgba, SubtreeTransform, SurfaceAnchor, SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec,
+    TextOverflow, Theme, ViewContext, box_, icon, image, measure_tree, row, text,
 };
 use triton_kit::{
     Badge, Button, ButtonSize, ButtonTone, DividerStyle, IconButton, Orientation, PillStatus,
@@ -33,7 +33,7 @@ use triton_kit::{
 };
 use triton_services::apps;
 
-use crate::media;
+use crate::media::{self, PillDetail};
 use crate::panel::PanelKind;
 use crate::pictures::PictureKey;
 use crate::preview::PreviewMsg;
@@ -530,15 +530,18 @@ impl BarController {
         let adaptive_fill =
             Material::Mica.fill_adaptive(&theme.scheme, theme.variant, bright_backdrop);
 
-        let left = view_left_cluster(output_name, state, ctx);
-        let right = self.view_right_cluster(output_name, state, ctx);
+        let parts = self.parts(output_name, state, ctx, |cluster| cluster);
         let content = row()
             .w_full()
             .items_center()
             .justify_between()
             .gap(SPACE[2])
-            .child(left)
-            .child(right);
+            .child(parts.left)
+            .child(parts.right);
+        let centre = centre_row(parts.media, parts.clock, metric::bar::ISLAND_GAP)
+            .absolute()
+            .inset_xy(0.0, 0.0)
+            .h(SIZE.bar_height);
 
         panel(Material::Mica, RADII.tiled, theme)
             .id(NodeKey::named(&format!("bar-pinned-{output_name}")))
@@ -553,16 +556,64 @@ impl BarController {
             ))
             .justify_center()
             .child(content)
-            .child_opt(state.media.on_bar(&state.system.media).map(|player| {
-                row()
-                    .absolute()
-                    .inset_xy(0.0, 0.0)
-                    .w_full()
-                    .h(SIZE.bar_height)
-                    .items_center()
-                    .justify_center()
-                    .child(media::pill(output_name, player, state, ctx))
-            }))
+            .child(centre)
+    }
+
+    /// What the bar holds, cut down to what the output has room for. The clock
+    /// stays in the exact centre, so each side has half of what it leaves: the
+    /// date goes first, then the battery figure, then the player's artist and
+    /// title. `frame` puts a cluster in whatever it sits in.
+    fn parts(
+        &self,
+        output_name: &str,
+        state: &ShellState,
+        ctx: &mut ViewContext<'_>,
+        frame: impl Fn(Element<ShellMessage>) -> Element<ShellMessage>,
+    ) -> Parts {
+        let theme = &state.theme;
+        let screen = ctx.logical_size.0 as f32;
+        let player = state.media.on_bar(&state.system.media);
+        let left = frame(view_left_cluster(output_name, state, ctx))
+            .id(NodeKey::named(&format!("bar-island-left-{output_name}")));
+        let left_width = width_of(&left, ctx) + metric::bar::SIDE;
+        let mut media = player.map(|player| {
+            let pill = media::pill(output_name, player, PillDetail::Full, state, ctx);
+            frame(pill)
+        });
+        let compact = player.map_or(0.0, |player| {
+            let pill = media::pill(output_name, player, PillDetail::Compact, state, ctx);
+            width_of(&frame(pill), ctx) + metric::bar::ISLAND_GAP
+        });
+        let mut right = frame(view_right_cluster(output_name, state, true, ctx));
+        let right_width = width_of(&right, ctx) + metric::bar::SIDE;
+
+        let mut clock = frame(view_clock(&self.clock, output_name, theme, true, ctx.now));
+        let mut room = (screen - width_of(&clock, ctx)) * 0.5 - metric::bar::ISLAND_GAP;
+        if right_width > room || left_width + compact > room {
+            clock = frame(view_clock(&self.clock, output_name, theme, false, ctx.now));
+            room = (screen - width_of(&clock, ctx)) * 0.5 - metric::bar::ISLAND_GAP;
+        }
+        if right_width > room {
+            right = frame(view_right_cluster(output_name, state, false, ctx));
+        }
+
+        let room = room - left_width;
+        if let Some(player) = player {
+            for detail in [PillDetail::NoArtist, PillDetail::Compact] {
+                if media.as_ref().is_none_or(|m| width_of(m, ctx) <= room) {
+                    break;
+                }
+                let pill = media::pill(output_name, player, detail, state, ctx);
+                media = Some(frame(pill));
+            }
+        }
+
+        Parts {
+            left,
+            media: media.map(|m| m.id(NodeKey::named(&format!("bar-island-media-{output_name}")))),
+            clock: clock.id(NodeKey::named(&format!("bar-island-clock-{output_name}"))),
+            right: right.id(NodeKey::named(&format!("bar-island-right-{output_name}"))),
+        }
     }
 
     fn view_autohide(
@@ -610,28 +661,34 @@ impl BarController {
 
         if revealed || progress > REVEAL_EPSILON {
             let gutter = DropShadow::from(ShadowToken::FLOATING).gutter();
-            let opacity = progress.clamp(0.0, 1.0);
             let translate_y = if state.reduce_motion {
                 0.0
             } else {
                 -(SIZE.bar_height + BAR_TOP_OFFSET) * (1.0 - progress)
             };
+            let slide = SubtreeTransform {
+                translate_y,
+                opacity: progress.clamp(0.0, 1.0),
+                ..SubtreeTransform::IDENTITY
+            };
 
+            let parts = self.parts(output_name, state, ctx, |cluster| {
+                island(theme).child(cluster)
+            });
             // The shadow gutter pads each island; pull it back so the island
             // itself sits `bar::SIDE` from the screen edge.
-            let left_island = shadow_gutter(
-                island(theme)
-                    .id(NodeKey::named(&format!("bar-island-left-{output_name}")))
-                    .child(view_left_cluster(output_name, state, ctx)),
-            )
-            .m(Edges::new(0.0, 0.0, 0.0, metric::bar::SIDE - gutter.left));
-
-            let right_island = shadow_gutter(
-                island(theme)
-                    .id(NodeKey::named(&format!("bar-island-right-{output_name}")))
-                    .child(self.view_right_cluster(output_name, state, ctx)),
-            )
-            .m(Edges::new(0.0, metric::bar::SIDE - gutter.right, 0.0, 0.0));
+            let left_island = shadow_gutter(parts.left).m(Edges::new(
+                0.0,
+                0.0,
+                0.0,
+                metric::bar::SIDE - gutter.left,
+            ));
+            let right_island = shadow_gutter(parts.right).m(Edges::new(
+                0.0,
+                metric::bar::SIDE - gutter.right,
+                0.0,
+                0.0,
+            ));
 
             let islands_row = row()
                 .id(NodeKey::named(&format!("bar-islands-{output_name}")))
@@ -640,63 +697,81 @@ impl BarController {
                 .w_full()
                 .justify_between()
                 .items_center()
-                .transform(SubtreeTransform {
-                    translate_y,
-                    opacity,
-                    ..SubtreeTransform::IDENTITY
-                })
+                .transform(slide)
                 .child(left_island)
                 .child(right_island);
 
-            root = root.child(islands_row);
-            if let Some(player) = state.media.on_bar(&state.system.media) {
-                let centre = shadow_gutter(
-                    island(theme)
-                        .id(NodeKey::named(&format!("bar-island-centre-{output_name}")))
-                        .child(media::pill(output_name, player, state, ctx)),
-                );
-                root = root.child(
-                    row()
-                        .absolute()
-                        .inset_xy(0.0, BAR_TOP_OFFSET - gutter.top)
-                        .w_full()
-                        .justify_center()
-                        .child(centre)
-                        .transform(SubtreeTransform {
-                            translate_y,
-                            opacity,
-                            ..SubtreeTransform::IDENTITY
-                        }),
-                );
-            }
+            let centre = centre_row(
+                parts.media.map(shadow_gutter),
+                shadow_gutter(parts.clock),
+                metric::bar::ISLAND_GAP - gutter.left - gutter.right,
+            )
+            .absolute()
+            .inset_xy(0.0, BAR_TOP_OFFSET - gutter.top)
+            .transform(slide);
+
+            root = root.child(islands_row).child(centre);
         }
 
         root
     }
+}
 
-    fn view_right_cluster(
-        &self,
-        output_name: &str,
-        state: &ShellState,
-        ctx: &mut ViewContext<'_>,
-    ) -> Element<ShellMessage> {
-        let theme = &state.theme;
-        let clock_el = view_clock(&self.clock, output_name, theme, ctx.now);
-        let status = state.status();
-        let status_el = view_status_pill(output_name, &status, theme, ctx);
-        let bell_el = view_notification_bell(output_name, &status, theme, ctx);
+/// The bar's four pieces, ready to be placed.
+struct Parts {
+    left: Element<ShellMessage>,
+    media: Option<Element<ShellMessage>>,
+    clock: Element<ShellMessage>,
+    right: Element<ShellMessage>,
+}
 
-        row()
-            .gap(metric::bar::GAP)
-            .items_center()
-            .child_opt(view_cast_chip(output_name, state, ctx))
-            .child_opt(view_mic_chip(output_name, &status, theme, ctx))
-            .child_opt(view_tray_button(output_name, state, ctx))
-            .child_opt(view_layout_button(output_name, state, ctx))
-            .child(clock_el)
-            .child(status_el)
-            .child(bell_el)
-    }
+fn width_of(element: &Element<ShellMessage>, ctx: &mut ViewContext<'_>) -> f32 {
+    measure_tree(element, (None, None), ctx.text).0
+}
+
+/// The clock in the exact centre and the player growing out to its left. Two
+/// equal columns keep the clock where it is whatever comes and goes.
+fn centre_row(
+    media: Option<Element<ShellMessage>>,
+    clock: Element<ShellMessage>,
+    gap: f32,
+) -> Element<ShellMessage> {
+    row()
+        .w_full()
+        .items_center()
+        .child(row().flex_1().min_w(0.0).justify_end().child_opt(media))
+        .child(clock.flex_shrink(0.0).m(Edges::new(0.0, gap, 0.0, gap)))
+        .child(box_().flex_1().min_w(0.0))
+}
+
+fn view_right_cluster(
+    output_name: &str,
+    state: &ShellState,
+    figure: bool,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
+    let theme = &state.theme;
+    let status = state.status();
+    let status_el = view_status_pill(output_name, state, &status, figure, ctx);
+    let bell_el = view_notification_bell(output_name, state, &status, ctx);
+
+    row()
+        .gap(metric::bar::GAP)
+        .items_center()
+        .child_opt(view_cast_chip(output_name, state, ctx))
+        .child_opt(view_mic_chip(output_name, &status, theme, ctx))
+        .child_opt(view_tray_button(output_name, state, ctx))
+        .child_opt(view_layout_button(output_name, state, ctx))
+        .child(status_el)
+        .child(bell_el)
+}
+
+/// Whether this output's bar has `kind` hanging from it.
+fn is_open(state: &ShellState, output_name: &str, kind: PanelKind) -> bool {
+    state
+        .panel
+        .as_ref()
+        .is_some_and(|p| p.is_open() && p.kind() == kind && p.output == output_name)
 }
 
 fn output_has_fullscreen(state: &ShellState, output_name: &str) -> bool {
@@ -903,31 +978,32 @@ fn view_focused_title(output_name: &str, state: &ShellState) -> Option<Element<S
     )
 }
 
+/// Time and date on one baseline, one size, told apart by weight and tone.
 fn view_clock(
     clock: &Clock,
     output_name: &str,
     theme: &Theme,
+    date: bool,
     now: Instant,
 ) -> Element<ShellMessage> {
     row()
         .id(NodeKey::named(&format!("bar-clock-{output_name}")))
+        .h(metric::bar::ITEM)
         .px(metric::bar::CLOCK_PAD)
         .gap(metric::bar::CLOCK_GAP)
         .items_center()
         .child(text(
             clock.format_time(now),
-            TypeStyle::CLOCK,
+            FontSpec::from(TypeStyle::CLOCK).tabular(),
             Rgba::from_color(theme.scheme.on_surface),
         ))
-        // Dropped so the two sizes share a baseline.
-        .child(
+        .child_opt(date.then(|| {
             text(
                 clock.format_date(now),
-                TypeStyle::BODY_S,
+                FontSpec::from(TypeStyle::CLOCK_DATE).tabular(),
                 Rgba::from_color(theme.scheme.on_surface_variant),
             )
-            .m(Edges::new(metric::bar::DATE_DROP, 0.0, 0.0, 0.0)),
-        )
+        }))
 }
 
 fn battery_low(status: &StatusSummary) -> bool {
@@ -939,9 +1015,14 @@ fn battery_low(status: &StatusSummary) -> bool {
 
 /// Blue is fine, warm wants attention, red is urgent.
 fn pill_status_for(status: &StatusSummary) -> PillStatus {
-    if battery_low(status) {
+    let low = battery_low(status);
+    if low
+        && status
+            .battery_percent
+            .is_some_and(|pct| f32::from(pct) <= metric::bar::CRITICAL_BATTERY)
+    {
         PillStatus::Urgent
-    } else if status.network == Some(NetworkGlyph::Offline) {
+    } else if low || status.network == Some(NetworkGlyph::Offline) {
         PillStatus::Attention
     } else {
         PillStatus::Primary
@@ -954,6 +1035,7 @@ fn status_fg(status: PillStatus, theme: &Theme) -> Rgba {
         PillStatus::Attention => theme.scheme.on_tertiary_container,
         PillStatus::Urgent => theme.scheme.on_error_container,
         PillStatus::Neutral => theme.scheme.on_surface,
+        PillStatus::Open => theme.scheme.on_primary,
     };
     Rgba::from_color(color)
 }
@@ -982,9 +1064,8 @@ fn battery_icon(percent: u8) -> Icon {
 }
 
 /// Only what the machine has: link, sound and battery.
-fn status_items(status: &StatusSummary, theme: &Theme) -> Vec<Element<ShellMessage>> {
-    let fg = status_fg(pill_status_for(status), theme);
-    let glyph = |g| icon(g, IconStyle::Outlined, SIZE.icon_m, fg);
+fn status_items(status: &StatusSummary, fg: Rgba, figure: bool) -> Vec<Element<ShellMessage>> {
+    let glyph = |g| icon(g, IconStyle::Filled, SIZE.icon_m, fg);
     let mut items = Vec::new();
     if let Some(network) = status.network {
         items.push(glyph(match network {
@@ -998,8 +1079,7 @@ fn status_items(status: &StatusSummary, theme: &Theme) -> Vec<Element<ShellMessa
     }
     if let Some(percent) = status.battery_percent {
         let battery = if status.charging {
-            let bolt = Rgba::from_color(theme.scheme.tertiary);
-            icon(Icon::Bolt, IconStyle::Filled, SIZE.icon_m, bolt)
+            glyph(Icon::Bolt)
         } else if battery_low(status) {
             glyph(Icon::BatteryAlert)
         } else {
@@ -1010,7 +1090,10 @@ fn status_items(status: &StatusSummary, theme: &Theme) -> Vec<Element<ShellMessa
                 .gap(SPACE[0])
                 .items_center()
                 .child(battery)
-                .child(text(format!("{percent}%"), TypeStyle::LABEL_L, fg)),
+                .child_opt(figure.then(|| {
+                    let font = FontSpec::from(TypeStyle::LABEL_L).tabular();
+                    text(format!("{percent}%"), font, fg)
+                })),
         );
     }
     // The pill is also the way into Quick Settings, so it never vanishes.
@@ -1022,17 +1105,24 @@ fn status_items(status: &StatusSummary, theme: &Theme) -> Vec<Element<ShellMessa
 
 fn view_status_pill(
     output_name: &str,
+    state: &ShellState,
     status: &StatusSummary,
-    theme: &Theme,
+    figure: bool,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
+    let theme = &state.theme;
+    let tone = if is_open(state, output_name, PanelKind::QuickSettings) {
+        PillStatus::Open
+    } else {
+        pill_status_for(status)
+    };
     status_pill(
         NodeKey::named(&format!("bar-status-{output_name}")),
-        pill_status_for(status),
+        tone,
         theme,
         ctx.anim,
         Some(Box::new(|| ShellMessage::StatusPillClicked)),
-        status_items(status, theme),
+        status_items(status, status_fg(tone, theme), figure),
     )
     .on_scroll(|delta| Some(ShellMessage::ScrollVolume(delta.dy)))
 }
@@ -1122,10 +1212,7 @@ fn view_tray_button(
     if state.system.tray.is_empty() {
         return None;
     }
-    let open = state
-        .panel
-        .as_ref()
-        .is_some_and(|p| p.is_open() && p.kind() == PanelKind::Tray && p.output == output_name);
+    let open = is_open(state, output_name, PanelKind::Tray);
     let button = icon_button(
         &state.theme,
         ctx.interaction,
@@ -1137,7 +1224,7 @@ fn view_tray_button(
             tone: if open {
                 ButtonTone::Tonal
             } else {
-                ButtonTone::Text
+                ButtonTone::Veil
             },
             size: ButtonSize::S,
             disabled: false,
@@ -1179,11 +1266,13 @@ fn view_layout_button(
 
 fn view_notification_bell(
     output_name: &str,
+    state: &ShellState,
     status: &StatusSummary,
-    theme: &Theme,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
+    let theme = &state.theme;
     let quiet = status.do_not_disturb;
+    let open = is_open(state, output_name, PanelKind::Notifications);
     let bell = icon_button(
         theme,
         ctx.interaction,
@@ -1196,7 +1285,7 @@ fn view_notification_bell(
                 Icon::Notifications
             },
             toggled: false,
-            tone: if quiet {
+            tone: if open {
                 ButtonTone::Tonal
             } else {
                 ButtonTone::Veil

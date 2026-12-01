@@ -13,6 +13,8 @@ pub enum Weight {
     Normal,
     Medium,
     Semibold,
+    /// 650: the bar clock's time.
+    Emphatic,
     Bold,
     ExtraBold,
     Black,
@@ -28,6 +30,7 @@ impl Weight {
             Weight::Normal => 400,
             Weight::Medium => 500,
             Weight::Semibold => 600,
+            Weight::Emphatic => 650,
             Weight::Bold => 700,
             Weight::ExtraBold => 800,
             Weight::Black => 900,
@@ -78,8 +81,10 @@ impl TypeStyle {
     pub const LABEL_L: TypeStyle = tokens::TYPE_LABEL_L;
     pub const LABEL_S: TypeStyle = tokens::TYPE_LABEL_S;
     pub const MONO: TypeStyle = tokens::TYPE_MONO;
-    /// Jost numerals: bar clock, workspace labels, OSD value.
+    /// The bar clock's time and date.
     pub const CLOCK: TypeStyle = tokens::TYPE_CLOCK;
+    pub const CLOCK_DATE: TypeStyle = tokens::TYPE_CLOCK_DATE;
+    /// Jost numerals: workspace labels, OSD value.
     pub const WORKSPACE: TypeStyle = tokens::TYPE_WORKSPACE;
     pub const NUMERAL: TypeStyle = tokens::TYPE_NUMERAL;
 

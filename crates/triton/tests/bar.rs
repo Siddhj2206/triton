@@ -84,13 +84,22 @@ fn autohide_enforces_reveal_fullscreen_and_hide_delays_with_a_top_zone() {
     session.render_surface(&mut shell, bar_id, bar_spec.sizing);
     assert_eq!(
         session.frame().blur_rects.len(),
-        3,
-        "a playing player adds the centre island to the other two"
+        4,
+        "left, clock, right, and the player while there is one"
     );
-    assert!(session.hit_rect("bar-island-centre-eDP-1").is_some());
+    // The clock is at the exact centre, with the player 6px to its left.
+    let clock = session.hit_rect("bar-island-clock-eDP-1").unwrap();
+    assert!(
+        (clock.x + clock.w * 0.5 - 960.0).abs() <= 0.5,
+        "clock centred, got {clock:?}"
+    );
+    let media = session.hit_rect("bar-island-media-eDP-1").unwrap();
+    assert!(
+        (clock.x - media.x - media.w - 6.0).abs() < 1.0,
+        "player beside the clock: {media:?} {clock:?}"
+    );
     assert!(session.hit_rect("bar-island-left-eDP-1").is_some());
     assert!(session.hit_rect("bar-island-right-eDP-1").is_some());
-    assert!(session.hit_rect("bar-island-center-eDP-1").is_none());
     // The shadow gutter must not push the islands in from the screen edges.
     let left = session.hit_rect("bar-island-left-eDP-1").unwrap();
     let right = session.hit_rect("bar-island-right-eDP-1").unwrap();
@@ -599,7 +608,7 @@ fn multi_output_autohide_isolates_reveal_timers_per_output() {
     session.advance(Duration::from_millis(900));
 
     session.render_surface(&mut shell, *bar_a, spec_a.sizing);
-    assert_eq!(session.frame().blur_rects.len(), 2);
+    assert_eq!(session.frame().blur_rects.len(), 3);
 
     session.render_surface(&mut shell, *bar_b, spec_b.sizing);
     assert_eq!(session.frame().blur_rects.len(), 0);

@@ -11,8 +11,8 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
 use cosmic_text::{
-    Attrs, Buffer, CacheKey, Family, FontSystem, Metrics, PhysicalGlyph, Shaping, SwashCache,
-    SwashContent, Weight,
+    Attrs, Buffer, CacheKey, Family, FeatureTag, FontFeatures, FontSystem, Metrics, PhysicalGlyph,
+    Shaping, SwashCache, SwashContent, Weight,
 };
 use etagere::{AllocId, AtlasAllocator, size2};
 use glow::HasContext;
@@ -620,6 +620,11 @@ impl TextEngine {
         if spec.letter_spacing.abs() > 0.01 {
             attrs = attrs.letter_spacing(spec.letter_spacing / spec.size.max(1.0));
         }
+        if spec.tabular {
+            let mut features = FontFeatures::new();
+            features.enable(FeatureTag::new(b"tnum"));
+            attrs = attrs.font_features(features);
+        }
         buffer.set_text(&mut self.font_system, text, &attrs, Shaping::Advanced, None);
         buffer.shape_until_scroll(&mut self.font_system, false);
 
@@ -753,6 +758,7 @@ fn run_hash(text: &str, spec: &FontSpec, max_width: Option<f32>) -> u64 {
     spec.weight.hash(&mut h);
     spec.letter_spacing.to_bits().hash(&mut h);
     spec.uppercase.hash(&mut h);
+    spec.tabular.hash(&mut h);
     max_width.map(f32::to_bits).hash(&mut h);
     h.finish()
 }

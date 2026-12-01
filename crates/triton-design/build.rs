@@ -296,6 +296,7 @@ fn type_scale(t: &Value, out: &mut String) {
             400 => "Normal",
             500 => "Medium",
             600 => "Semibold",
+            650 => "Emphatic",
             700 => "Bold",
             w => panic!("tokens.json: type.scale.{role} has unsupported weight {w}"),
         };

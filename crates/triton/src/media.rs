@@ -225,11 +225,21 @@ fn sliding(
         .child(row().flex_shrink(0.0).p(space).child(button))
 }
 
+/// How much of the pill there is room for, most first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PillDetail {
+    Full,
+    NoArtist,
+    /// Art and play only.
+    Compact,
+}
+
 /// Art, title and artist, then the transport. Previous and next come out when
 /// the pointer is over it; the text opens the popover.
 pub(crate) fn pill(
     output: &str,
     player: &MediaPlayer,
+    detail: PillDetail,
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
@@ -248,8 +258,10 @@ pub(crate) fn pill(
         .items_center()
         .rounded(SIZE.control_s * 0.5)
         .on_click(send(MediaMsg::Open))
-        .child(cover)
-        .child(
+        .child(cover);
+    let words = detail != PillDetail::Compact;
+    if words {
+        info = info.child(
             box_().max_w(m::TITLE_MAX).child(
                 text(
                     player.title.clone(),
@@ -259,7 +271,8 @@ pub(crate) fn pill(
                 .truncate(),
             ),
         );
-    if !player.artist.is_empty() {
+    }
+    if detail == PillDetail::Full && !player.artist.is_empty() {
         info = info.child(
             box_().max_w(m::ARTIST_MAX).child(
                 text(
@@ -271,7 +284,7 @@ pub(crate) fn pill(
             ),
         );
     }
-    if player.playing {
+    if words && player.playing {
         let meter = level_meter(
             NodeKey::named(&format!("bar-media-level-{output}")),
             MeterMode::Playing,
@@ -283,7 +296,7 @@ pub(crate) fn pill(
     }
     let id = &player.id;
     let mut pill = row().id(key).hoverable().items_center().child(info);
-    if player.can_previous {
+    if words && player.can_previous {
         let button = transport(
             &format!("bar-media-previous-{output}"),
             Icon::SkipPrevious,
@@ -309,7 +322,7 @@ pub(crate) fn pill(
         state,
         ctx,
     ));
-    if player.can_next {
+    if words && player.can_next {
         let button = transport(
             &format!("bar-media-next-{output}"),
             Icon::SkipNext,

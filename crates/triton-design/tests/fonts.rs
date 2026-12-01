@@ -108,6 +108,7 @@ fn weight_class(w: Weight) -> u16 {
         Weight::Normal => 400,
         Weight::Medium => 500,
         Weight::Semibold => 600,
+        Weight::Emphatic => 650,
         Weight::Bold => 700,
         Weight::ExtraBold => 800,
         Weight::Black => 900,
@@ -143,6 +144,8 @@ fn every_requested_weight_has_an_exact_face() {
         TypeStyle::LABEL_L,
         TypeStyle::LABEL_S,
         TypeStyle::MONO,
+        TypeStyle::CLOCK,
+        TypeStyle::CLOCK_DATE,
     ];
     for role in roles {
         let files: &[&[u8]] = match role.family {
@@ -155,10 +158,11 @@ fn every_requested_weight_has_an_exact_face() {
             "{role:?}"
         );
     }
-    // The design uses 400, 500 and 600 for UI text and 600 for key caps.
+    // The design uses 400, 500 and 600 for UI text, 650 for the bar clock and
+    // 600 for key caps.
     assert_eq!(
         weights(&fonts::GOOGLE_SANS_FLEX),
-        BTreeSet::from([400, 500, 600])
+        BTreeSet::from([400, 500, 600, 650])
     );
     assert!(weights(&fonts::JETBRAINS_MONO).contains(&600));
     // Icons are drawn at 500.

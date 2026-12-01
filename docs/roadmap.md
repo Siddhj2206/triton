@@ -168,10 +168,10 @@ session will find bugs no nested session can.
 
 ## 4. Shell basics
 
-- [ ] **Bar layout:** clock pinned to the centre, the player island to its
-  left, weather to its right; the right island is `⋯`, tray, CPU and memory
-  (opt-in), status pill, bell. Clock in Google Sans Flex; `⋯` gets the bell's
-  disc. Boards `BarLayout`, `BarClock`.
+- [x] **Bar layout:** clock pinned to the centre in Google Sans Flex, the
+  player island to its left; `⋯` gets the bell's disc. Weather takes the right
+  side with its own item. Still to see on the real session. Boards
+  `BarLayout`, `BarClock`.
 - [ ] **Centre panel:** music, calendar and weather open one panel under the
   clock and switch in place; replaces the media popover. The calendar is the
   month grid and today's and tomorrow's events from Evolution Data Server
@@ -219,7 +219,8 @@ the user's own wallpaper; switcher type-to-find and live
 dynamic and per-display
 wallpapers; overview chrome; screen recording; screenshot markup.
 
-Drawn, for later: a dock (board `Dock`) and Tailscale as a Quick Settings
+Drawn, for later: tray icons and CPU and memory (opt-in) in the bar's right
+island (board `BarLayout`), a dock (board `Dock`) and Tailscale as a Quick Settings
 tile and page, never in the bar (board `Tailscale`). Future, maybe: a notepad.
 
 ## Known risks

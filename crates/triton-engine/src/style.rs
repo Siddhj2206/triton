@@ -201,6 +201,8 @@ pub struct FontSpec {
     /// Extra letter spacing in logical px.
     pub letter_spacing: f32,
     pub uppercase: bool,
+    /// Figures of equal width (`tnum`), so a changing number does not jitter.
+    pub tabular: bool,
 }
 
 impl FontSpec {
@@ -212,6 +214,7 @@ impl FontSpec {
             weight: 400,
             letter_spacing: 0.0,
             uppercase: false,
+            tabular: false,
         }
     }
 
@@ -223,6 +226,7 @@ impl FontSpec {
             weight: 600,
             letter_spacing: 0.0,
             uppercase: false,
+            tabular: false,
         }
     }
 
@@ -234,6 +238,7 @@ impl FontSpec {
             weight: 500,
             letter_spacing: 0.0,
             uppercase: false,
+            tabular: false,
         }
     }
 
@@ -245,11 +250,17 @@ impl FontSpec {
             weight: ts.weight.numeric(),
             letter_spacing: ts.tracking * ts.size,
             uppercase: ts.uppercase,
+            tabular: false,
         }
     }
 
     pub const fn weight(mut self, weight: u16) -> Self {
         self.weight = weight;
+        self
+    }
+
+    pub const fn tabular(mut self) -> Self {
+        self.tabular = true;
         self
     }
 

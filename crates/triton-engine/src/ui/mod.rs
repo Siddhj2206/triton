@@ -1317,6 +1317,7 @@ pub fn icon<M>(glyph: Icon, style: IconStyle, size: f32, color: impl Into<Rgba>)
         weight: 500,
         letter_spacing: 0.0,
         uppercase: false,
+        tabular: false,
     };
     text(glyph.codepoint().to_string(), font, color)
         .w(size)

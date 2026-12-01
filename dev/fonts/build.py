@@ -58,6 +58,8 @@ TEXT = [
 # The weights the type scale and components.css use. Adding one here needs the
 # matching entry in crates/triton-design/src/fonts.rs.
 WEIGHTS = {400: "Regular", 500: "Medium", 600: "SemiBold"}
+# One family needs one more: the bar clock's time.
+EXTRA_WEIGHTS = {"GoogleSansFlex": {650: "Emphatic"}}
 ICON_WEIGHT = 500
 LICENSES = ["Jost-OFL.txt", "GoogleSansFlex-OFL.txt", "JetBrainsMono-OFL.txt", "MaterialSymbols-LICENSE.txt"]
 
@@ -106,7 +108,7 @@ def family_name(font):
 
 
 def build_text(src, stem):
-    for weight, style in WEIGHTS.items():
+    for weight, style in (WEIGHTS | EXTRA_WEIGHTS.get(stem, {})).items():
         font = pin_all(TTFont(src), wght=weight)
         family = family_name(font)
         set_names(font, family, style, weight)
