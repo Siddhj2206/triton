@@ -91,7 +91,7 @@ pub fn scrim<M>() -> Element<M> {
         .w_full()
         .h_full()
         .input_opaque()
-        .bg(Rgba::from_color(Color::BLACK).with_alpha(0.45))
+        .bg(Rgba::from_color(Color::BLACK).with_alpha(metric::ink::SCRIM))
 }
 
 /// Content and behavior of a [`dialog`] layer.
@@ -275,11 +275,13 @@ pub fn empty_state<M>(
                 g,
                 IconStyle::Outlined,
                 metric::empty::ICON,
-                onv.with_alpha(0.8),
+                onv.with_alpha(metric::ink::SECONDARY),
             )
         }))
         .child(text(title, TypeStyle::TITLE_M, onv))
-        .child_opt(subtitle.map(|s| text(s, TypeStyle::BODY_S, onv.with_alpha(0.8))))
+        .child_opt(
+            subtitle.map(|s| text(s, TypeStyle::BODY_S, onv.with_alpha(metric::ink::SECONDARY))),
+        )
 }
 
 // ── Grouped lists ────────────────────────────────────────────────────────────
@@ -385,7 +387,8 @@ pub fn list_row_text<M>(
     let (title_col, sub_col) = if selected {
         (
             Rgba::from_color(theme.scheme.on_secondary_container),
-            Rgba::from_color(theme.scheme.on_secondary_container).with_alpha(0.8),
+            Rgba::from_color(theme.scheme.on_secondary_container)
+                .with_alpha(metric::ink::SECONDARY),
         )
     } else {
         (

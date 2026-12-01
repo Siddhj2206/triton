@@ -18,7 +18,7 @@ use crate::gpu::{
 };
 use crate::image::{ImageFit, ImageStore, compute_contain_dst, compute_uv_rect};
 use crate::style::{DropShadow, Edges, Rect, Rgba, SubtreeTransform};
-use crate::text::{MAX_PATH_MASK, TextEngine};
+use crate::text::{GlyphPen, MAX_PATH_MASK, TextEngine};
 use crate::vector::{FillRule, LineCap, LineJoin, Paint, Path, Stroke};
 
 /// Frame-invariant state threaded through the paint walk.
@@ -502,19 +502,19 @@ pub(super) fn paint_node<M>(
         };
         let dy = ((local_rect.h - measured.height) * 0.5).max(0.0);
         pc.scratch_glyphs.clear();
-        pc.text.layout_glyphs(
-            content,
-            font,
-            max_w,
+        let pen = GlyphPen {
             // The origin is already transformed; undo the scale the text
             // engine applies to it with the glyphs.
-            (placed.x + dx * tf.scale) / tf.scale.max(f32::EPSILON),
-            (placed.y + dy * tf.scale) / tf.scale.max(f32::EPSILON),
-            eff_scale,
-            *color,
-            tf.opacity,
-            &mut pc.scratch_glyphs,
-        );
+            origin: (
+                (placed.x + dx * tf.scale) / tf.scale.max(f32::EPSILON),
+                (placed.y + dy * tf.scale) / tf.scale.max(f32::EPSILON),
+            ),
+            scale: eff_scale,
+            color: *color,
+            opacity: tf.opacity,
+        };
+        pc.text
+            .layout_glyphs(content, font, max_w, pen, &mut pc.scratch_glyphs);
         draw_list.push_glyphs_faded(scissor, edge_fade, &pc.scratch_glyphs);
     }
 

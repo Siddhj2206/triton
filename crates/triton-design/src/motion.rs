@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use crate::tokens;
 
 /// How large a button is while pressed: the touch is felt, not watched.
-pub const PRESS_SCALE: f32 = 0.97;
+pub const PRESS_SCALE: f32 = crate::metric::press::SCALE;
 
 /// A damped spring with unit mass.
 #[derive(Debug, Clone, Copy, PartialEq)]

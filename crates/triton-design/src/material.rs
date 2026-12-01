@@ -93,7 +93,20 @@ impl Material {
 }
 
 /// The 1 px inner highlight along the top edge of Glass and Thick.
-pub const HIGHLIGHT: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.14);
+pub const fn highlight(variant: Variant) -> Color {
+    match variant {
+        Variant::Dark => tokens::HIGHLIGHT_DARK,
+        Variant::Light => tokens::HIGHLIGHT_LIGHT,
+    }
+}
+
+/// The hairline outline of Glass and Thick.
+pub const fn border(variant: Variant) -> Color {
+    match variant {
+        Variant::Dark => tokens::BORDER_DARK,
+        Variant::Light => tokens::BORDER_LIGHT,
+    }
+}
 
 /// Fill for controls that sit on Glass, Thick or a scrim. A solid container there
 /// would read as a hole in the material.

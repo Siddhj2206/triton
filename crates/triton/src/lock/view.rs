@@ -11,6 +11,7 @@ use triton_design::material::{Material, ShadowToken};
 use triton_design::metric::bar::{CRITICAL_BATTERY, LOW_BATTERY};
 use triton_design::metric::lock as m;
 use triton_design::shape::SIZE;
+use triton_design::swatch;
 use triton_design::typography::TypeStyle;
 use triton_engine::{
     Edges, Element, FontSpec, NodeKey, Path, Rgba, SubtreeTransform, ViewContext, box_, col, icon,
@@ -27,8 +28,8 @@ use crate::panel::quick_settings::signal_icon;
 use crate::signin;
 
 /// The three tones of ink over the picture.
-const INK: Rgba = Rgba::new(0.957, 0.961, 0.980, 1.0);
-const HAIRLINE: Rgba = Rgba::new(1.0, 1.0, 1.0, 0.28);
+const INK: Rgba = Rgba::from_color(swatch::LOCK_INK);
+const HAIRLINE: Rgba = Rgba::from_color(swatch::LOCK_HAIRLINE);
 
 type Part = Element<LockMsg>;
 

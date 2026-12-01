@@ -201,8 +201,7 @@ fn group_header(
         .flex_shrink(0.0)
         .items_center()
         .justify_center()
-        .rounded(m::DISC * 0.5)
-        .smoothing(0.0)
+        .pill(m::DISC)
         .bg(theme.veil())
         .child(icon(
             Icon::Notifications,

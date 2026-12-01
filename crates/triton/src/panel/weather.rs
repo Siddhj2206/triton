@@ -6,6 +6,7 @@ use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric::list;
 use triton_design::metric::weather as m;
 use triton_design::shape::SIZE;
+use triton_design::swatch;
 use triton_design::typography::TypeStyle;
 use triton_engine::{
     Corners, Element, FontSpec, Gradient, Rgba, Theme, box_, col, icon, row, text,
@@ -16,15 +17,6 @@ use triton_services::{DayWeather, Weather};
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
 use crate::weather::{age, condition, degrees, imperial, stale, wind};
-
-/// The ends of the temperature range bar, cold to warm.
-const COLD: u32 = 0x9DB4F8;
-const WARM: u32 = 0xFFD58A;
-
-fn hex(rgb: u32) -> Rgba {
-    let [_, r, g, b] = rgb.to_be_bytes().map(|part| f32::from(part) / 255.0);
-    Rgba::new(r, g, b, 1.0)
-}
 
 fn on(theme: &Theme) -> Rgba {
     Rgba::from_color(theme.scheme.on_surface)
@@ -240,7 +232,12 @@ fn day_row(
     let from = f32::from(day.low - coldest) / span * width;
     let long = (f32::from(day.high - day.low) / span * width).max(m::RANGE);
     // The gradient is the whole scale's, so a day shows its stretch of it.
-    let shade = |at: f32| hex(COLD).lerp(hex(WARM), (at / width).clamp(0.0, 1.0));
+    // The ends of the temperature range bar, cold to warm.
+    let (cold, warm) = (
+        Rgba::from_color(swatch::WEATHER_COLD),
+        Rgba::from_color(swatch::WEATHER_WARM),
+    );
+    let shade = |at: f32| cold.lerp(warm, (at / width).clamp(0.0, 1.0));
     let bar = box_()
         .w(width)
         .h(m::RANGE)

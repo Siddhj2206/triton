@@ -247,8 +247,7 @@ pub fn wavy_slider<M>(
     line.rest(x + handle + TRACK_GAP, root).child(
         box_()
             .size(handle, tall)
-            .rounded(handle * 0.5)
-            .smoothing(0.0)
+            .pill(handle)
             .bg(line.active)
             .absolute()
             .inset_xy(x, (line.height - tall) * 0.5),
@@ -371,11 +370,6 @@ pub fn level_meter<M>(
                 target_h,
                 Spring::EFFECTS,
             );
-            box_()
-                .w(bar_w)
-                .h(bh)
-                .rounded(bar_w * 0.5)
-                .smoothing(0.0)
-                .bg(fill)
+            box_().w(bar_w).h(bh).pill(bar_w).bg(fill)
         }))
 }

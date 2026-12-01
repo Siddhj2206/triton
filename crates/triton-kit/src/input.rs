@@ -222,7 +222,10 @@ fn field_border(focused: bool, has_error: bool, theme: &Theme) -> (f32, Rgba) {
     } else if focused {
         (2.0, Rgba::from_color(s.primary))
     } else {
-        (1.0, Rgba::from_color(s.outline_variant).with_alpha(0.55))
+        (
+            1.0,
+            Rgba::from_color(s.outline_variant).with_alpha(metric::ink::FIELD_OUTLINE),
+        )
     }
 }
 
@@ -239,7 +242,7 @@ fn field_text<M>(
 ) -> Element<M> {
     let font = field_font();
     let text_color = if state.value.is_empty() {
-        Rgba::from_color(theme.scheme.on_surface_variant).with_alpha(0.72)
+        Rgba::from_color(theme.scheme.on_surface_variant).with_alpha(metric::ink::PLACEHOLDER)
     } else {
         Rgba::from_color(theme.scheme.on_surface)
     };
@@ -546,8 +549,7 @@ pub fn search_field<M: 'static>(
                 .size(metric::search::CLEAR, metric::search::CLEAR)
                 .items_center()
                 .justify_center()
-                .rounded(metric::search::CLEAR * 0.5)
-                .smoothing(0.0)
+                .pill(metric::search::CLEAR)
                 .hover_bg(fg.with_alpha(STATE_LAYER.hover))
                 .press_bg(fg.with_alpha(STATE_LAYER.press))
                 .on_click(on_clear)

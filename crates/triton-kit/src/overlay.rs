@@ -25,11 +25,11 @@ use crate::surface::{DividerStyle, Orientation, divider, panel};
 /// full-pill rows the board calls for.
 const MENU_PAD: f32 = metric::menu::PAD;
 /// Hover tint on menu rows (Containers board `.mi.hov`: `primary` at 16%).
-const MENU_HOVER_ALPHA: f32 = 0.16;
+const MENU_HOVER_ALPHA: f32 = metric::menu::HOVER_ALPHA;
 /// Press tint sits one state-layer step stronger than hover.
-const MENU_PRESS_ALPHA: f32 = 0.24;
+const MENU_PRESS_ALPHA: f32 = metric::menu::PRESS_ALPHA;
 /// Gap between a parent menu's right edge and an open submenu panel.
-const SUBMENU_GAP: f32 = 8.0;
+const SUBMENU_GAP: f32 = metric::menu::SUBMENU_GAP;
 
 /// Content and behavior of a [`menu`] panel.
 pub struct Menu<M> {
@@ -278,7 +278,7 @@ pub fn tooltip<M>(label: impl Into<String>, theme: &Theme) -> Element<M> {
 /// Board `.nc` translucency for a critical card: `error_container` at 78%
 /// keeps the compositor blur working underneath, exactly like the reference's
 /// `rgb(147 0 10 / .78)`.
-const CRITICAL_FILL_ALPHA: f32 = 0.78;
+const CRITICAL_FILL_ALPHA: f32 = metric::toast::CRITICAL_ALPHA;
 
 /// Animation / hit-test channel salts (XOR-bijective off the card's `NodeKey`).
 const TOAST_DISMISS_SALT: u64 = 0x746f_615f_6469_736d; // "toa_dism"
@@ -473,8 +473,7 @@ fn toast_header<M: 'static>(
                 .size(metric::toast::DISMISS, metric::toast::DISMISS)
                 .items_center()
                 .justify_center()
-                .rounded(metric::toast::DISMISS * 0.5)
-                .smoothing(0.0)
+                .pill(metric::toast::DISMISS)
                 .hover_bg(Rgba::TRANSPARENT.over(content, STATE_LAYER.hover))
                 .press_bg(Rgba::TRANSPARENT.over(content, STATE_LAYER.press))
                 .on_click(dismiss)
@@ -624,8 +623,7 @@ fn toast_identity<M>(identity: ToastIdentity, critical: bool, theme: &Theme) -> 
             .flex_shrink(0.0)
             .items_center()
             .justify_center()
-            .rounded(size * 0.5)
-            .smoothing(0.0)
+            .pill(size)
             .bg(theme.veil())
             .child(image(id, style).size(SIZE.icon_l, SIZE.icon_l)),
     }
@@ -683,8 +681,7 @@ fn toast_action<M: 'static>(
         .gap(metric::button::GAP)
         .items_center()
         .justify_center()
-        .rounded(metric::toast::ACTION * 0.5)
-        .smoothing(0.0)
+        .pill(metric::toast::ACTION)
         .bg(bg)
         .child_opt(
             action

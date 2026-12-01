@@ -11,8 +11,8 @@
 //! - Vsync-paced `wl_surface.frame` rendering with zero idle CPU when animations settle
 //! - Optional scheduled timers for caret blinking, demo scripting, or clock ticks.
 
-pub mod egl;
-pub mod wl_egl;
+pub(crate) mod egl;
+pub(crate) mod wl_egl;
 
 use std::collections::HashMap;
 use std::fmt;
@@ -1691,6 +1691,10 @@ impl<A: ShellApp> Runtime<A> {
                 &mut self.draw_list,
             );
             built.commit_scroll(&mut host.interaction);
+            // Glyphs left out for a full atlas are drawn by the next frame.
+            if self.text.wants_another_frame() {
+                host.needs_redraw = true;
+            }
             built
         };
 

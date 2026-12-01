@@ -8,7 +8,10 @@ use glow::HasContext;
 use crate::vector::Gradient;
 
 pub(super) const RAMP_WIDTH: usize = 256;
-pub(super) const RAMP_ROWS: usize = 64;
+/// Rows to start with; the texture doubles when one frame needs more.
+const RAMP_ROWS: usize = 64;
+/// Past this, a frame with more gradients than rows reuses one of its own.
+const MAX_RAMP_ROWS: usize = 1024;
 
 #[derive(Debug)]
 pub(super) struct RampAtlas {
@@ -18,6 +21,8 @@ pub(super) struct RampAtlas {
     /// Row index → owning stops hash (for LRU eviction).
     owners: Vec<Option<u64>>,
     dirty: bool,
+    /// The texture is smaller than the rows: make it again.
+    grown: bool,
 }
 
 impl RampAtlas {
@@ -28,7 +33,26 @@ impl RampAtlas {
             rows: HashMap::new(),
             owners: vec![None; RAMP_ROWS],
             dirty: true,
+            grown: false,
         }
+    }
+
+    fn rows_held(&self) -> usize {
+        self.owners.len()
+    }
+
+    /// Twice the rows, the ones held kept where they are.
+    fn grow(&mut self) -> Option<usize> {
+        let held = self.rows_held();
+        if held >= MAX_RAMP_ROWS {
+            return None;
+        }
+        let rows = (held * 2).min(MAX_RAMP_ROWS);
+        self.pixels.resize(RAMP_WIDTH * rows * 4, 0);
+        self.owners.resize(rows, None);
+        self.grown = true;
+        tracing::debug!(rows, "gradient ramp texture grew");
+        Some(held)
     }
 
     /// Row holding `g`'s ramp, baking it on first use this lifetime.
@@ -38,22 +62,23 @@ impl RampAtlas {
             entry.1 = frame;
             return f32::from(entry.0);
         }
-        let row = self
-            .owners
-            .iter()
-            .position(Option::is_none)
-            .unwrap_or_else(|| {
-                // Evict the least recently used row (possibly one used this
-                // frame if more than RAMP_ROWS gradients are live: rare and
-                // only miscolors until the next frame).
-                let (&victim, _) = self
-                    .rows
-                    .iter()
-                    .min_by_key(|(_, (_, last))| *last)
-                    .expect("full ramp atlas has rows");
-                let (row, _) = self.rows.remove(&victim).expect("victim present");
-                usize::from(row)
-            });
+        let free = self.owners.iter().position(Option::is_none);
+        let row = free.unwrap_or_else(|| {
+            let (&victim, &(_, last)) = self
+                .rows
+                .iter()
+                .min_by_key(|(_, (_, last))| *last)
+                .expect("full ramp atlas has rows");
+            // A row this frame has drawn with already would change colour
+            // under it: grow instead, while there is room.
+            if last == frame
+                && let Some(row) = self.grow()
+            {
+                return row;
+            }
+            let (row, _) = self.rows.remove(&victim).expect("victim present");
+            usize::from(row)
+        });
         let start = row * RAMP_WIDTH * 4;
         g.bake_ramp(&mut self.pixels[start..start + RAMP_WIDTH * 4]);
         self.owners[row] = Some(key);
@@ -63,12 +88,18 @@ impl RampAtlas {
         f32::from(row16)
     }
 
-    #[allow(unsafe_code)]
+    #[allow(unsafe_code, reason = "GL texture upload")]
     pub fn upload(&mut self, gl: &glow::Context) {
         let w = i32::try_from(RAMP_WIDTH).unwrap_or(256);
-        let h = i32::try_from(RAMP_ROWS).unwrap_or(64);
+        let h = i32::try_from(self.rows_held()).unwrap_or(64);
         // SAFETY: Valid GLES3 context is current on the calling thread.
         unsafe {
+            if self.grown {
+                self.grown = false;
+                if let Some(old) = self.tex.take() {
+                    gl.delete_texture(old);
+                }
+            }
             if self.tex.is_none() {
                 let Ok(t) = gl.create_texture() else {
                     tracing::error!("create gradient ramp texture failed");

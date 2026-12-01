@@ -12,8 +12,7 @@ pub fn disc<M>(size: f32, content: Element<M>, theme: &Theme) -> Element<M> {
         .flex_shrink(0.0)
         .items_center()
         .justify_center()
-        .rounded(size * 0.5)
-        .smoothing(0.0)
+        .pill(size)
         .bg(theme.veil())
         .child(content)
 }

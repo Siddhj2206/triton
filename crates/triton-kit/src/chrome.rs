@@ -69,8 +69,7 @@ pub fn pill<M: 'static>(
         .size(w, h)
         .items_center()
         .justify_center()
-        .rounded(h * 0.5)
-        .smoothing(0.0)
+        .pill(h)
         .bg(bg)
         .hover_bg(layered(bg, fg, STATE_LAYER.hover))
         .press_bg(layered(bg, fg, STATE_LAYER.press))
@@ -149,8 +148,7 @@ pub fn status_pill<M: 'static>(
         .px(metric::bar::STATUS_PAD)
         .gap(metric::bar::STATUS_GAP)
         .items_center()
-        .rounded(metric::bar::ITEM * 0.5)
-        .smoothing(0.0)
+        .pill(metric::bar::ITEM)
         .bg(bg)
         .children(children);
     if let Some(click) = on_click {
@@ -179,8 +177,7 @@ pub fn overflow_pill<M: 'static>(
         .px(metric::overflow::PAD)
         .gap(metric::button::GAP)
         .items_center()
-        .rounded(SIZE.control_s * 0.5)
-        .smoothing(0.0)
+        .pill(SIZE.control_s)
         .bg(bg)
         .hover_bg(bg.over(fg, STATE_LAYER.hover))
         .press_bg(bg.over(fg, STATE_LAYER.press))
@@ -215,8 +212,7 @@ pub fn icon_disc_styled<M>(
         .size(diameter, diameter)
         .items_center()
         .justify_center()
-        .rounded(diameter * 0.5)
-        .smoothing(0.0)
+        .pill(diameter)
         .bg(bg)
         .child(icon(
             glyph,
@@ -270,8 +266,7 @@ pub fn badge<M>(kind: Badge, theme: &Theme) -> Element<M> {
     match kind {
         Badge::Dot(ring) => box_()
             .size(metric::badge::DOT, metric::badge::DOT)
-            .rounded(metric::badge::DOT * 0.5)
-            .smoothing(0.0)
+            .pill(metric::badge::DOT)
             .bg(tertiary)
             .border(metric::badge::RING, ring),
         Badge::Count(count) => {
@@ -286,8 +281,7 @@ pub fn badge<M>(kind: Badge, theme: &Theme) -> Element<M> {
                 .px(4.0)
                 .items_center()
                 .justify_center()
-                .rounded(metric::badge::COUNT * 0.5)
-                .smoothing(0.0)
+                .pill(metric::badge::COUNT)
                 .bg(tertiary)
                 .child(text(
                     label,
@@ -341,7 +335,7 @@ pub fn keycap<M>(label: impl Into<String>, style: KeycapStyle, theme: &Theme) ->
             .justify_center()
             .rounded(metric::keycap::RADIUS)
             .smoothing(CORNER_SMOOTHING)
-            .border(1.0, on_surface.with_alpha(0.35))
+            .border(1.0, on_surface.with_alpha(metric::ink::KEYCAP_OUTLINE))
             .child(text(
                 label,
                 FontSpec::mono(metric::keycap::FONT).weight(600),

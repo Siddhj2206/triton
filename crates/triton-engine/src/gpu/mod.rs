@@ -6,9 +6,9 @@
 
 #![allow(unsafe_code)] // GLES3 calls via `glow::HasContext`
 
-pub mod corner_lut;
+pub(crate) mod corner_lut;
 mod draw_list;
-pub mod layer_cache;
+pub(crate) mod layer_cache;
 mod shaders;
 
 use std::collections::HashMap;

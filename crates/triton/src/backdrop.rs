@@ -18,7 +18,7 @@ const BLUR: f32 = 0.6;
 /// How much of the surface colour lies over the picture.
 const SHADE: f32 = 0.4;
 /// What darkens the picture under the date and the clock.
-const NIGHT: Rgba = Rgba::new(0.0, 0.024, 0.078, 1.0);
+const NIGHT: Rgba = Rgba::from_color(triton_design::swatch::LOCK_NIGHT);
 
 #[derive(Debug, Default)]
 pub(crate) enum Backdrop {

@@ -25,6 +25,8 @@ pub use typography::{Family, TypeStyle, Weight};
 
 /// Per-component sizes in logical px, from `component` in `tokens.json`.
 pub use tokens::metric;
+/// Fixed colours, from `swatch` in `tokens.json`.
+pub use tokens::swatch;
 
 /// The constants generated from `tokens.json`.
 mod tokens {

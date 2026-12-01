@@ -31,8 +31,14 @@ use crate::state::ShellState;
 pub const COUNTDOWN: Duration = Duration::from_secs(5);
 
 /// The screen dimming as the menu arrives, and its parts coming in over it.
-pub(super) const DIM_IN: Transition = Transition::tween(Duration::from_millis(240), Easing::EASE);
-const PARTS_IN: Transition = Transition::tween(Duration::from_millis(300), Easing::Linear);
+pub(super) const DIM_IN: Transition = Transition::tween(
+    Duration::from_millis(metric::power::DIM_MS as u64),
+    Easing::EASE,
+);
+const PARTS_IN: Transition = Transition::tween(
+    Duration::from_millis(metric::power::PARTS_MS as u64),
+    Easing::Linear,
+);
 
 const ORDER: [SessionAction; 5] = [
     SessionAction::Lock,

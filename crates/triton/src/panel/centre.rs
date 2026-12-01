@@ -27,7 +27,7 @@ use crate::shell::ShellMessage;
 use crate::state::ShellState;
 
 /// How long one view takes to fade in over another.
-const FADE: Duration = Duration::from_millis(150);
+const FADE: Duration = Duration::from_millis(triton_design::metric::centre::FADE_MS as u64);
 
 /// Which of the bar's islands the panel is showing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

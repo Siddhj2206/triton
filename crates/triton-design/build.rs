@@ -24,6 +24,7 @@ fn main() {
     components(&t, &mut out);
     type_scale(&t, &mut out);
     materials(&t, &mut out);
+    swatches(&t, &mut out);
     elevation(&t, &mut out);
     motion(&t, &mut out);
 
@@ -361,6 +362,10 @@ fn materials(t: &Value, out: &mut String) {
         writeln!(out, "pub(crate) const {name}: MaterialSpec = {s};").unwrap_or_default();
     }
     for (name, path) in [
+        ("HIGHLIGHT_DARK", "material.edge.highlight_dark"),
+        ("HIGHLIGHT_LIGHT", "material.edge.highlight_light"),
+        ("BORDER_DARK", "material.edge.border_dark"),
+        ("BORDER_LIGHT", "material.edge.border_light"),
         ("VEIL_DARK", "material.veil.dark"),
         ("VEIL_HI_DARK", "material.veil.dark_hi"),
         ("VEIL_LIGHT", "material.veil.light"),
@@ -380,6 +385,25 @@ fn materials(t: &Value, out: &mut String) {
         f(num(t, "material.mica_adaptive.light")),
     )
     .unwrap_or_default();
+}
+
+/// `swatch`: fixed colours, one constant each.
+fn swatches(t: &Value, out: &mut String) {
+    out.push_str("pub mod swatch {\n    use crate::color::Color;\n");
+    for (name, value) in object(t, "swatch") {
+        if name == "note" {
+            continue;
+        }
+        let v = value.as_str().expect("swatch is rgb(...)");
+        writeln!(
+            out,
+            "    pub const {}: Color = {};",
+            name.to_uppercase(),
+            css_rgb(v)
+        )
+        .unwrap_or_default();
+    }
+    out.push_str("}\n\n");
 }
 
 /// CSS `X Y BLUR [SPREAD] rgb(...)` (px) to `(x, y, blur, spread, color)`.

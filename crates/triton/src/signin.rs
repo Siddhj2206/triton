@@ -83,20 +83,26 @@ pub(crate) fn column<M>(width: f32, height: f32, top: Element<M>, card: Element<
         .child(card)
 }
 
-/// Shake `field` once for each of the `failures`.
-pub(crate) fn shaken<M>(field: Element<M>, failures: u32, ctx: &mut ViewContext<'_>) -> Element<M> {
+/// How far a password field is moved sideways now: one shake for each of
+/// the `failures`, none under reduced motion.
+pub(crate) fn shake(key: &str, failures: u64, ctx: &mut ViewContext<'_>) -> f32 {
+    if failures == 0 {
+        return 0.0;
+    }
     let a = PASSWORD_SHAKE_AMPLITUDE;
-    let frames = Keyframes::new(Duration::from_millis(300), 0.0_f32)
+    let ms = triton_design::metric::shake::MS as u64;
+    let frames = Keyframes::new(Duration::from_millis(ms), 0.0_f32)
         .at(0.2, -a, Easing::Linear)
         .at(0.45, a, Easing::Linear)
         .at(0.7, -a * 0.5, Easing::Linear)
         .at(1.0, 0.0, Easing::Linear);
-    let x = if failures > 0 {
-        ctx.anim
-            .keyframes_with_trigger(NodeKey::named("signin-shake"), &frames, failures.into())
-    } else {
-        0.0
-    };
+    ctx.anim
+        .keyframes_with_trigger(NodeKey::named(key), &frames, failures)
+}
+
+/// Shake `field` once for each of the `failures`.
+pub(crate) fn shaken<M>(field: Element<M>, failures: u32, ctx: &mut ViewContext<'_>) -> Element<M> {
+    let x = shake("signin-shake", failures.into(), ctx);
     field.transform(SubtreeTransform {
         translate_x: x,
         ..SubtreeTransform::IDENTITY

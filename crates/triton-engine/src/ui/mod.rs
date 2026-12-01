@@ -439,7 +439,7 @@ impl Default for ScrollbarStyle {
             margin: 2.0,
             track_inset: 6.0,
             min_thumb: 24.0,
-            color: Rgba::new(1.0, 1.0, 1.0, 0.24),
+            color: Rgba::new(1.0, 1.0, 1.0, triton_design::metric::scrollbar::THUMB_ALPHA),
         }
     }
 }
@@ -1081,6 +1081,12 @@ impl<M> Element<M> {
     pub fn smoothing(mut self, smoothing: f32) -> Self {
         self.visual.smoothing = smoothing;
         self
+    }
+
+    /// Fully round ends across `short_side`: a circle or a capsule, with no
+    /// corner smoothing (a smoothed full radius bulges).
+    pub fn pill(self, short_side: f32) -> Self {
+        self.rounded(short_side * 0.5).smoothing(0.0)
     }
 
     /// Apply a Triton design material (`Solid`, `Mica`, `Glass`, `Thick`): sets

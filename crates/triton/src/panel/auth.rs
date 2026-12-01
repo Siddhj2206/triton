@@ -1,21 +1,17 @@
 //! The prompt, for polkit, `NetworkManager` and Bluetooth pairing. The shell only
 //! collects the answer; whoever asked decides whether it is good.
 
-use std::time::Duration;
-
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::Material;
 use triton_design::metric::{auth as m, launcher};
-use triton_design::motion::Easing;
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{
-    Element, Key, Keyframes, NodeKey, Rgba, SubtreeTransform, ViewContext, box_, col, icon, row,
-    text,
+    Element, Key, NodeKey, Rgba, SubtreeTransform, ViewContext, box_, col, icon, row, text,
 };
 use triton_kit::{
-    Button, ButtonTone, PASSWORD_SHAKE_AMPLITUDE, PasswordField, TextInputAction, TextInputState,
-    button, panel, password_field,
+    Button, ButtonTone, PasswordField, TextInputAction, TextInputState, button, panel,
+    password_field,
 };
 use triton_services::{AuthRequest, BLUETOOTH_PROMPTS, Command, PromptKind, Secret};
 
@@ -137,17 +133,7 @@ fn field(
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
     let shake = if request.failures > 0 && !state.reduce_motion {
-        let a = PASSWORD_SHAKE_AMPLITUDE;
-        let frames = Keyframes::new(Duration::from_millis(300), 0.0_f32)
-            .at(0.2, -a, Easing::Linear)
-            .at(0.45, a, Easing::Linear)
-            .at(0.7, -a * 0.5, Easing::Linear)
-            .at(1.0, 0.0, Easing::Linear);
-        ctx.anim.keyframes_with_trigger(
-            NodeKey::named("auth-shake"),
-            &frames,
-            request.failures.into(),
-        )
+        crate::signin::shake("auth-shake", request.failures.into(), ctx)
     } else {
         0.0
     };

@@ -85,6 +85,17 @@ struct GlyphSlot {
     last_frame: u64,
 }
 
+/// Where and how [`TextEngine::layout_glyphs`] draws a run.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GlyphPen {
+    /// Top-left of the text box, logical px.
+    pub origin: (f32, f32),
+    /// Logical to buffer pixels.
+    pub scale: f32,
+    pub color: Rgba,
+    pub opacity: f32,
+}
+
 struct GlyphAtlas {
     size: u32,
     bpp: usize,
@@ -96,6 +107,11 @@ struct GlyphAtlas {
     full_upload_needed: bool,
     /// Number of times this atlas reset after filling up (useful for telemetry/tests).
     resets: u64,
+    /// Full of glyphs the frame in progress uses: reset before the next one,
+    /// never under this one, whose earlier glyphs point into it.
+    reset_pending: bool,
+    /// Reset at the start of this frame: another reset would not help.
+    fresh: bool,
 }
 
 impl std::fmt::Debug for GlyphAtlas {
@@ -108,6 +124,7 @@ impl std::fmt::Debug for GlyphAtlas {
             .field("dirty", &self.dirty.len())
             .field("full_upload_needed", &self.full_upload_needed)
             .field("resets", &self.resets)
+            .field("reset_pending", &self.reset_pending)
             .finish_non_exhaustive()
     }
 }
@@ -125,6 +142,16 @@ impl GlyphAtlas {
             dirty: Vec::new(),
             full_upload_needed: true,
             resets: 0,
+            reset_pending: false,
+            fresh: false,
+        }
+    }
+
+    /// Before a frame: the reset a full atlas asked for.
+    fn begin_frame(&mut self) {
+        self.fresh = std::mem::take(&mut self.reset_pending);
+        if self.fresh {
+            self.reset();
         }
     }
 
@@ -146,8 +173,9 @@ impl GlyphAtlas {
     }
 
     /// Allocate space for a glyph, trying targeted LRU eviction of cold slots
-    /// (`last_frame < current_frame`) in batches before falling back to a full
-    /// atlas reset.
+    /// (`last_frame < current_frame`) in batches. When every glyph left is in
+    /// use this frame, the glyph is left out and the atlas resets before the
+    /// next frame, which [`TextEngine::wants_another_frame`] asks for.
     fn alloc_with_eviction(
         &mut self,
         w: u32,
@@ -191,14 +219,16 @@ impl GlyphAtlas {
             }
         }
 
-        // Fallback: fragmentation or every slot was used in `current_frame`.
-        tracing::debug!(
-            is_color,
-            resets = self.resets + 1,
-            "glyph atlas full; resetting allocator"
-        );
-        self.reset();
-        self.alloc(w, h)
+        // Fragmentation, or every slot is used in `current_frame`. A frame that
+        // fills a fresh atlas alone would only fill it again.
+        if !self.fresh {
+            tracing::debug!(
+                is_color,
+                "glyph atlas full; resetting before the next frame"
+            );
+            self.reset_pending = true;
+        }
+        None
     }
 
     /// Clear all slots and reset the atlas allocator. Keeps the GL texture
@@ -408,6 +438,8 @@ impl TextEngine {
     /// Advance the frame generation counter and trim cold shaped-run entries.
     pub fn begin_frame(&mut self) {
         self.frame_gen = self.frame_gen.wrapping_add(1).max(1);
+        self.mask.begin_frame();
+        self.bitmap.begin_frame();
         if self.runs.len() > MAX_CACHED_RUNS {
             let cutoff = self.frame_gen.saturating_sub(120);
             self.runs.retain(|_, r| r.last_frame >= cutoff);
@@ -472,6 +504,12 @@ impl TextEngine {
         AtlasUpload { text: self }
     }
 
+    /// A glyph was left out of the frame just built for want of atlas room;
+    /// the next frame has it.
+    pub fn wants_another_frame(&self) -> bool {
+        self.mask.reset_pending || self.bitmap.reset_pending
+    }
+
     /// Number of times the mask glyph atlas compacted/reset.
     pub fn mask_atlas_resets(&self) -> u64 {
         self.mask.resets
@@ -514,26 +552,23 @@ impl TextEngine {
         self.measure(&text[..idx], spec, None).width
     }
 
-    /// Emit [`GlyphInstance`]s for `text` at logical `(ox, oy)` (top-left of the
-    /// text box), scaled to buffer pixels by `scale` and `opacity`.
-    ///
-    /// Returns `true` if every glyph fit in the atlas, or `false` if an atlas
-    /// reset occurred mid-frame (in which case callers should re-emit the frame
-    /// cleanly — though because we reset+retry before drawing, the current run
-    /// still gets valid slots).
-    #[allow(clippy::too_many_arguments)]
+    /// Emit [`GlyphInstance`]s for `text` where and how `pen` says, and return
+    /// its size. A glyph with no atlas room this frame is left out; see
+    /// [`Self::wants_another_frame`].
     pub fn layout_glyphs(
         &mut self,
         text: &str,
         spec: &FontSpec,
         max_width: Option<f32>,
-        ox: f32,
-        oy: f32,
-        scale: f32,
-        color: Rgba,
-        opacity: f32,
+        pen: GlyphPen,
         out: &mut Vec<GlyphInstance>,
     ) -> TextMetrics {
+        let GlyphPen {
+            origin: (ox, oy),
+            scale,
+            color,
+            opacity,
+        } = pen;
         if text.is_empty() {
             return TextMetrics::default();
         }
@@ -831,7 +866,7 @@ mod tests {
     }
 
     #[test]
-    fn hot_atlas_falls_back_to_reset() {
+    fn hot_atlas_resets_before_the_next_frame() {
         let mut atlas = GlyphAtlas::new(64, 1);
         let current_frame = 10;
 
@@ -855,11 +890,22 @@ mod tests {
         assert!(count > 0);
         assert_eq!(atlas.resets, 0);
 
-        // Requesting another glyph in the same frame has no cold slots to evict,
-        // so it must fall back cleanly to `reset()`.
+        // Another glyph in the same frame has no cold slots to evict, and the
+        // glyphs already drawn must keep their places.
+        assert!(
+            atlas
+                .alloc_with_eviction(16, 16, current_frame, false)
+                .is_none()
+        );
+        assert_eq!(atlas.resets, 0, "no reset under the frame in progress");
+        assert_eq!(atlas.slots.len(), usize::from(count));
+        assert!(atlas.reset_pending);
+
+        // The next frame starts empty and has room.
+        atlas.begin_frame();
         let (alloc_id, texel) = atlas
-            .alloc_with_eviction(16, 16, current_frame, false)
-            .expect("reset fallback should allocate the glyph");
+            .alloc_with_eviction(16, 16, current_frame + 1, false)
+            .expect("room after the reset");
         atlas.slots.insert(
             synthetic_key(999),
             GlyphSlot {

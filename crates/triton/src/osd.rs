@@ -265,7 +265,7 @@ fn disc(glyph: Icon, tone: Disc, theme: &Theme) -> Element<ShellMessage> {
         .justify_center()
         .bg(fill);
     let shape = if tone == Disc::Quiet {
-        shape.rounded(size * 0.5).smoothing(0.0)
+        shape.pill(size)
     } else {
         shape.wave()
     };
@@ -339,8 +339,7 @@ fn muted_content(theme: &Theme, ctx: &mut ViewContext<'_>) -> Content {
     let wide = measure(label, TypeStyle::LABEL_L, ctx);
     let track = box_()
         .size(metric::osd::LEVEL, metric::osd::STROKE)
-        .rounded(metric::osd::STROKE * 0.5)
-        .smoothing(0.0)
+        .pill(metric::osd::STROKE)
         .bg(theme.veil());
     let body = row()
         .gap(metric::osd::GAP)

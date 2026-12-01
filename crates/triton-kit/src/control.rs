@@ -149,8 +149,7 @@ pub fn switch<M: 'static>(
         .size(thumb_d, thumb_d)
         .items_center()
         .justify_center()
-        .rounded(thumb_d * 0.5)
-        .smoothing(0.0)
+        .pill(thumb_d)
         .bg(thumb_col);
     if check_alpha > 0.01 {
         thumb = thumb.child(icon(
@@ -164,8 +163,7 @@ pub fn switch<M: 'static>(
     let mut track = box_()
         .id(key)
         .size(track_w, track_h)
-        .rounded(track_h * 0.5)
-        .smoothing(0.0)
+        .pill(track_h)
         .bg(track_bg)
         .border(2.0, border_col)
         .child_opt(state_halo(thumb_cx, thumb_cy, layer_col, halo_a))
@@ -283,8 +281,7 @@ pub fn checkbox<M: 'static>(
         .size(SIZE.hit_min, SIZE.hit_min)
         .items_center()
         .justify_center()
-        .rounded(SIZE.hit_min * 0.5)
-        .smoothing(0.0)
+        .pill(SIZE.hit_min)
         .bg(layer_col.with_alpha(layer_a))
         .child(bx);
     if !disabled {
@@ -333,8 +330,7 @@ pub fn radio<M: 'static>(
     let ring_d = metric::toggle::BOX;
     let mut ring = box_()
         .size(ring_d, ring_d)
-        .rounded(ring_d * 0.5)
-        .smoothing(0.0)
+        .pill(ring_d)
         .border(2.0, ring_col)
         .bg(Rgba::TRANSPARENT);
     if dot_d > 0.5 {
@@ -343,8 +339,7 @@ pub fn radio<M: 'static>(
                 .absolute()
                 .inset_xy((ring_d - dot_d) * 0.5, (ring_d - dot_d) * 0.5)
                 .size(dot_d, dot_d)
-                .rounded(dot_d * 0.5)
-                .smoothing(0.0)
+                .pill(dot_d)
                 .bg(dot_col),
         );
     }
@@ -354,8 +349,7 @@ pub fn radio<M: 'static>(
         .size(SIZE.hit_min, SIZE.hit_min)
         .items_center()
         .justify_center()
-        .rounded(SIZE.hit_min * 0.5)
-        .smoothing(0.0)
+        .pill(SIZE.hit_min)
         .bg(layer_col.with_alpha(layer_a))
         .child(ring);
     if !disabled {

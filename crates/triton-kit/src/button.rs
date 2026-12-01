@@ -543,8 +543,7 @@ pub fn chip<M: 'static>(theme: &Theme, spec: Chip<M>) -> Element<M> {
             .size(metric::chip::DISMISS, metric::chip::DISMISS)
             .items_center()
             .justify_center()
-            .rounded(metric::chip::DISMISS * 0.5)
-            .smoothing(0.0)
+            .pill(metric::chip::DISMISS)
             .hover_bg(Rgba::TRANSPARENT.over(fg, STATE_LAYER.hover))
             .press_bg(Rgba::TRANSPARENT.over(fg, STATE_LAYER.press))
             .press_scale(PRESS_SCALE)
@@ -620,7 +619,7 @@ pub fn toggle_tile<M: 'static>(
         (
             Rgba::from_color(s.primary),
             Rgba::from_color(s.on_primary),
-            Rgba::from_color(s.on_primary).with_alpha(0.8),
+            Rgba::from_color(s.on_primary).with_alpha(metric::ink::SECONDARY),
         )
     } else {
         (
@@ -683,8 +682,7 @@ pub fn toggle_tile<M: 'static>(
             .flex_shrink(0.0)
             .items_center()
             .justify_center()
-            .rounded(metric::tile::DRILL * 0.5)
-            .smoothing(0.0)
+            .pill(metric::tile::DRILL)
             .hover_bg(Rgba::TRANSPARENT.over(fg, STATE_LAYER.hover))
             .press_bg(Rgba::TRANSPARENT.over(fg, STATE_LAYER.press))
             .press_scale(PRESS_SCALE)
@@ -956,7 +954,7 @@ pub fn power_menu<M: 'static>(
             .inset_all(0.0)
             .items_center()
             .justify_center()
-            .gap(8.0)
+            .gap(metric::power::TEXT_GAP)
             .opacity(1.0 - progress)
             .child(icon(
                 item.icon,
@@ -978,7 +976,7 @@ pub fn power_menu<M: 'static>(
             .inset_all(0.0)
             .items_center()
             .justify_center()
-            .gap(10.0)
+            .gap(metric::power::CONTENT_GAP)
             .opacity(progress)
             .child(icon(
                 item.icon,

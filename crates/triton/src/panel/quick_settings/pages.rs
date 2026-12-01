@@ -1,21 +1,17 @@
 //! The Wi-Fi, Bluetooth and sound sub-pages.
 
-use std::time::Duration;
-
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric::quick_settings as m;
-use triton_design::motion::Easing;
 use triton_design::motion::Motion;
 use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
 use triton_engine::{
-    Element, Keyframes, NodeKey, Rgba, SubtreeTransform, Theme, ViewContext, col, icon, row, text,
+    Element, NodeKey, Rgba, SubtreeTransform, Theme, ViewContext, col, icon, row, text,
 };
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, IconButton, ListFill, PASSWORD_SHAKE_AMPLITUDE, PasswordField,
-    ScrollAreaOptions, SearchField, SearchMode, SliderOptions, SliderSurface, button, empty_state,
-    icon_button, list_group, list_row, list_row_text, password_field, scroll_area, search_field,
-    slider, switch,
+    Button, ButtonSize, ButtonTone, IconButton, ListFill, PasswordField, ScrollAreaOptions,
+    SearchField, SearchMode, SliderOptions, SliderSurface, button, empty_state, icon_button,
+    list_group, list_row, list_row_text, password_field, scroll_area, search_field, slider, switch,
 };
 use triton_services::{AccessPoint, AudioDevice, BluetoothDevice, DeviceKind, LinkState};
 
@@ -533,14 +529,7 @@ fn join_row(
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
     let offset = if join.failures > 0 {
-        let a = PASSWORD_SHAKE_AMPLITUDE;
-        let shake = Keyframes::new(Duration::from_millis(300), 0.0_f32)
-            .at(0.2, -a, Easing::Linear)
-            .at(0.45, a, Easing::Linear)
-            .at(0.7, -a * 0.5, Easing::Linear)
-            .at(1.0, 0.0, Easing::Linear);
-        ctx.anim
-            .keyframes_with_trigger(NodeKey::named("qs-join-shake"), &shake, join.failures)
+        crate::signin::shake("qs-join-shake", join.failures, ctx)
     } else {
         0.0
     };

@@ -1114,11 +1114,11 @@ fn accents(state: &ShellState) -> Element<ShellMessage> {
         let (fill, bright) = (Rgba::from_color(color), luminance(color) > 0.4);
         let selected = accent == current;
         let mark = if selected { Some(Icon::Check) } else { glyph };
-        let ink = if bright {
-            Rgba::new(0.0, 0.0, 0.0, 0.85)
+        let ink = Rgba::from_color(if bright {
+            triton_design::swatch::INK_ON_BRIGHT
         } else {
-            Rgba::new(1.0, 1.0, 1.0, 0.95)
-        };
+            triton_design::swatch::INK_ON_DARK
+        });
         col()
             .id(NodeKey::named(&format!("settings-accent-{label}")))
             .flex_1()

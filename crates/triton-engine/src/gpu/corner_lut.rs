@@ -27,8 +27,9 @@ pub fn lut_extent(smoothing: f32) -> f32 {
 
 /// Decodes an `R8` LUT texel back into a signed distance in normalized corner-radius
 /// units (`r = 1.0`), negative inside the shape and positive outside.
+#[cfg(test)]
 #[must_use]
-pub fn decode_lut_distance(texel: u8) -> f32 {
+fn decode_lut_distance(texel: u8) -> f32 {
     ((f32::from(texel) / 255.0) - 0.5) * 2.0 * LUT_DIST_RANGE
 }
 

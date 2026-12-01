@@ -1,7 +1,7 @@
 //! Core geometry, color, typography, and material styling primitives.
 
-use triton_design::color::{Color, Scheme, Variant, over, with_alpha};
-use triton_design::material::{HIGHLIGHT, Material, ShadowToken};
+use triton_design::color::{Color, Scheme, Variant, over};
+use triton_design::material::{self, Material, ShadowToken};
 use triton_design::typography::{Family, TypeStyle};
 
 /// RGBA color in straight (non-premultiplied) 0.0..=1.0 float channels.
@@ -343,40 +343,21 @@ impl Theme {
 
     /// Fill color for a Triton material (`Solid`, `Mica`, `Glass`, `Thick`).
     pub fn material_fill(&self, material: Material) -> Rgba {
-        let base = match material {
-            Material::Solid | Material::Mica => self.scheme.surface_container_low,
-            Material::Glass | Material::Thick => self.scheme.surface_container_high,
-        };
-        match material.spec(self.variant) {
-            Some(spec) => Rgba::from_color(with_alpha(base, spec.alpha)),
-            None => Rgba::from_color(base),
-        }
+        Rgba::from_color(material.fill(&self.scheme, self.variant))
     }
 
     /// 1px inner top highlight for `Glass` and `Thick` materials.
     pub fn material_highlight(&self, material: Material) -> Option<Rgba> {
-        if material.floats() {
-            let alpha = match self.variant {
-                Variant::Dark => HIGHLIGHT.a,
-                Variant::Light => 0.55,
-            };
-            Some(Rgba::new(1.0, 1.0, 1.0, alpha))
-        } else {
-            None
-        }
+        material
+            .floats()
+            .then(|| Rgba::from_color(material::highlight(self.variant)))
     }
 
     /// Standard subtle outer/inner hairline outline for floating surfaces.
     pub fn material_border(&self, material: Material) -> Option<Rgba> {
-        if material.floats() {
-            let c = match self.variant {
-                Variant::Dark => Rgba::new(1.0, 1.0, 1.0, 0.08),
-                Variant::Light => Rgba::new(0.0, 0.0, 0.0, 0.08),
-            };
-            Some(c)
-        } else {
-            None
-        }
+        material
+            .floats()
+            .then(|| Rgba::from_color(material::border(self.variant)))
     }
 
     /// Veil fill for controls sitting on Glass or Thick Glass.
