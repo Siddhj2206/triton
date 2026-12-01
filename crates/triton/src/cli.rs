@@ -33,6 +33,8 @@ struct Cli {
 enum Sub {
     /// Tell the running shell to do something.
     Msg(MsgArgs),
+    /// Check that niri, its config, PAM and portals are as Triton needs them.
+    Doctor,
     /// Lock the session until the password is given.
     Lock {
         /// No PAM: the password is "triton".
@@ -71,6 +73,7 @@ pub struct MsgArgs {
 pub enum CliCommand {
     Daemon(DaemonArgs),
     Msg(MsgArgs),
+    Doctor,
     /// Offscreen dev loop (`--snap`/`--tree`/`--script`): no daemon, no Wayland.
     Headless(Box<HeadlessArgs>),
     Greeter(GreeterOptions),
@@ -93,6 +96,7 @@ where
     let cli = Cli::try_parse_from(argv)?;
     Ok(match cli.command {
         Some(Sub::Msg(args)) => CliCommand::Msg(args),
+        Some(Sub::Doctor) => CliCommand::Doctor,
         Some(Sub::Lock { fake_auth }) => CliCommand::Lock { fake_auth },
         Some(Sub::FingerWait { service }) => CliCommand::FingerWait { service },
         Some(Sub::Greeter(options)) => CliCommand::Greeter(options),

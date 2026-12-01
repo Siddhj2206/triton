@@ -2,7 +2,7 @@
 
 A desktop shell for the [niri](https://github.com/YaLTeR/niri) compositor, written in Rust: bar, launcher, quick settings, notifications, settings, lock and login screens. It is in development and has not yet been used as a daily session.
 
-It needs niri 26.04 or later.
+It needs niri 26.04 or later. `triton doctor` checks that and the rest of what it counts on.
 
 ## Install
 

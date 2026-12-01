@@ -5,7 +5,7 @@
 //! it if it dies, the compositor shows nothing else. The one way out is a
 //! password PAM accepts.
 
-mod auth;
+pub(crate) mod auth;
 mod view;
 
 use std::io::Write as _;

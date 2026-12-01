@@ -14,7 +14,7 @@ use triton::{
     BackendMode, CliCommand, DaemonArgs, HeadlessArgs, IpcResponse, IpcServer, MsgArgs, NiriIpc,
     ShellEvent, ThemeSyncConfig, TritonShell, parse_args, resolve_socket_path, send_command,
 };
-use triton::{headless, niri_config, theme_pipeline};
+use triton::{doctor, headless, niri_config, theme_pipeline};
 use triton_engine::{EventSender, event_channel, run_with_events};
 
 /// Set by the nested dev session: live niri, pretend hardware.
@@ -39,6 +39,7 @@ fn run_cli() -> Result<()> {
     let command = parse_args(std::env::args_os().skip(1)).unwrap_or_else(|err| err.exit());
     match command {
         CliCommand::Msg(args) => run_msg(&args),
+        CliCommand::Doctor => run_doctor(),
         CliCommand::Daemon(args) => run_daemon(&args),
         CliCommand::Headless(args) => run_headless(&args),
         CliCommand::Greeter(options) => {
@@ -56,6 +57,17 @@ fn run_cli() -> Result<()> {
             triton::lock::run(fake_auth).context("lock screen")
         }
     }
+}
+
+fn run_doctor() -> Result<()> {
+    let findings = doctor::run();
+    for finding in &findings {
+        println!("{finding}");
+    }
+    if findings.iter().any(|f| f.level == doctor::Level::Fail) {
+        anyhow::bail!("something needs fixing");
+    }
+    Ok(())
 }
 
 fn run_headless(args: &HeadlessArgs) -> Result<()> {
@@ -204,6 +216,10 @@ fn run_daemon(args: &DaemonArgs) -> Result<()> {
     } else {
         None
     };
+
+    if let Some(address) = std::env::var_os("NOTIFY_SOCKET") {
+        app.set_notify_socket(address);
+    }
 
     run_with_events(app, event_rx, TritonShell::handle_event)
         .context("triton Wayland event loop exited with error")?;

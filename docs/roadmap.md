@@ -213,7 +213,7 @@ session will find bugs no nested session can.
 
 ## 5. Sturdiness
 
-- [ ] Unit readiness (`Type=notify`); `triton doctor` that checks niri
+- [x] Unit readiness (`Type=notify`); `triton doctor` that checks niri
   version, includes, PAM files, portals.
 - [ ] Watch `config.kdl` and Triton's own config for hand edits while running.
 - [ ] External monitor brightness (DDC) and keyboard backlight.

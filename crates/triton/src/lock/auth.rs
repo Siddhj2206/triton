@@ -110,7 +110,7 @@ fn installed(name: &str) -> bool {
 /// installed, else Fedora's password-only stack, so that a fingerprint wait
 /// never holds up what was typed. A missing file must never leave no way
 /// back in.
-pub(super) fn service() -> &'static str {
+pub(crate) fn service() -> &'static str {
     ["triton-lock", "password-auth"]
         .into_iter()
         .find(|name| installed(name))
@@ -118,7 +118,7 @@ pub(super) fn service() -> &'static str {
 }
 
 /// The PAM stack that waits for a finger, if there is one.
-pub(super) fn finger_service() -> Option<&'static str> {
+pub(crate) fn finger_service() -> Option<&'static str> {
     ["triton-fingerprint", "fingerprint-auth"]
         .into_iter()
         .find(|name| installed(name))

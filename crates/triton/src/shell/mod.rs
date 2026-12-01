@@ -32,6 +32,7 @@ pub use displays::REVERT_AFTER;
 pub use policy::{AppChoice, Privacy};
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -180,6 +181,8 @@ pub struct TritonShell {
     own_notes: u32,
     /// The latest of the shell's own notes, to say it once while it is up.
     last_note: Option<(String, u32)>,
+    /// Where systemd waits to hear that the shell is up.
+    notify_socket: Option<OsString>,
     /// Failures not yet put on screen.
     unsaid: Vec<&'static str>,
     /// The drive each of the shell's notes offers to open or eject.
@@ -239,6 +242,7 @@ impl TritonShell {
             battery_warned: None,
             own_notes: 0,
             last_note: None,
+            notify_socket: None,
             unsaid: Vec::new(),
             drive_notes: HashMap::new(),
             awaiting_token: HashMap::new(),
@@ -346,6 +350,11 @@ impl TritonShell {
     /// Current external desktop theme sync configuration, if any.
     pub fn theme_sync(&self) -> Option<&ThemeSyncConfig> {
         self.theme_sync.as_ref()
+    }
+
+    /// Say `READY=1` on `address` once the shell is connected and starting.
+    pub fn set_notify_socket(&mut self, address: OsString) {
+        self.notify_socket = Some(address);
     }
 
     /// Install the external event sender so wallpapers and pictures can be
@@ -783,6 +792,11 @@ impl ShellApp for TritonShell {
     }
 
     fn on_start(&mut self, now: Instant) -> Vec<AppCommand<Self::SurfaceId>> {
+        if let Some(address) = self.notify_socket.take()
+            && let Err(err) = crate::ready::notify(&address)
+        {
+            tracing::warn!(%err, "could not tell systemd the shell is up");
+        }
         self.scan_apps();
         self.refresh_pictures();
         self.read_input();

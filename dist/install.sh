@@ -45,6 +45,9 @@ Start it with your niri session:
     systemctl --user daemon-reload
     systemctl --user enable triton.service
 
+Check what it needs with
+    $prefix/bin/triton doctor
+
 To use Triton's login screen, keep another way in (a text console), then run
     sudo sh $prefix/share/triton/greetd/enable.sh YOUR-LOGIN
 DONE
