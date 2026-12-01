@@ -329,6 +329,8 @@ pub struct ShellState {
     pub lock_notifications: bool,
     /// The volume may go past 100 %.
     pub over_amplify: bool,
+    /// The Settings page last open.
+    pub settings_page: crate::settings::Page,
     /// Who has notified, and what they may do.
     pub notice_apps: NoticeApps,
     /// niri's layout and Triton's window rules.
@@ -438,6 +440,7 @@ impl ShellState {
             lock_on_suspend: true,
             lock_notifications: true,
             over_amplify: false,
+            settings_page: crate::settings::Page::Appearance,
             notice_apps: NoticeApps::default(),
             window_layout: niri_layout::Layout::default(),
             default_apps: Vec::new(),

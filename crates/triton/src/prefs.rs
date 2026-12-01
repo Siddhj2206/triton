@@ -13,6 +13,7 @@ use triton_design::color::{Color, Variant};
 
 use crate::fs_util;
 use crate::schedule::Schedule;
+use crate::settings::Page;
 use crate::state::BarMode;
 
 /// Where the theme's colours come from.
@@ -116,6 +117,8 @@ pub struct Prefs {
     pub auto_zone: bool,
     /// Let the volume go past 100 %, to [`AMPLIFIED`].
     pub over_amplify: bool,
+    /// The Settings page last open, where Settings opens again, as GNOME's.
+    pub settings_page: Page,
 }
 
 /// The loudest volume over-amplification allows, in percent, as GNOME's.
@@ -145,6 +148,7 @@ impl Default for Prefs {
             twelve_hour: false,
             over_amplify: false,
             auto_zone: false,
+            settings_page: Page::Appearance,
         }
     }
 }
@@ -304,11 +308,14 @@ impl Prefs {
         if let Some(on) = value(&doc, "sound", "over-amplify").and_then(KdlValue::as_bool) {
             prefs.over_amplify = on;
         }
+        if let Some(page) = text("settings", "page").and_then(Page::from_name) {
+            prefs.settings_page = page;
+        }
         prefs
     }
 
     /// Each choice as the file spells it.
-    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 26] {
+    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 27] {
         let mode = match self.variant {
             Variant::Dark => "dark",
             Variant::Light => "light",
@@ -378,6 +385,7 @@ impl Prefs {
             ),
             ("clock", "auto-zone", self.auto_zone.into()),
             ("sound", "over-amplify", self.over_amplify.into()),
+            ("settings", "page", self.settings_page.name().into()),
         ]
     }
 
@@ -447,6 +455,7 @@ mod tests {
             twelve_hour: true,
             auto_zone: true,
             over_amplify: true,
+            settings_page: Page::Sound,
         };
         prefs.save(&Prefs::default(), &path).expect("save");
         assert_eq!(Prefs::load(&path), prefs);

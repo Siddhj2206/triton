@@ -42,6 +42,7 @@ impl TritonShell {
             twelve_hour: self.state.twelve_hour,
             auto_zone: self.state.auto_zone,
             over_amplify: self.state.over_amplify,
+            settings_page: self.state.settings_page,
         }
     }
 
@@ -123,6 +124,7 @@ impl TritonShell {
         self.use_twelve_hour(prefs.twelve_hour);
         self.state.auto_zone = prefs.auto_zone;
         self.state.over_amplify = prefs.over_amplify;
+        self.state.settings_page = prefs.settings_page;
         cmds
     }
 

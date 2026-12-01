@@ -33,6 +33,8 @@ impl TritonShell {
             .get_or_insert_with(settings::State::new)
             .page;
         // Opening the page runs what it starts, so a first open counts too.
+        // Settings opens where it was left, as GNOME's does.
+        let was = if first { self.state.settings_page } else { was };
         let page = page.unwrap_or(was);
         if first || page != was {
             cmds.extend(self.show_page(page, now));
@@ -52,6 +54,8 @@ impl TritonShell {
         }
         let mut cmds = self.run_effects(effects, now);
         cmds.extend(stop);
+        // Where to open next time.
+        self.remember_prefs();
         self.refresh_pictures();
         cmds.push(AppCommand::RedrawAll);
         cmds
@@ -65,6 +69,7 @@ impl TritonShell {
             return Vec::new();
         };
         open.page = page;
+        self.state.settings_page = page;
         open.browsing = false;
         open.query = triton_kit::TextInputState::new("");
         // Scanning and discovery run only while their page is up.

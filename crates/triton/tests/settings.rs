@@ -87,6 +87,27 @@ fn it_opens_on_the_named_page_and_closes_when_asked() {
     assert_eq!(rig.window(), None);
 }
 
+/// Settings opens again where it was left, after a restart too, as GNOME's.
+#[test]
+fn it_opens_on_the_page_last_left() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let file = dir.path().join("config.kdl");
+    let mut rig = Rig::new();
+    rig.shell.set_prefs_file(file.clone());
+    rig.open(None);
+    assert_eq!(rig.page(), Page::Appearance, "the first time");
+    rig.msg(SettingsMsg::Show(Page::Sound));
+    let id = rig.window().expect("window open");
+    let _ = rig.shell.on_close_requested(id, rig.session.now());
+    rig.open(None);
+    assert_eq!(rig.page(), Page::Sound);
+
+    let mut again = Rig::new();
+    again.shell.set_prefs_file(file);
+    again.open(None);
+    assert_eq!(again.page(), Page::Sound, "after a restart");
+}
+
 #[test]
 fn what_is_chosen_is_obeyed() {
     let mut rig = Rig::new();
