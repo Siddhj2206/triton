@@ -1,5 +1,6 @@
 //! Changing keyboard shortcuts, kept in `triton/binds.kdl`.
 
+use crate::TimerTag;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -12,7 +13,7 @@ use crate::settings::ShortcutMsg;
 use crate::shortcuts::{Changes, Config};
 use crate::state::BackendMode;
 
-type Commands = Vec<AppCommand<SurfaceId>>;
+type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
 impl TritonShell {
     /// Where the niri config is, when it is the shell's to read and write.

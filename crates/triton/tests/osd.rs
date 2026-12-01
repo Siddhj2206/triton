@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use triton::{
-    BackendMode, OsdPayload, ShellEvent, ShellMessage, SurfaceRole, TIMER_OSD_HIDE, TritonShell,
+    BackendMode, OsdPayload, ShellEvent, ShellMessage, SurfaceRole, TimerTag, TritonShell,
 };
 use triton_engine::{
     AppCommand, HeadlessSession, ShellApp, SurfaceLayer, SurfaceSize, SurfaceSpec, event_channel,
@@ -27,7 +27,7 @@ fn show_osd(
     shell: &mut TritonShell,
     payload: OsdPayload,
     now: std::time::Instant,
-) -> Vec<AppCommand<triton::SurfaceId>> {
+) -> Vec<AppCommand<triton::SurfaceId, TimerTag>> {
     shell.handle_event(
         ShellEvent::ShowOsd {
             payload,
@@ -111,13 +111,13 @@ fn all_six_payloads_render_a_glass_pill_that_only_the_warning_makes_clickable() 
         let mut session = HeadlessSession::<ShellMessage>::new((420.0, 224.0), 1.0);
         // A muted microphone stays up; the battery warning waits longer.
         let expected = match &payload {
-            OsdPayload::Mic { muted: true } => AppCommand::CancelTimer(TIMER_OSD_HIDE),
+            OsdPayload::Mic { muted: true } => AppCommand::CancelTimer(TimerTag::OsdHide),
             OsdPayload::LowBattery { .. } => AppCommand::ScheduleTimer {
-                tag: TIMER_OSD_HIDE,
+                tag: TimerTag::OsdHide,
                 delay: Duration::from_secs(6),
             },
             _ => AppCommand::ScheduleTimer {
-                tag: TIMER_OSD_HIDE,
+                tag: TimerTag::OsdHide,
                 delay: OSD_HOLD,
             },
         };
@@ -167,7 +167,7 @@ fn hold_timer_refreshes_and_payload_switch_morphs_in_place() {
         session.now(),
     );
     assert!(cmds.contains(&AppCommand::ScheduleTimer {
-        tag: TIMER_OSD_HIDE,
+        tag: TimerTag::OsdHide,
         delay: OSD_HOLD,
     }));
     let (id_before, spec_before) = osd_spec(&shell).expect("osd mounted");
@@ -182,7 +182,7 @@ fn hold_timer_refreshes_and_payload_switch_morphs_in_place() {
     );
     assert!(
         cmds.contains(&AppCommand::ScheduleTimer {
-            tag: TIMER_OSD_HIDE,
+            tag: TimerTag::OsdHide,
             delay: OSD_HOLD,
         }),
         "repeat events must refresh the 1.2s hold timer"
@@ -196,7 +196,7 @@ fn hold_timer_refreshes_and_payload_switch_morphs_in_place() {
     // surface stays mounted until the morph settles.
     session.advance(Duration::from_millis(500));
     settle(&mut shell, &mut session, id_after, &spec_after);
-    let _ = shell.on_timer(TIMER_OSD_HIDE, session.now());
+    let _ = shell.on_timer(TimerTag::OsdHide, session.now());
     exits(&mut shell, &mut session, id_after, &spec_after);
 }
 
@@ -219,7 +219,7 @@ fn exit_morph_keeps_surface_mounted_until_settled_then_unmounts() {
     );
 
     session.advance(OSD_HOLD);
-    let _ = shell.on_timer(TIMER_OSD_HIDE, session.now());
+    let _ = shell.on_timer(TimerTag::OsdHide, session.now());
     exits(&mut shell, &mut session, id, &spec);
 }
 
@@ -239,7 +239,7 @@ fn revive_during_exit_morphs_back_in_without_teardown() {
     let (id, _) = osd_spec(&shell).expect("osd mounted");
 
     session.advance(OSD_HOLD);
-    let _ = shell.on_timer(TIMER_OSD_HIDE, session.now());
+    let _ = shell.on_timer(TimerTag::OsdHide, session.now());
     session.advance(Duration::from_millis(50));
 
     // A new event mid-exit revives the same surface and re-arms the hold.
@@ -252,7 +252,7 @@ fn revive_during_exit_morphs_back_in_without_teardown() {
         session.now(),
     );
     assert!(cmds.contains(&AppCommand::ScheduleTimer {
-        tag: TIMER_OSD_HIDE,
+        tag: TimerTag::OsdHide,
         delay: OSD_HOLD,
     }));
     let (id_after, _) = osd_spec(&shell).expect("osd revived, still mounted");
@@ -288,7 +288,7 @@ fn reduce_motion_uses_fade_and_unmounts_promptly() {
     );
 
     session.advance(OSD_HOLD);
-    let _ = shell.on_timer(TIMER_OSD_HIDE, session.now());
+    let _ = shell.on_timer(TimerTag::OsdHide, session.now());
     session.render_surface(&mut shell, id, spec.sizing);
     session.advance(Duration::from_millis(150));
     session.render_surface(&mut shell, id, spec.sizing);
@@ -316,12 +316,12 @@ fn explicit_hide_unmounts_immediately_and_cancels_timers() {
 
     tx.send(ShellEvent::HideOsd).unwrap();
     let cmds = session.drain_events(&mut shell, &rx, TritonShell::handle_event);
-    assert!(cmds.contains(&AppCommand::CancelTimer(TIMER_OSD_HIDE)));
+    assert!(cmds.contains(&AppCommand::CancelTimer(TimerTag::OsdHide)));
     assert!(osd_spec(&shell).is_none());
 
     // A stale hold timer firing after the explicit hide is a no-op.
-    let cmds = shell.on_timer(TIMER_OSD_HIDE, session.now());
-    assert_eq!(cmds, Vec::<AppCommand<triton::SurfaceId>>::new());
+    let cmds = shell.on_timer(TimerTag::OsdHide, session.now());
+    assert_eq!(cmds, Vec::<AppCommand<triton::SurfaceId, TimerTag>>::new());
 }
 
 #[test]
@@ -336,6 +336,6 @@ fn show_osd_without_connected_outputs_is_a_noop() {
         },
         session.now(),
     );
-    assert_eq!(cmds, Vec::<AppCommand<triton::SurfaceId>>::new());
+    assert_eq!(cmds, Vec::<AppCommand<triton::SurfaceId, TimerTag>>::new());
     assert!(shell.state().osd.is_none());
 }

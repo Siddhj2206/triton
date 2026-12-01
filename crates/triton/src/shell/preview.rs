@@ -11,7 +11,7 @@ use crate::preview::{PREVIEW_DWELL, PREVIEW_LINGER, Preview, PreviewMsg, windows
 use crate::state::BarMode;
 use crate::timer::TimerTag;
 
-type Commands = Vec<AppCommand<SurfaceId>>;
+type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
 /// What of the preview is under the pointer. Enter and leave can arrive in
 /// either order, so each is kept rather than counted.
@@ -74,8 +74,8 @@ impl TritonShell {
     fn follow_preview(&mut self, now: Instant) -> Commands {
         let open = self.state.preview.as_ref().is_some_and(|p| p.open);
         let mut cmds = vec![
-            AppCommand::CancelTimer(TimerTag::PreviewShow.to_u32()),
-            AppCommand::CancelTimer(TimerTag::PreviewHide.to_u32()),
+            AppCommand::CancelTimer(TimerTag::PreviewShow),
+            AppCommand::CancelTimer(TimerTag::PreviewHide),
         ];
         if self.preview_hover.pill.is_some() {
             if open {
@@ -83,13 +83,13 @@ impl TritonShell {
                 cmds.extend(self.open_preview(now));
             } else {
                 cmds.push(AppCommand::ScheduleTimer {
-                    tag: TimerTag::PreviewShow.to_u32(),
+                    tag: TimerTag::PreviewShow,
                     delay: PREVIEW_DWELL,
                 });
             }
         } else if open && !self.preview_hover.card {
             cmds.push(AppCommand::ScheduleTimer {
-                tag: TimerTag::PreviewHide.to_u32(),
+                tag: TimerTag::PreviewHide,
                 delay: PREVIEW_LINGER,
             });
         }
@@ -125,8 +125,8 @@ impl TritonShell {
     pub(super) fn close_preview(&mut self, now: Instant) -> Commands {
         self.preview_hover.card = false;
         let mut cmds = vec![
-            AppCommand::CancelTimer(TimerTag::PreviewShow.to_u32()),
-            AppCommand::CancelTimer(TimerTag::PreviewHide.to_u32()),
+            AppCommand::CancelTimer(TimerTag::PreviewShow),
+            AppCommand::CancelTimer(TimerTag::PreviewHide),
         ];
         if !self.state.preview.as_ref().is_some_and(|p| p.open) {
             return cmds;

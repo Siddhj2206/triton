@@ -2,6 +2,7 @@
 //! first, which can take a while. One thread takes them in order, so the last
 //! change made is the last one written.
 
+use crate::TimerTag;
 use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::time::Instant;
 
@@ -63,7 +64,7 @@ impl TritonShell {
         failed: &'static str,
         write: impl FnOnce() -> Result<(), NiriConfigError> + Send + 'static,
         now: Instant,
-    ) -> Vec<triton_engine::AppCommand<super::SurfaceId>> {
+    ) -> Vec<triton_engine::AppCommand<super::SurfaceId, TimerTag>> {
         let Some(writer) = &self.niri_writer else {
             // Tests and the fake session: no thread, so write here.
             return match write() {

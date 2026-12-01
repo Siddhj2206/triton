@@ -1,6 +1,7 @@
 //! The weather: what Settings holds of it, kept in a file, and what the
 //! service is asked for.
 
+use crate::TimerTag;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -15,7 +16,7 @@ use crate::settings::WeatherMsg;
 use crate::state::BackendMode;
 use crate::weather::WeatherPrefs;
 
-type Commands = Vec<AppCommand<SurfaceId>>;
+type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
 /// What a place found by GeoClue is called: it has no name.
 const HERE: &str = "Current location";

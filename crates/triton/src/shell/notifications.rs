@@ -19,7 +19,7 @@ use crate::panel::{PanelKind, PanelView};
 use crate::state::{BarMode, SurfaceRole};
 use crate::timer::TimerTag;
 
-type Commands = Vec<AppCommand<SurfaceId>>;
+type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
 impl TritonShell {
     fn center_open(&self) -> bool {
@@ -120,7 +120,7 @@ impl TritonShell {
         } else if !connected {
             self.toasts_output = self.resolve_output(None);
         }
-        let tag = TimerTag::Toasts.to_u32();
+        let tag = TimerTag::Toasts;
         cmds.push(match self.state.inbox.next_tick(now) {
             Some(delay) => AppCommand::ScheduleTimer { tag, delay },
             None => AppCommand::CancelTimer(tag),

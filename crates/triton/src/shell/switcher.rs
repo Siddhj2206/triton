@@ -1,6 +1,7 @@
 //! Alt+Tab: stepping, committing on the release of Alt, and what can be done
 //! to the selected window meanwhile.
 
+use crate::TimerTag;
 use std::time::Instant;
 
 use triton_engine::AppCommand;
@@ -10,7 +11,7 @@ use crate::locker::LockState;
 use crate::niri_ipc::NiriAction;
 use crate::switcher::{KeyAction, Switcher, SwitcherMsg, SwitcherStep, key_action};
 
-type Commands = Vec<AppCommand<SurfaceId>>;
+type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
 impl TritonShell {
     /// For headless snapshots: a few more windows, with the panel up.

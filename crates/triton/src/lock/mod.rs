@@ -38,9 +38,9 @@ use crate::niri_ipc;
 use crate::pictures;
 use crate::prefs::Prefs;
 use crate::theme_pipeline::extract_scheme;
+use crate::timer::NextMinute;
 use crate::wallpaper_library;
 
-const TIMER_CLOCK: u32 = 1;
 /// The password `--fake-auth` accepts.
 const FAKE_PASSWORD: &str = "triton";
 
@@ -88,7 +88,7 @@ type Check = Box<dyn FnMut(Secret)>;
 type Watch = Box<dyn FnMut()>;
 type PlayerCommand = Box<dyn FnMut(Command)>;
 type PowerAction = Box<dyn FnMut(SessionAction)>;
-type Commands = Vec<AppCommand<u32>>;
+type Commands = Vec<AppCommand<u32, NextMinute>>;
 
 /// The lock screen's state, one surface of it on every output.
 pub struct LockApp {
@@ -194,9 +194,9 @@ impl LockApp {
         }
     }
 
-    fn next_minute(&self, now: Instant) -> AppCommand<u32> {
+    fn next_minute(&self, now: Instant) -> AppCommand<u32, NextMinute> {
         AppCommand::ScheduleTimer {
-            tag: TIMER_CLOCK,
+            tag: NextMinute,
             delay: self.clock.delay_until_next_minute(now),
         }
     }
@@ -427,6 +427,7 @@ fn is_ctrl_u(typed: &str) -> bool {
 impl ShellApp for LockApp {
     type SurfaceId = u32;
     type Message = LockMsg;
+    type Timer = NextMinute;
 
     fn surfaces(&self) -> Vec<(u32, SurfaceSpec)> {
         // Listing none is what unlocks.
@@ -510,11 +511,8 @@ impl ShellApp for LockApp {
         }
     }
 
-    fn on_timer(&mut self, tag: u32, now: Instant) -> Commands {
-        match tag {
-            TIMER_CLOCK => vec![self.next_minute(now), AppCommand::RedrawAll],
-            _ => Vec::new(),
-        }
+    fn on_timer(&mut self, _: NextMinute, now: Instant) -> Commands {
+        vec![self.next_minute(now), AppCommand::RedrawAll]
     }
 
     fn sync_images(&mut self, images: &mut ImageStore) {

@@ -338,6 +338,7 @@ fn headless_session_renders_shell_app_surface_directly() {
     impl ShellApp for MiniApp {
         type SurfaceId = u8;
         type Message = &'static str;
+        type Timer = u32;
 
         fn surfaces(&self) -> Vec<(u8, SurfaceSpec)> {
             vec![]
@@ -352,7 +353,12 @@ fn headless_session_renders_shell_app_surface_directly() {
                 .on_click(|| "clicked")
         }
 
-        fn update(&mut self, _id: u8, _msg: &'static str, _now: Instant) -> Vec<AppCommand<u8>> {
+        fn update(
+            &mut self,
+            _id: u8,
+            _msg: &'static str,
+            _now: Instant,
+        ) -> Vec<AppCommand<u8, u32>> {
             vec![]
         }
 

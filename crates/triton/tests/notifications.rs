@@ -87,9 +87,7 @@ impl Rig {
     /// Let `for_` pass and fire the toast timer.
     fn wait(&mut self, for_: std::time::Duration) {
         self.session.advance(for_);
-        let _ = self
-            .shell
-            .on_timer(TimerTag::Toasts.to_u32(), self.session.now());
+        let _ = self.shell.on_timer(TimerTag::Toasts, self.session.now());
     }
 
     fn toasts_up(&mut self) -> bool {

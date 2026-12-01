@@ -1,5 +1,6 @@
 //! The choices that outlast the session, and the colours they decide.
 
+use crate::TimerTag;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -15,7 +16,7 @@ use crate::state::ShellEvent;
 use crate::theme_pipeline;
 use triton_services::Command;
 
-type Commands = Vec<AppCommand<SurfaceId>>;
+type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
 impl TritonShell {
     fn prefs(&self) -> Prefs {

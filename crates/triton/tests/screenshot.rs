@@ -30,7 +30,7 @@ fn card(shell: &TritonShell) -> Option<SurfaceId> {
 fn the_pointer_pauses_the_card_and_leaving_resumes_it() {
     let (mut shell, now) = taken();
     let id = card(&shell).expect("mounted");
-    let tag = TimerTag::ScreenshotHide.to_u32();
+    let tag = TimerTag::ScreenshotHide;
     let held = shell.on_pointer_enter(id, (10.0, 10.0), now);
     assert!(held.contains(&AppCommand::PauseTimer(tag)));
     let released = shell.on_pointer_leave(id, now + SCREENSHOT_HOLD);
@@ -53,7 +53,7 @@ fn show_folder_opens_the_directory_and_dismisses() {
             "/shots".to_owned()
         ])]
     );
-    assert!(cmds.contains(&AppCommand::CancelTimer(TimerTag::ScreenshotHide.to_u32())));
+    assert!(cmds.contains(&AppCommand::CancelTimer(TimerTag::ScreenshotHide)));
     assert_eq!(card(&shell), None);
 }
 

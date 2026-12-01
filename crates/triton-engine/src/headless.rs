@@ -179,7 +179,7 @@ impl<M> HeadlessSession<M> {
         &mut self,
         app: &mut A,
         outputs: Vec<OutputInfo>,
-    ) -> Vec<AppCommand<A::SurfaceId>> {
+    ) -> Vec<AppCommand<A::SurfaceId, A::Timer>> {
         self.outputs = outputs;
         let cmds = app.on_outputs_changed(&self.outputs, self.now);
         app.sync_images(&mut self.images);
@@ -191,7 +191,7 @@ impl<M> HeadlessSession<M> {
         &mut self,
         app: &mut A,
         output: OutputInfo,
-    ) -> Vec<AppCommand<A::SurfaceId>> {
+    ) -> Vec<AppCommand<A::SurfaceId, A::Timer>> {
         if let Some(existing) = self.outputs.iter_mut().find(|o| o.name == output.name) {
             *existing = output;
         } else {
@@ -207,7 +207,7 @@ impl<M> HeadlessSession<M> {
         &mut self,
         app: &mut A,
         name: &str,
-    ) -> Vec<AppCommand<A::SurfaceId>> {
+    ) -> Vec<AppCommand<A::SurfaceId, A::Timer>> {
         let before = self.outputs.len();
         self.outputs.retain(|o| o.name != name);
         if self.outputs.len() == before {
@@ -225,10 +225,10 @@ impl<M> HeadlessSession<M> {
         app: &mut A,
         receiver: &EventReceiver<E>,
         mut on_event: F,
-    ) -> Vec<AppCommand<A::SurfaceId>>
+    ) -> Vec<AppCommand<A::SurfaceId, A::Timer>>
     where
         A: ShellApp,
-        F: FnMut(&mut A, E, Instant) -> Vec<AppCommand<A::SurfaceId>>,
+        F: FnMut(&mut A, E, Instant) -> Vec<AppCommand<A::SurfaceId, A::Timer>>,
     {
         let mut cmds = Vec::new();
         for ev in receiver.drain() {
@@ -332,7 +332,7 @@ impl<M> HeadlessSession<M> {
         app: &mut A,
         id: A::SurfaceId,
         pos: (f32, f32),
-    ) -> Vec<AppCommand<A::SurfaceId>> {
+    ) -> Vec<AppCommand<A::SurfaceId, A::Timer>> {
         let mut cmds = app.on_pointer_enter(id, pos, self.now);
         let msgs = self.dispatch(&InputEvent::PointerMove { x: pos.0, y: pos.1 });
         for msg in msgs {
@@ -350,7 +350,7 @@ impl<M> HeadlessSession<M> {
         &mut self,
         app: &mut A,
         id: A::SurfaceId,
-    ) -> Vec<AppCommand<A::SurfaceId>> {
+    ) -> Vec<AppCommand<A::SurfaceId, A::Timer>> {
         let mut cmds = Vec::new();
         let msgs = self.dispatch(&InputEvent::PointerLeave);
         for msg in msgs {

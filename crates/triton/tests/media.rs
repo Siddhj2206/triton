@@ -33,7 +33,7 @@ fn a_long_pause_leaves_the_bar_and_playing_brings_it_back() {
             .on_bar(&shell.state().system.media)
             .is_some()
     );
-    let _ = shell.on_timer(TimerTag::MediaFade.to_u32(), session.now());
+    let _ = shell.on_timer(TimerTag::MediaFade, session.now());
     assert!(
         shell
             .state()
@@ -76,7 +76,7 @@ fn a_media_key_goes_to_the_current_player_and_says_what_plays() {
             MediaAction::PlayPause
         )]
     );
-    let announce = TimerTag::MediaAnnounce.to_u32();
+    let announce = TimerTag::MediaAnnounce;
     assert!(
         cmds.iter()
             .any(|c| matches!(c, AppCommand::ScheduleTimer { tag, .. } if *tag == announce))

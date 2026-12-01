@@ -14,7 +14,7 @@ use crate::screenshot::{SCREENSHOT_HOLD, Shot, ShotDetails, ShotMsg};
 use crate::state::{BackendMode, ShellEvent};
 use crate::timer::TimerTag;
 
-type Commands = Vec<AppCommand<SurfaceId>>;
+type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
 /// What the fake backend says every capture measures.
 const SAMPLE: ShotDetails = ShotDetails {
@@ -41,7 +41,7 @@ impl TritonShell {
         self.refresh_pictures();
         vec![
             AppCommand::ScheduleTimer {
-                tag: TimerTag::ScreenshotHide.to_u32(),
+                tag: TimerTag::ScreenshotHide,
                 delay: SCREENSHOT_HOLD,
             },
             AppCommand::RedrawAll,
@@ -80,7 +80,7 @@ impl TritonShell {
         let Some(shot) = self.state.screenshot.as_mut().filter(|s| s.open) else {
             return Vec::new();
         };
-        let tag = TimerTag::ScreenshotHide.to_u32();
+        let tag = TimerTag::ScreenshotHide;
         let timer = if held {
             shot.hold(now);
             AppCommand::PauseTimer(tag)
@@ -97,7 +97,7 @@ impl TritonShell {
         };
         shot.open = false;
         vec![
-            AppCommand::CancelTimer(TimerTag::ScreenshotHide.to_u32()),
+            AppCommand::CancelTimer(TimerTag::ScreenshotHide),
             AppCommand::RedrawAll,
         ]
     }

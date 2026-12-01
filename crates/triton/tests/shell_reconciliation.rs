@@ -5,8 +5,7 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use triton::{
-    BackendMode, BarMode, OsdPayload, ShellEvent, ShellMessage, SurfaceRole, TIMER_OSD_HIDE,
-    TritonShell,
+    BackendMode, BarMode, OsdPayload, ShellEvent, ShellMessage, SurfaceRole, TimerTag, TritonShell,
 };
 use triton_engine::{
     AppCommand, HeadlessSession, OutputInfo, ShellApp, SurfaceKeyboard, SurfaceLayer, SurfaceSize,
@@ -158,7 +157,7 @@ fn osd_mounts_only_on_focused_output_and_unmounts_after_hold_timer() {
 
     let cmds = session.drain_events(&mut shell, &rx, TritonShell::handle_event);
     assert!(cmds.contains(&AppCommand::ScheduleTimer {
-        tag: TIMER_OSD_HIDE,
+        tag: TimerTag::OsdHide,
         delay: Duration::from_millis(1200),
     }));
 
@@ -183,7 +182,7 @@ fn osd_mounts_only_on_focused_output_and_unmounts_after_hold_timer() {
     // The hold ends: the surface is dropped from the list and, lingering,
     // plays its exit (see tests/osd.rs).
     session.advance(Duration::from_millis(1200));
-    let timer_cmds = shell.on_timer(TIMER_OSD_HIDE, session.now());
+    let timer_cmds = shell.on_timer(TimerTag::OsdHide, session.now());
     assert!(timer_cmds.contains(&AppCommand::RedrawAll));
     assert!(osd_spec.linger);
     assert!(

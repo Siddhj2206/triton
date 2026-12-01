@@ -1,5 +1,6 @@
 //! Changing how the keyboard, mouse and touchpad behave, kept in `triton/input.kdl`.
 
+use crate::TimerTag;
 use std::time::Instant;
 
 use triton_engine::AppCommand;
@@ -12,7 +13,7 @@ use crate::niri_input::{Input, PowerKey};
 use crate::pointer::{self, Device};
 use crate::settings::KeyboardMsg;
 
-type Commands = Vec<AppCommand<SurfaceId>>;
+type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
 impl TritonShell {
     pub(super) fn read_input(&mut self) {
@@ -24,7 +25,7 @@ impl TritonShell {
 
     /// niri's files may have been edited by hand: what Settings shows of them
     /// is read again.
-    pub(super) fn reread_niri(&mut self) -> Vec<AppCommand<SurfaceId>> {
+    pub(super) fn reread_niri(&mut self) -> Vec<AppCommand<SurfaceId, TimerTag>> {
         self.read_input();
         self.read_shortcuts();
         self.read_layout();

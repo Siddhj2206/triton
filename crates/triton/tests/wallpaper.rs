@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
+use triton::TimerTag;
 
 use triton::{
     BRIGHT_BACKDROP_THRESHOLD, BackendMode, ShellEvent, ShellMessage, SurfaceRole, TritonShell,
@@ -64,7 +65,7 @@ fn deliver_ready(
     shell: &mut TritonShell,
     session: &mut HeadlessSession<ShellMessage>,
     image: WallpaperImage,
-) -> Vec<AppCommand<triton::SurfaceId>> {
+) -> Vec<AppCommand<triton::SurfaceId, TimerTag>> {
     let cmds = shell.handle_event(
         ShellEvent::WallpaperReady {
             image: Arc::new(image),
@@ -203,7 +204,7 @@ fn wallpaper_crossfades_200ms_and_releases_old_image_on_settle() {
 
     // The settle timer is armed for the 200 ms crossfade.
     assert!(cmds.contains(&AppCommand::ScheduleTimer {
-        tag: triton::TIMER_WALLPAPER_SETTLE,
+        tag: triton::TimerTag::WallpaperSettle,
         delay: Duration::from_millis(200),
     }));
 
@@ -231,7 +232,7 @@ fn wallpaper_crossfades_200ms_and_releases_old_image_on_settle() {
     assert!(!shell.is_animating(bg_id, session.now()));
 
     // The settle timer releases the outgoing texture once the fade completes.
-    let cmds = shell.on_timer(triton::TIMER_WALLPAPER_SETTLE, session.now());
+    let cmds = shell.on_timer(triton::TimerTag::WallpaperSettle, session.now());
     assert!(cmds.contains(&AppCommand::RedrawAll));
     assert!(shell.wallpapers().fade_for(key).is_none());
     session.sync_app_images(&mut shell);
@@ -284,7 +285,7 @@ fn wallpaper_crossfade_uses_120ms_under_reduce_motion() {
     );
 
     assert!(cmds.contains(&AppCommand::ScheduleTimer {
-        tag: triton::TIMER_WALLPAPER_SETTLE,
+        tag: triton::TimerTag::WallpaperSettle,
         delay: Duration::from_millis(120),
     }));
 
@@ -292,7 +293,7 @@ fn wallpaper_crossfade_uses_120ms_under_reduce_motion() {
     session.advance(Duration::from_millis(125));
     let bg_id = background_id(&shell, "eDP-1");
     assert!(!shell.is_animating(bg_id, session.now()));
-    let _ = shell.on_timer(triton::TIMER_WALLPAPER_SETTLE, session.now());
+    let _ = shell.on_timer(triton::TimerTag::WallpaperSettle, session.now());
     assert!(shell.wallpapers().fade_for(key).is_none());
 }
 
@@ -342,7 +343,7 @@ fn wallpaper_covers_new_outputs_on_hotplug_and_drops_removed_ones() {
 
     // Let the DP-1 fade settle; the shared texture is still held by eDP-1.
     session.advance(Duration::from_millis(250));
-    let _ = shell.on_timer(triton::TIMER_WALLPAPER_SETTLE, session.now());
+    let _ = shell.on_timer(triton::TimerTag::WallpaperSettle, session.now());
     session.sync_app_images(&mut shell);
     assert_eq!(session.images().dimensions(shared), Some((8, 8)));
 

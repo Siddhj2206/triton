@@ -13,7 +13,7 @@ use crate::panel::centre::{CentreMsg, CentreView};
 use crate::panel::media;
 use crate::timer::TimerTag;
 
-type Commands = Vec<AppCommand<SurfaceId>>;
+type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
 /// The popover's clock moves this often.
 const POSITION_TICK: Duration = Duration::from_secs(1);
@@ -43,7 +43,7 @@ impl TritonShell {
 
     /// A pause starts the clock that takes the pill away; playing stops it.
     fn arm_media_timers(&mut self, was_faded: bool) -> Commands {
-        let fade = TimerTag::MediaFade.to_u32();
+        let fade = TimerTag::MediaFade;
         let (any, playing) = self
             .current_player()
             .map_or((false, false), |p| (true, p.playing));
@@ -58,7 +58,7 @@ impl TritonShell {
                 delay: PAUSE_FADE,
             });
         }
-        let tick = TimerTag::MediaTick.to_u32();
+        let tick = TimerTag::MediaTick;
         cmds.push(if playing && self.popover_open() {
             AppCommand::ScheduleTimer {
                 tag: tick,
@@ -148,7 +148,7 @@ impl TritonShell {
         let id = self.current_player()?.id.clone();
         let mut cmds = self.send(Command::Media(id, action), now);
         cmds.push(AppCommand::ScheduleTimer {
-            tag: TimerTag::MediaAnnounce.to_u32(),
+            tag: TimerTag::MediaAnnounce,
             delay: ANNOUNCE_AFTER,
         });
         Some(cmds)

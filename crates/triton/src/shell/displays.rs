@@ -15,7 +15,7 @@ use crate::settings::Page;
 use crate::state::{DisplayCheck, DisplayTrial};
 use crate::timer::TimerTag;
 
-type Commands = Vec<AppCommand<SurfaceId>>;
+type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
 /// How long a change waits to be kept (GNOME).
 pub const REVERT_AFTER: Duration = Duration::from_secs(20);
@@ -24,11 +24,8 @@ const SETTLE: Duration = Duration::from_millis(500);
 /// niri has reloaded the config by now.
 const RELOADED: Duration = Duration::from_millis(1500);
 
-fn timer(tag: TimerTag, delay: Duration) -> AppCommand<SurfaceId> {
-    AppCommand::ScheduleTimer {
-        tag: tag.to_u32(),
-        delay,
-    }
+fn timer(tag: TimerTag, delay: Duration) -> AppCommand<SurfaceId, TimerTag> {
+    AppCommand::ScheduleTimer { tag, delay }
 }
 
 /// Whether the screen is as it was asked to be.
@@ -94,7 +91,7 @@ impl TritonShell {
     }
 
     fn end_trial(&mut self, now: Instant) -> Commands {
-        let mut cmds = vec![AppCommand::CancelTimer(TimerTag::DisplayRevert.to_u32())];
+        let mut cmds = vec![AppCommand::CancelTimer(TimerTag::DisplayRevert)];
         let asking = self
             .state
             .panel

@@ -1,6 +1,7 @@
 //! Night light's hours, who may notify, locking, window layout, and the
 //! applications that open things and start with the session.
 
+use crate::TimerTag;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -20,7 +21,7 @@ use crate::niri_layout::Layout;
 use crate::schedule::Schedule;
 use crate::state::BackendMode;
 
-type Commands = Vec<AppCommand<SurfaceId>>;
+type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
 /// One choice on the Privacy page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -36,7 +36,7 @@ const TERMINALS: [&str; 8] = [
     "com.mitchellh.ghostty",
 ];
 
-type Commands = Vec<AppCommand<SurfaceId>>;
+type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
 impl TritonShell {
     pub(super) fn panel_command(
@@ -221,7 +221,7 @@ impl TritonShell {
     }
 
     /// Scroll the picker's shelf so that the selection is in the middle.
-    pub(super) fn centre_wallpaper(&self) -> Option<AppCommand<SurfaceId>> {
+    pub(super) fn centre_wallpaper(&self) -> Option<AppCommand<SurfaceId, TimerTag>> {
         let panel = self.state.panel.as_ref()?;
         let PanelView::Wallpapers(view) = &panel.view else {
             return None;
@@ -271,7 +271,11 @@ impl TritonShell {
     }
 
     /// Scroll `panel`'s list to `key`, wherever the keyboard has taken it.
-    fn reveal(&self, panel: &Panel, key: Option<NodeKey>) -> Option<AppCommand<SurfaceId>> {
+    fn reveal(
+        &self,
+        panel: &Panel,
+        key: Option<NodeKey>,
+    ) -> Option<AppCommand<SurfaceId, TimerTag>> {
         let id = self.surface_id(SurfaceRole::Panel(panel.kind()), &panel.output)?;
         Some(AppCommand::ScrollIntoView(id, key?))
     }
@@ -307,14 +311,14 @@ impl TritonShell {
                 }
                 Effect::BrowseWallpapers(folder) => self.browse_wallpapers(Some(folder)),
                 Effect::Paste => cmds.push(AppCommand::ScheduleTimer {
-                    tag: TimerTag::Paste.to_u32(),
+                    tag: TimerTag::Paste,
                     delay: PASTE_AFTER,
                 }),
                 Effect::OpenPower(action) => {
                     cmds.extend(self.open_power(action, now));
                 }
                 Effect::Countdown(duration) => {
-                    let tag = TimerTag::PowerCountdown.to_u32();
+                    let tag = TimerTag::PowerCountdown;
                     cmds.push(match duration {
                         Some(delay) => AppCommand::ScheduleTimer { tag, delay },
                         None => AppCommand::CancelTimer(tag),

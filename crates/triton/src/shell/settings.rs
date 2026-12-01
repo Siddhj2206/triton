@@ -1,5 +1,6 @@
 //! The Settings window: opening it, and doing what is chosen on its pages.
 
+use crate::TimerTag;
 use std::time::Instant;
 
 use triton_engine::AppCommand;
@@ -12,7 +13,7 @@ use crate::settings::Picking;
 use crate::settings::{self, Page, SettingsMsg, closes, nav_key};
 use crate::state::{OutputKey, ShellEvent, SurfaceRole};
 
-type Commands = Vec<AppCommand<SurfaceId>>;
+type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
 /// The window belongs to the compositor to place, not to an output.
 pub(super) const WINDOW: SurfaceId = SurfaceId {

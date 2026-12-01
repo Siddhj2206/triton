@@ -1,5 +1,6 @@
 //! The wheel over the Bar: workspaces on the strip, volume on the status pill.
 
+use crate::TimerTag;
 use std::time::Instant;
 
 use super::{SurfaceId, TritonShell};
@@ -9,7 +10,7 @@ use crate::niri_ipc::NiriAction;
 /// One notch of a wheel, in the engine's scroll distance.
 const NOTCH: f32 = 36.0;
 
-type Commands = Vec<triton_engine::AppCommand<SurfaceId>>;
+type Commands = Vec<triton_engine::AppCommand<SurfaceId, TimerTag>>;
 
 /// Turns scroll distance into whole notches, so a touchpad's trickle of small
 /// steps moves one place at a time.

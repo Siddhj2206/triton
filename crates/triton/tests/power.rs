@@ -52,7 +52,7 @@ impl Rig {
         }
     }
 
-    fn press(&mut self, key: Key) -> Vec<AppCommand<SurfaceId>> {
+    fn press(&mut self, key: Key) -> Vec<AppCommand<SurfaceId, TimerTag>> {
         let messages = self.session.send_key(key, None);
         let mut commands = Vec::new();
         if let Some(id) = self.surface() {
@@ -67,7 +67,7 @@ impl Rig {
     fn elapse(&mut self) {
         let _ = self
             .shell
-            .on_timer(TimerTag::PowerCountdown.to_u32(), self.session.now());
+            .on_timer(TimerTag::PowerCountdown, self.session.now());
     }
 
     fn is_open(&self) -> bool {
@@ -94,7 +94,7 @@ fn shutting_down_waits_for_the_countdown() {
     let commands = rig.press(Key::Enter);
     assert!(commands.iter().any(|c| matches!(
         c,
-        AppCommand::ScheduleTimer { tag, .. } if *tag == TimerTag::PowerCountdown.to_u32()
+        AppCommand::ScheduleTimer { tag, .. } if *tag == TimerTag::PowerCountdown
     )));
     assert_eq!(rig.pending(), Some(SessionAction::PowerOff));
     // Opening only read what blocks shutdown.

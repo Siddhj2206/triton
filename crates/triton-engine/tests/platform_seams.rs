@@ -44,6 +44,7 @@ impl MultiOutputApp {
 impl ShellApp for MultiOutputApp {
     type SurfaceId = SurfaceId;
     type Message = ();
+    type Timer = u32;
 
     fn surfaces(&self) -> Vec<(SurfaceId, SurfaceSpec)> {
         self.outputs
@@ -64,7 +65,12 @@ impl ShellApp for MultiOutputApp {
         box_().w(200.0).h(56.0).bg(Rgba::WHITE)
     }
 
-    fn update(&mut self, _id: SurfaceId, _msg: (), _now: Instant) -> Vec<AppCommand<SurfaceId>> {
+    fn update(
+        &mut self,
+        _id: SurfaceId,
+        _msg: (),
+        _now: Instant,
+    ) -> Vec<AppCommand<SurfaceId, u32>> {
         Vec::new()
     }
 
@@ -76,7 +82,7 @@ impl ShellApp for MultiOutputApp {
         &mut self,
         outputs: &[OutputInfo],
         _now: Instant,
-    ) -> Vec<AppCommand<SurfaceId>> {
+    ) -> Vec<AppCommand<SurfaceId, u32>> {
         self.outputs = outputs.to_vec();
         self.updates_seen += 1;
         vec![AppCommand::RedrawAll]
@@ -156,6 +162,7 @@ struct AutohideApp {
 impl ShellApp for AutohideApp {
     type SurfaceId = SurfaceId;
     type Message = PointerMsg;
+    type Timer = u32;
 
     fn surfaces(&self) -> Vec<(SurfaceId, SurfaceSpec)> {
         vec![(SurfaceId::Bar(0), bar(SurfaceAnchor::TOP, 8))]
@@ -175,7 +182,7 @@ impl ShellApp for AutohideApp {
         _id: SurfaceId,
         msg: PointerMsg,
         _now: Instant,
-    ) -> Vec<AppCommand<SurfaceId>> {
+    ) -> Vec<AppCommand<SurfaceId, u32>> {
         match msg {
             PointerMsg::Clicked => {
                 self.clicks += 1;
@@ -193,7 +200,7 @@ impl ShellApp for AutohideApp {
         id: SurfaceId,
         pos: (f32, f32),
         now: Instant,
-    ) -> Vec<AppCommand<SurfaceId>> {
+    ) -> Vec<AppCommand<SurfaceId, u32>> {
         self.entered.push((id, pos, now));
         vec![
             AppCommand::CancelTimer(HIDE_TIMER),
@@ -204,7 +211,7 @@ impl ShellApp for AutohideApp {
         ]
     }
 
-    fn on_pointer_leave(&mut self, id: SurfaceId, now: Instant) -> Vec<AppCommand<SurfaceId>> {
+    fn on_pointer_leave(&mut self, id: SurfaceId, now: Instant) -> Vec<AppCommand<SurfaceId, u32>> {
         self.left.push((id, now));
         vec![
             AppCommand::CancelTimer(REVEAL_TIMER),
@@ -284,7 +291,7 @@ fn external_event_channel_delivers_cross_thread_events_fifo_in_headless_session(
     }
 
     impl EventApp {
-        fn on_external(&mut self, ev: ExtEvent, now: Instant) -> Vec<AppCommand<SurfaceId>> {
+        fn on_external(&mut self, ev: ExtEvent, now: Instant) -> Vec<AppCommand<SurfaceId, u32>> {
             self.timestamps.push(now);
             match ev {
                 ExtEvent::WorkspaceChanged(ws) => {
@@ -302,6 +309,7 @@ fn external_event_channel_delivers_cross_thread_events_fifo_in_headless_session(
     impl ShellApp for EventApp {
         type SurfaceId = SurfaceId;
         type Message = ();
+        type Timer = u32;
 
         fn surfaces(&self) -> Vec<(SurfaceId, SurfaceSpec)> {
             if self.hidden {
@@ -320,7 +328,7 @@ fn external_event_channel_delivers_cross_thread_events_fifo_in_headless_session(
             _id: SurfaceId,
             _msg: (),
             _now: Instant,
-        ) -> Vec<AppCommand<SurfaceId>> {
+        ) -> Vec<AppCommand<SurfaceId, u32>> {
             Vec::new()
         }
 

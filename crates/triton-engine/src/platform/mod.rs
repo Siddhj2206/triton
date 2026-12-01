@@ -344,7 +344,7 @@ impl fmt::Debug for ViewContext<'_> {
 
 /// Commands an app may return from [`ShellApp::update`] or [`ShellApp::on_timer`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum AppCommand<Id> {
+pub enum AppCommand<Id, Timer> {
     /// Request a redraw on a specific surface.
     Redraw(Id),
     /// Request a redraw on all live surfaces.
@@ -361,13 +361,13 @@ pub enum AppCommand<Id> {
     ScrollIntoViewAligned(Id, crate::ui::NodeKey, crate::ui::ScrollAlign),
     /// Schedule a one-shot timer callback after `delay` with caller-defined `tag`.
     /// Re-scheduling an already-active `tag` refreshes its deadline.
-    ScheduleTimer { tag: u32, delay: Duration },
+    ScheduleTimer { tag: Timer, delay: Duration },
     /// Cancel the timer scheduled for `tag` (no-op if absent).
-    CancelTimer(u32),
+    CancelTimer(Timer),
     /// Pause the timer for `tag`, freezing its remaining duration (e.g. hover).
-    PauseTimer(u32),
+    PauseTimer(Timer),
     /// Resume a paused timer for `tag` at `now + remaining`.
-    ResumeTimer(u32),
+    ResumeTimer(Timer),
     /// Toggle global reduced-motion mode (swaps springs for 120 ms fades and disables shakes).
     SetReduceMotion(bool),
     /// Record a keyboard shortcut on this surface: the compositor is asked to
@@ -388,6 +388,8 @@ pub enum AppCommand<Id> {
 pub trait ShellApp: 'static {
     type SurfaceId: Copy + Eq + Hash + Send + Sync + fmt::Debug + 'static;
     type Message: fmt::Debug + 'static;
+    /// Names the app's timers (see [`AppCommand::ScheduleTimer`]).
+    type Timer: Copy + Eq + Hash + fmt::Debug + 'static;
 
     /// Declare all surfaces that should currently exist. Adding an ID creates the
     /// layer surface; removing an ID tears it down cleanly.
@@ -402,14 +404,14 @@ pub trait ShellApp: 'static {
         id: Self::SurfaceId,
         msg: Self::Message,
         now: Instant,
-    ) -> Vec<AppCommand<Self::SurfaceId>>;
+    ) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>>;
 
     /// Return `true` while `id` has an active spring/animation requiring vsync frames.
     /// When `false`, the engine stops requesting `wl_surface.frame` callbacks (0% idle CPU).
     fn is_animating(&self, id: Self::SurfaceId, now: Instant) -> bool;
 
     /// Optional initial commands executed right after the event loop starts.
-    fn on_start(&mut self, _now: Instant) -> Vec<AppCommand<Self::SurfaceId>> {
+    fn on_start(&mut self, _now: Instant) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
         Vec::new()
     }
 
@@ -419,7 +421,7 @@ pub trait ShellApp: 'static {
         &mut self,
         _outputs: &[OutputInfo],
         _now: Instant,
-    ) -> Vec<AppCommand<Self::SurfaceId>> {
+    ) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
         Vec::new()
     }
 
@@ -430,7 +432,7 @@ pub trait ShellApp: 'static {
         _id: Self::SurfaceId,
         _pos: (f32, f32),
         _now: Instant,
-    ) -> Vec<AppCommand<Self::SurfaceId>> {
+    ) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
         Vec::new()
     }
 
@@ -439,7 +441,7 @@ pub trait ShellApp: 'static {
         &mut self,
         _id: Self::SurfaceId,
         _now: Instant,
-    ) -> Vec<AppCommand<Self::SurfaceId>> {
+    ) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
         Vec::new()
     }
 
@@ -455,7 +457,7 @@ pub trait ShellApp: 'static {
         _id: Self::SurfaceId,
         _modifiers: Modifiers,
         _now: Instant,
-    ) -> Vec<AppCommand<Self::SurfaceId>> {
+    ) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
         Vec::new()
     }
 
@@ -466,7 +468,7 @@ pub trait ShellApp: 'static {
         _request: u64,
         _token: Option<String>,
         _now: Instant,
-    ) -> Vec<AppCommand<Self::SurfaceId>> {
+    ) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
         Vec::new()
     }
 
@@ -478,7 +480,7 @@ pub trait ShellApp: 'static {
         _id: Self::SurfaceId,
         _chord: &Chord,
         _now: Instant,
-    ) -> Vec<AppCommand<Self::SurfaceId>> {
+    ) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
         Vec::new()
     }
 
@@ -487,7 +489,7 @@ pub trait ShellApp: 'static {
         &mut self,
         _event: SessionLockEvent,
         _now: Instant,
-    ) -> Vec<AppCommand<Self::SurfaceId>> {
+    ) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
         Vec::new()
     }
 
@@ -497,7 +499,7 @@ pub trait ShellApp: 'static {
         &mut self,
         _id: Self::SurfaceId,
         _now: Instant,
-    ) -> Vec<AppCommand<Self::SurfaceId>> {
+    ) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
         Vec::new()
     }
 
@@ -507,12 +509,16 @@ pub trait ShellApp: 'static {
         &mut self,
         _id: Self::SurfaceId,
         _now: Instant,
-    ) -> Vec<AppCommand<Self::SurfaceId>> {
+    ) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
         Vec::new()
     }
 
     /// Optional callback for timers scheduled via [`AppCommand::ScheduleTimer`].
-    fn on_timer(&mut self, _tag: u32, _now: Instant) -> Vec<AppCommand<Self::SurfaceId>> {
+    fn on_timer(
+        &mut self,
+        _tag: Self::Timer,
+        _now: Instant,
+    ) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
         Vec::new()
     }
 
@@ -609,7 +615,7 @@ pub fn run<A: ShellApp>(app: A) -> Result<(), EngineError> {
         app,
         None::<(
             EventReceiver<()>,
-            fn(&mut A, (), Instant) -> Vec<AppCommand<A::SurfaceId>>,
+            fn(&mut A, (), Instant) -> Vec<AppCommand<A::SurfaceId, A::Timer>>,
         )>,
     )
 }
@@ -624,7 +630,7 @@ pub fn run_with_events<A, E, F>(
 where
     A: ShellApp,
     E: Send + 'static,
-    F: FnMut(&mut A, E, Instant) -> Vec<AppCommand<A::SurfaceId>> + 'static,
+    F: FnMut(&mut A, E, Instant) -> Vec<AppCommand<A::SurfaceId, A::Timer>> + 'static,
 {
     run_inner(app, Some((events, on_event)))
 }
@@ -636,7 +642,7 @@ fn run_inner<A, E, F>(
 where
     A: ShellApp,
     E: Send + 'static,
-    F: FnMut(&mut A, E, Instant) -> Vec<AppCommand<A::SurfaceId>> + 'static,
+    F: FnMut(&mut A, E, Instant) -> Vec<AppCommand<A::SurfaceId, A::Timer>> + 'static,
 {
     let conn = Connection::connect_to_env()
         .map_err(|e| EngineError::Wayland(format!("connect_to_env: {e}")))?;
@@ -835,7 +841,7 @@ struct Runtime<A: ShellApp> {
     loop_handle: LoopHandle<'static, Runtime<A>>,
     signal: LoopSignal,
     /// Central deadline scheduler for `AppCommand::ScheduleTimer` tags.
-    timers: TimerScheduler<u32>,
+    timers: TimerScheduler<A::Timer>,
     /// The single armed calloop timer (earliest deadline), if any.
     timer_token: Option<RegistrationToken>,
     /// Global reduced-motion flag forwarded to every surface's `Animator`.
@@ -1378,7 +1384,11 @@ impl<A: ShellApp> Runtime<A> {
         }
     }
 
-    fn apply_commands(&mut self, cmds: Vec<AppCommand<A::SurfaceId>>, qh: &QueueHandle<Self>) {
+    fn apply_commands(
+        &mut self,
+        cmds: Vec<AppCommand<A::SurfaceId, A::Timer>>,
+        qh: &QueueHandle<Self>,
+    ) {
         for cmd in cmds {
             match cmd {
                 AppCommand::Redraw(id) => {
@@ -1474,7 +1484,7 @@ impl<A: ShellApp> Runtime<A> {
 
     fn flush_app_commands(
         &mut self,
-        cmds: Vec<AppCommand<A::SurfaceId>>,
+        cmds: Vec<AppCommand<A::SurfaceId, A::Timer>>,
         qh: &QueueHandle<Self>,
         context: &'static str,
     ) {

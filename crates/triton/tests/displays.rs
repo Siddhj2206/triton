@@ -75,7 +75,7 @@ fn a_change_nobody_keeps_reverts() {
     // A second change still reverts to the first.
     choose(&mut shell, DisplayMsg::Scale(120));
     choose(&mut shell, DisplayMsg::Apply);
-    let _ = shell.on_timer(TimerTag::DisplayRevert.to_u32(), Instant::now());
+    let _ = shell.on_timer(TimerTag::DisplayRevert, Instant::now());
     assert_eq!(scale(&shell), 210);
     assert!(!asking(&shell));
     assert!(shell.state().display_trial.is_none());
@@ -87,7 +87,7 @@ fn a_kept_change_stays() {
     choose(&mut shell, DisplayMsg::Scale(240));
     choose(&mut shell, DisplayMsg::Apply);
     answer(&mut shell, TrialMsg::Keep);
-    let _ = shell.on_timer(TimerTag::DisplayRevert.to_u32(), Instant::now());
+    let _ = shell.on_timer(TimerTag::DisplayRevert, Instant::now());
     assert_eq!(scale(&shell), 240);
 }
 

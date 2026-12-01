@@ -1,5 +1,6 @@
 //! Wallpaper targets and decodes, plus the theme outputs derived from them.
 
+use crate::TimerTag;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
@@ -10,7 +11,7 @@ use triton_design::color::Variant;
 use triton_engine::AppCommand;
 use triton_services::xdg;
 
-use super::{SurfaceId, TIMER_WALLPAPER_SETTLE, TritonShell};
+use super::{SurfaceId, TritonShell};
 use crate::niri_config;
 use crate::panel::PanelView;
 use crate::state::{BackendMode, OutputKey, ShellEvent};
@@ -19,7 +20,7 @@ use crate::themes;
 use crate::wallpaper::{WallpaperImage, crossfade_duration};
 use crate::wallpaper_library::{self, Choice, Folder};
 
-type Commands = Vec<AppCommand<SurfaceId>>;
+type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
 impl TritonShell {
     /// Update the wallpaper target globally or per output and kick off any
@@ -188,9 +189,9 @@ impl TritonShell {
         cmds
     }
 
-    fn settle_timer(&self) -> AppCommand<SurfaceId> {
+    fn settle_timer(&self) -> AppCommand<SurfaceId, TimerTag> {
         AppCommand::ScheduleTimer {
-            tag: TIMER_WALLPAPER_SETTLE,
+            tag: TimerTag::WallpaperSettle,
             delay: crossfade_duration(self.state.reduce_motion),
         }
     }
@@ -201,7 +202,7 @@ impl TritonShell {
         let mut cmds = vec![AppCommand::RedrawAll];
         if let Some(delay) = self.wallpapers.settle(now) {
             cmds.push(AppCommand::ScheduleTimer {
-                tag: TIMER_WALLPAPER_SETTLE,
+                tag: TimerTag::WallpaperSettle,
                 delay,
             });
         }

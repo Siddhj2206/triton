@@ -31,10 +31,6 @@ use triton_kit::{
 use crate::presence;
 use crate::shell::ShellMessage;
 use crate::state::SurfaceRole;
-use crate::timer::TimerTag;
-
-/// Timer tag for the 1.2 s hold deadline (re-armed on every OSD event).
-pub const TIMER_OSD_HIDE: u32 = TimerTag::OsdHide.to_u32();
 
 /// OSD hold duration after the latest event (`docs/design-spec.md`: 1.2 s).
 pub const OSD_HOLD_DURATION: Duration = Duration::from_millis(1200);

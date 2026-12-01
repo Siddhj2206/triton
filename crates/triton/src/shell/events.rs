@@ -13,7 +13,7 @@ use crate::osd::{OsdPayload, OsdState};
 use crate::state::{BarMode, OutputKey, ShellEvent};
 use crate::timer::TimerTag;
 
-type Commands = Vec<AppCommand<SurfaceId>>;
+type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
 impl TritonShell {
     /// Handle an external [`ShellEvent`] and return resulting [`AppCommand`]s.
@@ -79,7 +79,7 @@ impl TritonShell {
             ShellEvent::HideOsd => {
                 self.state.osd = None;
                 vec![
-                    AppCommand::CancelTimer(TimerTag::OsdHide.to_u32()),
+                    AppCommand::CancelTimer(TimerTag::OsdHide),
                     AppCommand::RedrawAll,
                 ]
             }
@@ -242,7 +242,7 @@ impl TritonShell {
         }
 
         // Re-arming the same tag refreshes the hold deadline on every event.
-        let tag = TimerTag::OsdHide.to_u32();
+        let tag = TimerTag::OsdHide;
         vec![
             hold.map_or(AppCommand::CancelTimer(tag), |delay| {
                 AppCommand::ScheduleTimer { tag, delay }

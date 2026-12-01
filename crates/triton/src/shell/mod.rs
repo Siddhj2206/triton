@@ -72,9 +72,6 @@ use crate::theme_pipeline::ThemeSyncConfig;
 use crate::timer::TimerTag;
 use crate::wallpaper::{WallpaperSet, view_background};
 
-/// Timer tag for releasing outgoing wallpaper textures once a crossfade settles.
-pub const TIMER_WALLPAPER_SETTLE: u32 = TimerTag::WallpaperSettle.to_u32();
-
 /// Copyable surface identifier combining a [`SurfaceRole`] with a stable
 /// [`OutputKey`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -456,7 +453,7 @@ impl TritonShell {
 
 impl TritonShell {
     /// Forget what a surface that has finished leaving was showing.
-    fn surface_removed(&mut self, id: SurfaceId) -> Vec<AppCommand<SurfaceId>> {
+    fn surface_removed(&mut self, id: SurfaceId) -> Vec<AppCommand<SurfaceId, TimerTag>> {
         let Some(output) = self.output_name(id.output).map(str::to_owned) else {
             return Vec::new();
         };
@@ -506,7 +503,7 @@ impl TritonShell {
         id: SurfaceId,
         msg: ShellMessage,
         now: Instant,
-    ) -> Vec<AppCommand<SurfaceId>> {
+    ) -> Vec<AppCommand<SurfaceId, TimerTag>> {
         match msg {
             ShellMessage::FocusWorkspace(ws_id) => {
                 let mut cmds = self.close_preview(now);
@@ -595,11 +592,12 @@ impl TritonShell {
 }
 
 impl TritonShell {
-    fn dispatch_timer(&mut self, tag: u32, now: Instant) -> Vec<AppCommand<SurfaceId>> {
-        let Some(timer_tag) = TimerTag::from_u32(tag) else {
-            return Vec::new();
-        };
-        match timer_tag {
+    fn dispatch_timer(
+        &mut self,
+        tag: TimerTag,
+        now: Instant,
+    ) -> Vec<AppCommand<SurfaceId, TimerTag>> {
+        match tag {
             TimerTag::WallpaperSettle => self.settle_wallpapers(now),
             TimerTag::PowerCountdown => self.power_elapsed(now),
             TimerTag::Toasts => self.toasts_elapsed(now),
@@ -640,6 +638,7 @@ impl TritonShell {
 impl ShellApp for TritonShell {
     type SurfaceId = SurfaceId;
     type Message = ShellMessage;
+    type Timer = TimerTag;
 
     fn surfaces(&self) -> Vec<(Self::SurfaceId, SurfaceSpec)> {
         let mut specs = Vec::new();
@@ -771,7 +770,7 @@ impl ShellApp for TritonShell {
         id: Self::SurfaceId,
         msg: Self::Message,
         now: Instant,
-    ) -> Vec<AppCommand<Self::SurfaceId>> {
+    ) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
         let mut cmds = self.dispatch_message(id, msg, now);
         cmds.extend(self.say_failures(now));
         cmds
@@ -798,7 +797,7 @@ impl ShellApp for TritonShell {
         }
     }
 
-    fn on_start(&mut self, now: Instant) -> Vec<AppCommand<Self::SurfaceId>> {
+    fn on_start(&mut self, now: Instant) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
         if let Some(address) = self.notify_socket.take()
             && let Err(err) = crate::ready::notify(&address)
         {
@@ -817,7 +816,7 @@ impl ShellApp for TritonShell {
         &mut self,
         outputs: &[OutputInfo],
         now: Instant,
-    ) -> Vec<AppCommand<Self::SurfaceId>> {
+    ) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
         self.reconcile_outputs(outputs, now)
     }
 
@@ -825,7 +824,7 @@ impl ShellApp for TritonShell {
         &mut self,
         id: Self::SurfaceId,
         now: Instant,
-    ) -> Vec<AppCommand<Self::SurfaceId>> {
+    ) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
         if id.role == SurfaceRole::Settings {
             return self.close_settings(now);
         }
@@ -837,7 +836,7 @@ impl ShellApp for TritonShell {
         id: Self::SurfaceId,
         pos: (f32, f32),
         now: Instant,
-    ) -> Vec<AppCommand<Self::SurfaceId>> {
+    ) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
         if id.role == SurfaceRole::Screenshot {
             return self.hold_screenshot(true, now);
         }
@@ -853,7 +852,7 @@ impl ShellApp for TritonShell {
         id: Self::SurfaceId,
         chord: &Chord,
         now: Instant,
-    ) -> Vec<AppCommand<Self::SurfaceId>> {
+    ) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
         if id.role == SurfaceRole::Settings {
             return self.shortcut_chord(chord, now);
         }
@@ -865,7 +864,7 @@ impl ShellApp for TritonShell {
         id: Self::SurfaceId,
         modifiers: Modifiers,
         now: Instant,
-    ) -> Vec<AppCommand<Self::SurfaceId>> {
+    ) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
         if id.role == SurfaceRole::Switcher {
             return self.switcher_modifiers(modifiers.alt, now);
         }
@@ -879,7 +878,7 @@ impl ShellApp for TritonShell {
         &mut self,
         id: Self::SurfaceId,
         now: Instant,
-    ) -> Vec<AppCommand<Self::SurfaceId>> {
+    ) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
         if id.role == SurfaceRole::Screenshot {
             return self.hold_screenshot(false, now);
         }
@@ -895,7 +894,7 @@ impl ShellApp for TritonShell {
         &mut self,
         id: Self::SurfaceId,
         _now: Instant,
-    ) -> Vec<AppCommand<Self::SurfaceId>> {
+    ) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
         self.surface_removed(id)
     }
 
@@ -904,11 +903,15 @@ impl ShellApp for TritonShell {
         request: u64,
         token: Option<String>,
         now: Instant,
-    ) -> Vec<AppCommand<Self::SurfaceId>> {
+    ) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
         self.activation_token(request, token, now)
     }
 
-    fn on_timer(&mut self, tag: u32, now: Instant) -> Vec<AppCommand<Self::SurfaceId>> {
+    fn on_timer(
+        &mut self,
+        tag: TimerTag,
+        now: Instant,
+    ) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
         let mut cmds = self.dispatch_timer(tag, now);
         cmds.extend(self.say_failures(now));
         cmds

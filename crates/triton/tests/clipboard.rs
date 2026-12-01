@@ -31,7 +31,12 @@ impl Rig {
     }
 
     /// Press `key` on the picker, returning what the shell asked for.
-    fn press(&mut self, key: Key, ctrl: bool, shift: bool) -> Vec<AppCommand<triton::SurfaceId>> {
+    fn press(
+        &mut self,
+        key: Key,
+        ctrl: bool,
+        shift: bool,
+    ) -> Vec<AppCommand<triton::SurfaceId, TimerTag>> {
         let (id, spec) = self
             .shell
             .surfaces()
@@ -79,7 +84,7 @@ fn enter_pastes_the_newest_copy_once_the_picker_is_gone() {
     assert_eq!(rig.shell.sent_commands(), [Command::CopyClip(7)]);
     assert!(!rig.open_still());
 
-    let paste = TimerTag::Paste.to_u32();
+    let paste = TimerTag::Paste;
     assert!(
         cmds.iter()
             .any(|c| matches!(c, AppCommand::ScheduleTimer { tag, .. } if *tag == paste))
@@ -117,7 +122,7 @@ fn shift_enter_only_copies_and_the_filter_narrows() {
     let _ = rig.shell.update(id, message, rig.session.now());
     let cmds = rig.press(Key::Enter, false, true);
     assert_eq!(rig.shell.sent_commands(), [Command::CopyClip(4)]);
-    let paste = TimerTag::Paste.to_u32();
+    let paste = TimerTag::Paste;
     assert!(
         !cmds
             .iter()

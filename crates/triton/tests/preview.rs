@@ -31,21 +31,21 @@ impl Rig {
         }
     }
 
-    fn send(&mut self, msg: PreviewMsg) -> Vec<AppCommand<SurfaceId>> {
+    fn send(&mut self, msg: PreviewMsg) -> Vec<AppCommand<SurfaceId, TimerTag>> {
         let now = self.session.now();
         self.shell.update(self.bar, ShellMessage::Preview(msg), now)
     }
 
     fn fire(&mut self, tag: TimerTag, after: Duration) {
         self.session.advance(after);
-        let _ = self.shell.on_timer(tag.to_u32(), self.session.now());
+        let _ = self.shell.on_timer(tag, self.session.now());
     }
 
     /// Rest on the number of workspace `id` until its preview opens.
     fn rest_on(&mut self, id: u64) {
         let cmds = self.send(PreviewMsg::Pill(id, true));
         assert!(cmds.contains(&AppCommand::ScheduleTimer {
-            tag: TimerTag::PreviewShow.to_u32(),
+            tag: TimerTag::PreviewShow,
             delay: PREVIEW_DWELL,
         }));
         self.fire(TimerTag::PreviewShow, PREVIEW_DWELL);
@@ -80,11 +80,11 @@ fn resting_on_a_number_shows_its_windows_until_the_pointer_goes() {
     // Crossing over to the preview keeps it.
     let cmds = rig.send(PreviewMsg::Pill(2, false));
     assert!(cmds.contains(&AppCommand::ScheduleTimer {
-        tag: TimerTag::PreviewHide.to_u32(),
+        tag: TimerTag::PreviewHide,
         delay: PREVIEW_LINGER,
     }));
     let cmds = rig.send(PreviewMsg::Card(true));
-    assert!(cmds.contains(&AppCommand::CancelTimer(TimerTag::PreviewHide.to_u32())));
+    assert!(cmds.contains(&AppCommand::CancelTimer(TimerTag::PreviewHide)));
     assert!(rig.preview().is_some());
 
     let _ = rig.send(PreviewMsg::Card(false));
@@ -97,7 +97,7 @@ fn passing_over_a_number_or_an_empty_workspace_shows_nothing() {
     let mut rig = Rig::new();
     let _ = rig.send(PreviewMsg::Pill(2, true));
     let cmds = rig.send(PreviewMsg::Pill(2, false));
-    assert!(cmds.contains(&AppCommand::CancelTimer(TimerTag::PreviewShow.to_u32())));
+    assert!(cmds.contains(&AppCommand::CancelTimer(TimerTag::PreviewShow)));
     rig.fire(TimerTag::PreviewShow, PREVIEW_DWELL);
     assert!(rig.preview().is_none());
 

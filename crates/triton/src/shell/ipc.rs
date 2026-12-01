@@ -1,5 +1,6 @@
 //! `triton msg` commands.
 
+use crate::TimerTag;
 use std::time::Instant;
 
 use triton_design::color::Variant;
@@ -16,7 +17,7 @@ use crate::panel::PanelKind;
 use crate::settings::Page;
 use crate::state::{BarMode, ShellEvent, variant_as_str};
 
-type Reply = (IpcResponse, Vec<AppCommand<SurfaceId>>);
+type Reply = (IpcResponse, Vec<AppCommand<SurfaceId, TimerTag>>);
 
 /// What one press of a volume or brightness key changes, in percent.
 const KEY_STEP: u8 = 5;

@@ -4,6 +4,7 @@ use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
+use triton::TimerTag;
 
 use triton::{
     BackendMode, BarCommand, BarMode, IpcCommand, IpcResponse, IpcServer, ShellEvent, ShellMessage,
@@ -43,7 +44,7 @@ fn dispatch_one(
     shell: &mut TritonShell,
     session: &mut HeadlessSession<ShellMessage>,
     rx: &triton_engine::EventReceiver<ShellEvent>,
-) -> (IpcResponse, Vec<AppCommand<triton::SurfaceId>>) {
+) -> (IpcResponse, Vec<AppCommand<triton::SurfaceId, TimerTag>>) {
     std::thread::scope(|scope| {
         let client = scope.spawn(|| send_command(socket_path, command));
         let deadline = Instant::now() + Duration::from_secs(3);

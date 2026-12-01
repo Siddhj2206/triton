@@ -31,8 +31,8 @@ use crate::fs_util;
 use crate::keys::KeyPress;
 use crate::pictures;
 use crate::theme_pipeline::extract_scheme;
+use crate::timer::NextMinute;
 
-const TIMER_CLOCK: u32 = 1;
 const NAMESPACE: &str = "triton-greeter";
 /// The password the demo accepts.
 const DEMO_PASSWORD: &str = "triton";
@@ -107,7 +107,7 @@ pub struct GreeterOptions {
 
 type SignIn = Box<dyn FnMut(Attempt)>;
 type Power = Box<dyn FnMut(PowerAction)>;
-type Commands = Vec<AppCommand<u32>>;
+type Commands = Vec<AppCommand<u32, NextMinute>>;
 
 /// The login screen's state, one surface of it on every output.
 pub struct GreeterApp {
@@ -371,6 +371,7 @@ impl GreeterApp {
 impl ShellApp for GreeterApp {
     type SurfaceId = u32;
     type Message = GreeterMsg;
+    type Timer = NextMinute;
 
     fn surfaces(&self) -> Vec<(u32, SurfaceSpec)> {
         self.outputs
@@ -453,7 +454,7 @@ impl ShellApp for GreeterApp {
 
     fn on_start(&mut self, now: Instant) -> Commands {
         vec![AppCommand::ScheduleTimer {
-            tag: TIMER_CLOCK,
+            tag: NextMinute,
             delay: self.clock.delay_until_next_minute(now),
         }]
     }
@@ -472,10 +473,7 @@ impl ShellApp for GreeterApp {
         cmds
     }
 
-    fn on_timer(&mut self, tag: u32, now: Instant) -> Commands {
-        if tag != TIMER_CLOCK {
-            return Vec::new();
-        }
+    fn on_timer(&mut self, _: NextMinute, now: Instant) -> Commands {
         let mut cmds = self.on_start(now);
         cmds.push(AppCommand::RedrawAll);
         cmds

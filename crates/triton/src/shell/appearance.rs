@@ -1,5 +1,6 @@
 //! The light and dark schedule, and the cursor and icon themes.
 
+use crate::TimerTag;
 use std::time::Instant;
 
 use jiff::Zoned;
@@ -12,7 +13,7 @@ use crate::schedule::Schedule;
 use crate::state::{BackendMode, ShellEvent};
 use crate::themes::{self, Installed};
 
-type Commands = Vec<AppCommand<SurfaceId>>;
+type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
 impl TritonShell {
     /// Switch between light and dark when day turns to night or back; a change

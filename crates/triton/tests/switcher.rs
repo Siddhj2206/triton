@@ -1,6 +1,7 @@
 //! The window switcher: Alt+Tab to open, release Alt to go.
 
 use std::time::{Duration, Instant};
+use triton::TimerTag;
 
 use triton::{
     BackendMode, IpcCommand, NiriAction, ShellEvent, ShellMessage, SurfaceId, SurfaceRole,
@@ -51,7 +52,7 @@ impl Rig {
         rig
     }
 
-    fn event(&mut self, event: ShellEvent) -> Vec<AppCommand<SurfaceId>> {
+    fn event(&mut self, event: ShellEvent) -> Vec<AppCommand<SurfaceId, TimerTag>> {
         self.shell.handle_event(event, self.session.now())
     }
 
@@ -71,7 +72,7 @@ impl Rig {
             .find(|id| id.role == SurfaceRole::Switcher)
     }
 
-    fn modifiers(&mut self, modifiers: Modifiers) -> Vec<AppCommand<SurfaceId>> {
+    fn modifiers(&mut self, modifiers: Modifiers) -> Vec<AppCommand<SurfaceId, TimerTag>> {
         let id = self.surface().expect("switcher up");
         self.shell.on_modifiers(id, modifiers, Instant::now())
     }

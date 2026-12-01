@@ -1,5 +1,6 @@
 //! Users, date and time, language, the alert sound and removable drives.
 
+use crate::TimerTag;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -14,7 +15,7 @@ use crate::settings::{Page, SystemField, SystemMsg};
 use crate::state::{BackendMode, ShellEvent};
 use crate::{alert, schedule, themes};
 
-type Commands = Vec<AppCommand<SurfaceId>>;
+type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
 const FACES: &str = "/usr/share/pixmaps/faces";
 

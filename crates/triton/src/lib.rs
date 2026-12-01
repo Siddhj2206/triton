@@ -76,7 +76,7 @@ pub use media::{Media, MediaMsg, PAUSE_FADE};
 pub use niri_ipc::{NiriAction, NiriIpc, NiriIpcError};
 pub use notifications::card::NotifyMsg;
 pub use notifications::{Inbox, TOAST_TIMEOUT, VISIBLE_TOASTS};
-pub use osd::{OsdPayload, TIMER_OSD_HIDE};
+pub use osd::OsdPayload;
 pub use panel::auth::AuthMsg;
 pub use panel::centre::{CentreMsg, CentreView};
 pub use panel::clipboard::{ClipFilter, ClipMsg};
@@ -91,7 +91,7 @@ pub use pictures::{Decoded, PictureKey};
 pub use preview::{PREVIEW_DWELL, PREVIEW_LINGER, Preview, PreviewMsg};
 pub use screenshot::{SCREENSHOT_HOLD, Shot, ShotDetails, ShotMsg};
 pub use shell::REVERT_AFTER as DISPLAY_REVERT_AFTER;
-pub use shell::{ShellMessage, SurfaceId, TIMER_WALLPAPER_SETTLE, TritonShell};
+pub use shell::{ShellMessage, SurfaceId, TritonShell};
 pub use state::{
     BackendMode, BarMode, FocusedWindow, NetworkGlyph, OutputKey, ScreenCast, ShellEvent,
     ShellStatusSnapshot, StatusSummary, SurfaceRole, WindowInfo, WorkspaceInfo,
@@ -102,6 +102,6 @@ pub use theme_pipeline::{
     gsettings_color_scheme_args, render_gtk3_css, render_gtk4_css, scheme_from_seed,
     sync_config_files, write_gtk_css,
 };
-pub use timer::TimerTag;
+pub use timer::{NextMinute, TimerTag};
 pub use wallpaper::{BRIGHT_BACKDROP_THRESHOLD, WallpaperImage, mean_relative_luminance};
 pub use wallpaper_library::{Choice as WallpaperChoice, Folder as WallpaperFolder, Wallpaper};

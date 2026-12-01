@@ -29,7 +29,7 @@ use crate::state::{BackendMode, ShellEvent};
 use crate::timer::TimerTag;
 use std::time::Duration;
 
-type Commands = Vec<AppCommand<SurfaceId>>;
+type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
 /// Charges that warn, once each per discharge.
 const BATTERY_WARNINGS: [u8; 3] = [5, 10, 20];
@@ -329,7 +329,7 @@ impl TritonShell {
     /// the light comes back on the first input.
     fn idle(&mut self, step: Idle) -> Commands {
         let mut cmds = Vec::new();
-        let lock_later = TimerTag::AutoLock.to_u32();
+        let lock_later = TimerTag::AutoLock;
         match step {
             Idle::Waited(_) if self.state.keep_awake => {}
             Idle::Waited(minutes) => {

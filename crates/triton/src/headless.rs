@@ -7,6 +7,7 @@
 //! [`BackendMode::Fake`] dev state, so the host `~/.config` and live session
 //! are never touched.
 
+use crate::TimerTag;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs;
@@ -444,7 +445,7 @@ fn replay(
     app: &mut TritonShell,
     session: &mut HeadlessSession<crate::ShellMessage>,
     report: &mut HeadlessReport,
-) -> Result<Vec<AppCommand<SurfaceId>>, HeadlessError> {
+) -> Result<Vec<AppCommand<SurfaceId, TimerTag>>, HeadlessError> {
     let mut pending = Vec::new();
     // `view` borrows `app` while `update` needs it mutably; the RefCell borrows
     // never overlap because run_script calls the two closures strictly in
@@ -647,7 +648,7 @@ fn setup_events(
     variant: Variant,
     surfaces: &[SurfaceRole],
     now: Instant,
-) -> Vec<AppCommand<SurfaceId>> {
+) -> Vec<AppCommand<SurfaceId, TimerTag>> {
     let mut cmds = Vec::new();
     // The dev output takes `--size`, so the Bar spans the same canvas.
     if let Some((w, h)) = args.size {
@@ -720,11 +721,11 @@ fn setup_events(
 fn pump_commands(
     app: &mut TritonShell,
     session: &mut HeadlessSession<crate::ShellMessage>,
-    mut cmds: Vec<AppCommand<SurfaceId>>,
+    mut cmds: Vec<AppCommand<SurfaceId, TimerTag>>,
     until: Instant,
 ) {
-    let mut pending: HashMap<u32, Instant> = HashMap::new();
-    let mut paused: HashMap<u32, Duration> = HashMap::new();
+    let mut pending: HashMap<TimerTag, Instant> = HashMap::new();
+    let mut paused: HashMap<TimerTag, Duration> = HashMap::new();
 
     loop {
         for cmd in cmds.drain(..) {

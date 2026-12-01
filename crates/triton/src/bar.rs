@@ -46,9 +46,6 @@ use crate::state::{
 use crate::timer::TimerTag;
 use crate::weather;
 
-/// Timer tag for minute-aligned live clock ticks (0% idle CPU between ticks).
-pub const TIMER_BAR_CLOCK: u32 = TimerTag::BarClock.to_u32();
-
 /// Height in logical pixels of the very top edge: touching it reveals the
 /// Autohide bar after the reveal delay alone.
 pub const BAR_REVEAL_EDGE_HEIGHT: f32 = 2.0;
@@ -81,16 +78,6 @@ const DEFAULT_OUTPUT_WIDTH: u32 = 1920;
 
 /// Settle threshold for the 0..=1 bar reveal animation.
 const REVEAL_EPSILON: f32 = 0.001;
-
-/// Deterministic timer tag for scheduling Autohide reveal on `output`.
-pub const fn bar_reveal_timer_tag(output: OutputKey) -> u32 {
-    TimerTag::BarReveal(output).to_u32()
-}
-
-/// Deterministic timer tag for scheduling Autohide hide on `output`.
-pub const fn bar_hide_timer_tag(output: OutputKey) -> u32 {
-    TimerTag::BarHide(output).to_u32()
-}
 
 /// Configurable Autohide timing parameters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -177,7 +164,7 @@ impl BarController {
     }
 
     /// After a sleep: the time has jumped, so draw it and re-aim the timer.
-    pub(crate) fn woke(&mut self, now: Instant) -> Vec<AppCommand<SurfaceId>> {
+    pub(crate) fn woke(&mut self, now: Instant) -> Vec<AppCommand<SurfaceId, TimerTag>> {
         let mut cmds = self.on_start(now);
         cmds.push(AppCommand::RedrawAll);
         cmds
@@ -189,9 +176,9 @@ impl BarController {
     }
 
     /// Schedule the initial minute-aligned clock timer on shell start.
-    pub fn on_start(&self, now: Instant) -> Vec<AppCommand<SurfaceId>> {
+    pub fn on_start(&self, now: Instant) -> Vec<AppCommand<SurfaceId, TimerTag>> {
         vec![AppCommand::ScheduleTimer {
-            tag: TIMER_BAR_CLOCK,
+            tag: TimerTag::BarClock,
             delay: self.clock.delay_until_next_minute(now),
         }]
     }
@@ -202,7 +189,7 @@ impl BarController {
         active_keys: &HashSet<OutputKey>,
         reduce_motion: bool,
         now: Instant,
-    ) -> Vec<AppCommand<SurfaceId>> {
+    ) -> Vec<AppCommand<SurfaceId, TimerTag>> {
         let mut cmds = Vec::new();
         let removed: Vec<OutputKey> = self
             .outputs
@@ -212,8 +199,8 @@ impl BarController {
             .collect();
         for key in removed {
             self.outputs.remove(&key);
-            cmds.push(AppCommand::CancelTimer(bar_reveal_timer_tag(key)));
-            cmds.push(AppCommand::CancelTimer(bar_hide_timer_tag(key)));
+            cmds.push(AppCommand::CancelTimer(TimerTag::BarReveal(key)));
+            cmds.push(AppCommand::CancelTimer(TimerTag::BarHide(key)));
         }
         for &key in active_keys {
             self.outputs
@@ -224,7 +211,11 @@ impl BarController {
     }
 
     /// Reset transient Autohide timers/state when switching away from Autohide.
-    pub fn on_mode_changed(&mut self, mode: BarMode, now: Instant) -> Vec<AppCommand<SurfaceId>> {
+    pub fn on_mode_changed(
+        &mut self,
+        mode: BarMode,
+        now: Instant,
+    ) -> Vec<AppCommand<SurfaceId, TimerTag>> {
         if mode == BarMode::Autohide {
             return Vec::new();
         }
@@ -234,8 +225,8 @@ impl BarController {
             out.revealed = false;
             out.clear = false;
             out.reveal_anim.snap(0.0, now);
-            cmds.push(AppCommand::CancelTimer(bar_reveal_timer_tag(key)));
-            cmds.push(AppCommand::CancelTimer(bar_hide_timer_tag(key)));
+            cmds.push(AppCommand::CancelTimer(TimerTag::BarReveal(key)));
+            cmds.push(AppCommand::CancelTimer(TimerTag::BarHide(key)));
         }
         cmds
     }
@@ -261,7 +252,7 @@ impl BarController {
         output: OutputKey,
         held: bool,
         now: Instant,
-    ) -> Vec<AppCommand<SurfaceId>> {
+    ) -> Vec<AppCommand<SurfaceId, TimerTag>> {
         let Some(out) = self.outputs.get_mut(&output) else {
             return Vec::new();
         };
@@ -270,14 +261,14 @@ impl BarController {
             out.revealed = true;
             out.reveal_anim.set_target(1.0, now);
             vec![
-                AppCommand::CancelTimer(bar_reveal_timer_tag(output)),
-                AppCommand::CancelTimer(bar_hide_timer_tag(output)),
+                AppCommand::CancelTimer(TimerTag::BarReveal(output)),
+                AppCommand::CancelTimer(TimerTag::BarHide(output)),
             ]
         } else if out.pointer_inside || out.clear {
             Vec::new()
         } else {
             vec![AppCommand::ScheduleTimer {
-                tag: bar_hide_timer_tag(output),
+                tag: TimerTag::BarHide(output),
                 delay: self.config.hide_delay,
             }]
         }
@@ -290,7 +281,7 @@ impl BarController {
         output: OutputKey,
         clear: bool,
         now: Instant,
-    ) -> Vec<AppCommand<SurfaceId>> {
+    ) -> Vec<AppCommand<SurfaceId, TimerTag>> {
         let Some(out) = self.outputs.get_mut(&output) else {
             return Vec::new();
         };
@@ -303,8 +294,8 @@ impl BarController {
         out.reveal_anim
             .set_target(if show { 1.0 } else { 0.0 }, now);
         vec![
-            AppCommand::CancelTimer(bar_reveal_timer_tag(output)),
-            AppCommand::CancelTimer(bar_hide_timer_tag(output)),
+            AppCommand::CancelTimer(TimerTag::BarReveal(output)),
+            AppCommand::CancelTimer(TimerTag::BarHide(output)),
             AppCommand::Redraw(SurfaceId {
                 role: SurfaceRole::Bar,
                 output,
@@ -318,7 +309,7 @@ impl BarController {
         output: OutputKey,
         state: &ShellState,
         output_name: &str,
-    ) -> Vec<AppCommand<SurfaceId>> {
+    ) -> Vec<AppCommand<SurfaceId, TimerTag>> {
         let waiting = self
             .outputs
             .get(&output)
@@ -330,7 +321,7 @@ impl BarController {
             return Vec::new();
         }
         vec![AppCommand::ScheduleTimer {
-            tag: bar_reveal_timer_tag(output),
+            tag: TimerTag::BarReveal(output),
             delay: self.config.reveal_delay,
         }]
     }
@@ -343,7 +334,7 @@ impl BarController {
         state: &ShellState,
         output_name: &str,
         now: Instant,
-    ) -> Vec<AppCommand<SurfaceId>> {
+    ) -> Vec<AppCommand<SurfaceId, TimerTag>> {
         if id.role != SurfaceRole::Bar || state.bar_mode != BarMode::Autohide {
             return Vec::new();
         }
@@ -353,7 +344,7 @@ impl BarController {
             .or_insert_with(|| OutputBarState::new(state.reduce_motion, now));
         out.pointer_inside = true;
 
-        let mut cmds = vec![AppCommand::CancelTimer(bar_hide_timer_tag(id.output))];
+        let mut cmds = vec![AppCommand::CancelTimer(TimerTag::BarHide(id.output))];
         if out.revealed {
             out.reveal_anim.set_target(1.0, now);
             cmds.push(AppCommand::Redraw(id));
@@ -366,7 +357,7 @@ impl BarController {
                 self.config.reveal_delay.max(BAR_REVEAL_DWELL)
             };
             cmds.push(AppCommand::ScheduleTimer {
-                tag: bar_reveal_timer_tag(id.output),
+                tag: TimerTag::BarReveal(id.output),
                 delay,
             });
         }
@@ -379,7 +370,7 @@ impl BarController {
         id: SurfaceId,
         state: &ShellState,
         now: Instant,
-    ) -> Vec<AppCommand<SurfaceId>> {
+    ) -> Vec<AppCommand<SurfaceId, TimerTag>> {
         if id.role != SurfaceRole::Bar || state.bar_mode != BarMode::Autohide {
             return Vec::new();
         }
@@ -389,10 +380,10 @@ impl BarController {
             .or_insert_with(|| OutputBarState::new(state.reduce_motion, now));
         out.pointer_inside = false;
 
-        let mut cmds = vec![AppCommand::CancelTimer(bar_reveal_timer_tag(id.output))];
+        let mut cmds = vec![AppCommand::CancelTimer(TimerTag::BarReveal(id.output))];
         if out.revealed && !out.clear {
             cmds.push(AppCommand::ScheduleTimer {
-                tag: bar_hide_timer_tag(id.output),
+                tag: TimerTag::BarHide(id.output),
                 delay: self.config.hide_delay,
             });
         }
@@ -403,14 +394,14 @@ impl BarController {
     /// `TimerTag::BarHide`). Returns `None` if `tag` does not belong to the Bar.
     pub fn on_timer(
         &mut self,
-        tag: u32,
+        tag: TimerTag,
         state: &ShellState,
         now: Instant,
-    ) -> Option<Vec<AppCommand<SurfaceId>>> {
-        match TimerTag::from_u32(tag)? {
+    ) -> Option<Vec<AppCommand<SurfaceId, TimerTag>>> {
+        match tag {
             TimerTag::BarClock => {
                 let mut cmds = vec![AppCommand::ScheduleTimer {
-                    tag: TimerTag::BarClock.to_u32(),
+                    tag: TimerTag::BarClock,
                     delay: self.clock.delay_until_next_minute(now),
                 }];
                 if state.bar_mode != BarMode::Hidden {

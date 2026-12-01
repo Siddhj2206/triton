@@ -1,6 +1,7 @@
 //! The calendar links: kept in a file of their own, as each one is a secret,
 //! and handed to the service that reads them.
 
+use crate::TimerTag;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -13,7 +14,7 @@ use super::{SurfaceId, TritonShell};
 use crate::fs_util;
 use crate::settings::{CalendarMsg, calendar_links};
 
-type Commands = Vec<AppCommand<SurfaceId>>;
+type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
 fn follow(links: &[String]) -> Command {
     Command::SetCalendars(links.iter().map(Secret::new).collect())
