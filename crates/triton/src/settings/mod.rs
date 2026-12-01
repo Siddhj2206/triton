@@ -130,6 +130,8 @@ pub enum SettingsMsg {
     /// Units, apart from the other formats.
     Measure(crate::locale::Measure),
     Alert(Option<PathBuf>),
+    /// Let the volume go past 100 %.
+    OverAmplify(bool),
     Calendar(CalendarMsg),
     Weather(WeatherMsg),
 }
@@ -164,6 +166,8 @@ pub struct State {
     pub system: SystemDraft,
     pub calendar: calendar_links::Draft,
     pub weather: weather_page::Draft,
+    /// The microphone's level, from 0 to 100, while the Sound page meters it.
+    pub mic_level: Option<u8>,
 }
 
 impl State {
@@ -182,6 +186,7 @@ impl State {
             system: SystemDraft::default(),
             calendar: calendar_links::Draft::default(),
             weather: weather_page::Draft::default(),
+            mic_level: None,
         }
     }
 

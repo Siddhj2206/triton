@@ -80,8 +80,11 @@ dux-shell's `dms/*.kdl`.
 - [x] **Settings search** finds every option, not only page names.
 - [x] Removable drives: a notification on insert with Open and Eject. Still to
   try with a real drive.
-- [ ] **Sound, more:** balance, over-amplification on or off, input level
-  meter, speaker test, alert volume (GNOME `panels/sound/`).
+- [x] **Sound, more:** balance (kept when the volume changes),
+  over-amplification to 150 % (`sound { over-amplify }`), input level meter
+  while the page is up, speaker test per channel, alert volume (PipeWire's
+  `route-settings` entry for the event role, as GNOME's). Still to hear on the
+  real session; over-amplification covers the output only.
 - [ ] **Network, more:** proxy, wired settings, IPv4/IPv6/DNS editing, metered
   connection, VPN import from `.ovpn` or WireGuard files (GNOME
   `panels/network/`, dux `Modules/Network/VpnImportBrowser.qml`).

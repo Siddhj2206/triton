@@ -49,6 +49,8 @@ fn is_optimistic(command: &Command) -> bool {
             | Command::SetInput(_)
             | Command::SetStreamVolume(..)
             | Command::SetStreamMuted(..)
+            | Command::SetBalance(_)
+            | Command::SetAlertVolume(_)
     )
 }
 
@@ -208,6 +210,7 @@ impl TritonShell {
                 cmds
             }
             Event::Update(update) => self.apply_updates(vec![update], now),
+            Event::MicLevel(level) => self.mic_level(level),
             Event::LogOut => {
                 self.niri_action(NiriAction::Quit);
                 Vec::new()

@@ -3,6 +3,7 @@
 use std::time::Instant;
 
 use triton_engine::AppCommand;
+use triton_services::Command;
 
 use super::{SurfaceId, TritonShell};
 use crate::TimerTag;
@@ -46,6 +47,9 @@ impl TritonShell {
             return Vec::new();
         };
         let effects = open.controls.leave();
+        if open.mic_level.is_some() {
+            self.tell(Command::WatchMicLevel(false));
+        }
         let mut cmds = self.run_effects(effects, now);
         cmds.extend(stop);
         self.refresh_pictures();
@@ -70,6 +74,15 @@ impl TritonShell {
             _ => quick_settings::Page::Main,
         };
         let effects = open.controls.update(QsMessage::Show(wanted), system);
+        // The microphone is metered only while the Sound page is up.
+        let metering = page == Page::Sound;
+        let meter = (open.mic_level.is_some() != metering).then(|| {
+            open.mic_level = metering.then_some(0);
+            Command::WatchMicLevel(metering)
+        });
+        if let Some(meter) = meter {
+            self.tell(meter);
+        }
         let mut cmds = self.run_effects(effects, now);
         cmds.extend(stop);
         self.refresh_pictures();
@@ -221,6 +234,7 @@ impl TritonShell {
             SettingsMsg::Locale(language, formats) => self.set_locale(language, formats, now),
             SettingsMsg::Measure(measure) => self.set_measure(measure, now),
             SettingsMsg::Alert(sound) => self.set_alert(sound, now),
+            SettingsMsg::OverAmplify(on) => self.set_over_amplify(on, now),
             SettingsMsg::Calendar(msg) => self.update_calendar_links(msg, now),
             SettingsMsg::Weather(msg) => self.update_weather(msg, now),
             SettingsMsg::Pick(picking) => {
@@ -276,5 +290,28 @@ impl TritonShell {
         }
         cmds.push(AppCommand::RedrawAll);
         cmds
+    }
+
+    fn set_over_amplify(&mut self, on: bool, now: Instant) -> Commands {
+        self.state.over_amplify = on;
+        self.remember_prefs();
+        // As GNOME's slider does, the volume comes down to the new top.
+        let max = self.state.max_volume();
+        let audio = &self.state.system.audio;
+        if audio.available && audio.volume > max {
+            return self.send(Command::SetVolume(max), now);
+        }
+        Vec::new()
+    }
+
+    /// A reading of the microphone's level for the Sound page.
+    pub(super) fn mic_level(&mut self, level: u8) -> Commands {
+        match &mut self.state.settings {
+            Some(open) if open.page == Page::Sound && open.mic_level.is_some() => {
+                open.mic_level = Some(level);
+                vec![AppCommand::Redraw(WINDOW)]
+            }
+            _ => Vec::new(),
+        }
     }
 }

@@ -97,6 +97,9 @@ pub enum Event {
     DriveRemoved(String),
     /// Where [`Command::OpenDrive`] mounted it.
     DriveMounted(String),
+    /// The microphone's level, from 0 to 100, while
+    /// [`Command::WatchMicLevel`] is on.
+    MicLevel(u8),
 }
 
 /// Where events are delivered. Cheap to clone into every task.
@@ -251,7 +254,11 @@ fn domain(command: &Command) -> Domain {
         | Command::SetMicVolume(_)
         | Command::SetMicMuted(_)
         | Command::SetOutput(_)
-        | Command::SetInput(_) => Domain::Audio,
+        | Command::SetInput(_)
+        | Command::SetBalance(_)
+        | Command::SetAlertVolume(_)
+        | Command::TestSpeaker(_)
+        | Command::WatchMicLevel(_) => Domain::Audio,
         Command::SetPowerProfile(_) | Command::SetChargeLimit(_) | Command::SetKeyboardLight(_) => {
             Domain::Power
         }

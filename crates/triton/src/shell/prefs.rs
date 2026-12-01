@@ -41,6 +41,7 @@ impl TritonShell {
             lock_notifications: self.state.lock_notifications,
             twelve_hour: self.state.twelve_hour,
             auto_zone: self.state.auto_zone,
+            over_amplify: self.state.over_amplify,
         }
     }
 
@@ -118,6 +119,7 @@ impl TritonShell {
         self.state.lock_notifications = prefs.lock_notifications;
         self.use_twelve_hour(prefs.twelve_hour);
         self.state.auto_zone = prefs.auto_zone;
+        self.state.over_amplify = prefs.over_amplify;
         cmds
     }
 

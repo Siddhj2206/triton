@@ -435,7 +435,7 @@ fn main_page(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMess
         sliders = sliders.child(level_row(
             "qs-brightness",
             lead,
-            percent,
+            (percent, 100),
             QsMessage::SetBrightness,
             theme,
             ctx,
@@ -447,7 +447,7 @@ fn main_page(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMess
         sliders = sliders.child(level_row(
             &format!("qs-monitor-{bus}"),
             lead,
-            monitor.percent,
+            (monitor.percent, 100),
             move |percent| QsMessage::SetMonitorBrightness(bus, percent),
             theme,
             ctx,
@@ -459,7 +459,7 @@ fn main_page(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMess
         sliders = sliders.child(level_row(
             "qs-keyboard-light",
             lead,
-            u8::try_from(percent).unwrap_or(100),
+            (u8::try_from(percent).unwrap_or(100), 100),
             QsMessage::SetKeyboardLight,
             theme,
             ctx,
@@ -471,7 +471,10 @@ fn main_page(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMess
         sliders = sliders.child(level_row(
             "qs-volume",
             lead,
-            if muted { 0 } else { system.audio.volume },
+            (
+                if muted { 0 } else { system.audio.volume },
+                state.max_volume(),
+            ),
             QsMessage::SetVolume,
             theme,
             ctx,
@@ -750,19 +753,20 @@ fn mute_button(muted: bool, theme: &Theme, ctx: &mut ViewContext<'_>) -> Element
 fn level_row(
     key: &str,
     lead: Element<ShellMessage>,
-    percent: u8,
+    (percent, max): (u8, u8),
     msg: impl Fn(u8) -> QsMessage + 'static,
     theme: &Theme,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
     let width = m::WIDTH - 2.0 * m::PAD - SIZE.control_m - m::TILE_GAP;
+    let max = f32::from(max.max(1));
     row()
         .gap(m::TILE_GAP)
         .items_center()
         .child(lead)
         .child(slider(
             NodeKey::named(key),
-            f32::from(percent.min(100)) / 100.0,
+            f32::from(percent).min(max) / max,
             width,
             SliderOptions {
                 surface: SliderSurface::OnGlass,
@@ -772,7 +776,7 @@ fn level_row(
             ctx.interaction,
             ctx.anim,
             move |v| {
-                let percent = (v.clamp(0.0, 1.0) * 100.0).round() as u8;
+                let percent = (v.clamp(0.0, 1.0) * max).round() as u8;
                 ShellMessage::QuickSettings(msg(percent))
             },
         ))

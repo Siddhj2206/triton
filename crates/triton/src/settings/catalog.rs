@@ -190,6 +190,18 @@ const ENTRIES: &[Entry] = &[
     entry("Volume", "audio loudness sound", Page::Sound),
     entry("Output device", "speakers headphones audio", Page::Sound),
     entry("Input device", "microphone mic audio", Page::Sound),
+    entry(
+        "Over-amplification",
+        "volume above 100 boost louder",
+        Page::Sound,
+    ),
+    entry("Balance", "left right speakers stereo", Page::Sound),
+    entry(
+        "Test speakers",
+        "speaker test left right channels",
+        Page::Sound,
+    ),
+    entry("Input level", "microphone mic meter test", Page::Sound),
     entry("Charge limit", "battery health preserve", Page::Power),
     entry("Screen blank", "idle dim off timeout lock", Page::Power),
     entry("Lid and power button", "close laptop suspend", Page::Power),
@@ -286,6 +298,11 @@ const ENTRIES: &[Entry] = &[
         Page::Sound,
     ),
     entry("Alert sound", "bell beep event notification", Page::Sound),
+    entry(
+        "Alert volume",
+        "bell beep event sounds loudness",
+        Page::Sound,
+    ),
     entry(
         "Natural scrolling and speed",
         "touchpad two finger",

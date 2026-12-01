@@ -201,6 +201,13 @@ pub struct Audio {
     pub inputs: Vec<AudioDevice>,
     /// What is playing, application by application.
     pub streams: Vec<AudioStream>,
+    /// The default output's balance, from -100 (left only) to 100 (right only).
+    pub balance: i8,
+    /// The default output's speakers, by `PulseAudio` position name, such as
+    /// `front-left`.
+    pub channels: Vec<String>,
+    /// How loud alert and event sounds play, in percent.
+    pub alert_volume: u8,
 }
 
 /// One application's sound.
@@ -699,6 +706,9 @@ impl Command {
                     Self::SetNightLightTemperature(_)
                 )
                 | (Self::SetMicVolume(_), Self::SetMicVolume(_))
+                | (Self::SetBalance(_), Self::SetBalance(_))
+                | (Self::SetAlertVolume(_), Self::SetAlertVolume(_))
+                | (Self::WatchMicLevel(_), Self::WatchMicLevel(_))
                 | (Self::SetBrightness(_), Self::SetBrightness(_))
                 | (Self::SetKeyboardLight(_), Self::SetKeyboardLight(_))
         )
@@ -862,6 +872,14 @@ pub enum Command {
     SetMicMuted(bool),
     SetOutput(String),
     SetInput(String),
+    /// The default output's balance, from -100 (left) to 100 (right).
+    SetBalance(i8),
+    /// How loud alert and event sounds play, in percent.
+    SetAlertVolume(u8),
+    /// Play the test sound on one speaker of the default output, by position.
+    TestSpeaker(String),
+    /// Report the microphone's level ([`crate::Event::MicLevel`]) while on.
+    WatchMicLevel(bool),
     SetBrightness(u8),
     /// Look for monitors that take a brightness over DDC.
     DetectMonitors,

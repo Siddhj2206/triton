@@ -323,6 +323,8 @@ pub struct ShellState {
     pub lock_delay: u32,
     pub lock_on_suspend: bool,
     pub lock_notifications: bool,
+    /// The volume may go past 100 %.
+    pub over_amplify: bool,
     /// Who has notified, and what they may do.
     pub notice_apps: NoticeApps,
     /// niri's layout and Triton's window rules.
@@ -366,6 +368,15 @@ pub struct ShellState {
 }
 
 impl ShellState {
+    /// The loudest the volume goes, in percent.
+    pub fn max_volume(&self) -> u8 {
+        if self.over_amplify {
+            crate::prefs::AMPLIFIED
+        } else {
+            100
+        }
+    }
+
     fn empty(backend: BackendMode) -> Self {
         Self {
             tray_button: None,
@@ -418,6 +429,7 @@ impl ShellState {
             lock_delay: 0,
             lock_on_suspend: true,
             lock_notifications: true,
+            over_amplify: false,
             notice_apps: NoticeApps::default(),
             window_layout: niri_layout::Layout::default(),
             default_apps: Vec::new(),

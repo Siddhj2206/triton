@@ -202,3 +202,65 @@ fn keyboard_changes_are_kept_and_a_pick_closes_its_list() {
     assert_eq!((keyboard.repeat_delay, keyboard.numlock), (300, true));
     assert!(rig.shows("settings-layout-remove-1", (920, 900)));
 }
+
+#[test]
+fn the_sound_page_meters_the_microphone_only_while_it_is_up() {
+    let mut rig = Rig::new();
+    rig.open(Some("sound"));
+    let watches = |rig: &Rig| {
+        rig.shell
+            .sent_commands()
+            .iter()
+            .filter_map(|c| match c {
+                Command::WatchMicLevel(on) => Some(*on),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(watches(&rig), [true]);
+    let event = ShellEvent::Service(triton_services::Event::MicLevel(70));
+    let _ = rig.shell.handle_event(event, rig.session.now());
+    let open = rig.shell.state().settings.as_ref().expect("open");
+    assert_eq!(open.mic_level, Some(70));
+    assert!(rig.shows("settings-balance", (920, 2400)));
+    assert!(rig.shows("settings-test-front-left", (920, 2400)));
+    assert!(rig.shows("settings-alert-volume", (920, 2400)));
+
+    rig.msg(SettingsMsg::Show(Page::Power));
+    assert_eq!(watches(&rig), [true, false]);
+    rig.msg(SettingsMsg::Show(Page::Sound));
+    assert_eq!(watches(&rig), [true, false, true]);
+    let id = rig.window().expect("window open");
+    let _ = rig.shell.on_close_requested(id, rig.session.now());
+    assert_eq!(watches(&rig), [true, false, true, false]);
+}
+
+#[test]
+fn over_amplification_raises_the_top_and_brings_it_back_down() {
+    let mut rig = Rig::new();
+    rig.open(Some("sound"));
+    let id = rig.window().expect("window open");
+    let now = rig.session.now();
+    let _ = rig.shell.update(
+        id,
+        ShellMessage::QuickSettings(QsMessage::SetVolume(140)),
+        now,
+    );
+    assert_eq!(rig.shell.state().system.audio.volume, 140, "the fake obeys");
+    rig.msg(SettingsMsg::OverAmplify(true));
+    assert_eq!(rig.shell.state().max_volume(), 150);
+    rig.msg(SettingsMsg::OverAmplify(false));
+    assert_eq!(rig.shell.state().max_volume(), 100);
+    assert_eq!(rig.shell.state().system.audio.volume, 100);
+    assert!(rig.shell.sent_commands().contains(&Command::SetVolume(100)));
+}
+
+#[test]
+fn balance_and_alert_volume_reach_the_sound_system() {
+    let mut rig = Rig::new();
+    rig.open(Some("sound"));
+    rig.msg(SettingsMsg::Service(Command::SetBalance(-30)));
+    rig.msg(SettingsMsg::Service(Command::SetAlertVolume(40)));
+    let audio = &rig.shell.state().system.audio;
+    assert_eq!((audio.balance, audio.alert_volume), (-30, 40));
+}

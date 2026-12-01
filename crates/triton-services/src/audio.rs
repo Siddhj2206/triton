@@ -33,9 +33,29 @@ struct Device {
     mute: bool,
     #[serde(default)]
     volume: std::collections::BTreeMap<String, Channel>,
+    /// The speaker positions in order, comma separated.
+    #[serde(default)]
+    channel_map: String,
 }
 
 impl Device {
+    fn positions(&self) -> Vec<String> {
+        self.channel_map
+            .split(',')
+            .filter(|p| !p.is_empty())
+            .map(str::to_owned)
+            .collect()
+    }
+
+    fn balance(&self) -> i8 {
+        let levels: Vec<(&str, u32)> = self
+            .volume
+            .iter()
+            .map(|(position, c)| (position.as_str(), c.value))
+            .collect();
+        balance(&levels)
+    }
+
     fn percent(&self) -> u8 {
         let loudest = self.volume.values().map(|c| c.value).max().unwrap_or(0);
         (f64::from(loudest) * 100.0 / NORM)
@@ -70,6 +90,13 @@ struct Recorder {
 }
 
 impl Recorder {
+    fn is_meter(&self) -> bool {
+        self.properties
+            .get("application.id")
+            .and_then(serde_json::Value::as_str)
+            == Some(METER_ID)
+    }
+
     fn app(&self) -> String {
         self.properties
             .get("application.name")
@@ -134,6 +161,7 @@ fn parse(listing: &Listing<'_>) -> Result<Audio, serde_json::Error> {
         .find(|d| d.name == listing.default_source && !d.is_monitor());
     let recording = recorders.iter().find(|r| {
         !r.corked
+            && !r.is_meter()
             && sources
                 .iter()
                 .any(|s| s.index == r.source && !s.is_monitor())
@@ -156,7 +184,259 @@ fn parse(listing: &Listing<'_>) -> Result<Audio, serde_json::Error> {
             .map(|d| d.summary(listing.default_source))
             .collect(),
         streams: players.iter().filter_map(Player::stream).collect(),
+        balance: sink.map_or(0, Device::balance),
+        channels: sink.map(Device::positions).unwrap_or_default(),
+        alert_volume: 100,
     })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Side {
+    Left,
+    Right,
+}
+
+fn side(position: &str) -> Option<Side> {
+    if position.contains("left") {
+        Some(Side::Left)
+    } else if position.contains("right") {
+        Some(Side::Right)
+    } else {
+        None
+    }
+}
+
+/// `PulseAudio`'s balance (`pa_cvolume_get_balance`) in percent: how much
+/// quieter the left speakers are than the right, negative the other way.
+fn balance(levels: &[(&str, u32)]) -> i8 {
+    let mean = |wanted| {
+        let side: Vec<f64> = levels
+            .iter()
+            .filter(|(position, _)| side(position) == Some(wanted))
+            .map(|(_, value)| f64::from(*value))
+            .collect();
+        (!side.is_empty()).then(|| side.iter().sum::<f64>() / side.len() as f64)
+    };
+    let (Some(left), Some(right)) = (mean(Side::Left), mean(Side::Right)) else {
+        return 0;
+    };
+    let balance = if left == right {
+        0.0
+    } else if left > right {
+        right / left - 1.0
+    } else {
+        1.0 - left / right
+    };
+    (balance * 100.0).round().clamp(-100.0, 100.0) as i8
+}
+
+/// Each speaker's raw volume for `percent` on the loudest at `balance`, as
+/// `pa_cvolume_set_balance` spreads it.
+fn spread(positions: &[String], percent: u8, balance: i8) -> Vec<u32> {
+    let loudest = f64::from(percent) * NORM / 100.0;
+    let balance = f64::from(balance.clamp(-100, 100)) / 100.0;
+    positions
+        .iter()
+        .map(|position| {
+            let level = match side(position) {
+                Some(Side::Left) if balance > 0.0 => loudest * (1.0 - balance),
+                Some(Side::Right) if balance < 0.0 => loudest * (1.0 + balance),
+                _ => loudest,
+            };
+            level.round() as u32
+        })
+        .collect()
+}
+
+/// Whether the speakers have a left and a right to balance.
+fn balances(positions: &[String]) -> bool {
+    let has = |wanted| positions.iter().any(|p| side(p) == Some(wanted));
+    has(Side::Left) && has(Side::Right)
+}
+
+/// Where `PipeWire` keeps the volume `PulseAudio` gives the `event` role, which
+/// is what GNOME's alert volume sets.
+const ALERT_KEY: &str = "restore.stream.Output/Audio.media.role:Notification";
+
+/// The JSON value `pw-metadata` prints for [`ALERT_KEY`], if it has one.
+fn alert_entry(listing: &str) -> Option<&str> {
+    let line = listing.lines().find(|l| l.contains(ALERT_KEY))?;
+    let start = line.find("value:'")? + "value:'".len();
+    let end = line.rfind("' type:")?;
+    line.get(start..end)
+}
+
+/// The alert volume in percent; stream volumes are kept cubed.
+fn alert_percent(entry: &str) -> Option<u8> {
+    let value: serde_json::Value = serde_json::from_str(entry).ok()?;
+    let linear = value.get("volume")?.as_f64()?;
+    Some((linear.max(0.0).cbrt() * 100.0).round().clamp(0.0, 100.0) as u8)
+}
+
+/// `entry` with every channel at `percent`; a new stereo entry without one.
+fn with_alert_volume(entry: Option<&str>, percent: u8) -> String {
+    let linear = (f64::from(percent.min(100)) / 100.0).powi(3);
+    let mut value = entry
+        .and_then(|e| serde_json::from_str::<serde_json::Value>(e).ok())
+        .filter(serde_json::Value::is_object)
+        .unwrap_or_else(|| serde_json::json!({ "mute": false, "channels": ["FL", "FR"] }));
+    let channels = value
+        .get("channels")
+        .and_then(serde_json::Value::as_array)
+        .map_or(2, Vec::len)
+        .max(1);
+    value["volume"] = linear.into();
+    value["volumes"] = vec![linear; channels].into();
+    value.to_string()
+}
+
+async fn run_tool(program: &str, args: &[&str]) -> std::io::Result<String> {
+    let output = tokio::process::Command::new(program)
+        .args(args)
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .output()
+        .await?;
+    if output.status.success() {
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    } else {
+        Err(std::io::Error::other(
+            String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+        ))
+    }
+}
+
+async fn alert_listing() -> std::io::Result<String> {
+    run_tool("pw-metadata", &["-n", "route-settings", "0", ALERT_KEY]).await
+}
+
+/// Full volume when nothing was ever set, as for any new stream.
+async fn read_alert_volume() -> u8 {
+    match alert_listing().await {
+        Ok(listing) => alert_entry(&listing).and_then(alert_percent).unwrap_or(100),
+        Err(err) => {
+            debug!(%err, "cannot read the alert volume");
+            100
+        }
+    }
+}
+
+async fn set_alert_volume(percent: u8) -> std::io::Result<()> {
+    let listing = alert_listing().await?;
+    let entry = with_alert_volume(alert_entry(&listing), percent);
+    let args = [
+        "-n",
+        "route-settings",
+        "0",
+        ALERT_KEY,
+        &entry,
+        "Spa:String:JSON",
+    ];
+    run_tool("pw-metadata", &args).await.map(drop)
+}
+
+const SOUNDS: &str = "/usr/share/sounds/freedesktop/stereo";
+
+/// Say which speaker plays, on that speaker alone, as GNOME's test does.
+fn test_speaker(position: &str) -> std::io::Result<()> {
+    let named = Path::new(SOUNDS).join(format!("audio-channel-{position}.oga"));
+    let sound = if named.exists() {
+        named
+    } else {
+        Path::new(SOUNDS).join("audio-test-signal.oga")
+    };
+    // The sounds are mono: mapped to one position, only that speaker plays.
+    tokio::process::Command::new("paplay")
+        .arg(format!("--channel-map={position}"))
+        .arg("--property=media.role=test")
+        .arg(sound)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(drop)
+}
+
+/// What the level meter's own recording is called, so it is not taken for an
+/// application using the microphone.
+const METER_ID: &str = "triton.level-meter";
+
+/// Samples a second the meter reads, and how many make one reading.
+const METER_RATE: usize = 8000;
+const METER_CHUNK: usize = METER_RATE / 25;
+
+/// The running recording the meter reads; stopped when dropped.
+struct Meter {
+    _child: Child,
+    stdout: ChildStdout,
+    buffer: Vec<u8>,
+}
+
+fn start_meter() -> std::io::Result<Meter> {
+    // No device: `PipeWire` keeps an untargeted stream on the default source.
+    let mut child = tokio::process::Command::new("parec")
+        .args([
+            "--raw",
+            "--format=s16le",
+            "--channels=1",
+            "--latency-msec=40",
+            "--client-name=Triton",
+        ])
+        .arg(format!("--rate={METER_RATE}"))
+        .arg(format!("--property=application.id={METER_ID}"))
+        .arg("--property=media.role=Production")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| std::io::Error::other("parec has no stdout"))?;
+    Ok(Meter {
+        _child: child,
+        stdout,
+        buffer: Vec::with_capacity(METER_CHUNK * 2),
+    })
+}
+
+/// The loudest sample of a chunk, on a decibel scale from -60 dB (0) to full
+/// scale (100), as GNOME's level bars show it.
+fn level(samples: &[u8]) -> u8 {
+    let peak = samples
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| i16::from_le_bytes(*pair).unsigned_abs())
+        .max()
+        .unwrap_or(0);
+    if peak == 0 {
+        return 0;
+    }
+    let db = 20.0 * (f64::from(peak) / 32768.0).log10();
+    ((db + 60.0) / 60.0 * 100.0).round().clamp(0.0, 100.0) as u8
+}
+
+/// The next reading; `None` once the recording ends.
+async fn next_level(meter: &mut Option<Meter>) -> Option<u8> {
+    use tokio::io::AsyncReadExt;
+    let Some(meter) = meter else {
+        return std::future::pending().await;
+    };
+    let mut chunk = [0_u8; 512];
+    loop {
+        let read = meter.stdout.read(&mut chunk).await.ok()?;
+        if read == 0 {
+            return None;
+        }
+        meter.buffer.extend_from_slice(&chunk[..read]);
+        if meter.buffer.len() >= METER_CHUNK * 2 {
+            let level = level(&meter.buffer);
+            meter.buffer.clear();
+            return Some(level);
+        }
+    }
 }
 
 async fn run_pactl(pactl: &Path, args: &[&str]) -> std::io::Result<Vec<u8>> {
@@ -213,8 +493,43 @@ fn arguments(command: &Command) -> Option<[String; 3]> {
     })
 }
 
-async fn run_command(pactl: &Path, command: &Command) -> std::io::Result<()> {
+/// Set every speaker of the default output, keeping the balance.
+async fn set_spread(
+    pactl: &Path,
+    positions: &[String],
+    percent: u8,
+    balance: i8,
+) -> std::io::Result<()> {
+    let values: Vec<String> = spread(positions, percent, balance)
+        .iter()
+        .map(u32::to_string)
+        .collect();
+    let mut args = vec!["set-sink-volume", "@DEFAULT_SINK@"];
+    args.extend(values.iter().map(String::as_str));
+    run_pactl(pactl, &args).await.map(drop)
+}
+
+async fn run_command(pactl: &Path, command: &Command, held: Option<&Audio>) -> std::io::Result<()> {
+    let positions = held.map_or(&[][..], |a| a.channels.as_slice());
+    let balance = held.map_or(0, |a| a.balance);
     match command {
+        Command::SetBalance(balance) => {
+            if !balances(positions) {
+                return Ok(());
+            }
+            let percent = held.map_or(100, |a| a.volume);
+            set_spread(pactl, positions, percent, *balance).await
+        }
+        Command::SetAlertVolume(percent) => set_alert_volume(*percent).await,
+        Command::TestSpeaker(position) => test_speaker(position),
+        // Kept by the loop that runs the meter.
+        Command::WatchMicLevel(_) => Ok(()),
+        // Setting a volume on a muted device should be audible, and keeps
+        // the balance.
+        Command::SetVolume(percent) if balance != 0 && balances(positions) => {
+            run_pactl(pactl, &["set-sink-mute", "@DEFAULT_SINK@", "0"]).await?;
+            set_spread(pactl, positions, *percent, balance).await
+        }
         Command::SetStreamVolume(index, v) => {
             let (index, v) = (index.to_string(), format!("{v}%"));
             run_pactl(pactl, &["set-sink-input-volume", &index, &v])
@@ -305,7 +620,10 @@ pub(crate) async fn run(pactl: PathBuf, mut commands: mpsc::Receiver<Command>, s
     let mut subscription = None;
     let mut retry = RETRY_FIRST;
     let mut retry_at = Some(tokio::time::Instant::now());
-    let mut state = None;
+    let mut state: Option<Audio> = None;
+    let mut alert_volume = None;
+    let mut meter = None;
+    let mut metering = false;
 
     loop {
         tokio::select! {
@@ -331,6 +649,7 @@ pub(crate) async fn run(pactl: PathBuf, mut commands: mpsc::Receiver<Command>, s
                     // The sound server went away or restarted.
                     warn!(?retry, "pactl subscribe ended; trying again");
                     subscription = None;
+                    alert_volume = None;
                     retry_at = Some(tokio::time::Instant::now() + retry);
                     retry = (retry * 2).min(RETRY_MAX);
                 } else {
@@ -341,17 +660,48 @@ pub(crate) async fn run(pactl: PathBuf, mut commands: mpsc::Receiver<Command>, s
                     {}
                 }
             }
+            reading = next_level(&mut meter) => {
+                match reading {
+                    Some(level) => sink.event(Event::MicLevel(level)),
+                    None => {
+                        debug!("the level meter's recording ended");
+                        meter = None;
+                        sink.event(Event::MicLevel(0));
+                    }
+                }
+                continue;
+            }
             command = commands.recv() => {
                 let Some(command) = command else { return };
                 for command in drain_latest(command, &mut commands) {
-                    if let Err(err) = run_command(&pactl, &command).await {
+                    match command {
+                        Command::WatchMicLevel(on) => metering = on,
+                        Command::SetAlertVolume(_) => alert_volume = None,
+                        _ => {}
+                    }
+                    if let Err(err) = run_command(&pactl, &command, state.as_ref()).await {
                         warn!(%err, ?command, "audio command failed");
                         sink.event(Event::Failed(Failure::Sound));
                     }
                 }
             }
         }
-        let next = read(&pactl).await;
+        if metering && meter.is_none() && subscription.is_some() {
+            meter = start_meter()
+                .inspect_err(|err| warn!(%err, "cannot meter the microphone"))
+                .ok();
+        } else if !metering {
+            meter = None;
+        }
+        let mut next = read(&pactl).await;
+        if next.available {
+            // Read once, and again after it is set: no event says it changed.
+            let alert = match alert_volume {
+                Some(percent) => percent,
+                None => *alert_volume.insert(read_alert_volume().await),
+            };
+            next.alert_volume = alert;
+        }
         if state.as_ref() != Some(&next) {
             state = Some(next.clone());
             sink.update(Update::Audio(next));
@@ -365,6 +715,7 @@ mod tests {
 
     const SINKS: &str = r#"[
         {"index":54,"name":"speakers","description":"Built-in Speaker","mute":false,
+         "channel_map":"front-left,front-right",
          "volume":{"front-left":{"value":32768},"front-right":{"value":42598}}},
         {"index":55,"name":"headset","description":"","mute":true,"volume":{}}
     ]"#;
@@ -415,6 +766,64 @@ mod tests {
         );
         assert_eq!(app(r#"[{"source":61,"corked":true}]"#), None);
         assert_eq!(app(r#"[{"source":60,"corked":false}]"#), None, "monitor");
+        let meter = r#"[{"source":61,"corked":false,"properties":{"application.id":"triton.level-meter"}}]"#;
+        assert_eq!(app(meter), None, "the shell's own level meter");
+    }
+
+    #[test]
+    fn balance_is_how_much_quieter_one_side_is() {
+        let audio = parse(&listing("[]")).expect("parse");
+        assert_eq!(audio.channels, ["front-left", "front-right"]);
+        assert_eq!(audio.balance, 23, "left at 50 %, right at 65 %");
+        assert_eq!(balance(&[("front-left", 100), ("front-right", 100)]), 0);
+        assert_eq!(balance(&[("front-left", 100), ("front-right", 0)]), -100);
+        assert_eq!(balance(&[("mono", 100)]), 0, "nothing to balance");
+    }
+
+    #[test]
+    fn spreading_keeps_the_loudest_and_quietens_the_other_side() {
+        let positions = ["front-left", "front-right", "lfe"].map(str::to_owned);
+        let full = 65_536;
+        assert_eq!(spread(&positions, 100, 0), [full, full, full]);
+        assert_eq!(spread(&positions, 100, 50), [full / 2, full, full]);
+        assert_eq!(spread(&positions, 50, -100), [full / 2, 0, full / 2]);
+        let levels = spread(&positions[..2], 80, -40);
+        assert_eq!(
+            balance(&[("front-left", levels[0]), ("front-right", levels[1])]),
+            -40,
+            "reads back as set"
+        );
+        assert!(balances(&positions));
+        assert!(!balances(&["mono".to_owned()]));
+    }
+
+    #[test]
+    fn the_alert_volume_is_the_event_role_kept_cubed() {
+        let listing = "Found \"route-settings\" metadata 41\nupdate: id:0 \
+            key:'restore.stream.Output/Audio.media.role:Notification' \
+            value:'{\"mute\":false, \"volume\":0.125000, \"channels\":[\"FL\", \"FR\"], \
+            \"volumes\":[0.125000, 0.125000]}' type:'Spa:String:JSON'";
+        let entry = alert_entry(listing).expect("entry");
+        assert_eq!(alert_percent(entry), Some(50));
+        assert_eq!(alert_entry("Found \"route-settings\" metadata 41"), None);
+
+        let written: serde_json::Value =
+            serde_json::from_str(&with_alert_volume(Some(entry), 100)).expect("json");
+        assert_eq!(written["volume"], 1.0);
+        assert_eq!(written["volumes"], serde_json::json!([1.0, 1.0]));
+        assert_eq!(written["mute"], false, "the rest is kept");
+        let fresh = with_alert_volume(None, 0);
+        assert_eq!(alert_percent(&fresh), Some(0));
+    }
+
+    #[test]
+    fn the_meter_reads_the_peak_in_decibels() {
+        let samples = |value: i16| value.to_le_bytes().repeat(4);
+        assert_eq!(level(&samples(0)), 0);
+        assert_eq!(level(&samples(i16::MAX)), 100);
+        assert_eq!(level(&samples(i16::MIN)), 100);
+        assert_eq!(level(&samples(328)), 33, "-40 dB");
+        assert_eq!(level(&samples(32)), 0, "below -60 dB");
     }
 
     #[test]

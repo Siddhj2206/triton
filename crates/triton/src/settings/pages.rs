@@ -27,7 +27,7 @@ pub(super) fn body(
         Page::Network => network(settings, state, width, ctx),
         Page::Bluetooth => bluetooth(state, width, ctx),
         Page::Displays => super::devices_pages::displays(settings, state, width, ctx),
-        Page::Sound => super::devices_pages::sound(state, width, ctx),
+        Page::Sound => super::devices_pages::sound(settings, state, width, ctx),
         Page::Power => super::devices_pages::power(state),
         Page::Keyboard => super::keyboard_page::body(settings, state, width, ctx),
         Page::Pointer => super::pointer_page::body(state, width, ctx),
@@ -165,24 +165,26 @@ pub(super) fn toggle(
     )
 }
 
+/// A slider from 0 to `max` percent.
 pub(super) fn level(
     key: &'static str,
-    percent: u8,
+    (percent, max): (u8, u8),
     msg: fn(u8) -> QsMessage,
     width: f32,
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
+    let max = f32::from(max.max(1));
     slider(
         NodeKey::named(key),
-        f32::from(percent.min(100)) / 100.0,
+        f32::from(percent).min(max) / max,
         width,
         SliderOptions::default(),
         &state.theme,
         ctx.interaction,
         ctx.anim,
         move |v| {
-            let percent = (v.clamp(0.0, 1.0) * 100.0).round() as u8;
+            let percent = (v.clamp(0.0, 1.0) * max).round() as u8;
             ShellMessage::QuickSettings(msg(percent))
         },
     )

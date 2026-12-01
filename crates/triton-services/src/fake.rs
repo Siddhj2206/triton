@@ -522,6 +522,8 @@ fn initial_audio() -> Audio {
             volume: 80,
             muted: false,
         }],
+        channels: vec!["front-left".to_owned(), "front-right".to_owned()],
+        alert_volume: 100,
         ..Audio::default()
     }
 }
@@ -626,7 +628,11 @@ pub fn apply(current: &SystemState, command: &Command, now: SystemTime) -> Vec<U
         | Command::SetMicVolume(..)
         | Command::SetMicMuted(..)
         | Command::SetOutput(..)
-        | Command::SetInput(..) => audio(&mut next.audio, command),
+        | Command::SetInput(..)
+        | Command::SetBalance(..)
+        | Command::SetAlertVolume(..) => audio(&mut next.audio, command),
+        // The pretend machine has no speakers to hear or microphone to meter.
+        Command::TestSpeaker(_) | Command::WatchMicLevel(_) => {}
         Command::SetBrightness(percent) => {
             next.brightness = next.brightness.map(|_| (*percent).min(100));
         }
@@ -945,6 +951,8 @@ fn audio(audio: &mut Audio, command: &Command) {
             audio.mic_muted = false;
         }
         Command::SetMicMuted(muted) => audio.mic_muted = *muted,
+        Command::SetBalance(balance) => audio.balance = (*balance).clamp(-100, 100),
+        Command::SetAlertVolume(percent) => audio.alert_volume = (*percent).min(100),
         Command::SetOutput(id) => {
             for device in &mut audio.outputs {
                 device.is_default = device.id == *id;

@@ -22,11 +22,11 @@ type Reply = (IpcResponse, Vec<AppCommand<SurfaceId, TimerTag>>);
 /// What one press of a volume or brightness key changes, in percent.
 const KEY_STEP: u8 = 5;
 
-fn stepped(level: u8, key: LevelKey) -> u8 {
+fn stepped(level: u8, key: LevelKey, max: u8) -> u8 {
     match key {
-        LevelKey::Up => level.saturating_add(KEY_STEP).min(100),
+        LevelKey::Up => level.saturating_add(KEY_STEP).min(max),
         LevelKey::Down => level.saturating_sub(KEY_STEP),
-        LevelKey::Set { value } => value.min(100),
+        LevelKey::Set { value } => value.min(max),
         LevelKey::Mute => level,
     }
 }
@@ -147,11 +147,12 @@ impl TritonShell {
             return (IpcResponse::error("no audio service"), Vec::new());
         }
         let (level, muted) = (audio.volume, audio.muted);
+        let max = self.state.max_volume();
         let (level, muted) = match key {
             LevelKey::Mute => (level, !muted),
             // Turning it up is asking to hear it.
-            LevelKey::Up => (stepped(level, key), false),
-            _ => (stepped(level, key), muted),
+            LevelKey::Up => (stepped(level, key, max), false),
+            _ => (stepped(level, key, max), muted),
         };
         let mut cmds = Vec::new();
         if muted != self.state.system.audio.muted {
@@ -183,7 +184,7 @@ impl TritonShell {
             self.niri_action(NiriAction::PowerOffMonitors);
             return (IpcResponse::ok("screens off"), Vec::new());
         }
-        let next = stepped(level, key).max(1);
+        let next = stepped(level, key, 100).max(1);
         let mut cmds = Vec::new();
         if next != level {
             cmds.extend(self.send(Command::SetBrightness(next), now));

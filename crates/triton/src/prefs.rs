@@ -114,7 +114,12 @@ pub struct Prefs {
     pub twelve_hour: bool,
     /// Keep the time zone where the machine is.
     pub auto_zone: bool,
+    /// Let the volume go past 100 %, to [`AMPLIFIED`].
+    pub over_amplify: bool,
 }
+
+/// The loudest volume over-amplification allows, in percent, as GNOME's.
+pub const AMPLIFIED: u8 = 150;
 
 impl Default for Prefs {
     fn default() -> Self {
@@ -138,6 +143,7 @@ impl Default for Prefs {
             lock_on_suspend: true,
             lock_notifications: true,
             twelve_hour: false,
+            over_amplify: false,
             auto_zone: false,
         }
     }
@@ -295,11 +301,14 @@ impl Prefs {
         if let Some(on) = value(&doc, "clock", "auto-zone").and_then(KdlValue::as_bool) {
             prefs.auto_zone = on;
         }
+        if let Some(on) = value(&doc, "sound", "over-amplify").and_then(KdlValue::as_bool) {
+            prefs.over_amplify = on;
+        }
         prefs
     }
 
     /// Each choice as the file spells it.
-    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 25] {
+    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 26] {
         let mode = match self.variant {
             Variant::Dark => "dark",
             Variant::Light => "light",
@@ -368,6 +377,7 @@ impl Prefs {
                 if self.twelve_hour { "12h" } else { "24h" }.into(),
             ),
             ("clock", "auto-zone", self.auto_zone.into()),
+            ("sound", "over-amplify", self.over_amplify.into()),
         ]
     }
 
@@ -436,6 +446,7 @@ mod tests {
             lock_notifications: false,
             twelve_hour: true,
             auto_zone: true,
+            over_amplify: true,
         };
         prefs.save(&Prefs::default(), &path).expect("save");
         assert_eq!(Prefs::load(&path), prefs);

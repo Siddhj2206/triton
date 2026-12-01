@@ -291,6 +291,8 @@ fn beside(disc: Element<ShellMessage>, body: Element<ShellMessage>, width: f32) 
 }
 
 fn level_content(glyph: Icon, level: f32, theme: &Theme, ctx: &mut ViewContext<'_>) -> Content {
+    // An over-amplified volume reads past 100 on a full bar.
+    let reading = level.max(0.0);
     let level = level.clamp(0.0, 1.0);
     // Room for the widest reading, so the pill holds still while it changes.
     // Centred in it, a shorter one keeps even space on both sides.
@@ -307,7 +309,7 @@ fn level_content(glyph: Icon, level: f32, theme: &Theme, ctx: &mut ViewContext<'
             ctx.anim,
         ))
         .child(row().w(value).justify_center().child(text(
-            format!("{:.0}", level * 100.0),
+            format!("{:.0}", reading * 100.0),
             TypeStyle::NUMERAL,
             theme.scheme.on_surface,
         )));
