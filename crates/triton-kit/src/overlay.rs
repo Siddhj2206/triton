@@ -280,10 +280,6 @@ pub fn tooltip<M>(label: impl Into<String>, theme: &Theme) -> Element<M> {
 /// `rgb(147 0 10 / .78)`.
 const CRITICAL_FILL_ALPHA: f32 = metric::toast::CRITICAL_ALPHA;
 
-/// Animation / hit-test channel salts (XOR-bijective off the card's `NodeKey`).
-const TOAST_DISMISS_SALT: u64 = 0x746f_615f_6469_736d; // "toa_dism"
-const TOAST_PROGRESS_SALT: u64 = 0x746f_615f_7072_6f67; // "toa_prog"
-
 /// Visual family of a [`toast_card`] (Notifications board card types).
 #[derive(Debug, Clone, PartialEq)]
 pub enum ToastVariant {
@@ -469,7 +465,7 @@ fn toast_header<M: 'static>(
     if let Some(dismiss) = on_dismiss {
         header = header.child(
             box_()
-                .id(NodeKey(key.0 ^ TOAST_DISMISS_SALT))
+                .id(key.child("toast dismiss"))
                 .size(metric::toast::DISMISS, metric::toast::DISMISS)
                 .items_center()
                 .justify_center()
@@ -584,7 +580,7 @@ pub fn toast_card<M: 'static>(
                 .items_center()
                 .m(Edges::new(8.0, 0.0, 0.0, 0.0))
                 .child(wavy_progress(
-                    NodeKey(spec.key.0 ^ TOAST_PROGRESS_SALT),
+                    spec.key.child("toast progress"),
                     bar_w,
                     metric::toast::PROGRESS_STROKE,
                     Progress::Determinate(value),

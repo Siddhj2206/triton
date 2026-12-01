@@ -43,6 +43,14 @@ impl NodeKey {
         index.hash(&mut h);
         Self(h.finish())
     }
+
+    /// A key for one part of this node, such as an animated value it owns.
+    pub fn child(self, part: impl Hash) -> Self {
+        let mut h = DefaultHasher::new();
+        self.0.hash(&mut h);
+        part.hash(&mut h);
+        Self(h.finish())
+    }
 }
 
 impl From<&str> for NodeKey {

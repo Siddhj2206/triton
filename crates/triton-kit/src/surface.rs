@@ -424,11 +424,6 @@ pub struct ScrollAreaOptions {
     pub shrink: bool,
 }
 
-/// Scrollbar animation keys derived from the scroll key (XOR is a bijection, so
-/// no two scroll areas can collide).
-const SB_WIDTH_SALT: u64 = 0x5cb0_1111_2222_3333;
-const SB_COLOR_SALT: u64 = 0x5cb0_4444_5555_6666;
-
 /// Clipped vertical scroll container with wheel scrolling, an optional edge
 /// fade, and the board scrollbar: a thin `on_surface@.5` thumb at rest that
 /// widens to `@.75` while the pointer is over the viewport
@@ -451,7 +446,7 @@ pub fn scroll_area<M>(
         || interaction.is_dragging(key);
 
     let width = anim.spring_px(
-        NodeKey(key.0 ^ SB_WIDTH_SALT),
+        key.child("sb width"),
         if active {
             metric::scrollbar::WIDTH_ACTIVE
         } else {
@@ -461,7 +456,7 @@ pub fn scroll_area<M>(
     );
     let base = Rgba::from_color(theme.scheme.on_surface);
     let color = anim.color(
-        NodeKey(key.0 ^ SB_COLOR_SALT),
+        key.child("sb color"),
         base.with_alpha(if active { 0.75 } else { 0.5 }),
         Spring::EFFECTS,
     );

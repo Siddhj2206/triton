@@ -18,14 +18,6 @@ use triton_engine::ui::{ClickHandler, Element, NodeKey, box_, col, icon, image, 
 
 // ── Workspace pill ───────────────────────────────────────────────────────────
 
-/// Animation channel salts: XOR is a bijection, so channels derived from the
-/// caller's `NodeKey` can never collide with each other or across pills.
-const PILL_MORPH_SALT: u64 = 0x7773_5f6d_6f72_7068; // "ws_morph"
-const PILL_BG_SALT: u64 = 0x7773_5f62_675f_0001; // "ws_bg"
-const PILL_FG_SALT: u64 = 0x7773_5f66_675f_0002; // "ws_fg"
-const STAT_BG_SALT: u64 = 0x7374_6174_5f62_6700; // "stat_bg"
-const STAT_FG_SALT: u64 = 0x7374_6174_5f66_6700; // "stat_fg"
-
 /// `.ws` workspace pill: a bare number that stretches into a filled pill when
 /// active. The width rides a `SPATIAL_FAST` channel keyed by `key` inside
 /// `anim`, while the transparent → `primary` color swap runs on
@@ -43,7 +35,7 @@ pub fn pill<M: 'static>(
 ) -> Element<M> {
     let key = key.into();
     let m = anim.spring(
-        NodeKey(key.0 ^ PILL_MORPH_SALT),
+        key.child("pill morph"),
         f32::from(u8::from(active)),
         Spring::SPATIAL_FAST,
     );
@@ -61,8 +53,8 @@ pub fn pill<M: 'static>(
             Rgba::from_color(theme.scheme.on_surface_variant),
         )
     };
-    let bg = anim.color(NodeKey(key.0 ^ PILL_BG_SALT), bg_t, Spring::EFFECTS_FAST);
-    let fg = anim.color(NodeKey(key.0 ^ PILL_FG_SALT), fg_t, Spring::EFFECTS_FAST);
+    let bg = anim.color(key.child("pill bg"), bg_t, Spring::EFFECTS_FAST);
+    let fg = anim.color(key.child("pill fg"), fg_t, Spring::EFFECTS_FAST);
 
     box_()
         .id(key)
@@ -139,8 +131,8 @@ pub fn status_pill<M: 'static>(
 ) -> Element<M> {
     let key = key.into();
     let (bg_t, fg_t) = status.colors(theme);
-    let bg = anim.color(NodeKey(key.0 ^ STAT_BG_SALT), bg_t, Spring::EFFECTS_FAST);
-    let fg = anim.color(NodeKey(key.0 ^ STAT_FG_SALT), fg_t, Spring::EFFECTS_FAST);
+    let bg = anim.color(key.child("stat bg"), bg_t, Spring::EFFECTS_FAST);
+    let fg = anim.color(key.child("stat fg"), fg_t, Spring::EFFECTS_FAST);
 
     let mut el = row()
         .id(key)

@@ -1,7 +1,7 @@
 //! Interactive controls: [`switch`], [`checkbox`], [`radio`], [`slider`].
 //!
-//! Every transition runs through [`Animator`] springs keyed by [`NodeKey`] (XOR
-//! salts give each control private sub-channels), so `reduce_motion` degrades
+//! Every transition runs through [`Animator`] springs keyed by [`NodeKey`] (each
+//! control's parts are [`NodeKey::child`] keys), so `reduce_motion` degrades
 //! them all to the standard 120 ms fade with zero per-widget opt-in — callers
 //! never store per-control `Animated` state.
 
@@ -13,15 +13,6 @@ use triton_design::shape::{CORNER_SMOOTHING, SIZE};
 use triton_engine::anim::Animator;
 use triton_engine::style::{Corners, Rgba, Theme};
 use triton_engine::ui::{Element, InteractionState, NodeKey, box_, icon};
-
-// ── Animator sub-channel salts ───────────────────────────────────────────────
-// XOR onto a control's `NodeKey` to derive private animation channels; XOR is a
-// bijection so distinct keys can never collide.
-
-const CHECKED_SALT: u64 = 0xc7c1_0000_0000_0001;
-const LAYER_SALT: u64 = 0xc7c1_0000_0000_0002;
-const MARK_SALT: u64 = 0xc7c1_0000_0000_0003;
-const HANDLE_SALT: u64 = 0xc7c1_0000_0000_0004;
 
 /// Absolute-positioned rounded box — the quad primitive behind track segments,
 /// thumbs, handles, stop dots, and state-layer halos.
@@ -52,7 +43,7 @@ fn state_halo<M>(cx: f32, cy: f32, col: Rgba, alpha: f32) -> Option<Element<M>> 
 
 fn checked_progress(key: NodeKey, on: bool, anim: &mut Animator) -> f32 {
     anim.spring(
-        NodeKey(key.0 ^ CHECKED_SALT),
+        key.child("checked"),
         f32::from(u8::from(on)),
         Spring::SPATIAL_FAST,
     )
@@ -77,7 +68,7 @@ fn state_layer_alpha(
     } else {
         0.0
     };
-    anim.spring(NodeKey(key.0 ^ LAYER_SALT), target, Spring::EFFECTS_FAST)
+    anim.spring(key.child("layer"), target, Spring::EFFECTS_FAST)
 }
 
 // ── Switch ───────────────────────────────────────────────────────────────────
@@ -204,7 +195,7 @@ pub fn checkbox<M: 'static>(
     let t = checked_progress(key, on, anim);
     let mark_t = anim
         .spring(
-            NodeKey(key.0 ^ MARK_SALT),
+            key.child("mark"),
             f32::from(u8::from(matches!(state, CheckState::Indeterminate))),
             Spring::EFFECTS,
         )
@@ -485,7 +476,7 @@ pub fn slider<M: 'static>(
     // handle tracks 1:1 and hands off to the spring with no jump on release.
     let handle_cx = if dragging {
         anim.spring_with_velocity(
-            NodeKey(key.0 ^ HANDLE_SALT),
+            key.child("handle"),
             target_cx,
             target_cx,
             0.0,
@@ -493,7 +484,7 @@ pub fn slider<M: 'static>(
             0.5,
         )
     } else {
-        anim.spring_px(NodeKey(key.0 ^ HANDLE_SALT), target_cx, Spring::SPATIAL)
+        anim.spring_px(key.child("handle"), target_cx, Spring::SPATIAL)
     };
     let halo_a = state_layer_alpha(key, options.disabled, interaction, anim);
 

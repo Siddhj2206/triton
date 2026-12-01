@@ -25,11 +25,6 @@ const PHASE_SPEED: f32 = TAU;
 const INDETERMINATE_WINDOW: f32 = 0.35;
 const INDETERMINATE_PERIOD: f32 = 1.6;
 
-/// Animation channel salts (XOR-bijective off the caller's `NodeKey`).
-const PROGRESS_SALT: u64 = 0x7072_6f67_5f70_7267; // "prog_prg"
-const AMPLITUDE_SALT: u64 = 0x7072_6f67_5f61_6d70; // "prog_amp"
-const LEVEL_BAR_SALT: u64 = 0x6c76_6c5f_6261_7200; // "lvl_bar"
-
 /// Fill mode for [`wavy_progress`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Progress {
@@ -144,7 +139,7 @@ fn phase(anim: &Animator) -> f32 {
 /// Spring the wave up or down and keep frames coming while it stands.
 fn amplitude(key: NodeKey, waving: bool, anim: &mut Animator) -> f32 {
     let share = anim.spring(
-        NodeKey(key.0 ^ AMPLITUDE_SALT),
+        key.child("amplitude"),
         if waving { 1.0 } else { 0.0 },
         Spring::EFFECTS,
     );
@@ -175,7 +170,7 @@ pub fn wavy_progress<M>(
         Progress::Determinate(target) => {
             let p = anim
                 .spring(
-                    NodeKey(key.0 ^ PROGRESS_SALT),
+                    key.child("progress"),
                     target.clamp(0.0, 1.0),
                     Spring::EFFECTS,
                 )
@@ -365,11 +360,7 @@ pub fn level_meter<M>(
         .items_end()
         .children(targets.iter().enumerate().map(|(i, &target)| {
             let target_h = (h * target).clamp(h * 0.15, h);
-            let bh = anim.spring_px(
-                NodeKey(key.0 ^ LEVEL_BAR_SALT ^ i as u64),
-                target_h,
-                Spring::EFFECTS,
-            );
+            let bh = anim.spring_px(key.child(("level bar", i)), target_h, Spring::EFFECTS);
             box_().w(bar_w).h(bh).pill(bar_w).bg(fill)
         }))
 }

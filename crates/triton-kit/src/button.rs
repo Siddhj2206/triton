@@ -188,10 +188,6 @@ impl<M> std::fmt::Debug for Button<M> {
     }
 }
 
-/// Animator channel salts — XOR keeps each widget's channel keys unique per
-/// `NodeKey` without the caller managing extra ids.
-const CORNER_SALT: u64 = 0xb770_c0de_0000_0001;
-
 /// `.t-btn` pill button: hover/press state layers, a slight shrink and a
 /// spring corner-tightening to a squircle while pressed, optional leading icon,
 /// and M3 disabled alphas.
@@ -222,7 +218,7 @@ pub fn button<M: 'static>(
         rest
     };
     let corners = anim.corners(
-        NodeKey(spec.key.0 ^ CORNER_SALT),
+        spec.key.child("corner"),
         Corners::all(target_r),
         Spring::SPATIAL_FAST,
     );
@@ -308,9 +304,6 @@ impl<M> std::fmt::Debug for IconButton<M> {
     }
 }
 
-const TOGGLE_SALT: u64 = 0xb770_c0de_0000_0002;
-const PRESS_SALT: u64 = 0xb770_c0de_0000_000d;
-
 /// `.t-ibtn` icon button: a circle at rest that morphs into a squircle when
 /// `toggled` (radius `diameter * 0.3`), flips
 /// the glyph to `IconStyle::Filled`, and takes the `primary` fill. The morph
@@ -325,12 +318,12 @@ pub fn icon_button<M: 'static>(
 ) -> Element<M> {
     let d = spec.size.height();
     let p = anim.spring(
-        NodeKey(spec.key.0 ^ TOGGLE_SALT),
+        spec.key.child("toggle"),
         f32::from(u8::from(spec.toggled)),
         Spring::SPATIAL,
     );
     let press = anim.spring(
-        NodeKey(spec.key.0 ^ PRESS_SALT),
+        spec.key.child("press"),
         f32::from(u8::from(interaction.is_pressed(spec.key))),
         Spring::SPATIAL_FAST,
     );
@@ -457,8 +450,6 @@ impl<M> std::fmt::Debug for Chip<M> {
     }
 }
 
-const CHIP_DISMISS_SALT: u64 = 0xb770_c0de_0000_0003;
-
 /// `.t-chip` chip: filter chips carry an `outline` hairline until
 /// `selected` swaps it for `secondary_container` + a leading `check`; status
 /// chips are read-only container fills. `on_dismiss` adds a trailing `close`
@@ -539,7 +530,7 @@ pub fn chip<M: 'static>(theme: &Theme, spec: Chip<M>) -> Element<M> {
     }
     if let Some(dismiss) = spec.on_dismiss {
         let close = box_()
-            .id(NodeKey(spec.key.0 ^ CHIP_DISMISS_SALT))
+            .id(spec.key.child("chip dismiss"))
             .size(metric::chip::DISMISS, metric::chip::DISMISS)
             .items_center()
             .justify_center()
@@ -599,11 +590,6 @@ impl<M> std::fmt::Debug for ToggleTile<M> {
     }
 }
 
-const TILE_CORNER_SALT: u64 = 0xb770_c0de_0000_0004;
-const TILE_BG_SALT: u64 = 0xb770_c0de_0000_0005;
-const TILE_FG_SALT: u64 = 0xb770_c0de_0000_0006;
-const TILE_CHEVRON_SALT: u64 = 0xb770_c0de_0000_0007;
-
 /// Quick Settings `.tile`: a veil pill that morphs on `Spring::SPATIAL`
 /// into a `primary` squircle when `on` — corners, fill, and content color
 /// all run through `anim`. Carries icon, title and optional subtitle, and a trailing `chevron_right` with a separate handler when the
@@ -629,7 +615,7 @@ pub fn toggle_tile<M: 'static>(
         )
     };
     let corners = anim.corners(
-        NodeKey(spec.key.0 ^ TILE_CORNER_SALT),
+        spec.key.child("tile corner"),
         Corners::all(if spec.on {
             metric::tile::ON_RADIUS
         } else {
@@ -637,16 +623,8 @@ pub fn toggle_tile<M: 'static>(
         }),
         Spring::SPATIAL,
     );
-    let bg = anim.color(
-        NodeKey(spec.key.0 ^ TILE_BG_SALT),
-        target_bg,
-        Spring::EFFECTS,
-    );
-    let fg = anim.color(
-        NodeKey(spec.key.0 ^ TILE_FG_SALT),
-        target_fg,
-        Spring::EFFECTS,
-    );
+    let bg = anim.color(spec.key.child("tile bg"), target_bg, Spring::EFFECTS);
+    let fg = anim.color(spec.key.child("tile fg"), target_fg, Spring::EFFECTS);
 
     let mut texts = col()
         .flex_1()
@@ -677,7 +655,7 @@ pub fn toggle_tile<M: 'static>(
 
     if let Some(sub_page) = spec.on_sub_page {
         let chevron = box_()
-            .id(NodeKey(spec.key.0 ^ TILE_CHEVRON_SALT))
+            .id(spec.key.child("tile chevron"))
             .size(metric::tile::DRILL, metric::tile::DRILL)
             .flex_shrink(0.0)
             .items_center()
@@ -773,8 +751,6 @@ impl<M> std::fmt::Debug for SegmentedItem<M> {
     }
 }
 
-const SEG_CELL_SALT: u64 = 0xb770_c0de_0000_0008;
-
 /// `.t-seg` connected button group: `flex:1` cells with a small gap and
 /// [`connected_corners`] joins. The
 /// `selected` cell paints `primary`/`on_primary` (`.on`); unselected cells
@@ -793,7 +769,7 @@ pub fn segmented<M: 'static>(
     let end = style.end_radius();
 
     let cells = items.into_iter().enumerate().map(|(i, item)| {
-        let cell_key = NodeKey(group_key.0 ^ SEG_CELL_SALT ^ (i as u64 + 1));
+        let cell_key = group_key.child(("seg cell", i));
         let on = selected == Some(i);
         let (bg, fg) = if on {
             (Rgba::from_color(s.primary), Rgba::from_color(s.on_primary))
@@ -876,10 +852,6 @@ const POWER_EXPANDED: f32 = metric::power::EXPANDED;
 /// Inner join radius on unfocused cells — larger than `connected_inner` since
 /// the cells are much taller.
 const POWER_INNER: f32 = metric::power::INNER;
-const POWER_PROGRESS_SALT: u64 = 0xb770_c0de_0000_0009;
-const POWER_BG_SALT: u64 = 0xb770_c0de_0000_000a;
-const POWER_FG_SALT: u64 = 0xb770_c0de_0000_000b;
-const POWER_CELL_SALT: u64 = 0xb770_c0de_0000_000c;
 
 fn power_tone_colors(tone: PowerCellTone, theme: &Theme) -> (Rgba, Rgba) {
     let s = &theme.scheme;
@@ -916,12 +888,10 @@ pub fn power_menu<M: 'static>(
     let expanded_fg = Rgba::from_color(theme.scheme.on_tertiary);
 
     let cells = items.into_iter().enumerate().map(|(i, item)| {
-        // Shifted past the low bits the per-channel salts differ in, so no two
-        // cells share an animation channel.
-        let cell_key = NodeKey(group_key.0 ^ POWER_CELL_SALT ^ ((i as u64 + 1) << 8));
+        let cell_key = group_key.child(("power cell", i));
         let on = i == focused;
         let progress = anim.spring(
-            NodeKey(cell_key.0 ^ POWER_PROGRESS_SALT),
+            cell_key.child("power progress"),
             f32::from(u8::from(on)),
             Spring::SPATIAL,
         );
@@ -929,12 +899,12 @@ pub fn power_menu<M: 'static>(
         // Only a destructive choice changes colour under focus.
         let strong = on && item.tone == PowerCellTone::Tertiary;
         let bg = anim.color(
-            NodeKey(cell_key.0 ^ POWER_BG_SALT),
+            cell_key.child("power bg"),
             if strong { expanded_bg } else { rest_bg },
             Spring::EFFECTS,
         );
         let fg = anim.color(
-            NodeKey(cell_key.0 ^ POWER_FG_SALT),
+            cell_key.child("power fg"),
             if strong { expanded_fg } else { rest_fg },
             Spring::EFFECTS,
         );

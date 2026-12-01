@@ -479,10 +479,6 @@ impl<M> std::fmt::Debug for SearchField<M> {
     }
 }
 
-/// Key under which the clear button registers in hit-testing (derived from the
-/// field key, so two search fields on one surface never collide).
-const SEARCH_CLEAR_SALT: u64 = 0x5ea2_c11e_a700_0001;
-
 /// The launcher search pill: mode-aware Wave icon disc (the
 /// `.hx` grammar — 9-lobe SDF, never a circle), veil background, `primary`
 /// focus ring, live caret, optional trailing clear button and [`keycap`] hint.
@@ -545,7 +541,7 @@ pub fn search_field<M: 'static>(
         let fg = Rgba::from_color(theme.scheme.on_surface_variant);
         field = field.child(
             box_()
-                .id(NodeKey(spec.key.0 ^ SEARCH_CLEAR_SALT))
+                .id(spec.key.child("search clear"))
                 .size(metric::search::CLEAR, metric::search::CLEAR)
                 .items_center()
                 .justify_center()
@@ -707,14 +703,11 @@ impl<M> std::fmt::Debug for PasswordField<M> {
     }
 }
 
-/// Channel salt for the shake animation (XOR keeps it unique per field key).
-const SHAKE_SALT: u64 = 0x5a1e_5a1e_0000_0002;
-
 /// Trigger the wrong-password horizontal shake on the [`password_field`]
 /// keyed `key`. Reads back via [`Animator::shake_offset`] inside
 /// `password_field`; a no-op under `reduce_motion`.
 pub fn trigger_password_shake(anim: &mut Animator, key: impl Into<NodeKey>) {
-    anim.trigger_shake(NodeKey(key.into().0 ^ SHAKE_SALT), PASSWORD_SHAKE_AMPLITUDE);
+    anim.trigger_shake(key.into().child("shake"), PASSWORD_SHAKE_AMPLITUDE);
 }
 
 /// Masked display string and the byte offset of `cursor` within it: one `•`
@@ -754,7 +747,7 @@ fn password_trailing<M: 'static>(
             interaction,
             anim,
             IconButton {
-                key: NodeKey(key.0 ^ EYE_SALT),
+                key: key.child("eye"),
                 icon: if masked {
                     Icon::Visibility
                 } else {
@@ -773,7 +766,7 @@ fn password_trailing<M: 'static>(
             interaction,
             anim,
             IconButton {
-                key: NodeKey(key.0 ^ SUBMIT_SALT),
+                key: key.child("submit"),
                 icon: Icon::ArrowForward,
                 tone: ButtonTone::Filled,
                 size: ButtonSize::M,
@@ -811,7 +804,7 @@ pub fn password_field<M: 'static>(
         (state.value.clone(), state.cursor)
     };
 
-    let shake = anim.shake_offset(NodeKey(spec.key.0 ^ SHAKE_SALT));
+    let shake = anim.shake_offset(spec.key.child("shake"));
     let (eye, submit) = password_trailing(
         spec.key,
         masked,
@@ -863,7 +856,7 @@ pub fn password_field<M: 'static>(
         chip(
             theme,
             Chip::<M> {
-                key: NodeKey(spec.key.0 ^ CAPS_SALT),
+                key: spec.key.child("caps"),
                 label: "Caps Lock".to_owned(),
                 icon: Some(Icon::KeyboardCapslock),
                 kind: ChipKind::StatusWarm,
@@ -886,11 +879,6 @@ pub fn password_field<M: 'static>(
     }
     root
 }
-
-/// Key salts for the reveal toggle, submit disc, and Caps Lock chip.
-const EYE_SALT: u64 = 0x5a1e_5a1e_0000_0003;
-const SUBMIT_SALT: u64 = 0x5a1e_5a1e_0000_0004;
-const CAPS_SALT: u64 = 0x5a1e_5a1e_0000_0005;
 
 #[cfg(test)]
 mod tests {
