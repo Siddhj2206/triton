@@ -265,21 +265,16 @@ impl<M> HeadlessSession<M> {
         sizing: SurfaceSize,
     ) -> &BuiltFrame<M> {
         app.sync_images(&mut self.images);
-        match sizing {
-            SurfaceSize::FitContent { max_w, max_h } => self
-                .render_fit((max_w.map(|v| v as f32), max_h.map(|v| v as f32)), |ctx| {
-                    app.view(id, ctx)
-                }),
-            SurfaceSize::Fixed(w, h)
-            | SurfaceSize::StableExtent {
-                width: w,
-                height: h,
-            } => {
-                self.set_size((w.max(1) as f32, h.max(1) as f32));
-                self.render(|ctx| app.view(id, ctx))
-            }
-            SurfaceSize::Stretch => self.render(|ctx| app.view(id, ctx)),
+        if let SurfaceSize::Fixed(w, h)
+        | SurfaceSize::StableExtent {
+            width: w,
+            height: h,
+        } = sizing
+        {
+            self.set_size((w.max(1) as f32, h.max(1) as f32));
         }
+        let fit = matches!(sizing, SurfaceSize::FitContent { .. });
+        self.render_with_avail(sizing.avail(self.size), fit, |ctx| app.view(id, ctx))
     }
 
     fn render_with_avail(

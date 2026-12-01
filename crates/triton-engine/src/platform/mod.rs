@@ -119,6 +119,18 @@ pub enum SurfaceSize {
     },
 }
 
+impl SurfaceSize {
+    /// The room a layer surface's content is laid out in, given the surface's
+    /// current logical size: open where it fits its content, fixed elsewhere.
+    pub(crate) fn avail(self, current: (f32, f32)) -> (Option<f32>, Option<f32>) {
+        match self {
+            Self::FitContent { max_w, max_h } => (max_w.map(|v| v as f32), max_h.map(|v| v as f32)),
+            Self::Fixed(..) | Self::Stretch => (Some(current.0), Some(current.1)),
+            Self::StableExtent { width, height } => (Some(width as f32), Some(height as f32)),
+        }
+    }
+}
+
 /// Metadata describing a connected display output.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutputInfo {
@@ -1124,8 +1136,7 @@ impl<A: ShellApp> Runtime<A> {
                     host.interaction.pressed = None;
                     host.interaction.dragging = None;
                     host.last_input = None;
-                    host.needs_redraw = true;
-                    queue_frame(host, qh);
+                    redraw(host, qh);
                     self.arm_linger_check(qh);
                 }
                 continue;
@@ -1186,8 +1197,7 @@ impl<A: ShellApp> Runtime<A> {
                     }
                     host.spec = spec;
                     host.damage.mark_full();
-                    host.needs_redraw = true;
-                    queue_frame(host, qh);
+                    redraw(host, qh);
                 }
             } else {
                 self.create_surface(id, spec, qh)?;
@@ -1446,36 +1456,31 @@ impl<A: ShellApp> Runtime<A> {
             match cmd {
                 AppCommand::Redraw(id) => {
                     if let Some(host) = self.hosts.get_mut(&id) {
-                        host.needs_redraw = true;
-                        queue_frame(host, qh);
+                        redraw(host, qh);
                     }
                 }
                 AppCommand::RedrawAll => {
                     for host in self.hosts.values_mut() {
-                        host.needs_redraw = true;
-                        queue_frame(host, qh);
+                        redraw(host, qh);
                     }
                 }
                 AppCommand::Focus(id, key) => {
                     if let Some(host) = self.hosts.get_mut(&id) {
                         host.interaction.focused = Some(key);
-                        host.needs_redraw = true;
-                        queue_frame(host, qh);
+                        redraw(host, qh);
                     }
                 }
                 AppCommand::ScrollIntoView(id, key) => {
                     if let Some(host) = self.hosts.get_mut(&id) {
                         host.interaction.request_scroll_into_view(key);
-                        host.needs_redraw = true;
-                        queue_frame(host, qh);
+                        redraw(host, qh);
                     }
                 }
                 AppCommand::ScrollIntoViewAligned(id, key, align) => {
                     if let Some(host) = self.hosts.get_mut(&id) {
                         host.interaction
                             .request_scroll_into_view_aligned(key, align);
-                        host.needs_redraw = true;
-                        queue_frame(host, qh);
+                        redraw(host, qh);
                     }
                 }
                 AppCommand::ScheduleTimer { tag, delay } => {
@@ -1500,8 +1505,7 @@ impl<A: ShellApp> Runtime<A> {
                     if self.reduce_motion != enabled {
                         self.reduce_motion = enabled;
                         for host in self.hosts.values_mut() {
-                            host.needs_redraw = true;
-                            queue_frame(host, qh);
+                            redraw(host, qh);
                         }
                     }
                 }
@@ -1663,17 +1667,11 @@ impl<A: ShellApp> Runtime<A> {
 
         // 2. Determine available layout constraints. Windows and lock
         //    surfaces are compositor-sized.
-        let avail = match sizing {
-            _ if !is_layer => (Some(logical.0 as f32), Some(logical.1 as f32)),
-            SurfaceSize::FitContent { max_w, max_h } => {
-                (max_w.map(|v| v as f32), max_h.map(|v| v as f32))
-            }
-            SurfaceSize::Fixed(..) | SurfaceSize::Stretch => {
-                (Some(logical.0 as f32), Some(logical.1 as f32))
-            }
-            SurfaceSize::StableExtent { width, height } => {
-                (Some(width as f32), Some(height as f32))
-            }
+        let current = (logical.0 as f32, logical.1 as f32);
+        let avail = if is_layer {
+            sizing.avail(current)
+        } else {
+            (Some(current.0), Some(current.1))
         };
 
         // 3. Layout & paint into DrawList (retained layout tree per surface).
@@ -2001,6 +1999,30 @@ fn queue_frame<A: ShellApp>(host: &mut SurfaceHost<A>, qh: &QueueHandle<Runtime<
     host.wl_surface().commit();
 }
 
+/// Draw this surface again on its next frame.
+fn redraw<A: ShellApp>(host: &mut SurfaceHost<A>, qh: &QueueHandle<Runtime<A>>) {
+    host.needs_redraw = true;
+    queue_frame(host, qh);
+}
+
+/// The rounded rects as a region. Blur rounds each edge to the nearest pixel;
+/// input takes every pixel the shape touches, so no edge goes dead.
+fn rounded_region(compositor: &CompositorState, rects: &[BlurRect], cover: bool) -> Option<Region> {
+    let region = Region::new(compositor).ok()?;
+    let start = |v: f32| if cover { v.floor() } else { v.round() };
+    let extent = |v: f32| if cover { v.ceil() } else { v.round() };
+    for br in rects {
+        let ox = start(br.rect.x) as i32;
+        let oy = start(br.rect.y) as i32;
+        let w = extent(br.rect.w).max(1.0) as u32;
+        let h = extent(br.rect.h).max(1.0) as u32;
+        for (bx, by, bw, bh) in rounded_rect_bands(w, h, br.radii) {
+            region.add(ox + bx, oy + by, bw, bh);
+        }
+    }
+    Some(region)
+}
+
 fn update_blur_region(
     compositor: &CompositorState,
     effect: Option<&ExtBackgroundEffectSurfaceV1>,
@@ -2011,18 +2033,7 @@ fn update_blur_region(
     };
     if rects.is_empty() {
         effect.set_blur_region(None);
-        return;
-    }
-    if let Ok(region) = Region::new(compositor) {
-        for br in rects {
-            let ox = br.rect.x.round() as i32;
-            let oy = br.rect.y.round() as i32;
-            let w = br.rect.w.round().max(1.0) as u32;
-            let h = br.rect.h.round().max(1.0) as u32;
-            for (bx, by, bw, bh) in rounded_rect_bands(w, h, br.radii) {
-                region.add(ox + bx, oy + by, bw, bh);
-            }
-        }
+    } else if let Some(region) = rounded_region(compositor, rects, false) {
         effect.set_blur_region(Some(region.wl_region()));
     }
 }
@@ -2032,24 +2043,10 @@ fn update_input_region(
     surface: &wl_surface::WlSurface,
     rects: &[BlurRect],
 ) {
-    if rects.is_empty() {
-        // `set_input_region(None)` means an *infinite* input region, not empty!
-        // Only an explicit empty region makes a shaped surface click-through.
-        if let Ok(region) = Region::new(compositor) {
-            surface.set_input_region(Some(region.wl_region()));
-        }
-        return;
-    }
-    if let Ok(region) = Region::new(compositor) {
-        for br in rects {
-            let ox = br.rect.x.floor() as i32;
-            let oy = br.rect.y.floor() as i32;
-            let w = br.rect.w.ceil().max(1.0) as u32;
-            let h = br.rect.h.ceil().max(1.0) as u32;
-            for (bx, by, bw, bh) in rounded_rect_bands(w, h, br.radii) {
-                region.add(ox + bx, oy + by, bw, bh);
-            }
-        }
+    // `set_input_region(None)` means an *infinite* input region, so no rects
+    // is an explicit empty region: only that makes a shaped surface
+    // click-through.
+    if let Some(region) = rounded_region(compositor, rects, true) {
         surface.set_input_region(Some(region.wl_region()));
     }
 }
@@ -2375,8 +2372,7 @@ impl<A: ShellApp> KeyboardHandler for Runtime<A> {
             host.interaction.modifiers = mods;
             if caps_changed {
                 host.interaction.caps_lock = modifiers.caps_lock;
-                host.needs_redraw = true;
-                queue_frame(host, qh);
+                redraw(host, qh);
             }
         }
         let entered = std::mem::take(&mut self.report_modifiers_on_enter);
