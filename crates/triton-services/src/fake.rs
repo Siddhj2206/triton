@@ -11,12 +11,12 @@ use jiff::tz::TimeZone;
 
 use crate::history::{ClipContent, ClipEntry, History};
 use crate::model::{
-    AccessPoint, Account, Audio, AudioDevice, AudioStream, AuthRequest, Battery, Bluetooth,
+    AccessPoint, Account, Asker, Audio, AudioDevice, AudioStream, AuthRequest, Battery, Bluetooth,
     BluetoothDevice, Calendar, CalendarEvent, CalendarState, Command, DayWeather, DeviceKind,
     EventTime, HourWeather, KeyboardLight, LinkState, MediaAction, MediaPlayer, Network,
     Notification, NotificationImage, NotificationTimeout, Place, Places, Power, PowerProfile,
-    PromptKind, Repeat, SessionCaps, SystemState, TimeState, TrayEntry, TrayIcon, TrayItem,
-    TrayMenu, Update, Urgency, Vpn, Weather, WeatherNow, WifiSecurity,
+    PromptId, PromptKind, Repeat, SessionCaps, SystemState, TimeState, TrayEntry, TrayIcon,
+    TrayItem, TrayMenu, Update, Urgency, Vpn, Weather, WeatherNow, WifiSecurity,
 };
 use crate::web::link_host;
 
@@ -86,8 +86,8 @@ pub fn notifications() -> Vec<Notification> {
 
 /// A populated laptop: Wi-Fi, Bluetooth, audio, battery, backlight, a player.
 /// Answer the pretend prompt: only "wrong" is wrong; `None` dismisses it.
-fn auth(prompt: &mut Option<AuthRequest>, serial: u64, answer: Option<&str>) {
-    let Some(request) = prompt.as_mut().filter(|r| r.serial == serial) else {
+fn auth(prompt: &mut Option<AuthRequest>, id: PromptId, answer: Option<&str>) {
+    let Some(request) = prompt.as_mut().filter(|r| r.id == id) else {
         return;
     };
     if answer == Some("wrong") {
@@ -116,7 +116,10 @@ pub fn call() -> Notification {
 /// A sample password prompt.
 pub fn auth_request() -> AuthRequest {
     AuthRequest {
-        serial: 1,
+        id: PromptId {
+            asker: Asker::Polkit,
+            serial: 1,
+        },
         kind: PromptKind::Password,
         action_id: "org.freedesktop.systemd1.manage-units".to_owned(),
         message: "Authentication is required to restart the Bluetooth service.".to_owned(),

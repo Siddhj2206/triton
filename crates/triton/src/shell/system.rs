@@ -425,8 +425,8 @@ impl TritonShell {
         }
         self.refresh_pictures();
         // Only a new or ended prompt moves the card; the rest just redraws.
-        let serial = |s: &SystemState| s.prompt().map(|r| r.serial);
-        if serial(&before) != serial(&self.state.system) {
+        let prompt = |s: &SystemState| s.prompt().map(|r| r.id);
+        if prompt(&before) != prompt(&self.state.system) {
             cmds.extend(self.auth_changed(now));
         }
         // The first reading: the zone may be out of date since last time.

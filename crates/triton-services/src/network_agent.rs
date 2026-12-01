@@ -15,7 +15,7 @@ use zbus::message::Header;
 use zbus::{Connection, DBusError, OwnedObjectPath, OwnedVariant, Variant, interface};
 
 use crate::dbus;
-use crate::model::{AuthRequest, Command, NETWORK_PROMPTS, PromptKind, Secret, Update};
+use crate::model::{Asker, AuthRequest, Command, PromptId, PromptKind, Secret, Update};
 use crate::runtime::Sink;
 
 const SERVICE: &str = "org.freedesktop.NetworkManager";
@@ -48,7 +48,7 @@ enum Answer {
 
 /// The prompt on screen, and who is waiting for its answer.
 struct Waiting {
-    serial: u64,
+    serial: PromptId,
     request: (String, String),
     answer: oneshot::Sender<Answer>,
 }
@@ -160,14 +160,17 @@ impl Agent {
 
         let _turn = self.turn.lock().await;
         let (answer, answered) = oneshot::channel();
-        let serial = NETWORK_PROMPTS + self.serial.fetch_add(1, Ordering::Relaxed);
+        let serial = PromptId {
+            asker: Asker::NetworkManager,
+            serial: self.serial.fetch_add(1, Ordering::Relaxed),
+        };
         lock(&self.shared).0 = Some(Waiting {
             serial,
             request: (connection_path.as_str().to_owned(), setting_name.clone()),
             answer,
         });
         self.sink.update(Update::NetworkAuth(Some(AuthRequest {
-            serial,
+            id: serial,
             kind: PromptKind::Password,
             action_id: String::new(),
             message,

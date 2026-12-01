@@ -9,6 +9,10 @@ use triton::{
 use triton_engine::{Key, ShellApp};
 use triton_services::{Command, Event, Secret, Update, fake};
 
+fn asked() -> triton_services::PromptId {
+    fake::auth_request().id
+}
+
 struct Rig {
     shell: TritonShell,
     now: Instant,
@@ -68,8 +72,8 @@ fn a_wrong_answer_stays_and_the_right_one_closes_without_cancelling() {
     assert_eq!(
         rig.shell.sent_commands(),
         [
-            Command::AuthRespond(1, Secret::new("wrong")),
-            Command::AuthRespond(1, Secret::new("right")),
+            Command::AuthRespond(asked(), Secret::new("wrong")),
+            Command::AuthRespond(asked(), Secret::new("right")),
         ]
     );
 }
@@ -79,5 +83,5 @@ fn dismissing_the_card_refuses_the_request_once() {
     let mut rig = Rig::asked();
     rig.send(AuthMsg::Cancel);
     assert!(!rig.open());
-    assert_eq!(rig.shell.sent_commands(), [Command::AuthCancel(1)]);
+    assert_eq!(rig.shell.sent_commands(), [Command::AuthCancel(asked())]);
 }

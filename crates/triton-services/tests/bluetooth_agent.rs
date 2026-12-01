@@ -68,9 +68,9 @@ async fn a_number_to_compare_is_put_up_and_the_answer_goes_back() {
             let number = PromptKind::Confirm(Some("004217".to_owned()));
             assert_eq!(request.kind, number);
             services.send(if yes {
-                Command::AuthRespond(request.serial, Secret::new(""))
+                Command::AuthRespond(request.id, Secret::new(""))
             } else {
-                Command::AuthCancel(request.serial)
+                Command::AuthCancel(request.id)
             });
             collector.until("the prompt closing", |s| s.bluetooth_auth.is_none());
         });

@@ -52,13 +52,13 @@ pub use charge::ChargeControl;
 pub use history::{ClipContent, ClipEntry, History, SECRET_TTL};
 pub use idle::{Idle, IdleTimes};
 pub use model::{
-    AccessPoint, Account, Audio, AudioDevice, AudioStream, AuthRequest, BLUETOOTH_PROMPTS, Battery,
-    Bluetooth, BluetoothDevice, Calendar, CalendarEvent, CalendarState, CloseReason, Command,
-    DayWeather, DeviceKind, Enroll, EventTime, HourWeather, Inhibitor, KeyboardLight, LinkState,
-    MediaAction, MediaPlayer, Monitor, NETWORK_PROMPTS, Network, Notification, NotificationImage,
-    NotificationTimeout, Place, Places, Power, PowerProfile, PromptKind, Repeat, Secret,
-    SessionAction, SessionCaps, SystemState, TimeState, TrayEntry, TrayIcon, TrayItem, TrayMenu,
-    Update, Urgency, Vpn, Weather, WeatherNow, WifiSecurity,
+    AccessPoint, Account, Asker, Audio, AudioDevice, AudioStream, AuthRequest, Battery, Bluetooth,
+    BluetoothDevice, Calendar, CalendarEvent, CalendarState, CloseReason, Command, DayWeather,
+    DeviceKind, Enroll, EventTime, HourWeather, Inhibitor, KeyboardLight, LinkState, MediaAction,
+    MediaPlayer, Monitor, Network, Notification, NotificationImage, NotificationTimeout, Place,
+    Places, Power, PowerProfile, PromptId, PromptKind, Repeat, Secret, SessionAction, SessionCaps,
+    SystemState, TimeState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency, Vpn, Weather,
+    WeatherNow, WifiSecurity,
 };
 pub use night_light::wayland_socket_from_env;
 pub use polkit::Helper as PolkitHelper;

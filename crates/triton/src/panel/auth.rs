@@ -13,7 +13,7 @@ use triton_kit::{
     Button, ButtonTone, PasswordField, TextInputAction, TextInputState, button, panel,
     password_field,
 };
-use triton_services::{AuthRequest, BLUETOOTH_PROMPTS, Command, PromptKind, Secret};
+use triton_services::{Asker, AuthRequest, Command, PromptId, PromptKind, Secret};
 
 use super::{Card, Effect, Placement};
 use crate::keys::KeyPress;
@@ -23,7 +23,7 @@ use crate::state::ShellState;
 #[derive(Clone, Default)]
 pub struct State {
     /// The prompt being answered; `None` once it is over.
-    pub serial: Option<u64>,
+    pub prompt: Option<PromptId>,
     input: TextInputState,
     revealed: bool,
     /// Enter was pressed before the password was asked for.
@@ -34,7 +34,7 @@ pub struct State {
 impl std::fmt::Debug for State {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("State")
-            .field("serial", &self.serial)
+            .field("prompt", &self.prompt)
             .finish_non_exhaustive()
     }
 }
@@ -88,9 +88,9 @@ impl State {
             self.queued = !self.input.value.is_empty();
             return Vec::new();
         }
-        let ready = request.is_some_and(|r| !r.busy && self.serial == Some(r.serial));
+        let ready = request.is_some_and(|r| !r.busy && self.prompt == Some(r.id));
         let kind = request.map(|r| &r.kind);
-        let Some(serial) = self.serial.filter(|_| ready) else {
+        let Some(id) = self.prompt.filter(|_| ready) else {
             return Vec::new();
         };
         // A yes needs nothing typed; a code only shown takes no answer.
@@ -102,7 +102,7 @@ impl State {
         self.queued = false;
         let typed = std::mem::take(&mut self.input);
         let answer = Secret::new(typed.value);
-        vec![Effect::Service(Command::AuthRespond(serial, answer))]
+        vec![Effect::Service(Command::AuthRespond(id, answer))]
     }
 
     fn cancel(&mut self) -> Vec<Effect> {
@@ -114,9 +114,9 @@ impl State {
     /// Leaving the prompt any way refuses it.
     pub(crate) fn leave(&mut self) -> Vec<Effect> {
         self.input = TextInputState::default();
-        self.serial
+        self.prompt
             .take()
-            .map(|serial| Effect::Service(Command::AuthCancel(serial)))
+            .map(|id| Effect::Service(Command::AuthCancel(id)))
             .into_iter()
             .collect()
     }
@@ -191,7 +191,7 @@ fn dialog(
             Rgba::from_color(s.on_tertiary_container),
         ));
     // Only polkit asks who you are.
-    let (title, who) = if request.serial >= BLUETOOTH_PROMPTS {
+    let (title, who) = if request.id.asker == Asker::Bluetooth {
         ("Pair a device", None)
     } else if request.user.is_empty() {
         ("Password required", None)

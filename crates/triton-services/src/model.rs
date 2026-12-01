@@ -533,10 +533,21 @@ pub struct SystemState {
     pub places: Option<Places>,
 }
 
-/// Serials from here up are `NetworkManager`'s prompts, the rest polkit's.
-pub const NETWORK_PROMPTS: u64 = 1 << 32;
-/// And from here up, Bluetooth pairing's.
-pub const BLUETOOTH_PROMPTS: u64 = 2 << 32;
+/// Who is asking.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Asker {
+    Polkit,
+    NetworkManager,
+    /// Pairing a Bluetooth device.
+    Bluetooth,
+}
+
+/// Names one prompt in commands: who asks, and which of their questions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PromptId {
+    pub asker: Asker,
+    pub serial: u64,
+}
 
 impl SystemState {
     /// The password prompt that should be on screen.
@@ -564,7 +575,7 @@ pub enum PromptKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthRequest {
     /// Names this prompt in commands.
-    pub serial: u64,
+    pub id: PromptId,
     pub kind: PromptKind,
     pub action_id: String,
     /// What needs the permission, in polkit's words.
@@ -923,8 +934,8 @@ pub enum Command {
     ReplyToNotification(u32, String),
     /// Re-read state that has no change notification (backlight).
     Refresh,
-    /// Answer the password prompt named by its serial.
-    AuthRespond(u64, Secret),
+    /// Answer the prompt named.
+    AuthRespond(PromptId, Secret),
     /// Dismiss it.
-    AuthCancel(u64),
+    AuthCancel(PromptId),
 }

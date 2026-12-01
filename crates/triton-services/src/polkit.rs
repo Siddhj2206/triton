@@ -21,7 +21,7 @@ use zbus::message::Header;
 use zbus::{Connection, DBusError, OwnedVariant, Variant, interface};
 
 use crate::dbus;
-use crate::model::{AuthRequest, Command, PromptKind, Secret, Update};
+use crate::model::{Asker, AuthRequest, Command, PromptId, PromptKind, Secret, Update};
 use crate::runtime::Sink;
 
 const AUTHORITY: &str = "org.freedesktop.PolicyKit1";
@@ -84,7 +84,7 @@ enum Answer {
 #[derive(Default)]
 struct Shared {
     /// The prompt on screen: its serial, polkit's cookie, and its inbox.
-    current: Option<(u64, String, mpsc::Sender<Answer>)>,
+    current: Option<(PromptId, String, mpsc::Sender<Answer>)>,
     /// Requests polkit withdrew while they waited their turn.
     withdrawn: HashSet<String>,
 }
@@ -355,7 +355,10 @@ impl Agent {
         let _turn = self.turn.lock().await;
         // A person answers one prompt at a time; more queued is a stuck key.
         let (tx, answers) = mpsc::channel(ANSWERS);
-        let serial = self.serial.fetch_add(1, Ordering::Relaxed) + 1;
+        let serial = PromptId {
+            asker: Asker::Polkit,
+            serial: self.serial.fetch_add(1, Ordering::Relaxed) + 1,
+        };
         {
             let mut shared = lock(&self.shared);
             if shared.withdrawn.remove(&cookie) {
@@ -364,7 +367,7 @@ impl Agent {
             shared.current = Some((serial, cookie.clone(), tx));
         }
         let request = AuthRequest {
-            serial,
+            id: serial,
             kind: PromptKind::Password,
             action_id,
             message: truncate(&message),

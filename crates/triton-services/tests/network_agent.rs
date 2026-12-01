@@ -85,10 +85,7 @@ async fn a_password_networkmanager_lacks_is_asked_for_and_handed_back() {
         collector.until("the question", |s| s.network_auth.is_some());
         let request = collector.state.network_auth.clone().unwrap();
         assert!(request.message.contains("Home"));
-        services.send(Command::AuthRespond(
-            request.serial,
-            Secret::new("hunter22"),
-        ));
+        services.send(Command::AuthRespond(request.id, Secret::new("hunter22")));
         collector.until("the prompt closing", |s| s.network_auth.is_none());
     });
     let reply = call.await.unwrap().unwrap();

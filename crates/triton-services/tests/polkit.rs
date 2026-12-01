@@ -112,7 +112,7 @@ async fn a_wrong_password_asks_again_and_the_right_one_closes_the_prompt() {
                 .as_ref()
                 .is_some_and(|a| !a.busy && a.prompt == "Password")
         });
-        let serial = collector.state.auth.as_ref().unwrap().serial;
+        let serial = collector.state.auth.as_ref().unwrap().id;
         services.send(Command::AuthRespond(serial, Secret::new("guess")));
         collector.until("the second go", |s| {
             s.auth.as_ref().is_some_and(|a| !a.busy && a.failures == 1)

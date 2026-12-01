@@ -11,7 +11,7 @@ use zbus::message::Header;
 use zbus::{Connection, DBusError, ObjectPath, OwnedObjectPath, interface};
 
 use crate::dbus;
-use crate::model::{AuthRequest, BLUETOOTH_PROMPTS, PromptKind, Secret, Update};
+use crate::model::{Asker, AuthRequest, PromptId, PromptKind, Secret, Update};
 use crate::runtime::Sink;
 
 const SERVICE: &str = "org.bluez";
@@ -29,7 +29,7 @@ enum AgentError {
 
 /// The prompt on screen.
 struct Current {
-    serial: u64,
+    serial: PromptId,
     device: String,
     /// Who is waiting for an answer; nobody while a code is only shown.
     answer: Option<oneshot::Sender<Option<Secret>>>,
@@ -60,13 +60,16 @@ impl Pairing {
         }
     }
 
-    fn next(&self) -> u64 {
-        BLUETOOTH_PROMPTS + self.serial.fetch_add(1, Ordering::Relaxed)
+    fn next(&self) -> PromptId {
+        PromptId {
+            asker: Asker::Bluetooth,
+            serial: self.serial.fetch_add(1, Ordering::Relaxed),
+        }
     }
 
-    fn show(&self, serial: u64, kind: PromptKind, message: String, info: Option<String>) {
+    fn show(&self, serial: PromptId, kind: PromptKind, message: String, info: Option<String>) {
         self.sink.update(Update::BluetoothAuth(Some(AuthRequest {
-            serial,
+            id: serial,
             kind,
             action_id: String::new(),
             message,
@@ -99,7 +102,7 @@ impl Pairing {
 
     /// The user's answer, `None` to refuse. Returns the device whose pairing
     /// has to be called off, when nothing was waiting to hear it.
-    pub(crate) fn respond(&self, serial: u64, answer: Option<Secret>) -> Option<String> {
+    pub(crate) fn respond(&self, serial: PromptId, answer: Option<Secret>) -> Option<String> {
         let held = {
             let mut current = lock(&self.current);
             current.as_ref().filter(|c| c.serial == serial)?;

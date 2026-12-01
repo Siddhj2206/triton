@@ -12,7 +12,7 @@ use zbus::connection::Builder;
 
 use crate::charge::ChargeControl;
 use crate::idle::{self, Idle, IdleTimes};
-use crate::model::{BLUETOOTH_PROMPTS, NETWORK_PROMPTS};
+use crate::model::Asker;
 use crate::model::{Command, Notification, SessionAction, Update};
 use crate::weather::WeatherSource;
 use crate::{
@@ -285,17 +285,11 @@ fn domain(command: &Command) -> Domain {
         | Command::TrayOpenSubmenu(..)
         | Command::TrayCloseMenu
         | Command::TrayClick(..) => Domain::Tray,
-        Command::AuthRespond(serial, _) | Command::AuthCancel(serial)
-            if *serial >= BLUETOOTH_PROMPTS =>
-        {
-            Domain::Bluetooth
-        }
-        Command::AuthRespond(serial, _) | Command::AuthCancel(serial)
-            if *serial >= NETWORK_PROMPTS =>
-        {
-            Domain::NetworkAgent
-        }
-        Command::AuthRespond(..) | Command::AuthCancel(_) => Domain::Polkit,
+        Command::AuthRespond(id, _) | Command::AuthCancel(id) => match id.asker {
+            Asker::Polkit => Domain::Polkit,
+            Asker::NetworkManager => Domain::NetworkAgent,
+            Asker::Bluetooth => Domain::Bluetooth,
+        },
     }
 }
 

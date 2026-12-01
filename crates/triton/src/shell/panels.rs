@@ -122,7 +122,7 @@ impl TritonShell {
             view.at = self.bar.clock().timestamp(now);
         }
         if let Some(PanelView::Auth(view)) = self.state.panel.as_mut().map(|p| &mut p.view) {
-            view.serial = self.state.system.prompt().map(|r| r.serial);
+            view.prompt = self.state.system.prompt().map(|r| r.id);
         }
         let effects = self
             .state
@@ -406,7 +406,7 @@ impl TritonShell {
 
     /// Put the password prompt up, keep it, or take it down.
     pub(super) fn auth_changed(&mut self, now: Instant) -> Commands {
-        let serial = self.state.system.prompt().map(|r| r.serial);
+        let prompt = self.state.system.prompt().map(|r| r.id);
         let showing = match self.state.panel.as_mut().filter(|p| p.is_open()) {
             Some(Panel {
                 view: PanelView::Auth(view),
@@ -414,16 +414,16 @@ impl TritonShell {
             }) => Some(view),
             _ => None,
         };
-        match (showing, serial) {
+        match (showing, prompt) {
             (Some(view), None) => {
                 // Over already: closing must not refuse it.
-                view.serial = None;
+                view.prompt = None;
                 self.close_panel(now)
             }
             // The next one in line takes the same card.
-            (Some(view), Some(serial)) if view.serial != Some(serial) => {
+            (Some(view), Some(id)) if view.prompt != Some(id) => {
                 *view = crate::panel::auth::State::default();
-                view.serial = Some(serial);
+                view.prompt = Some(id);
                 Vec::new()
             }
             (None, Some(_)) => self.open_panel(PanelKind::Auth, None, now),
