@@ -1,6 +1,5 @@
 //! The choices that outlast the session, and the colours they decide.
 
-use crate::TimerTag;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -10,6 +9,7 @@ use triton_engine::AppCommand;
 
 use super::events::redraw;
 use super::{SurfaceId, TritonShell};
+use crate::TimerTag;
 use crate::notice_apps::NoticeApps;
 use crate::prefs::{Accent, Prefs, SuspendAfter, seed_color};
 use crate::state::ShellEvent;

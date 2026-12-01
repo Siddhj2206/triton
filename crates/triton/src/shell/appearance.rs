@@ -1,6 +1,5 @@
 //! The light and dark schedule, and the cursor and icon themes.
 
-use crate::TimerTag;
 use std::time::Instant;
 
 use jiff::Zoned;
@@ -8,6 +7,7 @@ use triton_design::color::Variant;
 use triton_engine::AppCommand;
 
 use super::{SurfaceId, TritonShell};
+use crate::TimerTag;
 use crate::niri_config;
 use crate::schedule::Schedule;
 use crate::state::{BackendMode, ShellEvent};

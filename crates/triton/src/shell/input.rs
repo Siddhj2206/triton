@@ -1,12 +1,12 @@
 //! Changing how the keyboard, mouse and touchpad behave, kept in `triton/input.kdl`.
 
-use crate::TimerTag;
 use std::time::Instant;
 
 use triton_engine::AppCommand;
 use triton_services::Command;
 
 use super::{SurfaceId, TritonShell};
+use crate::TimerTag;
 use crate::keyboard::{Change, Keyboard, System};
 use crate::niri_config;
 use crate::niri_input::{Input, PowerKey};

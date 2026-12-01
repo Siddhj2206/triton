@@ -7,7 +7,6 @@
 //! [`BackendMode::Fake`] dev state, so the host `~/.config` and live session
 //! are never touched.
 
-use crate::TimerTag;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs;
@@ -22,6 +21,7 @@ use triton_engine::{
     place_surface, write_png,
 };
 
+use crate::TimerTag;
 use crate::cli;
 use crate::clock::Clock;
 use crate::displays;

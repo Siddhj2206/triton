@@ -1,12 +1,12 @@
 //! Alt+Tab: stepping, committing on the release of Alt, and what can be done
 //! to the selected window meanwhile.
 
-use crate::TimerTag;
 use std::time::Instant;
 
 use triton_engine::AppCommand;
 
 use super::{SurfaceId, TritonShell};
+use crate::TimerTag;
 use crate::locker::LockState;
 use crate::niri_ipc::NiriAction;
 use crate::switcher::{KeyAction, Switcher, SwitcherMsg, SwitcherStep, key_action};

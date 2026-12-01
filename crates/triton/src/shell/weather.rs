@@ -1,7 +1,6 @@
 //! The weather: what Settings holds of it, kept in a file, and what the
 //! service is asked for.
 
-use crate::TimerTag;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -11,6 +10,7 @@ use triton_services::{Command, Place};
 
 use super::events::redraw;
 use super::{SurfaceId, TritonShell};
+use crate::TimerTag;
 use crate::fs_util;
 use crate::settings::WeatherMsg;
 use crate::state::BackendMode;

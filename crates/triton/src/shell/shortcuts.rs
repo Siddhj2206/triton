@@ -1,6 +1,5 @@
 //! Changing keyboard shortcuts, kept in `triton/binds.kdl`.
 
-use crate::TimerTag;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -8,6 +7,7 @@ use triton_engine::{AppCommand, Chord};
 
 use super::settings::WINDOW;
 use super::{SurfaceId, TritonShell};
+use crate::TimerTag;
 use crate::niri_config;
 use crate::settings::ShortcutMsg;
 use crate::shortcuts::{Changes, Config};

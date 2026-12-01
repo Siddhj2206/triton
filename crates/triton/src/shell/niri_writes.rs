@@ -2,7 +2,6 @@
 //! first, which can take a while. One thread takes them in order, so the last
 //! change made is the last one written.
 
-use crate::TimerTag;
 use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::time::Instant;
 
@@ -10,6 +9,7 @@ use tracing::warn;
 use triton_engine::EventSender;
 
 use super::TritonShell;
+use crate::TimerTag;
 use crate::niri_config::NiriConfigError;
 use crate::state::ShellEvent;
 

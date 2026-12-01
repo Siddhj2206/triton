@@ -1,6 +1,5 @@
 //! `triton msg` commands.
 
-use crate::TimerTag;
 use std::time::Instant;
 
 use triton_design::color::Variant;
@@ -8,6 +7,7 @@ use triton_engine::AppCommand;
 use triton_services::{Command, MediaAction, SessionAction};
 
 use super::{SurfaceId, TritonShell};
+use crate::TimerTag;
 use crate::ipc::{
     BarCommand, DndCommand, IpcCommand, IpcResponse, LevelKey, MediaKey, PanelCommand, ThemeCommand,
 };

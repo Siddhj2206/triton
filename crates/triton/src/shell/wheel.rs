@@ -1,9 +1,9 @@
 //! The wheel over the Bar: workspaces on the strip, volume on the status pill.
 
-use crate::TimerTag;
 use std::time::Instant;
 
 use super::{SurfaceId, TritonShell};
+use crate::TimerTag;
 use crate::ipc::LevelKey;
 use crate::niri_ipc::NiriAction;
 

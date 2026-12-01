@@ -1,7 +1,6 @@
 //! Night light's hours, who may notify, locking, window layout, and the
 //! applications that open things and start with the session.
 
-use crate::TimerTag;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -14,6 +13,7 @@ use triton_services::{Command, xdg};
 
 use super::events::redraw;
 use super::{SurfaceId, TritonShell};
+use crate::TimerTag;
 use crate::fs_util;
 use crate::locker::LockState;
 use crate::niri_config;

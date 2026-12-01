@@ -1,11 +1,11 @@
 //! The Settings window: opening it, and doing what is chosen on its pages.
 
-use crate::TimerTag;
 use std::time::Instant;
 
 use triton_engine::AppCommand;
 
 use super::{SurfaceId, TritonShell};
+use crate::TimerTag;
 use crate::keys::KeyPress;
 use crate::panel::PanelKind;
 use crate::panel::quick_settings::{self, QsMessage};
@@ -55,22 +55,7 @@ impl TritonShell {
 
     fn show_page(&mut self, page: Page, now: Instant) -> Commands {
         let stop = self.stop_recording();
-        if page == Page::Appearance {
-            self.read_themes();
-        }
-        if page == Page::Shortcuts {
-            self.read_shortcuts();
-        }
-        if matches!(page, Page::Keyboard | Page::Pointer | Page::Power) {
-            self.read_input();
-        }
-        if page == Page::Windows {
-            self.read_layout();
-        }
-        if page == Page::Apps {
-            self.read_default_apps();
-        }
-        self.read_system_page(page);
+        self.read_page(page);
         let system = &self.state.system;
         let Some(open) = self.state.settings.as_mut() else {
             return Vec::new();
@@ -89,10 +74,28 @@ impl TritonShell {
         cmds.extend(stop);
         self.refresh_pictures();
         cmds.push(AppCommand::ScrollIntoView(WINDOW, nav_key(page)));
-        if page == Page::Displays {
-            self.read_displays();
-        }
         cmds
+    }
+
+    /// Read what `page` shows from niri and the system, as it opens.
+    fn read_page(&mut self, page: Page) {
+        match page {
+            Page::Displays => self.read_displays(),
+            Page::Keyboard | Page::Pointer | Page::Power => self.read_input(),
+            Page::Shortcuts => self.read_shortcuts(),
+            Page::Appearance => self.read_themes(),
+            Page::Windows => self.read_layout(),
+            Page::Apps => self.read_default_apps(),
+            Page::Users | Page::DateTime | Page::Region | Page::Sound => {
+                self.read_system_page(page);
+            }
+            Page::Network
+            | Page::Bluetooth
+            | Page::Bar
+            | Page::Notifications
+            | Page::Privacy
+            | Page::About => {}
+        }
     }
 
     fn close_pickers(&mut self) {

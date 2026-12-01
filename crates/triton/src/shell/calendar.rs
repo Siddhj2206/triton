@@ -1,7 +1,6 @@
 //! The calendar links: kept in a file of their own, as each one is a secret,
 //! and handed to the service that reads them.
 
-use crate::TimerTag;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -11,6 +10,7 @@ use triton_services::{Command, Secret, calendar_link};
 
 use super::events::redraw;
 use super::{SurfaceId, TritonShell};
+use crate::TimerTag;
 use crate::fs_util;
 use crate::settings::{CalendarMsg, calendar_links};
 

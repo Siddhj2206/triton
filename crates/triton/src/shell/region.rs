@@ -1,6 +1,5 @@
 //! Users, date and time, language, the alert sound and removable drives.
 
-use crate::TimerTag;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -10,6 +9,7 @@ use triton_services::{Command, Notification, xdg};
 
 use super::events::redraw;
 use super::{SurfaceId, TritonShell};
+use crate::TimerTag;
 use crate::locale::{self, Locales, Measure};
 use crate::settings::{Page, SystemField, SystemMsg};
 use crate::state::{BackendMode, ShellEvent};
@@ -51,7 +51,7 @@ impl TritonShell {
         }
     }
 
-    /// What a page needs from the host before it can show.
+    /// What the Users, Date & Time, Region and Sound pages read as they open.
     pub(super) fn read_system_page(&mut self, page: Page) {
         match page {
             Page::Users => self.state.faces = faces(),

@@ -158,7 +158,7 @@ pub(crate) fn quote_exec(arg: &str) -> String {
 
 /// Split an `Exec` value into arguments, honouring its quoting, and drop the
 /// field codes: the shell launches applications without files.
-pub fn parse_exec(exec: &str) -> Vec<String> {
+pub(crate) fn parse_exec(exec: &str) -> Vec<String> {
     let mut args = Vec::new();
     let mut current = String::new();
     let mut quoted = false;

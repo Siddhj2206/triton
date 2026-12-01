@@ -1,6 +1,5 @@
 //! Wallpaper targets and decodes, plus the theme outputs derived from them.
 
-use crate::TimerTag;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
@@ -12,6 +11,7 @@ use triton_engine::AppCommand;
 use triton_services::xdg;
 
 use super::{SurfaceId, TritonShell};
+use crate::TimerTag;
 use crate::niri_config;
 use crate::panel::PanelView;
 use crate::state::{BackendMode, OutputKey, ShellEvent};
