@@ -178,23 +178,27 @@ session will find bugs no nested session can.
   the clock and switch in place; calendar and music views. Events and their
   dots come from calendar links added in Settings → Bar & Shell (Sid's choice
   over Evolution Data Server, which is not installed). Still to see on the
-  real session with a real calendar. Boards `CentrePanel`, `Calendar`.
+  real session with a real calendar (blocked on the real session, not code).
+  Boards `CentrePanel`, `Calendar`.
 - [~] **Weather:** the island and its view, Open-Meteo, settings in Bar &
   Shell (city search; automatic location opt-in). Board `Weather`. Still to see
-  on the real session: choose a city, and try automatic location.
+  on the real session: choose a city, and try automatic location (blocked on
+  the real session, not code).
 - [x] **Shell icons to Phosphor** (ADR 0009): build the icon fonts from
-  Phosphor in `dev/fonts/build.py`, map `icons.txt`, Bold at 16 and under.
+  Phosphor in `dev/fonts/build.py`, map `icons.txt`, Bold under 20.
   Board `IconSets`.
 - [~] **Lock screen** as redrawn after dux-shell 2.0. Boards `Lock`,
   `LockStates`. Still to see on the real lock: the fingerprint states, the
-  player buttons, the layout code and the power menu.
+  player buttons, the layout code and the power menu (blocked on the real
+  lock, not code).
 - [x] **Key hints:** one glass strip under the launcher, power menu, switcher,
   wallpaper picker and clipboard. Board `KeyHints`.
 - [~] **Window switcher shows the windows:** capture through niri's
   `ext-image-copy-capture` (a client in `triton-services`, textures from shm in
   the engine); no heading. Boards `WindowSwitcher`, `WindowSwitcherStates`.
   The cards and the hint strip are redone. The capture waits for niri: 26.04
-  has neither protocol (they are on niri's main branch, for the next release).
+  has neither protocol (they are on niri's main branch, for the next release),
+  so this is blocked on niri.
 - [x] **Quick Settings:** dark mode, VPN and airplane mode tiles (power profile
   and caffeine are in); output and input device pickers on the Sound page
   (they were there). VPN and airplane mode are not yet tried on the real radios.
