@@ -16,10 +16,12 @@ use triton_engine::{
     col, icon, row, text,
 };
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, CapPart, Chip, ChipKind, KeyHint, PowerCellTone, PowerItem,
-    button, chip, power_menu, wavy_ring,
+    Button, ButtonSize, ButtonTone, CapPart, KeyHint, PowerCellTone, PowerItem, SegmentedItem,
+    SegmentedStyle, button, power_menu, segmented, wavy_ring,
 };
-use triton_services::{Command, Inhibitor, RestartTarget, SessionAction, SessionCaps, SystemState};
+use triton_services::{
+    Command, Inhibitor, RestartInto, RestartTarget, SessionAction, SessionCaps, SystemState,
+};
 
 use super::{Card, Effect, Placement};
 use crate::keys::KeyPress;
@@ -572,7 +574,8 @@ fn menu(
         .child_opt(blockers.map(|line| note(Icon::Warning, line, theme)))
 }
 
-/// Where a restart goes, when anywhere else is offered.
+/// Where a restart goes, when anywhere else is offered: one connected
+/// group, the usual system first.
 fn targets(
     chosen: usize,
     offered: &[RestartTarget],
@@ -581,33 +584,36 @@ fn targets(
     if offered.is_empty() {
         return None;
     }
-    let names = std::iter::once("This system").chain(offered.iter().map(|t| t.label.as_str()));
-    let chips = names.enumerate().map(|(i, name)| {
-        chip(
-            theme,
-            Chip {
-                key: NodeKey::named("power-into").child(i),
-                label: name.to_owned(),
-                icon: (i == 1 && offered[0].into == triton_services::RestartInto::Firmware)
-                    .then_some(Icon::Memory),
-                kind: ChipKind::Filter,
-                selected: i == chosen,
-                on_click: Some(send(PowerMsg::RestartInto(i))),
-                on_dismiss: None,
-            },
-        )
+    let first = SegmentedItem {
+        icon: Some(Icon::RestartAlt),
+        label: Some("This system".to_owned()),
+        on_click: Some(send(PowerMsg::RestartInto(0))),
+    };
+    let rest = offered.iter().enumerate().map(|(i, target)| SegmentedItem {
+        icon: Some(match target.into {
+            RestartInto::Firmware => Icon::Memory,
+            RestartInto::Loader(_) | RestartInto::Efi(_) => Icon::DeveloperBoard,
+        }),
+        label: Some(target.label.clone()),
+        on_click: Some(send(PowerMsg::RestartInto(i + 1))),
     });
+    let group = segmented(
+        NodeKey::named("power-into"),
+        SegmentedStyle::Veil,
+        Some(chosen),
+        theme,
+        std::iter::once(first).chain(rest).collect(),
+    );
     Some(
-        row()
+        col()
             .items_center()
             .gap(m::HINT_GAP)
-            .max_w(m::NOTE_MAX)
             .child(text(
                 "Restart into",
                 TypeStyle::LABEL_L,
                 Rgba::from_color(theme.scheme.on_surface_variant),
             ))
-            .children(chips),
+            .child(row().w(m::NOTE_MAX).child(group.flex_1())),
     )
 }
 
