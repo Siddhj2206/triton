@@ -191,9 +191,11 @@ impl State {
             }
             _ if ctrl('n') || ctrl('j') => self.step(true, state),
             _ if ctrl('p') || ctrl('k') => self.step(false, state),
-            (Key::Char(digit @ '1'..='3'), _) if press.ctrl => {
-                let index = digit as usize - '1' as usize;
-                self.scope = Scope::ALL[index];
+            (Key::Char(digit @ '1'..='9'), _)
+                if press.ctrl
+                    && let Some(&scope) = Scope::ALL.get(digit as usize - '1' as usize) =>
+            {
+                self.scope = scope;
                 self.select(0);
             }
             _ => {

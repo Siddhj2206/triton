@@ -816,9 +816,9 @@ impl Parts {
         let widths: Vec<f32> = self.centre.iter().map(|el| width_of(el, ctx)).collect();
         let run = |w: &[f32]| w.iter().map(|w| w + gap).sum::<f32>();
         let half = screen * 0.5;
-        match self.pivot {
-            Some(at) => {
-                let middle = widths[at] * 0.5;
+        match self.pivot.and_then(|at| Some((at, *widths.get(at)?))) {
+            Some((at, pivot)) => {
+                let middle = pivot * 0.5;
                 left + run(&widths[..at]) + middle <= half
                     && right + run(&widths[at + 1..]) + middle <= half
             }

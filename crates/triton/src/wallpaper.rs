@@ -552,7 +552,9 @@ impl WallpaperSet {
         }
 
         let reduce_motion = self.reduce_motion;
-        let entry = self.outputs.get_mut(&output).expect("output entry exists");
+        let Some(entry) = self.outputs.get_mut(&output) else {
+            return;
+        };
         entry.fade = from
             .filter(|&f| f != to)
             .map(|from_id| Crossfade::new(from_id, to, start, reduce_motion));

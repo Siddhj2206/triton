@@ -441,7 +441,12 @@ fn pane_view(
         .rev()
         .map(|l| l.values.as_slice())
         .collect();
-    let under: Vec<Rgba> = colors[..pane.lines.len()].iter().rev().copied().collect();
+    let under: Vec<Rgba> = colors
+        .iter()
+        .take(pane.lines.len())
+        .rev()
+        .copied()
+        .collect();
     let chart = chart_card(&values, &under, HISTORY, graph_width(), m::CHART, RADII.md);
     let graph = col()
         .w(graph_width())

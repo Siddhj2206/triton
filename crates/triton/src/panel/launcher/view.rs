@@ -362,18 +362,20 @@ fn top_hit(
                 .children(choices(result, at, chosen, state, ctx)),
         );
     }
-    let open = action_button(
-        at,
-        0,
-        &result.actions[0].label,
-        ButtonTone::Filled,
-        ButtonSize::M,
-        state,
-        ctx,
-    );
-    let quick = result.quick.map(|index| {
-        let label = &result.actions[index].label;
+    let open = result.actions.first().map(|action| {
         action_button(
+            at,
+            0,
+            &action.label,
+            ButtonTone::Filled,
+            ButtonSize::M,
+            state,
+            ctx,
+        )
+    });
+    let quick = result.quick.and_then(|index| {
+        let label = &result.actions.get(index)?.label;
+        Some(action_button(
             at,
             index,
             label,
@@ -381,7 +383,7 @@ fn top_hit(
             ButtonSize::M,
             state,
             ctx,
-        )
+        ))
     });
     card.child(text(result.subtitle.clone(), TypeStyle::BODY_M, ink))
         .child(box_().flex_1())
@@ -390,7 +392,7 @@ fn top_hit(
                 .gap(m::ACTIONS_GAP)
                 .flex_shrink(0.0)
                 .clip()
-                .child(open)
+                .child_opt(open)
                 .child_opt(quick),
         )
 }

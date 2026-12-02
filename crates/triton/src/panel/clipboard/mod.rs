@@ -213,9 +213,11 @@ impl State {
                     .into_iter()
                     .collect();
             }
-            Key::Char(digit @ '1'..='5') if press.ctrl => {
-                let index = digit as usize - '1' as usize;
-                self.filter = ClipFilter::ALL[index];
+            Key::Char(digit @ '1'..='9')
+                if press.ctrl
+                    && let Some(&filter) = ClipFilter::ALL.get(digit as usize - '1' as usize) =>
+            {
+                self.filter = filter;
                 self.selected = None;
             }
             _ if ctrl('p') => {

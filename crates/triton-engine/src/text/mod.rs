@@ -275,8 +275,13 @@ impl GlyphAtlas {
         let size_i32 = self.size.cast_signed();
         // SAFETY: Valid GLES3 context is current on the calling thread.
         unsafe {
-            let tex = *self.tex.get_or_insert_with(|| {
-                let t = gl.create_texture().expect("create glyph atlas texture");
+            if self.tex.is_none() {
+                // A lost context or no memory: no text this frame, not a
+                // dead shell. The next upload tries again.
+                let Ok(t) = gl.create_texture() else {
+                    tracing::error!("create glyph atlas texture failed");
+                    return;
+                };
                 gl.active_texture(unit);
                 gl.bind_texture(glow::TEXTURE_2D, Some(t));
                 gl.tex_parameter_i32(
@@ -312,8 +317,11 @@ impl GlyphAtlas {
                     glow::PixelUnpackData::Slice(Some(&self.pixels)),
                 );
                 self.full_upload_needed = false;
-                t
-            });
+                self.tex = Some(t);
+            }
+            let Some(tex) = self.tex else {
+                return;
+            };
 
             gl.active_texture(unit);
             gl.bind_texture(glow::TEXTURE_2D, Some(tex));
