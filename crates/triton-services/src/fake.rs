@@ -124,6 +124,7 @@ pub fn auth_request() -> AuthRequest {
         },
         kind: PromptKind::Password,
         action_id: "org.freedesktop.systemd1.manage-units".to_owned(),
+        title: None,
         message: "Authentication is required to restart the Bluetooth service.".to_owned(),
         user: "triton".to_owned(),
         prompt: "Password".to_owned(),
@@ -160,6 +161,7 @@ pub fn state() -> SystemState {
         network_auth: None,
         bluetooth_auth: None,
         drive_auth: None,
+        keyring_auth: None,
         blockers: Vec::new(),
         others: Vec::new(),
         restart_targets: Vec::new(),
@@ -1113,12 +1115,14 @@ pub fn apply(current: &SystemState, command: &Command, now: SystemTime) -> Vec<U
             auth(&mut next.network_auth, *serial, Some(answer.expose()));
             auth(&mut next.bluetooth_auth, *serial, Some(answer.expose()));
             auth(&mut next.drive_auth, *serial, Some(answer.expose()));
+            auth(&mut next.keyring_auth, *serial, Some(answer.expose()));
         }
         Command::AuthCancel(serial) => {
             auth(&mut next.auth, *serial, None);
             auth(&mut next.network_auth, *serial, None);
             auth(&mut next.bluetooth_auth, *serial, None);
             auth(&mut next.drive_auth, *serial, None);
+            auth(&mut next.keyring_auth, *serial, None);
         }
         Command::TrayOpenMenu(_) | Command::TrayCloseMenu | Command::TrayClick(..) => {
             tray(&mut next, command);
@@ -1242,6 +1246,9 @@ fn diff(old: &SystemState, new: SystemState) -> Vec<Update> {
     }
     if old.drive_auth != new.drive_auth {
         updates.push(Update::DriveAuth(new.drive_auth.clone()));
+    }
+    if old.keyring_auth != new.keyring_auth {
+        updates.push(Update::KeyringAuth(new.keyring_auth.clone()));
     }
     if old.bluetooth_auth != new.bluetooth_auth {
         updates.push(Update::BluetoothAuth(new.bluetooth_auth));

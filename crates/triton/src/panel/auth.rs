@@ -191,7 +191,9 @@ fn dialog(
             Rgba::from_color(s.on_tertiary_container),
         ));
     // Only polkit asks who you are.
-    let (title, who) = if request.id.asker == Asker::Bluetooth {
+    let (title, who) = if let Some(title) = &request.title {
+        (title.as_str(), None)
+    } else if request.id.asker == Asker::Bluetooth {
         ("Pair a device", None)
     } else if request.id.asker == Asker::Drive {
         ("Unlock drive", None)
@@ -257,7 +259,12 @@ fn dialog(
             ctx.anim,
             Button {
                 key: NodeKey::named("auth-confirm"),
-                label: "Pair".to_owned(),
+                label: if request.id.asker == Asker::Bluetooth {
+                    "Pair"
+                } else {
+                    "Continue"
+                }
+                .to_owned(),
                 tone: ButtonTone::Filled,
                 on_click: Some(send(AuthMsg::Submit)),
                 ..Button::default()

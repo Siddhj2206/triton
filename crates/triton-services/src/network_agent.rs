@@ -173,6 +173,7 @@ impl Agent {
             id: serial,
             kind: PromptKind::Password,
             action_id: String::new(),
+            title: None,
             message,
             user: String::new(),
             prompt: "Password".to_owned(),

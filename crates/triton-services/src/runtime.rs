@@ -243,6 +243,7 @@ enum Domain {
     Printers,
     Monitor,
     Drives,
+    Keyring,
     Calendar,
     Weather,
 }
@@ -355,6 +356,7 @@ fn domain(command: &Command) -> Domain {
             Asker::NetworkManager => Domain::NetworkAgent,
             Asker::Bluetooth => Domain::Bluetooth,
             Asker::Drive => Domain::Drives,
+            Asker::Keyring => Domain::Keyring,
         },
     }
 }
@@ -532,6 +534,11 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
         tokio::spawn(media::run(conn.clone(), route(Domain::Media), sink.clone()));
         if all {
             tokio::spawn(tray::run(conn.clone(), route(Domain::Tray), sink.clone()));
+            tokio::spawn(crate::keyring::run(
+                conn.clone(),
+                route(Domain::Keyring),
+                sink.clone(),
+            ));
         }
         if all && config.serve_notifications {
             tokio::spawn(notifications::run(

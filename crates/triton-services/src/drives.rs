@@ -206,6 +206,7 @@ fn ask(serial: u64, label: &str) -> AuthRequest {
         },
         kind: PromptKind::Password,
         action_id: String::new(),
+        title: None,
         message: format!("Enter the passphrase to unlock {label}."),
         user: String::new(),
         prompt: "Passphrase".to_owned(),

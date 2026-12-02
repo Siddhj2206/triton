@@ -379,8 +379,11 @@ session will find bugs no nested session can.
 - [ ] Headset plug-in prompt on combo jacks ("headphones, headset or
   microphone?", `audioDeviceSelection.js`).
 - [ ] Thunderbolt device authorisation through boltd (`status/thunderbolt.js`).
-- [ ] Keyring password prompt (gcr system prompter, `components/keyring.js`),
-  once a Secret Service provider is installed.
+- [x] Keyring password prompt (gcr system prompter, `components/keyring.js`):
+  Triton owns `org.gnome.keyring.SystemPrompter`, so oo7-daemon (or
+  gnome-keyring) asks for a keyring's password in Triton's prompt; the answer
+  goes back sealed with gcr's `sx-aes-1` exchange. A new password is typed
+  twice. gnome-keyring's "unlock automatically" choice is not offered.
 - [ ] Rotation lock tile on devices that rotate (`status/autoRotate.js`).
 - [x] CI running `mise run check`; a LICENSE. The workflow runs the same steps
   (`dev/ci.sh`) in a Fedora container; it passes there under podman and has not

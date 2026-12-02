@@ -370,6 +370,7 @@ impl Agent {
             id: serial,
             kind: PromptKind::Password,
             action_id,
+            title: None,
             message: truncate(&message),
             user,
             prompt: String::new(),

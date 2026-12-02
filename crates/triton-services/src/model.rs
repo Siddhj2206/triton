@@ -884,6 +884,7 @@ pub struct SystemState {
     pub bluetooth_auth: Option<AuthRequest>,
     /// The passphrase an encrypted drive wants.
     pub drive_auth: Option<AuthRequest>,
+    pub keyring_auth: Option<AuthRequest>,
     /// What blocks shutdown, as of the last [`Command::Refresh`].
     pub blockers: Vec<Inhibitor>,
     /// What keeps the machine from sleeping or going idle, as of then.
@@ -931,6 +932,8 @@ pub enum Asker {
     Bluetooth,
     /// Unlocking an encrypted drive.
     Drive,
+    /// The Secret Service, for a keyring's password.
+    Keyring,
 }
 
 /// Names one prompt in commands: who asks, and which of their questions.
@@ -948,6 +951,7 @@ impl SystemState {
             .or(self.network_auth.as_ref())
             .or(self.bluetooth_auth.as_ref())
             .or(self.drive_auth.as_ref())
+            .or(self.keyring_auth.as_ref())
     }
 }
 
@@ -970,6 +974,8 @@ pub struct AuthRequest {
     pub id: PromptId,
     pub kind: PromptKind,
     pub action_id: String,
+    /// The asker's own heading, where it gives one.
+    pub title: Option<String>,
     /// What needs the permission, in polkit's words.
     pub message: String,
     /// Whose password is wanted.
@@ -1006,6 +1012,7 @@ pub enum Update {
     NetworkAuth(Option<AuthRequest>),
     BluetoothAuth(Option<AuthRequest>),
     DriveAuth(Option<AuthRequest>),
+    KeyringAuth(Option<AuthRequest>),
     Blockers(Vec<Inhibitor>),
     KeptAwake(Vec<Inhibitor>),
     Others(Vec<String>),
@@ -1066,6 +1073,7 @@ impl SystemState {
             Update::NetworkAuth(v) => set(&mut self.network_auth, v),
             Update::BluetoothAuth(v) => set(&mut self.bluetooth_auth, v),
             Update::DriveAuth(v) => set(&mut self.drive_auth, v),
+            Update::KeyringAuth(v) => set(&mut self.keyring_auth, v),
             Update::Blockers(v) => set(&mut self.blockers, v),
             Update::KeptAwake(v) => set(&mut self.kept_awake, v),
             Update::Others(v) => set(&mut self.others, v),

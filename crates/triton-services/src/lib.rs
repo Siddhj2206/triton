@@ -31,6 +31,7 @@ mod host;
 pub mod icc;
 pub mod icons;
 mod idle;
+mod keyring;
 mod keys;
 mod link;
 mod locks;

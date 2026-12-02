@@ -72,6 +72,7 @@ impl Pairing {
             id: serial,
             kind,
             action_id: String::new(),
+            title: None,
             message,
             user: String::new(),
             prompt: "PIN".to_owned(),

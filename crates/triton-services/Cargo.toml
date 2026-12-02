@@ -26,6 +26,13 @@ wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 wayland-protocols-misc = { version = "0.3", features = ["client"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 zbus = { workspace = true, features = ["tokio", "proxy", "service", "object-manager"] }
+aes = "0.8"
+base64 = "0.22"
+cbc = { version = "0.1", features = ["alloc"] }
+getrandom = "0.3"
+hkdf = "0.12"
+num-bigint = { version = "0.4", default-features = false, features = ["std"] }
+sha2 = "0.10"
 procfs = { version = "0.18", default-features = false }
 
 [dev-dependencies]
