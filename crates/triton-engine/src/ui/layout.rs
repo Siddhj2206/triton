@@ -22,6 +22,8 @@ pub struct LayoutTree {
     root: Option<NodeId>,
     /// Reused child-id stack for reconciliation (no per-container allocation).
     scratch: Vec<NodeId>,
+    /// Solves that panicked and were laid out again from a fresh tree.
+    recovered: u32,
     /// Record [`crate::ui::NodeInfo`] semantic snapshots during paint (headless
     /// inspection / tests). The live Wayland runtime turns this off so a frame
     /// allocates no per-node key paths or text copies.
@@ -50,6 +52,7 @@ impl LayoutTree {
             tree: TaffyTree::new(),
             root: None,
             scratch: Vec::new(),
+            recovered: 0,
             record_nodes: true,
         }
     }
@@ -66,18 +69,31 @@ impl LayoutTree {
         self.tree.total_node_count()
     }
 
+    /// How many solves panicked and were laid out again from a fresh tree.
+    /// Always zero unless the retained tree has a bug; tests assert on it.
+    pub fn recovered_panics(&self) -> u32 {
+        self.recovered
+    }
+
     /// Reconcile `root` into the retained tree and solve layout.
+    ///
+    /// Reusing Taffy nodes is only safe while Taffy's per-node state stays
+    /// valid. Two guards keep a frame from crashing the shell when it doesn't:
+    ///
+    /// - A frame that removes an absolutely placed node, or moves a node in or
+    ///   out of absolute placement, starts from a fresh tree. Taffy keeps each containing block's list of the absolute boxes
+    ///   it placed ("hoisted children") and refreshes it only when it lays that
+    ///   block out again, which it skips for a cached, empty or hidden block;
+    ///   its rounding pass then indexes the removed node (`ce1a455`). Panels
+    ///   opening and closing are the frames that do this, so the cost is rare.
+    /// - A solve that panics anyway is retried once on a fresh tree, so a
+    ///   retention bug costs one frame's cache instead of the session.
     fn solve<M>(
         &mut self,
         root: &Element<M>,
         available: (Option<f32>, Option<f32>),
         text: &mut TextEngine,
     ) -> NodeId {
-        let mut scratch = std::mem::take(&mut self.scratch);
-        let root_id = reconcile(&mut self.tree, self.root, root, &mut scratch);
-        self.scratch = scratch;
-        // A root that could not be reused was removed by `reconcile`.
-        self.root = Some(root_id);
         let avail = Size {
             width: available
                 .0
@@ -86,12 +102,32 @@ impl LayoutTree {
                 .1
                 .map_or(AvailableSpace::MaxContent, AvailableSpace::Definite),
         };
-        let _ = self.tree.compute_layout_with_measure(
-            root_id,
-            avail,
-            |inputs, _node_id, ctx, style| measure_leaf(inputs, ctx, style, text),
-        );
-        root_id
+        let retained = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut pass = Reconcile {
+                ids: std::mem::take(&mut self.scratch),
+                hoisting_changed: false,
+            };
+            let mut root_id = reconcile(&mut self.tree, self.root, root, &mut pass);
+            self.scratch = pass.ids;
+            if pass.hoisting_changed {
+                self.tree.clear();
+                root_id = build_fresh(&mut self.tree, root);
+            }
+            // A root that could not be reused was removed by `reconcile`.
+            self.root = Some(root_id);
+            compute(&mut self.tree, root_id, avail, text);
+            root_id
+        }));
+        retained.unwrap_or_else(|_| {
+            tracing::error!("retained layout panicked; laying this frame out from a fresh tree");
+            self.recovered += 1;
+            self.tree = TaffyTree::new();
+            self.scratch.clear();
+            let root_id = build_fresh(&mut self.tree, root);
+            self.root = Some(root_id);
+            compute(&mut self.tree, root_id, avail, text);
+            root_id
+        })
     }
 
     /// Natural logical size of `root` (see [`measure_tree`]).
@@ -199,6 +235,26 @@ impl TextMeasureContext {
     }
 }
 
+fn compute(
+    tree: &mut TaffyTree<TextMeasureContext>,
+    root: NodeId,
+    avail: Size<AvailableSpace>,
+    text: &mut TextEngine,
+) {
+    let _ = tree.compute_layout_with_measure(root, avail, |inputs, _node_id, ctx, style| {
+        measure_leaf(inputs, ctx, style, text)
+    });
+}
+
+/// State threaded through one [`reconcile`] pass.
+struct Reconcile {
+    /// Shared child-id stack (no per-container allocation).
+    ids: Vec<NodeId>,
+    /// An absolutely placed node was removed, or a node moved in or out of
+    /// absolute placement (see [`LayoutTree::solve`]).
+    hoisting_changed: bool,
+}
+
 /// Layout-relevant leaf kind of an element; a node is reused only when the
 /// kind matches (text leaves carry a measure context, containers children).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -235,26 +291,24 @@ fn reconcile<M>(
     tree: &mut TaffyTree<TextMeasureContext>,
     existing: Option<NodeId>,
     elem: &Element<M>,
-    ids: &mut Vec<NodeId>,
+    pass: &mut Reconcile,
 ) -> NodeId {
     let want = leaf_kind(elem);
     let reusable = existing.filter(|&n| {
         let have = node_kind(tree, n);
-        // A container left with no children is built afresh: Taffy skips the
-        // positioning pass for an empty container, so it would keep the list
-        // of positioned boxes it laid out before (its hoisted children), now
-        // removed, and the rounding pass would index them.
-        let emptied = have == LeafKind::Container && elem.children.is_empty();
-        !emptied && (have == want || (have == LeafKind::Leaf && want != LeafKind::Text))
+        have == want || (have == LeafKind::Leaf && want != LeafKind::Text)
     });
     let Some(node) = reusable else {
         if let Some(old) = existing {
-            remove_subtree(tree, old);
+            remove_subtree(tree, old, pass);
         }
         return build_fresh(tree, elem);
     };
 
-    if tree.style(node).is_ok_and(|s| *s != elem.layout) {
+    if let Ok(style) = tree.style(node)
+        && *style != elem.layout
+    {
+        pass.hoisting_changed |= style.position != elem.layout.position;
         let _ = tree.set_style(node, elem.layout.clone());
     }
     match &elem.content {
@@ -277,23 +331,24 @@ fn reconcile<M>(
             // the old children (removing a replaced child detaches it and would
             // shift live indices), `[mid, ..)` accumulates the new child ids.
             // Every recursive call restores the stack to its own base.
-            let base = ids.len();
-            ids.extend((0..old_count).filter_map(|i| tree.child_at_index(node, i).ok()));
-            let mid = ids.len();
+            let base = pass.ids.len();
+            pass.ids
+                .extend((0..old_count).filter_map(|i| tree.child_at_index(node, i).ok()));
+            let mid = pass.ids.len();
             for (i, child) in elem.children.iter().enumerate() {
-                let prev = ids.get(base + i).copied().filter(|_| i < old_count);
-                let id = reconcile(tree, prev, child, ids);
+                let prev = pass.ids.get(base + i).copied().filter(|_| i < old_count);
+                let id = reconcile(tree, prev, child, pass);
                 changed |= prev != Some(id);
-                ids.push(id);
+                pass.ids.push(id);
             }
             if changed {
-                let _ = tree.set_children(node, &ids[mid..]);
+                let _ = tree.set_children(node, &pass.ids[mid..]);
                 for i in new_count..old_count {
-                    let stale = ids[base + i];
-                    remove_subtree(tree, stale);
+                    let stale = pass.ids[base + i];
+                    remove_subtree(tree, stale, pass);
                 }
             }
-            ids.truncate(base);
+            pass.ids.truncate(base);
         }
         _ => {
             // Non-text leaf reusing a node that previously held children.
@@ -301,7 +356,7 @@ fn reconcile<M>(
                 let stale = tree.children(node).unwrap_or_default();
                 let _ = tree.set_children(node, &[]);
                 for s in stale {
-                    remove_subtree(tree, s);
+                    remove_subtree(tree, s, pass);
                 }
             }
         }
@@ -329,12 +384,15 @@ fn build_fresh<M>(tree: &mut TaffyTree<TextMeasureContext>, elem: &Element<M>) -
     }
 }
 
-fn remove_subtree(tree: &mut TaffyTree<TextMeasureContext>, node: NodeId) {
+fn remove_subtree(tree: &mut TaffyTree<TextMeasureContext>, node: NodeId, pass: &mut Reconcile) {
     let mut stack = vec![node];
     while let Some(n) = stack.pop() {
         if let Ok(children) = tree.children(n) {
             stack.extend(children);
         }
+        pass.hoisting_changed |= tree
+            .style(n)
+            .is_ok_and(|s| s.position == Position::Absolute);
         let _ = tree.remove(n);
     }
 }
