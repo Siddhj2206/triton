@@ -127,9 +127,13 @@ dux-shell's `dms/*.kdl`.
   Still to try on the real session.
 - [ ] **Global shortcuts portal**, so apps (Discord, OBS) can register
   push-to-talk keys; niri has no backend for it (dux `GlobalShortcutsTab.qml`,
-  `core/internal/server/globalshortcuts/`).
+  `core/internal/server/globalshortcuts/`). Waiting on niri: its master grabs
+  the portal's accelerators (`org.gnome.Shell` `GrabAccelerators`), but the
+  installed 26.04 does not, so there is nothing to try against yet. Triton's
+  part then is dux's: be `org.gnome.Settings.GlobalShortcutsProvider` and ask
+  which keys an app gets.
 - [ ] **Drawing tablet:** map to an output (niri `tablet { map-to-output }`,
-  GNOME `panels/wacom/`), only with a tablet to try.
+  GNOME `panels/wacom/`), only with a tablet to try. None is connected here.
 
 ## 2. Sign-in and the greeter
 
