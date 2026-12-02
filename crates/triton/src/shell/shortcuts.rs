@@ -1,15 +1,15 @@
 //! Changing keyboard shortcuts, kept in `triton/binds.kdl`.
 
 use std::path::PathBuf;
-use std::time::Instant;
 
 use triton_engine::{AppCommand, Chord};
 
 use super::settings::WINDOW;
+use super::writes::Target;
 use super::{SurfaceId, TritonShell};
 use crate::TimerTag;
 use crate::niri::owned;
-use crate::niri::shortcuts::{Changes, Config};
+use crate::niri::shortcuts::Changes;
 use crate::settings::ShortcutMsg;
 use crate::state::BackendMode;
 
@@ -25,22 +25,12 @@ impl TritonShell {
         Some(sync.config_root.join("niri"))
     }
 
-    pub(super) fn read_shortcuts(&mut self) {
-        if let Some(dir) = self.niri_dir() {
-            self.state.niri_binds = Config::read(&dir);
-            self.state.bind_changes = owned::read_changes(&dir);
-        }
-    }
-
-    fn keep_shortcuts(&mut self, changes: Changes, now: Instant) -> Commands {
-        let mut cmds = Vec::new();
-        if let Some(dir) = self.niri_dir() {
-            let kept = changes.clone();
-            let write = move || owned::write_binds(&dir, &kept);
-            cmds = self.write_niri("Could not save the keyboard shortcut", write, now);
-        }
-        self.state.bind_changes = changes;
-        cmds
+    fn keep_shortcuts(&mut self, changes: Changes) -> Commands {
+        self.state.bind_changes = changes.clone();
+        let write = move |dir: PathBuf| owned::write_binds(&dir, &changes);
+        let failed = "Could not save the keyboard shortcut";
+        self.write_niri(Target::Niri, "binds.kdl", failed, write);
+        Vec::new()
     }
 
     fn recording(&self) -> bool {
@@ -61,7 +51,7 @@ impl TritonShell {
         vec![AppCommand::RecordShortcut(None)]
     }
 
-    pub(super) fn update_shortcuts(&mut self, msg: ShortcutMsg, now: Instant) -> Commands {
+    pub(super) fn update_shortcuts(&mut self, msg: ShortcutMsg) -> Commands {
         let was = self.recording();
         let Some(open) = self.state.settings.as_mut() else {
             return Vec::new();
@@ -69,10 +59,10 @@ impl TritonShell {
         let changes = open
             .shortcuts
             .update(msg, &self.state.niri_binds, &self.state.bind_changes);
-        self.shortcuts_changed(was, changes, now)
+        self.shortcuts_changed(was, changes)
     }
 
-    pub(super) fn shortcut_chord(&mut self, chord: &Chord, now: Instant) -> Commands {
+    pub(super) fn shortcut_chord(&mut self, chord: &Chord) -> Commands {
         let was = self.recording();
         let Some(open) = self.state.settings.as_mut() else {
             return Vec::new();
@@ -80,19 +70,14 @@ impl TritonShell {
         let changes = open
             .shortcuts
             .chord(chord, &self.state.niri_binds, &self.state.bind_changes);
-        let mut cmds = self.shortcuts_changed(was, changes, now);
+        let mut cmds = self.shortcuts_changed(was, changes);
         cmds.push(AppCommand::RedrawAll);
         cmds
     }
 
-    fn shortcuts_changed(
-        &mut self,
-        was_recording: bool,
-        changes: Option<Changes>,
-        now: Instant,
-    ) -> Commands {
+    fn shortcuts_changed(&mut self, was_recording: bool, changes: Option<Changes>) -> Commands {
         let mut cmds = match changes {
-            Some(changes) => self.keep_shortcuts(changes, now),
+            Some(changes) => self.keep_shortcuts(changes),
             None => Vec::new(),
         };
         let recording = self.recording();

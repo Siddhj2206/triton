@@ -8,7 +8,6 @@ use kdl::{KdlDocument, KdlEntry, KdlNode, KdlValue};
 use tracing::warn;
 
 use crate::displays::{Display, Mode, Setup, Transform};
-use crate::fs_util;
 
 /// One arrangement: each screen by the name its `output` block goes by.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,20 +38,42 @@ pub struct Profiles {
 }
 
 impl Profiles {
-    pub fn load(file: PathBuf) -> Self {
-        let profiles = std::fs::read_to_string(&file)
-            .ok()
-            .and_then(|text| text.parse::<KdlDocument>().ok())
-            .map_or_else(Vec::new, |doc| read(&doc));
-        Self {
+    /// The arrangements kept in `file`, none when there is no file yet, and
+    /// `None` when the file is there but cannot be read: writing it again
+    /// would lose every arrangement in it.
+    pub fn load(file: PathBuf) -> Option<Self> {
+        let profiles = match std::fs::read_to_string(&file) {
+            Ok(text) => match text.parse::<KdlDocument>() {
+                Ok(doc) => read(&doc),
+                Err(err) => {
+                    warn!(%err, path = %file.display(), "the display arrangements do not parse");
+                    return None;
+                }
+            },
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(err) => {
+                warn!(%err, path = %file.display(), "cannot read the display arrangements");
+                return None;
+            }
+        };
+        Some(Self {
             profiles,
             file: Some(file),
-        }
+        })
+    }
+
+    /// Where they are written down, if anywhere.
+    pub fn file(&self) -> Option<&Path> {
+        self.file.as_deref()
+    }
+
+    /// The file's contents.
+    pub fn render(&self) -> String {
+        render(&self.profiles)
     }
 
     /// Keep `displays` as the arrangement for the screens they are.
-    /// `false` when it could not be written down.
-    pub fn remember(&mut self, displays: &[Display]) -> bool {
+    pub fn remember(&mut self, displays: &[Display]) {
         let profile = Profile {
             screens: displays
                 .iter()
@@ -62,14 +83,12 @@ impl Profiles {
         let set = profile.set();
         self.profiles.retain(|p| p.set() != set);
         self.profiles.push(profile);
-        self.save()
     }
 
-    pub fn forget(&mut self, at: usize) -> bool {
+    pub fn forget(&mut self, at: usize) {
         if at < self.profiles.len() {
             self.profiles.remove(at);
         }
-        self.save()
     }
 
     /// `displays` arranged as they were last kept, if this set of screens
@@ -88,19 +107,6 @@ impl Profiles {
         }
         // At least one screen stays on.
         arranged.iter().any(|d| d.setup.on).then_some(arranged)
-    }
-
-    fn save(&self) -> bool {
-        let Some(file) = &self.file else {
-            return true;
-        };
-        if let Err((op, path, err)) =
-            fs_util::atomic_write(file, &render(&self.profiles), "screens")
-        {
-            warn!(op, %err, path = %path.display(), "failed to save the display arrangements");
-            return false;
-        }
-        true
     }
 }
 
@@ -191,15 +197,13 @@ mod tests {
         let mut displays = fake();
         displays[1].setup.x = -1920;
         displays[0].setup.on = false;
-        assert!(
-            Profiles::load(file.clone())
-                .for_screens(&displays)
-                .is_none()
-        );
-        let mut profiles = Profiles::load(file.clone());
-        assert!(profiles.remember(&displays));
+        let load = || Profiles::load(file.clone()).expect("readable");
+        assert!(load().for_screens(&displays).is_none());
+        let mut profiles = load();
+        profiles.remember(&displays);
+        std::fs::write(&file, profiles.render()).expect("write");
 
-        let loaded = Profiles::load(file.clone());
+        let loaded = load();
         assert_eq!(loaded.profiles, profiles.profiles, "read back as written");
         let arranged = loaded.for_screens(&fake()).expect("known screens");
         assert_eq!(arranged, displays);
@@ -207,7 +211,18 @@ mod tests {
         // Another set of screens is another arrangement.
         assert!(loaded.for_screens(&fake()[..1]).is_none());
         profiles.forget(0);
-        assert!(Profiles::load(file).profiles.is_empty());
+        std::fs::write(&file, profiles.render()).expect("write");
+        assert!(load().profiles.is_empty());
+    }
+
+    #[test]
+    fn a_file_that_does_not_parse_is_not_taken_for_none() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("display-profiles.kdl");
+        std::fs::write(&file, "profile {{{").expect("write");
+        assert!(Profiles::load(file.clone()).is_none());
+        std::fs::remove_file(&file).expect("remove");
+        assert_eq!(Profiles::load(file).map(|p| p.profiles), Some(Vec::new()));
     }
 
     #[test]

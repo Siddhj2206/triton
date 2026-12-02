@@ -119,9 +119,8 @@ impl TritonShell {
                 // What keeps the machine awake, as of now.
                 self.tell(Command::Refresh);
             }
-            Page::Shortcuts => self.read_shortcuts(),
+            Page::Shortcuts | Page::Windows => self.read_niri(),
             Page::Appearance => self.read_themes(),
-            Page::Windows => self.read_layout(),
             Page::Apps => self.read_default_apps(),
             Page::Users | Page::DateTime | Page::Region | Page::Sound => {
                 self.read_system_page(page);
@@ -178,11 +177,9 @@ impl TritonShell {
             }
             SettingsMsg::CursorTheme(theme) => {
                 self.close_list();
-                self.set_cursor(theme, self.state.cursor.1, now)
+                self.set_cursor(theme, self.state.cursor.1)
             }
-            SettingsMsg::CursorSize(size) => {
-                self.set_cursor(self.state.cursor.0.clone(), size, now)
-            }
+            SettingsMsg::CursorSize(size) => self.set_cursor(self.state.cursor.0.clone(), size),
             SettingsMsg::IconTheme(name) => {
                 self.close_list();
                 self.set_icon_theme(name)
@@ -256,7 +253,7 @@ impl TritonShell {
             SettingsMsg::PowerProfile(profile) => {
                 self.send(triton_services::Command::SetPowerProfile(profile), now)
             }
-            SettingsMsg::Shortcut(msg) => self.update_shortcuts(msg, now),
+            SettingsMsg::Shortcut(msg) => self.update_shortcuts(msg),
             SettingsMsg::Keyboard(msg) => self.update_keyboard(msg, now),
             SettingsMsg::Network(msg) => {
                 let network = &self.state.system.network;
@@ -289,7 +286,7 @@ impl TritonShell {
                         _ => None,
                     };
                 }
-                self.keep_layout(*layout, now)
+                self.keep_layout(*layout)
             }
             SettingsMsg::Apps(choice) => {
                 self.close_pickers();
@@ -310,7 +307,7 @@ impl TritonShell {
             SettingsMsg::Measure(measure) => self.set_measure(measure, now),
             SettingsMsg::Alert(sound) => self.set_alert(sound, now),
             SettingsMsg::OverAmplify(on) => self.set_over_amplify(on, now),
-            SettingsMsg::ForgetArrangement(at) => self.forget_arrangement(at, now),
+            SettingsMsg::ForgetArrangement(at) => self.forget_arrangement(at),
             SettingsMsg::Calendar(msg) => self.update_calendar_links(msg, now),
             SettingsMsg::Weather(msg) => self.update_weather(msg, now),
             SettingsMsg::ColorProfile(screen, profile) => {

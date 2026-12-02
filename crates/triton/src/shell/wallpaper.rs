@@ -10,9 +10,11 @@ use triton_design::color::Variant;
 use triton_engine::AppCommand;
 use triton_services::xdg;
 
+use super::writes::Target;
 use super::{SurfaceId, TritonShell};
 use crate::TimerTag;
 use crate::niri::owned;
+use crate::niri::owned::OWNED_DIR;
 use crate::panel::PanelView;
 use crate::state::{BackendMode, OutputKey, ShellEvent};
 use crate::theme_pipeline;
@@ -124,21 +126,18 @@ impl TritonShell {
         self.before_preview = None;
         if let Some(file) = self.wallpaper_file.clone() {
             let path = path.clone();
-            // `fsync` can stall; never on the UI thread.
-            let events = self.event_sender.clone();
-            let spawned = thread::Builder::new()
-                .name("triton-wallpaper-choice".to_owned())
-                .spawn(move || {
-                    if !wallpaper_library::save_choice(&file, &path)
-                        && let Some(events) = events
-                    {
-                        let _ =
-                            events.send(ShellEvent::NotSaved("Could not remember the wallpaper"));
-                    }
-                });
-            if let Err(err) = spawned {
-                warn!(%err, "cannot remember the wallpaper");
-            }
+            let to = file.clone();
+            let work = move || {
+                wallpaper_library::save_choice(&to, &path)
+                    .then_some(())
+                    .ok_or_else(|| "not written".to_owned())
+            };
+            self.write(
+                Target::Other,
+                file,
+                "Could not remember the wallpaper",
+                work,
+            );
         }
         self.state.wallpaper.per_output.clear();
         let cmds = self.set_wallpaper(path, None, now);
@@ -292,21 +291,29 @@ impl TritonShell {
         if self.state.backend != BackendMode::RealServices || previewing {
             return;
         }
-        let Some(cfg) = &self.theme_sync else {
+        let Some(cfg) = self.theme_sync.clone() else {
             return;
         };
-        if let Err(err) = theme_pipeline::sync_config_files(
-            &cfg.config_root,
-            &self.state.theme.scheme,
-            self.state.theme.variant,
-        ) {
-            warn!(
-                dir = %cfg.config_root.display(),
-                error = %err,
-                "failed to sync GTK/niri theme files"
-            );
-            self.unsaid.push("Could not give apps the new colours");
-        }
+        let root = cfg.config_root.clone();
+        let scheme = self.state.theme.scheme;
+        let variant = self.state.theme.variant;
+        let work = move || {
+            theme_pipeline::sync_config_files(&root, &scheme, variant)
+                .map(drop)
+                .map_err(|err| err.to_string())
+        };
+        // One job for the lot: only the latest colours matter.
+        let key = cfg
+            .config_root
+            .join("niri")
+            .join(OWNED_DIR)
+            .join("colors.kdl");
+        self.write(
+            Target::Other,
+            key,
+            "Could not give apps the new colours",
+            work,
+        );
         if cfg.apply_gsettings
             && let Some(path) = self.state.wallpaper.default_path.clone()
         {
@@ -334,20 +341,10 @@ impl TritonShell {
         if self.state.backend != BackendMode::RealServices {
             return;
         }
-        let Some(cfg) = &self.theme_sync else {
-            return;
-        };
-        let niri_dir = cfg.config_root.join("niri");
-        if let Err(err) =
-            owned::write_layer_rules(&niri_dir, self.state.theme.variant, self.state.bar_mode)
-        {
-            warn!(
-                dir = %niri_dir.display(),
-                error = %err,
-                "failed to sync niri layer-rules.kdl"
-            );
-            self.unsaid.push("Could not update niri's layer rules");
-        }
+        let (variant, bar_mode) = (self.state.theme.variant, self.state.bar_mode);
+        let write = move |dir: PathBuf| owned::write_layer_rules(&dir, variant, bar_mode).map(drop);
+        let failed = "Could not update niri's layer rules";
+        self.write_niri(Target::Other, "layer-rules.kdl", failed, write);
     }
 }
 

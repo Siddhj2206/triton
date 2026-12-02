@@ -1,13 +1,14 @@
 //! The choices that outlast the session, and the colours they decide.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use tracing::warn;
 use triton_design::color::{Scheme, Variant};
 use triton_engine::AppCommand;
 
 use super::events::redraw;
+use super::writes::Target;
 use super::{SurfaceId, TritonShell};
 use crate::TimerTag;
 use crate::notice_apps::NoticeApps;
@@ -63,8 +64,14 @@ impl TritonShell {
         let _ = self.use_prefs(&prefs, Instant::now());
         self.load_notice_apps(&file);
         if let Some(profiles) = crate::display_profiles::file_beside(&file) {
-            self.state.display_profiles = crate::display_profiles::Profiles::load(profiles);
+            match crate::display_profiles::Profiles::load(profiles) {
+                Some(profiles) => self.state.display_profiles = profiles,
+                None => self
+                    .unsaid
+                    .push("display-profiles.kdl has a mistake; arrangements are not kept"),
+            }
         }
+        self.prefs_saved = Arc::new(Mutex::new(prefs));
         self.prefs_file = Some((file, prefs));
     }
 
@@ -74,7 +81,16 @@ impl TritonShell {
         }
     }
 
-    /// One of the shell's own files was written: take up what it now says.
+    /// One of the shell's own files was written: take up what it now says,
+    /// once the shell's own write to it is done.
+    pub(super) fn prefs_edited(&mut self, now: Instant) -> Commands {
+        if self.writes.prefs_pending() {
+            self.writes.reload_prefs = true;
+            return Vec::new();
+        }
+        self.reload_prefs(now)
+    }
+
     pub(super) fn reload_prefs(&mut self, now: Instant) -> Commands {
         // Out of the way, so that nothing applied here is written back.
         let Some((file, held)) = self.prefs_file.take() else {
@@ -94,6 +110,9 @@ impl TritonShell {
                 self.tell(Command::SetNightLightTemperature(prefs.night_temperature));
             }
             self.hold_keys();
+        }
+        if let Ok(mut saved) = self.prefs_saved.lock() {
+            *saved = prefs;
         }
         self.prefs_file = Some((file, prefs));
         cmds.extend(self.follow_monitor(now));
@@ -149,7 +168,9 @@ impl TritonShell {
         cmds
     }
 
-    /// Write the choices down if any has changed.
+    /// Write the choices down if any has changed. The writer writes what
+    /// differs from what it last wrote, so a choice that could not be written
+    /// goes with the next one.
     pub(super) fn remember_prefs(&mut self) {
         let prefs = self.prefs();
         let Some((file, held)) = &mut self.prefs_file else {
@@ -158,13 +179,17 @@ impl TritonShell {
         if *held == prefs {
             return;
         }
-        let before = std::mem::replace(held, prefs);
-        if let Err(err) = prefs.save(&before, file) {
-            warn!(%err, path = %file.display(), "failed to save the settings");
-            // Still unwritten, so the next choice writes it too.
-            *held = before;
-            self.unsaid.push("Could not save the settings");
-        }
+        *held = prefs;
+        let file = file.clone();
+        let saved = Arc::clone(&self.prefs_saved);
+        let to = file.clone();
+        let work = move || {
+            let mut saved = saved.lock().map_err(|err| err.to_string())?;
+            prefs.save(&saved, &to).map_err(|err| err.to_string())?;
+            *saved = prefs;
+            Ok(())
+        };
+        self.write(Target::Prefs, file, "Could not save the settings", work);
     }
 
     /// The scheme the accent and the wallpaper give in `variant`.

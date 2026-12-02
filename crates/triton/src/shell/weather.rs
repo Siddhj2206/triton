@@ -4,11 +4,11 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use tracing::warn;
 use triton_engine::AppCommand;
 use triton_services::{Command, Place};
 
 use super::events::redraw;
+use super::writes::Target;
 use super::{SurfaceId, TritonShell};
 use crate::TimerTag;
 use crate::fs_util;
@@ -79,11 +79,20 @@ impl TritonShell {
 
     fn keep_weather(&mut self) {
         if self.state.backend == BackendMode::RealServices
-            && let Some(file) = &self.weather_file
-            && let Err((op, path, err)) = fs_util::private_write(file, &self.state.weather.write())
+            && let Some(file) = self.weather_file.clone()
         {
-            warn!(op, path = %path.display(), %err, "failed to keep the weather choices");
-            self.unsaid.push("Could not save the weather settings");
+            let contents = self.state.weather.write();
+            let to = file.clone();
+            let work = move || {
+                fs_util::private_write(&to, &contents)
+                    .map_err(|(op, _, err)| format!("{op}: {err}"))
+            };
+            self.write(
+                Target::Other,
+                file,
+                "Could not save the weather settings",
+                work,
+            );
         }
     }
 

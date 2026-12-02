@@ -4,11 +4,11 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use tracing::warn;
 use triton_engine::AppCommand;
 use triton_services::{Command, Secret, calendar_link};
 
 use super::events::redraw;
+use super::writes::Target;
 use super::{SurfaceId, TritonShell};
 use crate::TimerTag;
 use crate::fs_util;
@@ -53,12 +53,19 @@ impl TritonShell {
         if self.calendar_links == before {
             return redraw();
         }
-        if let Some(file) = &self.calendars_file
-            && let Err((op, path, err)) =
-                fs_util::private_write(file, &self.calendar_links.join("\n"))
-        {
-            warn!(op, path = %path.display(), %err, "failed to keep the calendar links");
-            self.unsaid.push("Could not save the calendar links");
+        if let Some(file) = self.calendars_file.clone() {
+            let contents = self.calendar_links.join("\n");
+            let to = file.clone();
+            let work = move || {
+                fs_util::private_write(&to, &contents)
+                    .map_err(|(op, _, err)| format!("{op}: {err}"))
+            };
+            self.write(
+                Target::Other,
+                file,
+                "Could not save the calendar links",
+                work,
+            );
         }
         let command = follow(&self.calendar_links);
         self.send(command, now)

@@ -818,6 +818,13 @@ pub enum ShellEvent {
     NiriBack,
     /// Something a background thread could not write down.
     NotSaved(&'static str),
+    /// The writer thread ran a job.
+    Written(crate::writer::Written),
+    /// niri's files as the writer's job `job` read them.
+    NiriRead {
+        job: u64,
+        files: Box<crate::niri::NiriFiles>,
+    },
     /// The installed languages were listed for the Region page.
     LocalesRead(Box<crate::locale::Locales>),
     /// Change the top bar presentation mode.

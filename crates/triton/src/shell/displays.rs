@@ -8,13 +8,16 @@
 //! is put back the next time that set of screens connects (and a note says
 //! so when niri does not follow).
 
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use triton_engine::AppCommand;
 
+use super::writes::Target;
 use super::{SurfaceId, TritonShell};
 use crate::display_profiles;
 use crate::displays::Display;
+use crate::fs_util;
 use crate::niri::ipc::NiriAction;
 use crate::niri::owned;
 use crate::panel::PanelKind;
@@ -125,21 +128,33 @@ impl TritonShell {
         let mut cmds = self.end_trial(now);
         // The next time these screens connect, they come back like this.
         let kept = self.unoriented(trial.wanted.clone());
-        if !self.state.display_profiles.remember(&kept) {
-            cmds.extend(self.system_note("Could not remember the display arrangement", now));
-        }
-        cmds.extend(self.write_outputs(kept, now));
+        self.state.display_profiles.remember(&kept);
+        self.save_profiles("Could not remember the display arrangement");
+        self.write_outputs(kept);
         cmds.extend(self.check_later(trial.wanted));
         cmds
     }
 
     /// Write `displays` to `triton/outputs.kdl`, for niri to start with.
-    fn write_outputs(&mut self, displays: Vec<Display>, now: Instant) -> Commands {
-        let Some(dir) = self.niri_dir() else {
-            return Vec::new();
+    fn write_outputs(&mut self, displays: Vec<Display>) {
+        let write = move |dir: PathBuf| owned::write_outputs(&dir, &displays);
+        let failed = "Could not save the display settings";
+        self.write_niri(Target::Other, "outputs.kdl", failed, write);
+    }
+
+    /// Write the arrangements down.
+    fn save_profiles(&mut self, failed: &'static str) {
+        let profiles = &self.state.display_profiles;
+        let Some(file) = profiles.file().map(Path::to_path_buf) else {
+            return;
         };
-        let write = move || owned::write_outputs(&dir, &displays);
-        self.write_niri("Could not save the display settings", write, now)
+        let text = profiles.render();
+        let to = file.clone();
+        let work = move || {
+            fs_util::atomic_write(&to, &text, "screens")
+                .map_err(|(op, _, err)| format!("{op}: {err}"))
+        };
+        self.write(Target::Other, file, failed, work);
     }
 
     /// Once niri has reloaded, see whether it does as `wanted` says.
@@ -197,7 +212,7 @@ impl TritonShell {
         }
         let reorient = std::mem::take(&mut self.reorient);
         if arrived {
-            cmds.extend(self.screens_arrived(now));
+            cmds.extend(self.screens_arrived());
         } else if reorient && self.state.display_trial.is_none() {
             self.follow_orientation();
         }
@@ -208,7 +223,7 @@ impl TritonShell {
     /// A new set of screens: put it back as it was arranged, if it was, and
     /// turn the built-in screen the way the machine is held. A turn chosen in
     /// Settings afterwards is left alone until the machine moves.
-    fn screens_arrived(&mut self, now: Instant) -> Commands {
+    fn screens_arrived(&mut self) -> Commands {
         let Some(kept) = self
             .state
             .display_profiles
@@ -227,17 +242,15 @@ impl TritonShell {
             return Vec::new();
         }
         let mut cmds = self.set_up(&wanted);
-        cmds.extend(self.write_outputs(kept, now));
+        self.write_outputs(kept);
         cmds.extend(self.check_later(wanted));
         cmds
     }
 
-    pub(super) fn forget_arrangement(&mut self, at: usize, now: Instant) -> Commands {
-        if self.state.display_profiles.forget(at) {
-            vec![AppCommand::RedrawAll]
-        } else {
-            self.system_note("Could not forget the display arrangement", now)
-        }
+    pub(super) fn forget_arrangement(&mut self, at: usize) -> Commands {
+        self.state.display_profiles.forget(at);
+        self.save_profiles("Could not forget the display arrangement");
+        vec![AppCommand::RedrawAll]
     }
 
     /// The screens changed under us: look again, to show them and to put a

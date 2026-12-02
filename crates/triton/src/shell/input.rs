@@ -1,12 +1,14 @@
 //! Changing how the keyboard, mouse and touchpad behave, kept in `triton/input.kdl`.
 
+use std::path::PathBuf;
 use std::time::Instant;
 
 use triton_engine::AppCommand;
 use triton_services::Command;
 
+use super::writes::Target;
 use super::{SurfaceId, TritonShell};
-use crate::keyboard::{Change, Keyboard, System};
+use crate::keyboard::{Change, Keyboard};
 use crate::niri::input::{Input, PowerKey};
 use crate::niri::owned;
 use crate::pointer::{self, Device};
@@ -16,11 +18,9 @@ use crate::{BackendMode, ShellEvent, TimerTag};
 type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
 impl TritonShell {
+    /// What niri's files and GNOME's settings say about input.
     pub(super) fn read_input(&mut self) {
-        if let Some(dir) = self.niri_dir() {
-            self.state.input = Input::read(&dir);
-            self.state.system_layout = System::read();
-        }
+        self.read_niri();
         if self.state.backend == BackendMode::RealServices
             && let Some(sender) = self.event_sender.clone()
         {
@@ -75,29 +75,20 @@ impl TritonShell {
         vec![AppCommand::RedrawAll]
     }
 
-    /// niri's files may have been edited by hand: what Settings shows of them
-    /// is read again.
-    pub(super) fn reread_niri(&mut self) -> Vec<AppCommand<SurfaceId, TimerTag>> {
-        self.read_input();
-        self.read_shortcuts();
-        self.read_layout();
-        self.hold_keys();
-        vec![AppCommand::RedrawAll]
-    }
-
     /// niri takes the new file up by itself.
-    fn keep_input(&mut self, input: Input, now: Instant) -> Commands {
+    fn keep_input(&mut self, input: Input, _now: Instant) -> Commands {
         if input == self.state.input {
             return Vec::new();
         }
-        let mut cmds = Vec::new();
-        if let Some(dir) = self.niri_dir() {
-            let kept = input.clone();
-            let write = move || owned::write_input(&dir, &kept);
-            cmds = self.write_niri("Could not save the input setting", write, now);
-        }
-        self.state.input = input;
-        cmds
+        self.state.input = input.clone();
+        let write = move |dir: PathBuf| owned::write_input(&dir, &input);
+        self.write_niri(
+            Target::Niri,
+            "input.kdl",
+            "Could not save the input setting",
+            write,
+        );
+        Vec::new()
     }
 
     /// Keep logind from the keys Settings gives to someone else.

@@ -68,6 +68,7 @@ mod theme_apps;
 pub mod theme_pipeline;
 mod themes;
 mod wallpaper_library;
+mod writer;
 
 pub use cli::{CliCommand, DaemonArgs, MsgArgs, parse_args};
 pub use headless::HeadlessArgs;
@@ -113,3 +114,4 @@ pub use theme_pipeline::{
 pub use timer::{NextMinute, TimerTag};
 pub use wallpaper::{BRIGHT_BACKDROP_THRESHOLD, WallpaperImage, mean_relative_luminance};
 pub use wallpaper_library::{Choice as WallpaperChoice, Folder as WallpaperFolder, Wallpaper};
+pub use writer::Written;

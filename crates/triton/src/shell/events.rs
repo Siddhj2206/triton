@@ -62,17 +62,24 @@ impl TritonShell {
                 self.state.locales = *locales;
                 redraw()
             }
-            ShellEvent::PrefsEdited => self.reload_prefs(now),
+            ShellEvent::PrefsEdited => self.prefs_edited(now),
+            ShellEvent::Written(written) => self.written(written, now),
+            ShellEvent::NiriRead { job, files } => {
+                self.niri_read(job, *files);
+                redraw()
+            }
             ShellEvent::NiriConfigLoaded => {
                 self.config_reloaded();
-                self.reread_niri()
+                self.read_niri();
+                Vec::new()
             }
             ShellEvent::NiriLost => Vec::new(),
             // A reload or a hotplug may have come and gone unheard.
             ShellEvent::NiriBack => {
                 self.read_displays();
                 self.config_reloaded();
-                self.reread_niri()
+                self.read_niri();
+                Vec::new()
             }
             ShellEvent::Ipc { command, reply } => {
                 let (response, cmds) = self.handle_ipc_command(command, now);

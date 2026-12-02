@@ -17,7 +17,6 @@ mod ipc;
 mod jack;
 mod lock;
 mod media;
-mod niri_writes;
 mod notifications;
 mod panels;
 mod policy;
@@ -34,6 +33,7 @@ mod system_monitor;
 mod wallpaper;
 mod weather;
 mod wheel;
+mod writes;
 
 pub use displays::REVERT_AFTER;
 pub use policy::{AppChoice, Privacy};
@@ -170,8 +170,9 @@ pub struct TritonShell {
     next_output_key: u32,
     wallpapers: WallpaperSet,
     event_sender: Option<EventSender<ShellEvent>>,
-    /// Writes niri's config off the event loop, once there is an event sender.
-    niri_writer: Option<niri_writes::NiriWriter>,
+    /// Writes the shell's files off the event loop, once there is an event
+    /// sender.
+    writes: writes::Writes,
     /// Non-blocking niri action dispatch (set only under `--real-services`).
     niri_sink: Option<NiriActionSender>,
     /// Live system services (set only under `--real-services`).
@@ -244,6 +245,9 @@ pub struct TritonShell {
     weather_file: Option<PathBuf>,
     /// Where the user's choices are kept, and what it last held.
     prefs_file: Option<(PathBuf, Prefs)>,
+    /// The choices as the writer last wrote them, which it writes the next
+    /// ones over.
+    prefs_saved: std::sync::Arc<std::sync::Mutex<Prefs>>,
     /// Where the chosen wallpaper is remembered.
     wallpaper_file: Option<PathBuf>,
     /// The colours to return to if a wallpaper preview is abandoned.
@@ -268,7 +272,7 @@ impl TritonShell {
             next_output_key: 1,
             wallpapers: WallpaperSet::default(),
             event_sender: None,
-            niri_writer: None,
+            writes: writes::Writes::default(),
             niri_sink: None,
             services: None,
             simulated_services: backend == BackendMode::Fake,
@@ -309,6 +313,7 @@ impl TritonShell {
             calendar_links: Vec::new(),
             weather_file: None,
             prefs_file: None,
+            prefs_saved: std::sync::Arc::default(),
             wallpaper_file: None,
             before_preview: None,
             fade_armed: false,
@@ -466,10 +471,7 @@ impl TritonShell {
     /// Install the external event sender so wallpapers and pictures can be
     /// decoded off-thread and delivered back as [`ShellEvent`]s.
     pub fn set_event_sender(&mut self, sender: EventSender<ShellEvent>) {
-        match niri_writes::NiriWriter::spawn(sender.clone()) {
-            Ok(writer) => self.niri_writer = Some(writer),
-            Err(err) => tracing::warn!(%err, "no thread for niri config writes; writing in place"),
-        }
+        self.writes = writes::Writes::spawn(sender.clone());
         self.event_sender = Some(sender);
     }
 
@@ -1058,10 +1060,10 @@ impl ShellApp for TritonShell {
         &mut self,
         id: Self::SurfaceId,
         chord: &Chord,
-        now: Instant,
+        _now: Instant,
     ) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
         if id.role == SurfaceRole::Settings {
-            return self.shortcut_chord(chord, now);
+            return self.shortcut_chord(chord);
         }
         Vec::new()
     }

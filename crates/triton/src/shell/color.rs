@@ -6,11 +6,11 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Instant;
 
-use tracing::warn;
 use triton_engine::AppCommand;
 use triton_services::Command;
 
 use super::events::redraw;
+use super::writes::Target;
 use super::{SurfaceId, TritonShell};
 use crate::TimerTag;
 use crate::fs_util;
@@ -88,12 +88,19 @@ impl TritonShell {
         if self.state.color_profiles == before {
             return redraw();
         }
-        if let Some(file) = &self.color_profiles_file
-            && let Err((op, path, err)) =
-                fs_util::atomic_write(file, &text(&self.state.color_profiles), "color profiles")
-        {
-            warn!(op, path = %path.display(), %err, "failed to keep the colour profiles");
-            self.unsaid.push("Could not save the colour profile");
+        if let Some(file) = self.color_profiles_file.clone() {
+            let contents = text(&self.state.color_profiles);
+            let to = file.clone();
+            let work = move || {
+                fs_util::atomic_write(&to, &contents, "color profiles")
+                    .map_err(|(op, _, err)| format!("{op}: {err}"))
+            };
+            self.write(
+                Target::Other,
+                file,
+                "Could not save the colour profile",
+                work,
+            );
         }
         self.tell_profiles();
         redraw()

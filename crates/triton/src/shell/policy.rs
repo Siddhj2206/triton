@@ -12,6 +12,7 @@ use triton_services::defaults::{self, Kind};
 use triton_services::{Command, xdg};
 
 use super::events::redraw;
+use super::writes::Target;
 use super::{SurfaceId, TritonShell};
 use crate::TimerTag;
 use crate::fs_util;
@@ -106,9 +107,8 @@ impl TritonShell {
     pub(super) fn set_notice_app(&mut self, choice: NoticeApp, now: Instant) -> Commands {
         let off = !choice.enabled;
         let name = choice.name.clone();
-        if !self.state.notice_apps.set(choice) {
-            self.unsaid.push("Could not save the notification choice");
-        }
+        self.state.notice_apps.set(choice);
+        self.save_notice_apps();
         if off {
             let commands = self.state.inbox.clear(&name, now);
             return self.after_inbox(commands, now);
@@ -162,9 +162,15 @@ impl TritonShell {
         let Some(file) = &self.lock_notes else {
             return;
         };
+        let file = file.clone();
         let locked = self.lock.state() != LockState::Unlocked;
         if !locked {
-            let _ = std::fs::remove_file(file);
+            let gone = file.clone();
+            let work = move || match std::fs::remove_file(&gone) {
+                Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err.to_string()),
+                _ => Ok(()),
+            };
+            self.write(Target::Other, file, "Could not tell the lock screen", work);
             return;
         }
         // Written empty rather than removed: the lock watches for writes.
@@ -178,32 +184,26 @@ impl TritonShell {
             .iter()
             .map(|(app, n)| format!("{n}\t{}\n", app.replace(['\n', '\t'], " ")))
             .collect();
-        if let Err((op, path, err)) = fs_util::atomic_write(file, &lines, "locknotes") {
-            warn!(op, %err, path = %path.display(), "cannot tell the lock screen");
-        }
+        let to = file.clone();
+        let work = move || {
+            fs_util::atomic_write(&to, &lines, "locknotes")
+                .map_err(|(op, _, err)| format!("{op}: {err}"))
+        };
+        self.write(Target::Other, file, "Could not tell the lock screen", work);
     }
 
     // ── Windows ──────────────────────────────────────────────────────────────
 
-    pub(super) fn read_layout(&mut self) {
-        if let Some(dir) = self.niri_dir() {
-            self.state.window_layout = Layout::read(&dir);
-        }
-    }
-
     /// niri takes the new file up by itself.
-    pub(super) fn keep_layout(&mut self, layout: Layout, now: Instant) -> Commands {
+    pub(super) fn keep_layout(&mut self, layout: Layout) -> Commands {
         if layout == self.state.window_layout {
             return Vec::new();
         }
-        let mut cmds = Vec::new();
-        if let Some(dir) = self.niri_dir() {
-            let kept = layout.clone();
-            let write = move || owned::write_layout(&dir, &kept);
-            cmds = self.write_niri("Could not save the window setting", write, now);
-        }
-        self.state.window_layout = layout;
-        cmds
+        self.state.window_layout = layout.clone();
+        let write = move |dir: PathBuf| owned::write_layout(&dir, &layout);
+        let failed = "Could not save the window setting";
+        self.write_niri(Target::Niri, "layout.kdl", failed, write);
+        Vec::new()
     }
 
     // ── Applications ─────────────────────────────────────────────────────────

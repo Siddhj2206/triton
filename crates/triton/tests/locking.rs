@@ -56,6 +56,24 @@ fn pump(
     seen
 }
 
+/// Hand the shell what comes until `file` holds `wanted` (`None`: is gone):
+/// the shell writes it on a thread of its own.
+fn written(
+    shell: &mut TritonShell,
+    received: &EventReceiver<ShellEvent>,
+    file: &std::path::Path,
+    wanted: Option<&str>,
+) {
+    let deadline = Instant::now() + WAIT;
+    while std::fs::read_to_string(file).ok().as_deref() != wanted {
+        assert!(Instant::now() < deadline, "{file:?} never held {wanted:?}");
+        match received.try_recv() {
+            Some(event) => deliver(shell, event),
+            None => std::thread::yield_now(),
+        }
+    }
+}
+
 fn ended(seen: &[LockerEvent]) -> usize {
     seen.iter()
         .filter(|e| matches!(e, LockerEvent::Exited(_)))
@@ -143,7 +161,7 @@ fn a_restarted_shell_watches_the_lock_screen_that_holds_the_session() {
         ..Notification::default()
     };
     service(&mut shell, Event::Notified(Box::new(note)));
-    assert_eq!(std::fs::read_to_string(&notes).expect("notes"), "1\tMail\n");
+    written(&mut shell, &received, &notes, Some("1\tMail\n"));
     // Asked again (logind's hint, on start), nothing new is started.
     service(&mut shell, Event::LockRequested);
 
@@ -155,7 +173,7 @@ fn a_restarted_shell_watches_the_lock_screen_that_holds_the_session() {
     assert_eq!(seen, [LockerEvent::Exited(Some(0))]);
     assert_eq!(shell.lock_state(), LockState::Unlocked);
     assert_eq!(told(&shell), [true, false]);
-    assert!(!notes.exists());
+    written(&mut shell, &received, &notes, None);
 }
 
 #[test]
@@ -317,9 +335,8 @@ fn a_silenced_application_is_dropped_and_the_lock_screen_gets_counts() {
 
     service(&mut shell, Event::LockRequested);
     pump(&mut shell, &received, |s| s.contains(&LockerEvent::Locked));
-    let told = std::fs::read_to_string(&notes).expect("notes");
     // Turned off, Chat's waiting note went with it.
-    assert_eq!(told, "2\tMail\n");
+    written(&mut shell, &received, &notes, Some("2\tMail\n"));
 }
 
 #[test]

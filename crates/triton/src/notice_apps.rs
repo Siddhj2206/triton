@@ -4,10 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use kdl::{KdlDocument, KdlEntry, KdlNode, KdlValue};
-use tracing::warn;
 use triton_services::Urgency;
-
-use crate::fs_util;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoticeApp {
@@ -74,7 +71,6 @@ impl NoticeApps {
         let app = NoticeApp::new(name);
         self.apps.push(app.clone());
         self.apps.sort_by_key(|a| a.name.to_lowercase());
-        self.save();
         app
     }
 
@@ -82,24 +78,15 @@ impl NoticeApps {
         self.apps.iter().find(|a| a.name == name)
     }
 
-    /// `false` when the choice could not be written down.
-    pub fn set(&mut self, choice: NoticeApp) -> bool {
-        let Some(app) = self.apps.iter_mut().find(|a| a.name == choice.name) else {
-            return true;
-        };
-        *app = choice;
-        self.save()
+    pub fn set(&mut self, choice: NoticeApp) {
+        if let Some(app) = self.apps.iter_mut().find(|a| a.name == choice.name) {
+            *app = choice;
+        }
     }
 
-    fn save(&self) -> bool {
-        let Some(file) = &self.file else {
-            return true;
-        };
-        if let Err((op, path, err)) = fs_util::atomic_write(file, &render(&self.apps), "notices") {
-            warn!(op, %err, path = %path.display(), "failed to save the notification choices");
-            return false;
-        }
-        true
+    /// Where the choices are written down, and what to write.
+    pub fn to_save(&self) -> Option<(PathBuf, String)> {
+        Some((self.file.clone()?, render(&self.apps)))
     }
 }
 
@@ -162,6 +149,8 @@ mod tests {
         app.history = false;
         app.urgency = Some(Urgency::Critical);
         apps.set(app.clone());
+        let (to, text) = apps.to_save().expect("a file");
+        std::fs::write(to, text).expect("write");
         assert_eq!(NoticeApps::load(file).seen(name), app);
     }
 }

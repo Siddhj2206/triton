@@ -1,11 +1,13 @@
 //! The light and dark schedule, and the cursor and icon themes.
 
+use std::path::PathBuf;
 use std::time::Instant;
 
 use jiff::Zoned;
 use triton_design::color::Variant;
 use triton_engine::AppCommand;
 
+use super::writes::Target;
 use super::{SurfaceId, TritonShell};
 use crate::TimerTag;
 use crate::niri::owned;
@@ -49,35 +51,42 @@ impl TritonShell {
     /// What the Appearance page offers and holds.
     pub(super) fn read_themes(&mut self) {
         self.state.themes = Installed::read();
-        if let Some(dir) = self.niri_dir() {
-            self.state.cursor = owned::read_cursor(&dir);
-        }
+        self.read_niri();
         if self.state.backend == BackendMode::RealServices {
             let names = triton_services::icons::Theme::current().names;
             self.state.icon_theme = names.into_iter().next();
         }
     }
 
-    pub(super) fn set_cursor(&mut self, theme: String, size: u8, now: Instant) -> Commands {
-        let mut cmds = Vec::new();
-        if let Some(dir) = self.niri_dir() {
-            let name = theme.clone();
-            let write = move || owned::write_cursor(&dir, &name, size);
-            cmds = self.write_niri("Could not save the cursor", write, now);
+    pub(super) fn set_cursor(&mut self, theme: String, size: u8) -> Commands {
+        self.state.cursor = (theme.clone(), size);
+        if self.niri_dir().is_some() {
             themes::set_gsettings("cursor-theme", theme.clone());
             themes::set_gsettings("cursor-size", size.to_string());
         }
-        self.state.cursor = (theme, size);
-        cmds
+        let write = move |dir: PathBuf| owned::write_cursor(&dir, &theme, size);
+        self.write_niri(
+            Target::Niri,
+            "cursor.kdl",
+            "Could not save the cursor",
+            write,
+        );
+        Vec::new()
     }
 
     pub(super) fn set_icon_theme(&mut self, name: String) -> Commands {
         if self.state.backend == BackendMode::RealServices
             && let Some(sync) = &self.theme_sync
         {
-            if !themes::write_gtk_icon_theme(&sync.config_root, &name) {
-                self.unsaid.push("Could not set the icon theme");
-            }
+            let root = sync.config_root.clone();
+            let theme = name.clone();
+            let work = move || {
+                themes::write_gtk_icon_theme(&root, &theme)
+                    .then_some(())
+                    .ok_or_else(|| "not written".to_owned())
+            };
+            let key = sync.config_root.join("gtk-3.0").join("settings.ini");
+            self.write(Target::Other, key, "Could not set the icon theme", work);
             themes::set_gsettings("icon-theme", name.clone());
         }
         self.state.icon_theme = Some(name);

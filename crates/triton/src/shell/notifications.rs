@@ -4,11 +4,11 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use tracing::warn;
 use triton_engine::{AppCommand, Key, OutputInfo, SurfaceSpec};
 use triton_kit::{TextInputAction, TextInputState};
 use triton_services::{CloseReason, Command, Notification, apps};
 
+use super::writes::Target;
 use super::{SurfaceId, TritonShell};
 use crate::NiriAction;
 use crate::fs_util;
@@ -42,7 +42,11 @@ impl TritonShell {
             } else {
                 &note.app_name
             };
+            let new = self.state.notice_apps.get(name).is_none();
             let app = self.state.notice_apps.seen(name);
+            if new {
+                self.save_notice_apps();
+            }
             if !app.enabled {
                 let close = Command::CloseNotification(note.id, CloseReason::Dismissed);
                 return self.send(close, now);
@@ -147,6 +151,24 @@ impl TritonShell {
         self.dnd_file = Some((file, dnd_word(dnd, until)));
     }
 
+    /// Write down the choices for each application.
+    pub(super) fn save_notice_apps(&mut self) {
+        let Some((file, text)) = self.state.notice_apps.to_save() else {
+            return;
+        };
+        let to = file.clone();
+        let work = move || {
+            fs_util::atomic_write(&to, &text, "notices")
+                .map_err(|(op, _, err)| format!("{op}: {err}"))
+        };
+        self.write(
+            Target::Other,
+            file,
+            "Could not save the notification choice",
+            work,
+        );
+    }
+
     fn remember_dnd(&mut self) {
         let word = dnd_word(self.state.inbox.dnd, self.state.dnd_until);
         let Some((file, held)) = &mut self.dnd_file else {
@@ -156,10 +178,17 @@ impl TritonShell {
             return;
         }
         held.clone_from(&word);
-        if let Err((op, path, err)) = fs_util::atomic_write(file, &word, "dnd") {
-            warn!(op, path = %path.display(), %err, "failed to remember do not disturb");
-            self.unsaid.push("Could not remember Do Not Disturb");
-        }
+        let file = file.clone();
+        let to = file.clone();
+        let work = move || {
+            fs_util::atomic_write(&to, &word, "dnd").map_err(|(op, _, err)| format!("{op}: {err}"))
+        };
+        self.write(
+            Target::Other,
+            file,
+            "Could not remember Do Not Disturb",
+            work,
+        );
     }
 
     /// Answer the services, place the toasts and re-arm their timer.
