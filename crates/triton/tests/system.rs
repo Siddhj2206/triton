@@ -54,9 +54,9 @@ fn live_shells_start_with_nothing_to_show() {
 fn simulated_services_answer_on_the_live_backend() {
     let mut shell = TritonShell::new(BackendMode::RealServices);
     shell.simulate_services();
-    deliver(
-        &mut shell,
-        ShellEvent::OutputsChanged(vec![OutputInfo::new("WL-1".to_owned(), (1920, 1080))]),
+    let _ = shell.on_outputs_changed(
+        &[OutputInfo::new("WL-1".to_owned(), (1920, 1080))],
+        Instant::now(),
     );
     deliver(
         &mut shell,

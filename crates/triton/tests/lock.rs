@@ -227,3 +227,43 @@ fn a_finger_it_does_not_know_unlocks_nothing() {
     assert!(!app.is_unlocked());
     assert_eq!(app.surfaces().len(), 2);
 }
+
+#[test]
+fn a_screen_plugged_in_while_locked_is_covered_and_one_unplugged_is_let_go() {
+    let (mut app, _) = lock();
+    let mut session = HeadlessSession::<LockMsg>::new((1920.0, 1080.0), 1.0);
+    let _ = session.set_outputs(
+        &mut app,
+        vec![
+            OutputInfo::new("eDP-1".to_owned(), (1920, 1080)),
+            OutputInfo::new("DP-1".to_owned(), (2560, 1440)),
+        ],
+    );
+    let on = |app: &LockApp| -> Vec<String> {
+        let mut names: Vec<String> = app
+            .surfaces()
+            .into_iter()
+            .filter_map(|(_, spec)| spec.output)
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(on(&app), ["DP-1", "eDP-1"]);
+    let dp = app
+        .surfaces()
+        .into_iter()
+        .find(|(_, s)| s.output.as_deref() == Some("DP-1"))
+        .map(|(id, _)| id);
+
+    let _ = session.remove_output(&mut app, "DP-1");
+    assert_eq!(on(&app), ["eDP-1"]);
+
+    let _ = session.add_output(&mut app, OutputInfo::new("DP-1".to_owned(), (2560, 1440)));
+    assert_eq!(on(&app), ["DP-1", "eDP-1"]);
+    let replugged = app
+        .surfaces()
+        .into_iter()
+        .find(|(_, s)| s.output.as_deref() == Some("DP-1"))
+        .map(|(id, _)| id);
+    assert_ne!(replugged, dp, "a new surface, not the old one's id");
+}

@@ -713,7 +713,7 @@ fn setup_events(
     // The dev output takes `--size`, so the Bar spans the same canvas.
     if let Some((w, h)) = args.size {
         let output = OutputInfo::new(FAKE_OUTPUT.to_owned(), (w, h));
-        cmds.extend(app.handle_event(ShellEvent::OutputsChanged(vec![output]), now));
+        cmds.extend(app.on_outputs_changed(&[output], now));
     }
     if args.reduce_motion {
         cmds.extend(app.handle_event(ShellEvent::SetReduceMotion(true), now));

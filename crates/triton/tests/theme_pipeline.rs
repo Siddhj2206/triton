@@ -390,10 +390,7 @@ fn real_services_syncs_gtk_and_niri_files_while_fake_mode_writes_nothing() {
     real_shell.set_theme_sync(ThemeSyncConfig::files_only(real_dir.path().to_path_buf()));
 
     let session = HeadlessSession::<ShellMessage>::new((1920.0, 1080.0), 1.0);
-    let _ = real_shell.handle_event(
-        ShellEvent::OutputsChanged(vec![OutputInfo::new("DP-1", (1920, 1080))]),
-        session.now(),
-    );
+    let _ = real_shell.on_outputs_changed(&[OutputInfo::new("DP-1", (1920, 1080))], session.now());
 
     let emerald_img = solid_image(32, 32, [34, 152, 86, 255]);
     let expected_dark = extract_scheme(&emerald_img, Variant::Dark);

@@ -129,7 +129,7 @@ fn each_screen_is_labelled_while_they_are_arranged() {
         triton_engine::OutputInfo::new("eDP-1", (1920, 1080)),
         triton_engine::OutputInfo::new("DP-1", (2560, 1440)),
     ];
-    let _ = shell.handle_event(ShellEvent::OutputsChanged(outputs), Instant::now());
+    let _ = shell.on_outputs_changed(&outputs, Instant::now());
     let labels = shell
         .surfaces()
         .into_iter()

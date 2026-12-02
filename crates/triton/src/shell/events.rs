@@ -96,11 +96,6 @@ impl TritonShell {
                 mean_luminance,
             } => self.apply_theme(scheme, variant, mean_luminance),
             ShellEvent::SetReduceMotion(enabled) => self.set_reduce_motion(enabled, now),
-            ShellEvent::OutputsChanged(outputs) => {
-                let mut cmds = self.reconcile_outputs(&outputs, now);
-                cmds.extend(self.outputs_changed(now));
-                cmds
-            }
             ShellEvent::Displays(displays) => self.displays_read(displays, now),
             ShellEvent::FocusedOutputChanged(output) => {
                 self.state.focused_output = output;
@@ -300,25 +295,33 @@ impl TritonShell {
             self.state.focused_output = outputs.first().map(|o| o.name.clone());
         }
 
-        // Keep active OSD bound to a connected output (or clear if none left).
-        if let Some(osd) = &mut self.state.osd
-            && !connected.contains(osd.output.as_str())
-        {
-            if let Some(fallback) = &self.state.focused_output {
-                osd.output.clone_from(fallback);
-            } else {
-                self.state.osd = None;
-            }
+        // What was on a screen that went: its surface went with it, and
+        // `on_surface_removed` can no longer name the output, so each is moved
+        // or dropped here. The OSD, the switcher and the screenshot card move
+        // to the focused screen; the preview and a panel hang from that
+        // screen's bar and go.
+        let to = self.state.focused_output.clone();
+        let to = to.as_deref();
+        rehome(&mut self.state.osd, &connected, to);
+        rehome(&mut self.state.switcher, &connected, to);
+        if rehome(&mut self.state.screenshot, &connected, to) {
+            self.refresh_pictures();
         }
-
-        // A panel goes away with its output.
-        if self
-            .state
-            .panel
-            .as_ref()
-            .is_some_and(|p| !connected.contains(p.output.as_str()))
-        {
+        if gone(self.state.preview.as_ref(), &connected) {
+            cmds.extend(self.close_preview(now));
+            self.state.preview = None;
+        }
+        if gone(self.state.panel.as_ref(), &connected) {
             cmds.extend(self.drop_panel(now));
+        }
+        if self
+            .toasts_output
+            .as_deref()
+            .is_some_and(|name| !connected.contains(name))
+        {
+            self.toasts_output = to
+                .filter(|_| self.state.inbox.has_toasts())
+                .map(str::to_owned);
         }
 
         self.refresh_wallpaper_targets(now);
@@ -356,4 +359,97 @@ impl TritonShell {
 
 pub(super) fn redraw() -> Commands {
     vec![AppCommand::RedrawAll]
+}
+
+/// Something on screen for a while on one output: the OSD, the switcher, the
+/// screenshot card, the preview or a panel.
+trait OnOutput {
+    fn output(&self) -> &str;
+    fn output_mut(&mut self) -> &mut String;
+    /// Still wanted, not leaving.
+    fn is_up(&self) -> bool;
+}
+
+impl OnOutput for OsdState {
+    fn output(&self) -> &str {
+        &self.output
+    }
+    fn output_mut(&mut self) -> &mut String {
+        &mut self.output
+    }
+    fn is_up(&self) -> bool {
+        self.visible
+    }
+}
+
+impl OnOutput for crate::switcher::Switcher {
+    fn output(&self) -> &str {
+        &self.output
+    }
+    fn output_mut(&mut self) -> &mut String {
+        &mut self.output
+    }
+    fn is_up(&self) -> bool {
+        self.open
+    }
+}
+
+impl OnOutput for crate::screenshot::Shot {
+    fn output(&self) -> &str {
+        &self.output
+    }
+    fn output_mut(&mut self) -> &mut String {
+        &mut self.output
+    }
+    fn is_up(&self) -> bool {
+        self.open
+    }
+}
+
+impl OnOutput for crate::preview::Preview {
+    fn output(&self) -> &str {
+        &self.output
+    }
+    fn output_mut(&mut self) -> &mut String {
+        &mut self.output
+    }
+    fn is_up(&self) -> bool {
+        self.open
+    }
+}
+
+impl OnOutput for crate::panel::Panel {
+    fn output(&self) -> &str {
+        &self.output
+    }
+    fn output_mut(&mut self) -> &mut String {
+        &mut self.output
+    }
+    fn is_up(&self) -> bool {
+        self.is_open()
+    }
+}
+
+/// Whether `shown` is on an output that is no longer connected.
+fn gone<T: OnOutput>(shown: Option<&T>, connected: &HashSet<&str>) -> bool {
+    shown.is_some_and(|t| !connected.contains(t.output()))
+}
+
+/// Move what `slot` shows off an output that is gone: if it is still up, to
+/// `to`; if it was leaving, or there is nowhere to go, it is dropped. `true`
+/// when it was dropped.
+fn rehome<T: OnOutput>(slot: &mut Option<T>, connected: &HashSet<&str>, to: Option<&str>) -> bool {
+    if !gone(slot.as_ref(), connected) {
+        return false;
+    }
+    match (slot.as_mut(), to) {
+        (Some(shown), Some(to)) if shown.is_up() => {
+            to.clone_into(shown.output_mut());
+            false
+        }
+        _ => {
+            *slot = None;
+            true
+        }
+    }
 }

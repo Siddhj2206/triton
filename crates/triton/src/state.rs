@@ -798,8 +798,6 @@ pub enum ShellEvent {
     SetReduceMotion(bool),
     /// niri reported how the screens are set up.
     Displays(Vec<Display>),
-    /// Output inventory changed (e.g. from a background watcher or test harness).
-    OutputsChanged(Vec<OutputInfo>),
     /// Focused output changed (from niri IPC #15).
     FocusedOutputChanged(Option<String>),
     /// Workspace list updated (from niri IPC #15).

@@ -1015,7 +1015,9 @@ impl ShellApp for TritonShell {
         outputs: &[OutputInfo],
         now: Instant,
     ) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
-        self.reconcile_outputs(outputs, now)
+        let mut cmds = self.reconcile_outputs(outputs, now);
+        cmds.extend(self.outputs_changed(now));
+        cmds
     }
 
     fn on_close_requested(
