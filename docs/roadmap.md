@@ -287,11 +287,14 @@ session will find bugs no nested session can.
 - [x] **Do Not Disturb for a set time:** the notification centre's DND menu:
   1, 3 or 8 hours, until 8 AM, until turned off; the button says when it
   ends, and the time is kept across restarts.
-- [ ] **Power menu:** hold to confirm (Sid uses `powerActionConfirm`, 0.5 s);
+- [x] **Power menu:** hold to confirm (Sid uses `powerActionConfirm`, 0.5 s);
   restart into firmware setup or another boot entry (logind
   `SetRebootToFirmwareSetup`, dux `Services/BootEntryService.qml`); before
   ending the session, list the apps inhibiting it and other signed-in users
-  (`endSessionDialog.js`).
+  (`endSessionDialog.js`). Holding Enter or the pointer on log out, restart
+  or shut down for 0.5 s does it at once; a tap still counts down. Up and
+  Down on Restart pick firmware setup, a systemd-boot entry or an EFI entry
+  (`efibootmgr --bootnext` through pkexec).
 - [ ] **Quick Settings, Bluetooth:** audio codec picker (SBC, AAC, LDAC, aptX)
   and the headset profile for the mic (dux `Details/BluetoothCodecSelector.qml`);
   trust, forget, battery in the list, pairing failed state

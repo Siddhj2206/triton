@@ -303,6 +303,8 @@ fn domain(command: &Command) -> Domain {
         | Command::SetKeyboardLight(_) => Domain::Power,
         Command::SetBrightness(_)
         | Command::Session(_)
+        | Command::ReadRestartTargets
+        | Command::RestartInto(_)
         | Command::Locked(_)
         | Command::HoldKeys { .. }
         | Command::ReleaseSleep

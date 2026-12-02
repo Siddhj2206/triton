@@ -674,6 +674,24 @@ pub struct Inhibitor {
     pub why: String,
 }
 
+/// Where one restart goes instead of the usual system.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RestartInto {
+    /// The firmware's setup screen (logind `SetRebootToFirmwareSetup`).
+    Firmware,
+    /// A boot loader entry logind knows (`BootLoaderEntries`, systemd-boot).
+    Loader(String),
+    /// An EFI `Boot####` entry, booted once through `BootNext`.
+    Efi(String),
+}
+
+/// A place the next restart can go, as offered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestartTarget {
+    pub label: String,
+    pub into: RestartInto,
+}
+
 /// What a background app offers as its icon.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum TrayIcon {
@@ -756,6 +774,11 @@ pub struct SystemState {
     pub blockers: Vec<Inhibitor>,
     /// What keeps the machine from sleeping or going idle, as of then.
     pub kept_awake: Vec<Inhibitor>,
+    /// Other people signed in to this machine, as of then.
+    pub others: Vec<String>,
+    /// Where a restart can go besides the usual system, as of the last
+    /// [`Command::ReadRestartTargets`].
+    pub restart_targets: Vec<RestartTarget>,
     pub account: Option<Account>,
     pub enroll: Option<Enroll>,
     pub time: Option<TimeState>,
@@ -859,6 +882,8 @@ pub enum Update {
     BluetoothAuth(Option<AuthRequest>),
     Blockers(Vec<Inhibitor>),
     KeptAwake(Vec<Inhibitor>),
+    Others(Vec<String>),
+    RestartTargets(Vec<RestartTarget>),
     Account(Option<Account>),
     Enroll(Option<Enroll>),
     Time(Option<TimeState>),
@@ -912,6 +937,8 @@ impl SystemState {
             Update::BluetoothAuth(v) => set(&mut self.bluetooth_auth, v),
             Update::Blockers(v) => set(&mut self.blockers, v),
             Update::KeptAwake(v) => set(&mut self.kept_awake, v),
+            Update::Others(v) => set(&mut self.others, v),
+            Update::RestartTargets(v) => set(&mut self.restart_targets, v),
         }
     }
 }
@@ -1237,6 +1264,10 @@ pub enum Command {
     SetRepeat(String, Repeat),
     SetMediaVolume(String, u8),
     Session(SessionAction),
+    /// List where a restart can go: firmware setup, boot loader entries.
+    ReadRestartTargets,
+    /// Restart once into somewhere else.
+    RestartInto(RestartInto),
     /// The lock screen took, or let go of, the session.
     Locked(bool),
     /// Tell the sender its notification is gone.

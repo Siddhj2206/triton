@@ -1263,6 +1263,8 @@ fn power(focused: usize, anim: &mut Animator) -> Element<Msg> {
                 hint: None,
                 tone: PowerCellTone::Primary,
                 on_click: Some(Box::new(|| Msg::Index(0))),
+                on_hold: None,
+                held: 0.0,
             },
             PowerItem {
                 icon: Icon::Bedtime,
@@ -1270,6 +1272,8 @@ fn power(focused: usize, anim: &mut Animator) -> Element<Msg> {
                 hint: None,
                 tone: PowerCellTone::Secondary,
                 on_click: Some(Box::new(|| Msg::Index(1))),
+                on_hold: None,
+                held: 0.0,
             },
             PowerItem {
                 icon: Icon::PowerSettingsNew,
@@ -1277,6 +1281,8 @@ fn power(focused: usize, anim: &mut Animator) -> Element<Msg> {
                 hint: Some("Press Enter".into()),
                 tone: PowerCellTone::Tertiary,
                 on_click: Some(Box::new(|| Msg::Index(2))),
+                on_hold: None,
+                held: 0.0,
             },
         ],
     )

@@ -5,8 +5,12 @@ use triton::{
     BackendMode, PanelCommand, PanelKind, PanelView, ShellEvent, ShellMessage, SurfaceId,
     SurfaceRole, TimerTag, TritonShell,
 };
-use triton_engine::{AppCommand, HeadlessSession, Key, ShellApp};
-use triton_services::{Command, SessionAction};
+use triton_engine::{AppCommand, HeadlessSession, Key, Modifiers, ShellApp};
+use triton_services::{Command, RestartInto, SessionAction};
+
+/// What opening the menu reads: shutdown blockers, who else is signed in,
+/// and where a restart can go.
+const OPENING: [Command; 2] = [Command::Refresh, Command::ReadRestartTargets];
 
 const ROLE: SurfaceRole = SurfaceRole::Panel(PanelKind::PowerMenu);
 
@@ -52,8 +56,21 @@ impl Rig {
         }
     }
 
+    /// A tap: down and up.
     fn press(&mut self, key: Key) -> Vec<AppCommand<SurfaceId, TimerTag>> {
+        let mut commands = self.hold(key);
+        let messages = self.session.send_key_up(key, Modifiers::default());
+        commands.extend(self.deliver(messages));
+        commands
+    }
+
+    /// Down only, held.
+    fn hold(&mut self, key: Key) -> Vec<AppCommand<SurfaceId, TimerTag>> {
         let messages = self.session.send_key(key, None);
+        self.deliver(messages)
+    }
+
+    fn deliver(&mut self, messages: Vec<ShellMessage>) -> Vec<AppCommand<SurfaceId, TimerTag>> {
         let mut commands = Vec::new();
         if let Some(id) = self.surface() {
             for message in messages {
@@ -97,14 +114,49 @@ fn shutting_down_waits_for_the_countdown() {
         AppCommand::ScheduleTimer { tag, .. } if *tag == TimerTag::PowerCountdown
     )));
     assert_eq!(rig.pending(), Some(SessionAction::PowerOff));
-    // Opening only read what blocks shutdown.
-    assert_eq!(rig.shell.sent_commands(), [Command::Refresh]);
+    assert_eq!(rig.shell.sent_commands(), OPENING);
     rig.elapse();
     assert_eq!(
-        rig.shell.sent_commands(),
-        [Command::Refresh, Command::Session(SessionAction::PowerOff)]
+        rig.shell.sent_commands()[2..],
+        [Command::Session(SessionAction::PowerOff)]
     );
     assert!(!rig.is_open());
+}
+
+#[test]
+fn holding_shuts_down_without_the_countdown() {
+    let mut rig = Rig::open();
+    rig.press(Key::Char('5'));
+    rig.hold(Key::Enter);
+    // The key repeats while held; that is still the one hold.
+    rig.hold(Key::Enter);
+    assert_eq!(rig.pending(), None);
+    rig.elapse();
+    assert_eq!(
+        rig.shell.sent_commands()[2..],
+        [Command::Session(SessionAction::PowerOff)]
+    );
+    assert!(!rig.is_open());
+}
+
+#[test]
+fn a_restart_can_go_to_another_system() {
+    let mut rig = Rig::open();
+    assert!(!rig.session.tree_json().contains("Restart into"));
+    rig.press(Key::Char('4'));
+    // This system, then firmware setup, then Windows.
+    rig.press(Key::Down);
+    rig.press(Key::Down);
+    // Once the menu has come in.
+    rig.session.advance(std::time::Duration::from_secs(1));
+    rig.render();
+    assert!(rig.session.tree_json().contains("Windows Boot Manager"));
+    rig.press(Key::Enter);
+    rig.elapse();
+    assert_eq!(
+        rig.shell.sent_commands()[2..],
+        [Command::RestartInto(RestartInto::Efi("0002".to_owned()))]
+    );
 }
 
 #[test]
@@ -116,8 +168,7 @@ fn any_key_stops_the_countdown() {
     assert_eq!(rig.pending(), None);
     assert!(rig.is_open());
     rig.elapse();
-    // Opening only read what blocks shutdown.
-    assert_eq!(rig.shell.sent_commands(), [Command::Refresh]);
+    assert_eq!(rig.shell.sent_commands(), OPENING);
     rig.press(Key::Escape);
     assert!(!rig.is_open());
 }
@@ -127,8 +178,8 @@ fn locking_needs_no_countdown() {
     let mut rig = Rig::open();
     rig.press(Key::Enter);
     assert_eq!(
-        rig.shell.sent_commands(),
-        [Command::Refresh, Command::Session(SessionAction::Lock)]
+        rig.shell.sent_commands()[2..],
+        [Command::Session(SessionAction::Lock)]
     );
     assert!(!rig.is_open());
 }

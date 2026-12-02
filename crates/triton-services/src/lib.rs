@@ -65,8 +65,9 @@ pub use model::{
     IpMethod, KeyboardLight, Link, LinkSettings, LinkState, MediaAction, MediaPlayer, Metered,
     Monitor, Network, Notification, NotificationImage, NotificationTimeout, Place, Places, Power,
     PowerProfile, PrintJob, Printer, PrinterState, Printers, PromptId, PromptKind, Proxy,
-    ProxyMode, Repeat, Secret, SessionAction, SessionCaps, SystemState, TimeState, TrayEntry,
-    TrayIcon, TrayItem, TrayMenu, Update, Urgency, Vpn, Weather, WeatherNow, WifiSecurity,
+    ProxyMode, Repeat, RestartInto, RestartTarget, Secret, SessionAction, SessionCaps, SystemState,
+    TimeState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency, Vpn, Weather, WeatherNow,
+    WifiSecurity,
 };
 pub use night_light::wayland_socket_from_env;
 pub use polkit::Helper as PolkitHelper;

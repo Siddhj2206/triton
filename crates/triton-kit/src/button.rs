@@ -17,7 +17,7 @@ use triton_design::typography::TypeStyle;
 use triton_engine::anim::Animator;
 use triton_engine::style::{Corners, Edges, Rgba, Theme};
 use triton_engine::ui::{
-    ClickHandler, Element, InteractionState, NodeKey, box_, col, icon, row, text,
+    ClickHandler, DragPhase, Element, InteractionState, NodeKey, box_, col, icon, row, text,
 };
 
 // ── Tones & sizes ────────────────────────────────────────────────────────────
@@ -833,6 +833,11 @@ pub struct PowerItem<M> {
     pub hint: Option<String>,
     pub tone: PowerCellTone,
     pub on_click: Option<ClickHandler<M>>,
+    /// Press (`true`) and release (`false`), for a choice that is held to
+    /// confirm; takes the place of `on_click`.
+    pub on_hold: Option<Box<dyn Fn(bool) -> M>>,
+    /// How far a hold has got, 0 to 1, filled in from the leading edge.
+    pub held: f32,
 }
 
 impl<M> std::fmt::Debug for PowerItem<M> {
@@ -843,6 +848,8 @@ impl<M> std::fmt::Debug for PowerItem<M> {
             .field("hint", &self.hint)
             .field("tone", &self.tone)
             .field("on_click", &self.on_click.is_some())
+            .field("on_hold", &self.on_hold.is_some())
+            .field("held", &self.held)
             .finish()
     }
 }
@@ -956,6 +963,15 @@ pub fn power_menu<M: 'static>(
             ))
             .child(texts);
 
+        // The hold fills the cell with its ink's state layer, leading edge first.
+        let fill = (item.held > 0.0).then(|| {
+            box_()
+                .absolute()
+                .inset_xy(0.0, 0.0)
+                .w(width * item.held.clamp(0.0, 1.0))
+                .h(POWER_CELL)
+                .bg(fg.with_alpha(STATE_LAYER.press * 1.5))
+        });
         let mut cell = box_()
             .id(cell_key)
             .w(width)
@@ -964,6 +980,7 @@ pub fn power_menu<M: 'static>(
             .rounded(Corners(corners))
             .smoothing(smoothing)
             .bg(bg)
+            .child_opt(fill)
             .child(compact)
             .child(expanded);
 
@@ -971,12 +988,20 @@ pub fn power_menu<M: 'static>(
         if progress > 0.05 {
             cell = cell.shadow(ShadowToken::FLOATING);
         }
-        if let Some(click) = item.on_click {
+        if item.on_click.is_some() || item.on_hold.is_some() {
             cell = cell
                 .hover_bg(bg.over(fg, STATE_LAYER.hover))
                 .press_bg(bg.over(fg, STATE_LAYER.press))
-                .press_scale(PRESS_SCALE)
-                .on_click(click);
+                .press_scale(PRESS_SCALE);
+        }
+        if let Some(hold) = item.on_hold {
+            cell = cell.on_drag_gesture(move |drag| match drag.phase {
+                DragPhase::Start => Some(hold(true)),
+                DragPhase::End => Some(hold(false)),
+                DragPhase::Move => None,
+            });
+        } else if let Some(click) = item.on_click {
+            cell = cell.on_click(click);
         }
         cell
     });

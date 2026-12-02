@@ -402,12 +402,11 @@ impl TritonShell {
     }
 
     pub(super) fn update_power(&mut self, msg: PowerMsg, now: Instant) -> Commands {
-        let caps = self.state.system.session;
         let effects = match self.state.panel.as_mut().filter(|p| p.is_open()) {
             Some(Panel {
                 view: PanelView::PowerMenu(view),
                 ..
-            }) => view.update(msg, caps, now),
+            }) => view.update(msg, &self.state.system, now),
             _ => Vec::new(),
         };
         let mut cmds = self.run_effects(effects, now);
@@ -420,7 +419,7 @@ impl TritonShell {
             Some(Panel {
                 view: PanelView::PowerMenu(view),
                 ..
-            }) => view.elapsed(),
+            }) => view.elapsed(&self.state.system),
             _ => Vec::new(),
         };
         let mut cmds = self.run_effects(effects, now);

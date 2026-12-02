@@ -272,9 +272,11 @@ impl Panel {
         match self.view {
             // Brightness and shutdown blockers have no change signal, so they
             // are re-read when they are about to matter.
-            PanelView::QuickSettings(_) | PanelView::PowerMenu(_) => {
-                vec![Effect::Service(Command::Refresh)]
-            }
+            PanelView::QuickSettings(_) => vec![Effect::Service(Command::Refresh)],
+            PanelView::PowerMenu(_) => vec![
+                Effect::Service(Command::Refresh),
+                Effect::Service(Command::ReadRestartTargets),
+            ],
             PanelView::Launcher(_) => vec![Effect::Focus(launcher::search_key())],
             PanelView::Clipboard(_) => vec![Effect::Focus(clipboard::search_key())],
             PanelView::Auth(_) => vec![Effect::Focus(auth::field_key())],
@@ -497,6 +499,10 @@ fn frame(
     };
     let under = metric::hints::OFFSET + metric::hints::HEIGHT;
     let mut root = root.on_surface_key(move |event: &InputEvent| {
+        // Letting go ends a hold in the power menu.
+        if let InputEvent::KeyUp { key, .. } = event {
+            return full.then_some(ShellMessage::Power(power::PowerMsg::KeyUp(*key)));
+        }
         let press = KeyPress::from_event(event)?;
         on_key(&press).or_else(|| {
             (press.key == triton_engine::Key::Escape).then_some(ShellMessage::DismissPanel)

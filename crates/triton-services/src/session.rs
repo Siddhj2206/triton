@@ -10,7 +10,9 @@ use tracing::{debug, warn};
 use zbus::{Connection, MatchRule, Message, MessageStream, OwnedFd, OwnedObjectPath, message};
 
 use crate::dbus;
-use crate::model::{Command, Inhibitor, SessionAction, SessionCaps, Update};
+use crate::model::{
+    Command, Inhibitor, RestartInto, RestartTarget, SessionAction, SessionCaps, Update,
+};
 use crate::runtime::{Event, Failure, Sink, drain_latest};
 
 const SERVICE: &str = "org.freedesktop.login1";
@@ -100,6 +102,162 @@ async fn inhibitors(conn: &Connection) -> (Vec<Inhibitor>, Vec<Inhibitor>) {
         list
     };
     (holding(&["shutdown"]), holding(&["sleep", "idle"]))
+}
+
+/// One row of `ListSessions`: id, uid, user, seat and path.
+type SessionRow = (String, u32, String, String, OwnedObjectPath);
+
+/// Other people signed in here, as GNOME's end-session dialog lists them:
+/// user sessions other than this one that are not on their way out.
+async fn others(conn: &Connection) -> Vec<String> {
+    let rows: zbus::Result<Vec<SessionRow>> =
+        dbus::call(conn, SERVICE, PATH, MANAGER, "ListSessions", &()).await;
+    let own = match std::env::var("XDG_SESSION_ID") {
+        Ok(id) => Some(id),
+        Err(_) => dbus::get_all(conn, SERVICE, SESSION_PATH, SESSION)
+            .await
+            .ok()
+            .and_then(|props| dbus::string(&props, "Id")),
+    };
+    let mut names = Vec::new();
+    for (id, _, user, _, path) in rows.unwrap_or_default() {
+        if Some(&id) == own.as_ref() {
+            continue;
+        }
+        let Ok(props) = dbus::get_all(conn, SERVICE, path.as_str(), SESSION).await else {
+            continue;
+        };
+        let class = dbus::string(&props, "Class");
+        let state = dbus::string(&props, "State");
+        if class.as_deref() != Some("user") || state.as_deref() == Some("closing") {
+            continue;
+        }
+        let name = if dbus::boolean(&props, "Remote") {
+            format!("{user} (remote)")
+        } else {
+            user
+        };
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
+}
+
+/// Firmware setup when the firmware offers it, the boot loader's entries
+/// logind knows, then the firmware's own boot entries (dux-shell's
+/// `BootEntryService`), leaving out the system running now.
+async fn restart_targets(conn: &Connection) -> Vec<RestartTarget> {
+    let mut targets = Vec::new();
+    if can(conn, "CanRebootToFirmwareSetup").await {
+        targets.push(RestartTarget {
+            label: "Firmware setup".to_owned(),
+            into: RestartInto::Firmware,
+        });
+    }
+    let entries: Vec<String> = dbus::get_all(conn, SERVICE, PATH, MANAGER)
+        .await
+        .ok()
+        .and_then(|props| props.get("BootLoaderEntries").cloned())
+        .and_then(|value| Vec::<String>::try_from(value).ok())
+        .unwrap_or_default();
+    targets.extend(entries.into_iter().map(|id| RestartTarget {
+        label: id.trim_end_matches(".conf").to_owned(),
+        into: RestartInto::Loader(id),
+    }));
+    if Path::new("/sys/firmware/efi").is_dir() {
+        let listing = tokio::process::Command::new("efibootmgr").output().await;
+        if let Ok(out) = listing
+            && out.status.success()
+        {
+            targets.extend(efi_entries(&String::from_utf8_lossy(&out.stdout)));
+        }
+    }
+    targets
+}
+
+/// `efibootmgr`'s entries other than the running one and its namesakes
+/// (a second loader for the same system), labels made unique by number.
+fn efi_entries(listing: &str) -> Vec<RestartTarget> {
+    let mut current = None;
+    let mut entries = Vec::new();
+    for line in listing.lines() {
+        if let Some(id) = line.strip_prefix("BootCurrent:") {
+            current = Some(id.trim().to_uppercase());
+            continue;
+        }
+        let Some(rest) = line.strip_prefix("Boot") else {
+            continue;
+        };
+        let (id, label) = rest.split_at(rest.len().min(4));
+        if id.len() != 4 || !id.chars().all(|c| c.is_ascii_hexdigit()) {
+            continue;
+        }
+        // efibootmgr 18 and later put the device path after a tab.
+        let label = label.trim_start_matches('*').trim_start();
+        let label = label.split('\t').next().unwrap_or_default().trim();
+        if !label.is_empty() {
+            entries.push((id.to_uppercase(), label.to_owned()));
+        }
+    }
+    let running = entries
+        .iter()
+        .find(|(id, _)| Some(id) == current.as_ref())
+        .map(|(_, label)| label.clone());
+    let kept: Vec<_> = entries
+        .into_iter()
+        .filter(|(id, label)| Some(id) != current.as_ref() && Some(label) != running.as_ref())
+        .collect();
+    kept.iter()
+        .map(|(id, label)| {
+            let twin = kept.iter().filter(|(_, other)| other == label).count() > 1;
+            RestartTarget {
+                label: if twin {
+                    format!("{label} ({id})")
+                } else {
+                    label.clone()
+                },
+                into: RestartInto::Efi(id.clone()),
+            }
+        })
+        .collect()
+}
+
+/// Point the next boot elsewhere, then restart.
+async fn restart_into(conn: &Connection, into: &RestartInto) -> zbus::Result<()> {
+    match into {
+        RestartInto::Firmware => conn
+            .call_method(
+                Some(SERVICE),
+                PATH,
+                Some(MANAGER),
+                "SetRebootToFirmwareSetup",
+                &(true,),
+            )
+            .await
+            .map(drop)?,
+        RestartInto::Loader(id) => conn
+            .call_method(
+                Some(SERVICE),
+                PATH,
+                Some(MANAGER),
+                "SetRebootToBootLoaderEntry",
+                &(id.as_str(),),
+            )
+            .await
+            .map(drop)?,
+        RestartInto::Efi(id) => {
+            // Root's to change; polkit asks for a password.
+            let status = tokio::process::Command::new("pkexec")
+                .args(["efibootmgr", "--bootnext", id])
+                .status()
+                .await;
+            if !status.is_ok_and(|s| s.success()) {
+                return Err(zbus::Error::Failure("BootNext was not set".to_owned()));
+            }
+        }
+    }
+    session_action(conn, SessionAction::Restart).await
 }
 
 async fn session_action(conn: &Connection, action: SessionAction) -> zbus::Result<()> {
@@ -358,6 +516,16 @@ async fn handle(conn: &Connection, backlight: Option<&Backlight>, command: Comma
             let (blockers, awake) = inhibitors(conn).await;
             sink.update(Update::Blockers(blockers));
             sink.update(Update::KeptAwake(awake));
+            sink.update(Update::Others(others(conn).await));
+        }
+        Command::ReadRestartTargets => {
+            sink.update(Update::RestartTargets(restart_targets(conn).await));
+        }
+        Command::RestartInto(into) => {
+            if let Err(err) = restart_into(conn, &into).await {
+                warn!(%err, ?into, "restarting elsewhere failed");
+                sink.event(Event::Failed(Failure::Session(SessionAction::Restart)));
+            }
         }
         Command::Session(SessionAction::LogOut) => sink.event(Event::LogOut),
         Command::Session(action) => {
@@ -391,6 +559,31 @@ mod tests {
         assert_eq!(light.raw(0), 1);
         assert_eq!(light.raw(100), 255);
         assert_eq!(light.raw(200), 255);
+    }
+
+    #[test]
+    fn efi_entries_leave_out_the_running_system() {
+        let listing = "BootCurrent: 0000\nTimeout: 1 seconds\nBootOrder: 0000,0001,0002\n\
+            Boot0000* Fedora\tHD(1,GPT)/\\EFI\\FEDORA\\SHIMX64.EFI\n\
+            Boot0001* Fedora\tHD(1,GPT)/\\EFI\\FEDORA\\SHIM.EFI\n\
+            Boot0002* Windows Boot Manager\tHD(2,GPT)\n\
+            Boot0003  USB\tBBS(130,,0x0)\n\
+            Boot0004* USB\tBBS(131,,0x0)\n";
+        let labels: Vec<(String, RestartInto)> = efi_entries(listing)
+            .into_iter()
+            .map(|t| (t.label, t.into))
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                (
+                    "Windows Boot Manager".to_owned(),
+                    RestartInto::Efi("0002".to_owned())
+                ),
+                ("USB (0003)".to_owned(), RestartInto::Efi("0003".to_owned())),
+                ("USB (0004)".to_owned(), RestartInto::Efi("0004".to_owned())),
+            ]
+        );
     }
 
     #[test]

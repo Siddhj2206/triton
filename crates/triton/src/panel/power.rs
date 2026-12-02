@@ -16,10 +16,10 @@ use triton_engine::{
     col, icon, row, text,
 };
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, CapPart, KeyHint, PowerCellTone, PowerItem, button, power_menu,
-    wavy_ring,
+    Button, ButtonSize, ButtonTone, CapPart, Chip, ChipKind, KeyHint, PowerCellTone, PowerItem,
+    button, chip, power_menu, wavy_ring,
 };
-use triton_services::{Command, Inhibitor, SessionAction, SessionCaps, SystemState};
+use triton_services::{Command, Inhibitor, RestartTarget, SessionAction, SessionCaps, SystemState};
 
 use super::{Card, Effect, Placement};
 use crate::keys::KeyPress;
@@ -29,6 +29,10 @@ use crate::state::ShellState;
 
 /// How long a session-ending action waits to be cancelled.
 pub const COUNTDOWN: Duration = Duration::from_secs(5);
+
+/// Holding a session-ending choice this long does it at once; letting go
+/// sooner starts the countdown (dux-shell's `powerActionHoldDuration`).
+pub const HOLD: Duration = Duration::from_millis(500);
 
 /// The screen dimming as the menu arrives, and its parts coming in over it.
 pub(super) const DIM_IN: Transition = Transition::tween(
@@ -128,6 +132,11 @@ pub struct State {
     pub focused: usize,
     /// The action counting down, and since when.
     pub pending: Option<(SessionAction, Instant)>,
+    /// The choice being held down, and since when.
+    pub holding: Option<(SessionAction, Instant)>,
+    /// Where a restart goes: 0 is the usual system, else that many into
+    /// the offered targets.
+    pub restart_into: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -135,6 +144,12 @@ pub enum PowerMsg {
     Key(KeyPress),
     /// A choice was clicked.
     Choose(SessionAction),
+    /// A choice was pressed (`true`) or let go.
+    Hold(SessionAction, bool),
+    /// A key was let go.
+    KeyUp(Key),
+    /// Restart into the usual system (0) or an offered target.
+    RestartInto(usize),
     /// Stop the countdown.
     Cancel,
     /// A click beside everything.
@@ -150,12 +165,24 @@ impl State {
     pub(crate) fn update(
         &mut self,
         message: PowerMsg,
-        caps: SessionCaps,
+        system: &SystemState,
         now: Instant,
     ) -> Vec<Effect> {
+        let caps = system.session;
         match message {
-            PowerMsg::Key(press) => self.key(&press, caps, now),
-            PowerMsg::Choose(action) => self.confirm(action, caps, now),
+            PowerMsg::Key(press) => self.key(&press, system, now),
+            PowerMsg::Choose(action) => self.confirm(action, system, now),
+            PowerMsg::Hold(action, true) => self.press(action, system, now),
+            PowerMsg::Hold(_, false) => self.release(now),
+            PowerMsg::KeyUp(Key::Enter | Key::Space) => self.release(now),
+            PowerMsg::KeyUp(_) => Vec::new(),
+            PowerMsg::RestartInto(index) => {
+                if self.pending.is_none() && index <= system.restart_targets.len() {
+                    self.restart_into = index;
+                    self.focus(SessionAction::Restart, caps);
+                }
+                Vec::new()
+            }
             PowerMsg::Cancel => self.stop(),
             PowerMsg::Backdrop if self.pending.is_some() => self.stop(),
             PowerMsg::Backdrop => vec![Effect::Close],
@@ -163,33 +190,86 @@ impl State {
     }
 
     pub(crate) fn stop(&mut self) -> Vec<Effect> {
-        self.pending
-            .take()
-            .map_or_else(Vec::new, |_| vec![Effect::Countdown(None)])
+        let held = self.holding.take().is_some();
+        if self.pending.take().is_some() || held {
+            vec![Effect::Countdown(None)]
+        } else {
+            Vec::new()
+        }
     }
 
-    fn confirm(&mut self, action: SessionAction, caps: SessionCaps, now: Instant) -> Vec<Effect> {
+    /// Do it: a restart goes where it was pointed.
+    fn run(&self, action: SessionAction, system: &SystemState) -> Vec<Effect> {
+        let target = (action == SessionAction::Restart)
+            .then(|| {
+                system
+                    .restart_targets
+                    .get(self.restart_into.checked_sub(1)?)
+            })
+            .flatten();
+        let command = match target {
+            Some(target) => Command::RestartInto(target.into.clone()),
+            None => Command::Session(action),
+        };
+        vec![Effect::Service(command), Effect::Close]
+    }
+
+    /// A click or a tap of Enter: what ends the session counts down first.
+    fn confirm(
+        &mut self,
+        action: SessionAction,
+        system: &SystemState,
+        now: Instant,
+    ) -> Vec<Effect> {
         if self.pending.is_some() {
             return Vec::new();
         }
-        self.focus(action, caps);
+        self.focus(action, system.session);
         if looks(action).countdown.is_none() {
-            return vec![Effect::Service(Command::Session(action)), Effect::Close];
+            return self.run(action, system);
         }
         self.pending = Some((action, now));
         vec![Effect::Countdown(Some(COUNTDOWN))]
     }
 
-    /// The countdown ran out.
-    pub(crate) fn elapsed(&mut self) -> Vec<Effect> {
-        self.pending.take().map_or_else(Vec::new, |(action, _)| {
-            vec![Effect::Service(Command::Session(action)), Effect::Close]
-        })
+    /// Pressed: what ends the session is held to do it at once.
+    fn press(&mut self, action: SessionAction, system: &SystemState, now: Instant) -> Vec<Effect> {
+        if self.pending.is_some() || self.holding.is_some() {
+            return Vec::new();
+        }
+        if looks(action).countdown.is_none() {
+            return self.confirm(action, system, now);
+        }
+        self.focus(action, system.session);
+        self.holding = Some((action, now));
+        vec![Effect::Countdown(Some(HOLD))]
     }
 
-    fn key(&mut self, press: &KeyPress, caps: SessionCaps, now: Instant) -> Vec<Effect> {
-        // Any key stops a countdown.
-        if self.pending.is_some() {
+    /// Let go before the hold was up: count down instead.
+    fn release(&mut self, now: Instant) -> Vec<Effect> {
+        let Some((action, _)) = self.holding.take() else {
+            return Vec::new();
+        };
+        self.pending = Some((action, now));
+        vec![Effect::Countdown(Some(COUNTDOWN))]
+    }
+
+    /// The hold, or the countdown, ran out.
+    pub(crate) fn elapsed(&mut self, system: &SystemState) -> Vec<Effect> {
+        match self.holding.take().or_else(|| self.pending.take()) {
+            Some((action, _)) => self.run(action, system),
+            None => Vec::new(),
+        }
+    }
+
+    fn key(&mut self, press: &KeyPress, system: &SystemState, now: Instant) -> Vec<Effect> {
+        let caps = system.session;
+        // Enter repeats while held.
+        if self.holding.is_some() && matches!(press.key, Key::Enter | Key::Space) {
+            return Vec::new();
+        }
+        // Any other key stops a countdown or a hold.
+        if self.pending.is_some() || self.holding.is_some() {
             return self.stop();
         }
         let offered = actions(caps);
@@ -203,8 +283,20 @@ impl State {
             }
             Key::Enter | Key::Space => {
                 if let Some(action) = offered.get(self.focused) {
-                    return self.confirm(*action, caps, now);
+                    return self.press(*action, system, now);
                 }
+            }
+            // Where a restart goes, while Restart is focused.
+            Key::Up | Key::Down
+                if offered.get(self.focused) == Some(&SessionAction::Restart)
+                    && !system.restart_targets.is_empty() =>
+            {
+                let count = system.restart_targets.len() + 1;
+                self.restart_into = if press.key == Key::Down {
+                    (self.restart_into + 1) % count
+                } else {
+                    (self.restart_into + count - 1) % count
+                };
             }
             Key::Char(digit @ '1'..='9') => {
                 let index = digit as usize - '1' as usize;
@@ -266,7 +358,13 @@ pub(crate) fn card(
     let theme = dark(&state.theme);
     let (width, height) = ctx.logical_size;
     let body = match view.pending {
-        Some((action, since)) => countdown(action, since, &theme, ctx),
+        Some((action, since)) => {
+            let into = view
+                .restart_into
+                .checked_sub(1)
+                .and_then(|i| state.system.restart_targets.get(i));
+            countdown(&countdown_title(action, into), since, &theme, ctx)
+        }
         None => {
             // Leaving is a plain fade of the whole menu, so the clock stays in.
             let clock = if state.reduce_motion {
@@ -288,7 +386,7 @@ pub(crate) fn card(
         element,
         // The countdown says its own way out.
         hints: match view.pending {
-            None => hints(&state.system.session),
+            None => hints(view, &state.system),
             Some(_) => Vec::new(),
         },
         placement: Placement::Fill,
@@ -299,23 +397,50 @@ pub(crate) fn card(
     }
 }
 
-fn hints(caps: &SessionCaps) -> Vec<KeyHint> {
+fn hints(view: &State, system: &SystemState) -> Vec<KeyHint> {
     let arrows = [
         CapPart::Glyph(Icon::ArrowBack),
         CapPart::Glyph(Icon::ArrowForward),
     ];
-    let jump = match actions(*caps).len() {
+    let offered = actions(system.session);
+    let choosing = offered.get(view.focused) == Some(&SessionAction::Restart)
+        && !system.restart_targets.is_empty();
+    let into = choosing.then(|| {
+        KeyHint::new(
+            &[
+                CapPart::Glyph(Icon::ArrowUpward),
+                CapPart::Glyph(Icon::ArrowDownward),
+            ],
+            "Restart into",
+        )
+    });
+    let jump = match offered.len() {
         2 => "1–2",
         3 => "1–3",
         4 => "1–4",
         _ => "1–5",
     };
-    vec![
+    let mut hints = vec![
         KeyHint::new(&arrows, "Move"),
         KeyHint::new(&[CapPart::Glyph(Icon::KeyboardReturn)], "Choose"),
-        KeyHint::new(&[CapPart::Word(jump)], "Jump"),
-        KeyHint::new(&[CapPart::Word("Esc")], "Cancel"),
-    ]
+    ];
+    hints.extend(into);
+    hints.push(KeyHint::new(&[CapPart::Word(jump)], "Jump"));
+    hints.push(KeyHint::new(&[CapPart::Word("Esc")], "Cancel"));
+    hints
+}
+
+/// Who else is signed in, in one line (GNOME's end-session dialog).
+fn others_line(others: &[String]) -> Option<String> {
+    match others {
+        [] => None,
+        [one] => Some(format!("{one} is still signed in")),
+        many => Some(format!(
+            "{} others are signed in · {}",
+            many.len(),
+            many.join(", ")
+        )),
+    }
 }
 
 /// Who is holding off shutdown, in one line.
@@ -336,7 +461,7 @@ fn blocker_line(blockers: &[Inhibitor]) -> Option<String> {
 }
 
 /// Shown only when it changes what choosing the focused action does.
-fn blocker_note(line: String, theme: &Theme) -> Element<ShellMessage> {
+fn note(glyph: Icon, line: String, theme: &Theme) -> Element<ShellMessage> {
     let s = &theme.scheme;
     row()
         .items_center()
@@ -347,7 +472,7 @@ fn blocker_note(line: String, theme: &Theme) -> Element<ShellMessage> {
         .rounded(m::NOTE_HEIGHT / 2.0)
         .material(Material::Glass, theme)
         .child(icon(
-            Icon::Warning,
+            glyph,
             IconStyle::Filled,
             SIZE.icon_s,
             Rgba::from_color(s.tertiary),
@@ -370,21 +495,45 @@ fn menu(
     let ends = actions(caps)
         .get(view.focused)
         .is_some_and(|action| matches!(action, SessionAction::Restart | SessionAction::PowerOff));
-    let note = blocker_line(&system.blockers).filter(|_| ends);
+    let blockers = blocker_line(&system.blockers).filter(|_| ends);
+    let others = others_line(&system.others).filter(|_| ends);
+    let restarting = actions(caps).get(view.focused) == Some(&SessionAction::Restart);
+    let held = view.holding.map_or(0.0, |(_, since)| {
+        // The fill follows the hold.
+        ctx.anim.request_continuous_frame();
+        ctx.now.saturating_duration_since(since).as_secs_f32() / HOLD.as_secs_f32()
+    });
     let items = actions(caps)
         .into_iter()
         .map(|action| {
             let looks = looks(action);
+            let holds = looks.countdown.is_some();
             PowerItem {
                 icon: looks.glyph,
                 label: looks.label.to_owned(),
-                hint: Some("Press Enter".to_owned()),
+                hint: Some(
+                    if holds {
+                        "Hold to skip the wait"
+                    } else {
+                        "Press Enter"
+                    }
+                    .to_owned(),
+                ),
                 tone: match action {
                     SessionAction::Lock => PowerCellTone::Primary,
                     SessionAction::Suspend | SessionAction::LogOut => PowerCellTone::Secondary,
                     SessionAction::Restart | SessionAction::PowerOff => PowerCellTone::Tertiary,
                 },
-                on_click: Some(send(PowerMsg::Choose(action))),
+                on_click: (!holds).then(|| send(PowerMsg::Choose(action))),
+                on_hold: holds.then(|| {
+                    Box::new(move |down| ShellMessage::Power(PowerMsg::Hold(action, down)))
+                        as Box<dyn Fn(bool) -> ShellMessage>
+                }),
+                held: if view.holding.is_some_and(|(a, _)| a == action) {
+                    held
+                } else {
+                    0.0
+                },
             }
         })
         .collect();
@@ -414,11 +563,66 @@ fn menu(
         .gap(m::SECTION)
         .child(arrive(heading, clock, (0.1, 0.75), -40.0, 1.0))
         .child(arrive(group, clock, (0.2, 0.9), 56.0, 0.82))
-        .child_opt(note.map(|line| blocker_note(line, theme)))
+        .child_opt(
+            restarting
+                .then(|| targets(view.restart_into, &system.restart_targets, theme))
+                .flatten(),
+        )
+        .child_opt(others.map(|line| note(Icon::Person, line, theme)))
+        .child_opt(blockers.map(|line| note(Icon::Warning, line, theme)))
+}
+
+/// Where a restart goes, when anywhere else is offered.
+fn targets(
+    chosen: usize,
+    offered: &[RestartTarget],
+    theme: &Theme,
+) -> Option<Element<ShellMessage>> {
+    if offered.is_empty() {
+        return None;
+    }
+    let names = std::iter::once("This system").chain(offered.iter().map(|t| t.label.as_str()));
+    let chips = names.enumerate().map(|(i, name)| {
+        chip(
+            theme,
+            Chip {
+                key: NodeKey::named("power-into").child(i),
+                label: name.to_owned(),
+                icon: (i == 1 && offered[0].into == triton_services::RestartInto::Firmware)
+                    .then_some(Icon::Memory),
+                kind: ChipKind::Filter,
+                selected: i == chosen,
+                on_click: Some(send(PowerMsg::RestartInto(i))),
+                on_dismiss: None,
+            },
+        )
+    });
+    Some(
+        row()
+            .items_center()
+            .gap(m::HINT_GAP)
+            .max_w(m::NOTE_MAX)
+            .child(text(
+                "Restart into",
+                TypeStyle::LABEL_L,
+                Rgba::from_color(theme.scheme.on_surface_variant),
+            ))
+            .children(chips),
+    )
+}
+
+/// What the countdown says it is doing.
+fn countdown_title(action: SessionAction, into: Option<&RestartTarget>) -> String {
+    match into {
+        Some(target) if action == SessionAction::Restart => {
+            format!("Restarting into {}", target.label)
+        }
+        _ => looks(action).countdown.unwrap_or_default().to_owned(),
+    }
 }
 
 fn countdown(
-    action: SessionAction,
+    title: &str,
     since: Instant,
     theme: &Theme,
     ctx: &mut ViewContext<'_>,
@@ -462,11 +666,7 @@ fn countdown(
         .gap(m::CONTENT_GAP)
         .p(Edges::all(RADII.lg))
         .child(ring)
-        .child(text(
-            looks(action).countdown.unwrap_or_default(),
-            TypeStyle::HEADLINE_M,
-            ink,
-        ))
+        .child(text(title.to_owned(), TypeStyle::HEADLINE_M, ink))
         .child(
             row()
                 .items_center()
@@ -490,6 +690,90 @@ mod tests {
         assert_eq!(up(61), "Up 1 minute");
         assert_eq!(up(2 * 3600), "Up 2 hours");
         assert_eq!(up(3 * 86400 + 3600), "Up 3 days, 1 hour");
+    }
+
+    fn system() -> SystemState {
+        let mut system = triton_services::fake::state();
+        system.restart_targets = vec![RestartTarget {
+            label: "Firmware setup".to_owned(),
+            into: triton_services::RestartInto::Firmware,
+        }];
+        system
+    }
+
+    fn enter(down: bool) -> PowerMsg {
+        if down {
+            PowerMsg::Key(KeyPress {
+                key: Key::Enter,
+                utf8: None,
+                ctrl: false,
+                shift: false,
+            })
+        } else {
+            PowerMsg::KeyUp(Key::Enter)
+        }
+    }
+
+    #[test]
+    fn a_tap_counts_down_and_a_hold_does_it_at_once() {
+        let now = Instant::now();
+        let system = system();
+        let mut menu = State::default();
+        menu.focus(SessionAction::PowerOff, system.session);
+        // Tap: the countdown.
+        assert_eq!(
+            menu.update(enter(true), &system, now),
+            [Effect::Countdown(Some(HOLD))]
+        );
+        assert_eq!(
+            menu.update(enter(false), &system, now),
+            [Effect::Countdown(Some(COUNTDOWN))]
+        );
+        assert!(menu.pending.is_some());
+        let _ = menu.update(PowerMsg::Cancel, &system, now);
+        // Hold: the key repeats, then the hold runs out.
+        let _ = menu.update(enter(true), &system, now);
+        assert!(menu.update(enter(true), &system, now).is_empty());
+        assert_eq!(
+            menu.elapsed(&system),
+            [
+                Effect::Service(Command::Session(SessionAction::PowerOff)),
+                Effect::Close
+            ]
+        );
+    }
+
+    #[test]
+    fn a_restart_can_go_to_firmware_setup() {
+        let now = Instant::now();
+        let system = system();
+        let mut menu = State::default();
+        menu.focus(SessionAction::Restart, system.session);
+        let down = PowerMsg::Key(KeyPress {
+            key: Key::Down,
+            utf8: None,
+            ctrl: false,
+            shift: false,
+        });
+        let _ = menu.update(down, &system, now);
+        assert_eq!(menu.restart_into, 1);
+        let _ = menu.update(PowerMsg::Hold(SessionAction::Restart, true), &system, now);
+        assert_eq!(
+            menu.elapsed(&system),
+            [
+                Effect::Service(Command::RestartInto(triton_services::RestartInto::Firmware)),
+                Effect::Close
+            ]
+        );
+    }
+
+    #[test]
+    fn others_signed_in_are_named() {
+        assert_eq!(others_line(&[]), None);
+        assert_eq!(
+            others_line(&["sam".to_owned()]).as_deref(),
+            Some("sam is still signed in")
+        );
     }
 
     #[test]

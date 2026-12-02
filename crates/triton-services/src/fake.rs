@@ -159,6 +159,8 @@ pub fn state() -> SystemState {
         network_auth: None,
         bluetooth_auth: None,
         blockers: Vec::new(),
+        others: Vec::new(),
+        restart_targets: Vec::new(),
         kept_awake: vec![Inhibitor {
             who: "Videos".to_owned(),
             why: "Playing a film".to_owned(),
@@ -824,6 +826,18 @@ pub fn apply(current: &SystemState, command: &Command, now: SystemTime) -> Vec<U
                 printers_apply(printers, command);
             }
         }
+        Command::ReadRestartTargets => {
+            next.restart_targets = vec![
+                crate::RestartTarget {
+                    label: "Firmware setup".to_owned(),
+                    into: crate::RestartInto::Firmware,
+                },
+                crate::RestartTarget {
+                    label: "Windows Boot Manager".to_owned(),
+                    into: crate::RestartInto::Efi("0002".to_owned()),
+                },
+            ];
+        }
         Command::WatchStats(on) => next.stats = on.then(|| Box::new(stats())),
         Command::WatchProcesses(on) => {
             next.processes = on.then(processes);
@@ -1063,6 +1077,7 @@ pub fn apply(current: &SystemState, command: &Command, now: SystemTime) -> Vec<U
         | Command::TrayOpenSubmenu(..)
         | Command::PasteKeys { .. }
         | Command::Session(_)
+        | Command::RestartInto(_)
         | Command::Locked(_)
         | Command::HoldKeys { .. }
         | Command::Refresh
@@ -1129,6 +1144,9 @@ fn diff(old: &SystemState, new: SystemState) -> Vec<Update> {
     }
     if old.process_detail != new.process_detail {
         updates.push(Update::ProcessDetail(new.process_detail));
+    }
+    if old.restart_targets != new.restart_targets {
+        updates.push(Update::RestartTargets(new.restart_targets));
     }
     if old.drive_health != new.drive_health {
         updates.push(Update::DriveHealth(new.drive_health));
