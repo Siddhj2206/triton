@@ -134,6 +134,8 @@ pub enum ShellMessage {
     Screenshot(ShotMsg),
     /// Click outside the open panel, or `Esc`.
     DismissPanel,
+    /// `Esc` on a panel: back a step, else close.
+    PanelBack,
     /// Interaction inside Quick Settings.
     QuickSettings(QsMessage),
     /// Interaction inside the launcher.
@@ -603,6 +605,7 @@ impl TritonShell {
                 self.toggle_panel(PanelKind::QuickSettings, output, now)
             }
             ShellMessage::DismissPanel => self.close_panel(now),
+            ShellMessage::PanelBack => self.panel_back(now),
             ShellMessage::QuickSettings(msg) if id.role == SurfaceRole::Settings => {
                 self.update_settings_controls(msg, now)
             }

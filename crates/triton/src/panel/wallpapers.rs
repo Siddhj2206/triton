@@ -150,7 +150,6 @@ impl State {
         let count = count(state);
         match message {
             WallpaperMsg::Key(press) => match press.key {
-                Key::Escape => return vec![Effect::Close],
                 Key::Enter | Key::Space => return self.accept(state),
                 Key::BackSpace => return self.up(state),
                 Key::Left if count > 0 => {

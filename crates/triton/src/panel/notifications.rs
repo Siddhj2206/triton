@@ -81,6 +81,12 @@ impl State {
         };
     }
 
+    /// `Esc`: put a menu away.
+    pub(crate) fn back(&mut self) -> Option<Vec<Effect>> {
+        let had = std::mem::take(&mut self.dnd_menu) | self.menu.take().is_some();
+        had.then(Vec::new)
+    }
+
     /// Arrows move, Enter opens, Delete dismisses, Left and Right fold, `c`
     /// clears the group, `m` shows what can be done about its application.
     pub(crate) fn key(&mut self, press: &KeyPress, inbox: &Inbox) -> Vec<Effect> {
@@ -89,7 +95,6 @@ impl State {
         let current = at.map(|i| cards[i].clone());
         let move_to = |index: usize| cards.get(index).map(|(id, _)| *id);
         match (press.key, current) {
-            (Key::Escape, _) => return vec![Effect::Close],
             (Key::Down, _) => {
                 let next = at.map_or(0, |i| (i + 1).min(cards.len().saturating_sub(1)));
                 self.selected = move_to(next);

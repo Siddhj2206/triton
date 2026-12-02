@@ -191,6 +191,11 @@ impl State {
         }
     }
 
+    /// `Esc`: stop a countdown or a hold before leaving.
+    pub(crate) fn back(&mut self) -> Option<Vec<Effect>> {
+        (self.pending.is_some() || self.holding.is_some()).then(|| self.stop())
+    }
+
     pub(crate) fn stop(&mut self) -> Vec<Effect> {
         let held = self.holding.take().is_some();
         if self.pending.take().is_some() || held {
@@ -277,7 +282,6 @@ impl State {
         let offered = actions(caps);
         let last = offered.len().saturating_sub(1);
         match press.key {
-            Key::Escape => return vec![Effect::Close],
             Key::Left | Key::Char('h') => self.focused = self.focused.saturating_sub(1),
             Key::Tab if press.shift => self.focused = self.focused.saturating_sub(1),
             Key::Right | Key::Tab | Key::Char('l') => {

@@ -175,9 +175,6 @@ impl TritonShell {
         if unset || msg == CentreMsg::AddCalendar {
             return self.open_settings(Some(Page::Bar), now);
         }
-        if matches!(&msg, CentreMsg::Key(press) if press.key == Key::Escape) {
-            return self.close_panel(now);
-        }
         if let CentreMsg::Island(view) = msg {
             if view == CentreView::Music && !has_player {
                 return cmds;
@@ -241,6 +238,34 @@ impl TritonShell {
             key,
             ScrollAlign::Center,
         ))
+    }
+
+    /// `Esc` on the open panel: one step back, or close. Leaving the
+    /// display question reverts, and leaving the password prompt refuses.
+    pub(super) fn panel_back(&mut self, now: Instant) -> Commands {
+        let Some(kind) = self
+            .state
+            .panel
+            .as_ref()
+            .filter(|p| p.is_open())
+            .map(Panel::kind)
+        else {
+            return Vec::new();
+        };
+        if kind == PanelKind::KeepDisplay {
+            return self.revert_displays(now);
+        }
+        let Some(mut panel) = self.state.panel.take() else {
+            return Vec::new();
+        };
+        let stepped = panel.back(&self.state);
+        self.state.panel = Some(panel);
+        let Some(effects) = stepped else {
+            return self.close_panel(now);
+        };
+        let mut cmds = self.run_effects(effects, now);
+        cmds.push(AppCommand::RedrawAll);
+        cmds
     }
 
     /// Start the exit; the surface unmounts once it settles.

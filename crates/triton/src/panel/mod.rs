@@ -290,6 +290,27 @@ impl Panel {
         }
     }
 
+    /// `Esc`: one step out of a menu, a sub-page, a query or a question.
+    /// `None` when there is nothing left to step out of, and the panel closes.
+    /// Text fields with the keyboard see `Esc` before this.
+    pub(crate) fn back(&mut self, state: &ShellState) -> Option<Vec<Effect>> {
+        match &mut self.view {
+            PanelView::QuickSettings(view) => view.back(&state.system),
+            PanelView::Launcher(view) => view.action.take().map(|_| Vec::new()),
+            PanelView::Clipboard(view) => view.back(),
+            PanelView::Tray(view) => view.back_one(),
+            PanelView::Notifications(view) => view.back(),
+            PanelView::PowerMenu(view) => view.back(),
+            // Refusing is what leaving does.
+            PanelView::Auth(_)
+            | PanelView::Centre(_)
+            | PanelView::Wallpapers(_)
+            | PanelView::Rename(_)
+            | PanelView::Stats
+            | PanelView::KeepDisplay => None,
+        }
+    }
+
     /// Work to undo as the panel closes.
     pub(crate) fn on_close(&mut self) -> Vec<Effect> {
         match &mut self.view {
@@ -365,7 +386,7 @@ pub(crate) struct Card {
     pub placement: Placement,
     /// What a click outside the card means.
     pub backdrop: ShellMessage,
-    /// Handles keys the card wants before the host's `Esc`.
+    /// The card's keys; `Esc` never reaches it (see [`Panel::back`]).
     pub on_key: CardKeys,
 }
 
@@ -504,9 +525,11 @@ fn frame(
             return full.then_some(ShellMessage::Power(power::PowerMsg::KeyUp(*key)));
         }
         let press = KeyPress::from_event(event)?;
-        on_key(&press).or_else(|| {
-            (press.key == triton_engine::Key::Escape).then_some(ShellMessage::DismissPanel)
-        })
+        // `Esc` is the host's: back a step, else close.
+        if press.key == triton_engine::Key::Escape && !press.ctrl {
+            return Some(ShellMessage::PanelBack);
+        }
+        on_key(&press)
     });
     // The strip's room above keeps a centred card in the middle.
     if strip.is_some() && placement == Placement::Center {

@@ -6,7 +6,7 @@ use triton_design::material::Material;
 use triton_design::metric::{auth as m, launcher};
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
-use triton_engine::{Element, Key, NodeKey, Rgba, ViewContext, box_, col, icon, row, text};
+use triton_engine::{Element, NodeKey, Rgba, ViewContext, box_, col, icon, row, text};
 use triton_kit::{
     Button, ButtonTone, TextInput, TextInputAction, TextInputState, button, panel, text_input,
 };
@@ -47,7 +47,6 @@ impl State {
 
     pub(crate) fn update(&mut self, msg: RenameMsg) -> Vec<Effect> {
         match msg {
-            RenameMsg::Key(press) if press.key == Key::Escape => vec![Effect::Close],
             RenameMsg::Key(press) => match self.input.apply_key(&press.to_event()) {
                 Some(TextInputAction::Submit) => self.submit(),
                 Some(TextInputAction::Escape) => vec![Effect::Close],

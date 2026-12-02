@@ -151,6 +151,12 @@ impl State {
         }
     }
 
+    /// `Esc`: out of a submenu, then the menu.
+    pub(crate) fn back_one(&mut self) -> Option<Vec<Effect>> {
+        self.menu.as_ref()?;
+        Some(self.back())
+    }
+
     /// The popover is closing.
     pub(crate) fn leave(&mut self) -> Vec<Effect> {
         match self.menu {
@@ -177,9 +183,6 @@ impl State {
     }
 
     fn key(&mut self, press: &KeyPress, state: &ShellState) -> Vec<Effect> {
-        if press.key == Key::Escape {
-            return self.back();
-        }
         if self.menu.is_some() {
             return self.menu_key(press, state);
         }

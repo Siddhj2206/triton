@@ -13,7 +13,7 @@ use triton_design::material::Material;
 use triton_design::metric::quick_settings as m;
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
-use triton_engine::{Edges, Element, Key, NodeKey, Theme, ViewContext, box_, col, icon, row, text};
+use triton_engine::{Edges, Element, NodeKey, Theme, ViewContext, box_, col, icon, row, text};
 use triton_kit::{
     ButtonSize, ButtonTone, IconButton, SliderOptions, SliderSurface, TextInputAction,
     TextInputState, ToggleTile, icon_button, panel, slider, toggle_tile,
@@ -301,6 +301,18 @@ impl State {
         effects
     }
 
+    /// `Esc`: put away a prompt, a QR code or a device, then go back to the
+    /// tiles. `None` on the tiles, where `Esc` closes the panel.
+    pub(crate) fn back(&mut self, system: &SystemState) -> Option<Vec<Effect>> {
+        if self.join.take().is_some() || self.device.take().is_some() {
+            return Some(Vec::new());
+        }
+        if std::mem::take(&mut self.sharing) {
+            return Some(vec![service(Command::ShareWifi(None))]);
+        }
+        (self.page != Page::Main).then(|| self.show(Page::Main, system))
+    }
+
     /// Undo what the current page started, as it is left or the panel closes.
     pub(crate) fn leave(&mut self) -> Vec<Effect> {
         self.join = None;
@@ -354,10 +366,6 @@ impl State {
     }
 
     fn join_key(&mut self, press: &KeyPress) -> Vec<Effect> {
-        if press.key == Key::Escape {
-            self.join = None;
-            return Vec::new();
-        }
         let Some(join) = &mut self.join else {
             return Vec::new();
         };
@@ -372,10 +380,6 @@ impl State {
     }
 
     fn identity_key_pressed(&mut self, press: &KeyPress) -> Vec<Effect> {
-        if press.key == Key::Escape {
-            self.join = None;
-            return Vec::new();
-        }
         let Some(identity) = self.join.as_mut().and_then(|j| j.identity.as_mut()) else {
             return Vec::new();
         };
@@ -478,16 +482,12 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         .gap(m::GAP)
         .child(body);
 
-    let on_sub_page = view.page != Page::Main;
     Card {
         element,
         hints: Vec::new(),
         placement: Placement::TopRight,
         backdrop: ShellMessage::DismissPanel,
-        on_key: Box::new(move |press: &KeyPress| {
-            (on_sub_page && press.key == Key::Escape)
-                .then_some(ShellMessage::QuickSettings(QsMessage::Show(Page::Main)))
-        }),
+        on_key: Box::new(|_: &KeyPress| None),
     }
 }
 

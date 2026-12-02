@@ -128,7 +128,6 @@ pub(crate) fn card(state: &ShellState, ctx: &mut ViewContext<'_>) -> Card {
         placement: Placement::Fill,
         backdrop: ShellMessage::Trial(TrialMsg::Ignore),
         on_key: Box::new(|press: &KeyPress| match press.key {
-            Key::Escape => Some(ShellMessage::Trial(TrialMsg::Revert)),
             Key::Enter => Some(ShellMessage::Trial(TrialMsg::Keep)),
             _ => None,
         }),

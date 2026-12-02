@@ -173,11 +173,23 @@ impl State {
         }
     }
 
+    /// `Esc`: the question, then the query.
+    pub(crate) fn back(&mut self) -> Option<Vec<Effect>> {
+        if std::mem::take(&mut self.confirming) {
+            return Some(vec![Effect::Focus(search_key())]);
+        }
+        if self.query.value.is_empty() {
+            return None;
+        }
+        self.query = TextInputState::default();
+        self.selected = None;
+        Some(Vec::new())
+    }
+
     fn key(&mut self, press: &KeyPress, state: &ShellState) -> Vec<Effect> {
         if self.confirming {
             return match press.key {
                 Key::Enter => self.update(ClipMsg::Clear, state),
-                Key::Escape => self.update(ClipMsg::Cancel, state),
                 _ => Vec::new(),
             };
         }
@@ -188,11 +200,6 @@ impl State {
         let ctrl = |c| press.ctrl && press.key == Key::Char(c);
         let at_end = self.query.cursor == self.query.value.len();
         match press.key {
-            Key::Escape if self.query.value.is_empty() => return vec![Effect::Close],
-            Key::Escape => {
-                self.query = TextInputState::default();
-                self.selected = None;
-            }
             Key::Down => self.step(true, at, count),
             Key::Up => self.step(false, at, count),
             Key::Enter => {

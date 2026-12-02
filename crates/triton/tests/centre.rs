@@ -71,7 +71,8 @@ fn islands_open_switch_and_close_one_panel() {
     // Escape closes it from any view, as it closes the other panels.
     for view in [CentreView::Calendar, CentreView::Music, CentreView::Weather] {
         click(&mut shell, &session, CentreMsg::Island(view));
-        click(&mut shell, &session, press(Key::Escape, false));
+        let (id, _) = shell.surfaces().remove(0);
+        let _ = shell.update(id, ShellMessage::PanelBack, session.now());
         assert_eq!(showing(&shell), None, "{view:?}");
     }
 

@@ -7,7 +7,7 @@ use triton_design::metric::{auth as m, launcher};
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{
-    Element, Key, NodeKey, Rgba, SubtreeTransform, ViewContext, box_, col, icon, row, text,
+    Element, NodeKey, Rgba, SubtreeTransform, ViewContext, box_, col, icon, row, text,
 };
 use triton_kit::{
     Button, ButtonTone, PasswordField, TextInputAction, TextInputState, button, panel,
@@ -57,7 +57,6 @@ impl State {
     /// Answers `request`, or does nothing with a message that does not apply.
     pub(crate) fn update(&mut self, msg: AuthMsg, request: Option<&AuthRequest>) -> Vec<Effect> {
         match msg {
-            AuthMsg::Key(press) if press.key == Key::Escape => self.cancel(),
             AuthMsg::Key(press) => match self.input.apply_key(&press.to_event()) {
                 Some(TextInputAction::Submit) => self.submit(request),
                 Some(TextInputAction::Escape) => self.cancel(),

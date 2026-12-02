@@ -163,8 +163,6 @@ impl State {
     fn key(&mut self, press: &KeyPress, state: &ShellState) -> Vec<Effect> {
         let ctrl = |c| press.ctrl && press.key == Key::Char(c);
         match (press.key, self.action) {
-            (Key::Escape, Some(_)) => self.action = None,
-            (Key::Escape, None) => return vec![Effect::Close],
             (Key::Enter, _) if results::mode(&self.query.value) == Mode::Calc => {
                 return self.copy(state);
             }
