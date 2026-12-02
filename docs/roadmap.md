@@ -107,8 +107,11 @@ dux-shell's `dms/*.kdl`.
   is shown, not set: it is root's, in `UPower.conf`, as in GNOME.
 - [x] **Screen off sooner once locked** (DMS `acPostLockMonitorTimeout` 60 s,
   `batteryPostLockMonitorTimeout` 300 s, which Sid uses).
-- [ ] **Privacy, more:** empty trash and temporary files after N days (GNOME
-  `panels/privacy/`); camera and mic kill switch where the hardware has one.
+- [x] **Privacy, more:** empty trash and temporary files after N days (GNOME
+  `panels/privacy/`), done by the shell since gsd-housekeeping does not run
+  under niri; camera and mic kill switch where the hardware has one (Sid's
+  Zenbook has none: no input device reports `SW_CAMERA_LENS_COVER` or
+  `SW_MUTE_DEVICE`, so nothing to show yet).
 - [ ] **About, more:** rename the device (`hostnamed`), firmware and kernel
   versions.
 - [ ] **Users, more:** automatic login (greetd `initial_session`).

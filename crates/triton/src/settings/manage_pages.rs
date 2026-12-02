@@ -9,6 +9,7 @@ use triton_services::defaults::Kind;
 
 use super::pages::{Elements, Setting, choice, group, picker_or};
 use super::{Picking, SettingsMsg, State};
+use crate::housekeeping::PURGE_DAYS;
 use crate::niri_layout::{Center, Column, Layout, Opens, Rule, Scope, Values};
 use crate::prefs::LOCK_DELAYS;
 use crate::shell::{AppChoice, Privacy, ShellMessage};
@@ -610,5 +611,53 @@ pub(super) fn privacy(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements
             ))
             .build(state),
     );
-    vec![group("Screen lock", lock, state)]
+    vec![group("Screen lock", lock, state), purge(state, ctx)]
+}
+
+/// GNOME's Trash & Temporary Files, done by the shell's housekeeping.
+fn purge(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
+    let set = |choice| SettingsMsg::Privacy(choice);
+    let held = state.purge;
+    let mut rows = vec![
+        Setting::new("Empty trash automatically")
+            .glyph(Icon::DeleteSweep)
+            .subtitle("Trash can hold personal or sensitive files")
+            .control(flip(
+                "settings-purge-trash",
+                held.trash,
+                set(Privacy::EmptyTrash(!held.trash)),
+                state,
+                ctx,
+            ))
+            .build(state),
+        Setting::new("Delete temporary files automatically")
+            .control(flip(
+                "settings-purge-temp",
+                held.temp,
+                set(Privacy::DeleteTempFiles(!held.temp)),
+                state,
+                ctx,
+            ))
+            .build(state),
+    ];
+    if held.trash || held.temp {
+        let ages = PURGE_DAYS.map(|days| {
+            let label = match days {
+                0 => "1 hour".to_owned(),
+                1 => "1 day".to_owned(),
+                d => format!("{d} days"),
+            };
+            (
+                label,
+                held.after_days == days,
+                set(Privacy::DeleteAfter(days)),
+            )
+        });
+        rows.push(
+            Setting::new("Delete after")
+                .below(choice("settings-purge-after", ages, state))
+                .build(state),
+        );
+    }
+    group("Trash & temporary files", rows, state)
 }

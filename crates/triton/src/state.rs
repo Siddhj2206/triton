@@ -327,6 +327,8 @@ pub struct ShellState {
     pub lock_delay: u32,
     pub lock_on_suspend: bool,
     pub lock_notifications: bool,
+    /// Old trash and temporary files deleted by themselves.
+    pub purge: crate::housekeeping::Purge,
     /// The volume may go past 100 %.
     pub over_amplify: bool,
     /// The middle button pastes what is selected, as GNOME's setting says.
@@ -445,6 +447,7 @@ impl ShellState {
             lock_delay: 0,
             lock_on_suspend: true,
             lock_notifications: true,
+            purge: crate::housekeeping::Purge::default(),
             over_amplify: false,
             middle_paste: true,
             low_battery_saver: true,

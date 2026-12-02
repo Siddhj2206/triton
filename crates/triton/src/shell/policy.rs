@@ -15,6 +15,7 @@ use super::events::redraw;
 use super::{SurfaceId, TritonShell};
 use crate::TimerTag;
 use crate::fs_util;
+use crate::housekeeping::Purge;
 use crate::locker::LockState;
 use crate::niri_config;
 use crate::niri_layout::Layout;
@@ -31,6 +32,11 @@ pub enum Privacy {
     LockDelay(u32),
     LockOnSuspend(bool),
     LockNotifications(bool),
+    /// Empty what has been in the trash this long.
+    EmptyTrash(bool),
+    DeleteTempFiles(bool),
+    /// Days, 0 being an hour.
+    DeleteAfter(u32),
 }
 
 /// One choice on the Apps page.
@@ -101,6 +107,16 @@ impl TritonShell {
         Vec::new()
     }
 
+    /// What is deleted by itself, passed on to the thread that deletes it.
+    pub(super) fn set_purge(&mut self, purge: Purge) {
+        if purge != self.state.purge
+            && let Some(housekeeper) = &self.housekeeper
+        {
+            housekeeper.set(purge);
+        }
+        self.state.purge = purge;
+    }
+
     pub(super) fn set_privacy(&mut self, choice: Privacy) -> Commands {
         match choice {
             Privacy::AutoLock(on) => self.state.auto_lock = on,
@@ -110,6 +126,18 @@ impl TritonShell {
                 self.state.lock_notifications = on;
                 self.tell_lock_screen();
             }
+            Privacy::EmptyTrash(on) => self.set_purge(Purge {
+                trash: on,
+                ..self.state.purge
+            }),
+            Privacy::DeleteTempFiles(on) => self.set_purge(Purge {
+                temp: on,
+                ..self.state.purge
+            }),
+            Privacy::DeleteAfter(days) => self.set_purge(Purge {
+                after_days: days,
+                ..self.state.purge
+            }),
         }
         self.remember_prefs();
         Vec::new()

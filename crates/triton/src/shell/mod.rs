@@ -184,6 +184,8 @@ pub struct TritonShell {
     last_note: Option<(String, u32)>,
     /// The last hold on power saver asked for, until the service answers.
     saver_asked: Option<bool>,
+    /// Deletes old trash and temporary files, in the real session.
+    housekeeper: Option<crate::housekeeping::Housekeeper>,
     /// Where systemd waits to hear that the shell is up.
     notify_socket: Option<OsString>,
     /// Failures not yet put on screen.
@@ -247,6 +249,7 @@ impl TritonShell {
             own_notes: 0,
             last_note: None,
             saver_asked: None,
+            housekeeper: None,
             notify_socket: None,
             unsaid: Vec::new(),
             drive_notes: HashMap::new(),
@@ -312,6 +315,14 @@ impl TritonShell {
     pub fn set_services(&mut self, services: ServiceHandle) {
         if self.state.backend == BackendMode::RealServices {
             self.services = Some(services);
+            let places = crate::housekeeping::Places::of_user();
+            let spawned =
+                places.map(|p| crate::housekeeping::Housekeeper::spawn(self.state.purge, p));
+            match spawned {
+                Some(Ok(housekeeper)) => self.housekeeper = Some(housekeeper),
+                Some(Err(err)) => tracing::warn!(%err, "no thread for housekeeping"),
+                None => {}
+            }
         }
     }
 

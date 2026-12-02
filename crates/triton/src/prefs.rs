@@ -120,6 +120,8 @@ pub struct Prefs {
     pub lock_delay: u32,
     pub lock_on_suspend: bool,
     pub lock_notifications: bool,
+    /// Old trash and temporary files deleted by themselves.
+    pub purge: crate::housekeeping::Purge,
     pub twelve_hour: bool,
     /// Keep the time zone where the machine is.
     pub auto_zone: bool,
@@ -158,6 +160,7 @@ impl Default for Prefs {
             lock_delay: 0,
             lock_on_suspend: true,
             lock_notifications: true,
+            purge: crate::housekeeping::Purge::default(),
             twelve_hour: false,
             over_amplify: false,
             auto_zone: false,
@@ -318,6 +321,19 @@ impl Prefs {
                 *held = on;
             }
         }
+        for (key, held) in [
+            ("empty-trash", &mut prefs.purge.trash),
+            ("delete-temp-files", &mut prefs.purge.temp),
+        ] {
+            if let Some(on) = value(&doc, "privacy", key).and_then(KdlValue::as_bool) {
+                *held = on;
+            }
+        }
+        if let Some(days) = number("privacy", "delete-after-days")
+            .filter(|d| crate::housekeeping::PURGE_DAYS.contains(d))
+        {
+            prefs.purge.after_days = days;
+        }
         if let Some(format) = text("clock", "format") {
             prefs.twelve_hour = format == "12h";
         }
@@ -337,7 +353,7 @@ impl Prefs {
     }
 
     /// Each choice as the file spells it.
-    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 30] {
+    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 33] {
         let mode = match self.variant {
             Variant::Dark => "dark",
             Variant::Light => "light",
@@ -409,6 +425,13 @@ impl Prefs {
                 "privacy",
                 "lock-notifications",
                 self.lock_notifications.into(),
+            ),
+            ("privacy", "empty-trash", self.purge.trash.into()),
+            ("privacy", "delete-temp-files", self.purge.temp.into()),
+            (
+                "privacy",
+                "delete-after-days",
+                minutes(self.purge.after_days),
             ),
             (
                 "clock",
@@ -489,6 +512,11 @@ mod tests {
             lock_delay: 60,
             lock_on_suspend: false,
             lock_notifications: false,
+            purge: crate::housekeeping::Purge {
+                trash: true,
+                temp: true,
+                after_days: 7,
+            },
             twelve_hour: true,
             auto_zone: true,
             over_amplify: true,

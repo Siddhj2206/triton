@@ -19,6 +19,7 @@ pub mod doctor;
 mod fs_util;
 mod fuzzy;
 mod history;
+pub mod housekeeping;
 mod ipc;
 mod keys;
 mod locale;

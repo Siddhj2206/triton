@@ -339,6 +339,16 @@ const ENTRIES: &[Entry] = &[
     ),
     entry("Lock screen notifications", "privacy hide", Page::Privacy),
     entry(
+        "Empty trash automatically",
+        "privacy delete old files",
+        Page::Privacy,
+    ),
+    entry(
+        "Delete temporary files automatically",
+        "privacy tmp clean old",
+        Page::Privacy,
+    ),
+    entry(
         "Per-app volume",
         "application mixer mute stream",
         Page::Sound,
