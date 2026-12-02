@@ -11,7 +11,7 @@ use triton_engine::{
     image,
 };
 
-use crate::theme_pipeline::extract_scheme;
+use crate::theme_pipeline::scheme_from_seed;
 use crate::wallpaper::WallpaperImage;
 
 const BLUR: f32 = 0.6;
@@ -115,7 +115,7 @@ pub(crate) fn decode(path: &Path) -> Option<(ImageData, Theme)> {
     match WallpaperImage::decode(path) {
         Ok(image) => {
             let theme = Theme {
-                scheme: extract_scheme(&image.data, Variant::Dark),
+                scheme: scheme_from_seed(image.seed, Variant::Dark),
                 variant: Variant::Dark,
             };
             Some((image.data, theme))

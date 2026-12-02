@@ -105,17 +105,22 @@ pub struct WallpaperImage {
     /// Mean relative luminance in `0.0..=1.0` (WCAG, alpha-weighted);
     /// values `> BRIGHT_BACKDROP_THRESHOLD` engage adaptive Mica alpha.
     pub mean_luminance: f32,
+    /// The colour the theme is built from, found once as it is decoded, off
+    /// the event loop.
+    pub seed: Color,
 }
 
 impl WallpaperImage {
     /// Build a [`WallpaperImage`] from already-decoded RGBA8 pixels, computing
-    /// [`Self::mean_luminance`].
+    /// [`Self::mean_luminance`] and [`Self::seed`].
     pub fn from_data(path: PathBuf, data: ImageData) -> Self {
         let mean_luminance = mean_relative_luminance(&data);
+        let seed = crate::theme_pipeline::extract_source_color(&data);
         Self {
             path,
             data,
             mean_luminance,
+            seed,
         }
     }
 

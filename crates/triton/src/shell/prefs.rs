@@ -198,7 +198,7 @@ impl TritonShell {
             Accent::Seed(seed) => theme_pipeline::scheme_from_seed(seed_color(seed), variant),
             Accent::Wallpaper => self.state.wallpaper.active_image.as_ref().map_or_else(
                 || Scheme::reference(variant),
-                |image| theme_pipeline::extract_scheme(&image.data, variant),
+                |image| theme_pipeline::scheme_from_seed(image.seed, variant),
             ),
         }
     }

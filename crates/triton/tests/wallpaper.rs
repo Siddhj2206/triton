@@ -523,3 +523,17 @@ fn drain_until(
         std::thread::yield_now();
     }
 }
+
+#[test]
+fn the_theme_seed_is_found_as_the_picture_is_decoded() {
+    let image = wallpaper("/tmp/teal.png", [20, 140, 130, 255]);
+    for variant in [
+        triton_design::color::Variant::Dark,
+        triton_design::color::Variant::Light,
+    ] {
+        assert_eq!(
+            triton::scheme_from_seed(image.seed, variant),
+            triton::extract_scheme(&image.data, variant)
+        );
+    }
+}
