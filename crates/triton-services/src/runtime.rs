@@ -257,7 +257,9 @@ fn domain(command: &Command) -> Domain {
         Command::SetBluetooth(_)
         | Command::SetDiscovery(_)
         | Command::ConnectDevice(_)
-        | Command::DisconnectDevice(_) => Domain::Bluetooth,
+        | Command::DisconnectDevice(_)
+        | Command::TrustDevice(..)
+        | Command::ForgetDevice(_) => Domain::Bluetooth,
         Command::SetRealName(_)
         | Command::SetAutoLogin(_)
         | Command::SetAvatar(_)
@@ -293,6 +295,8 @@ fn domain(command: &Command) -> Domain {
         | Command::SetMicMuted(_)
         | Command::SetOutput(_)
         | Command::SetInput(_)
+        | Command::SetCardProfile { .. }
+        | Command::SetPort { .. }
         | Command::SetBalance(_)
         | Command::SetAlertVolume(_)
         | Command::TestSpeaker(_)

@@ -57,6 +57,8 @@ pub struct Join {
 pub struct State {
     pub page: Page,
     pub join: Option<Join>,
+    /// The Bluetooth device shown at length.
+    pub device: Option<String>,
 }
 
 /// Interaction messages from the panel.
@@ -102,6 +104,14 @@ pub enum QsMessage {
     Disconnect,
     Forget(String),
     ToggleDevice(String),
+    /// Show a Bluetooth device at length, or go back to the list.
+    DeviceDetails(Option<String>),
+    TrustDevice(String, bool),
+    ForgetDevice(String),
+    /// A sound card's profile: card, then profile.
+    SetCardProfile(String, String),
+    /// A connector: of an input, the device, the port.
+    SetPort(bool, String, String),
     SelectOutput(String),
     SelectInput(String),
 }
@@ -220,6 +230,23 @@ impl State {
             QsMessage::Disconnect => vec![service(Command::DisconnectWifi)],
             QsMessage::Forget(ssid) => vec![service(Command::ForgetWifi { ssid })],
             QsMessage::ToggleDevice(id) => Self::toggle_device(id, system),
+            QsMessage::DeviceDetails(id) => {
+                self.device = id;
+                Vec::new()
+            }
+            QsMessage::TrustDevice(id, on) => vec![service(Command::TrustDevice(id, on))],
+            QsMessage::ForgetDevice(id) => {
+                self.device = None;
+                vec![service(Command::ForgetDevice(id))]
+            }
+            QsMessage::SetCardProfile(card, profile) => {
+                vec![service(Command::SetCardProfile { card, profile })]
+            }
+            QsMessage::SetPort(input, device, port) => vec![service(Command::SetPort {
+                input,
+                device,
+                port,
+            })],
             QsMessage::SelectOutput(id) => vec![service(Command::SetOutput(id))],
             QsMessage::SelectInput(id) => vec![service(Command::SetInput(id))],
         }
@@ -243,6 +270,7 @@ impl State {
     /// Undo what the current page started, as it is left or the panel closes.
     pub(crate) fn leave(&mut self) -> Vec<Effect> {
         self.join = None;
+        self.device = None;
         if self.page == Page::Bluetooth {
             vec![service(Command::SetDiscovery(false))]
         } else {
@@ -399,7 +427,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
     let body = match view.page {
         Page::Main => main_page(state, ctx),
         Page::Wifi => pages::wifi(view, state, ctx),
-        Page::Bluetooth => pages::bluetooth(state, ctx),
+        Page::Bluetooth => pages::bluetooth(view, state, ctx),
         Page::Sound => pages::sound(state, ctx),
         Page::Power => pages::power(state, ctx),
         Page::Caffeinate => pages::caffeinate(state, ctx),

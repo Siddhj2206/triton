@@ -521,3 +521,48 @@ fn dismissed_panel_lingers_while_it_leaves() {
     let _ = rig.shell.on_surface_removed(id, rig.session.now());
     assert!(rig.shell.state().panel.is_none());
 }
+
+#[test]
+fn a_bluetooth_device_is_trusted_its_codec_picked_and_forgotten() {
+    let mut rig = Rig::open();
+    rig.tap("qs-bluetooth");
+    rig.drill("qs-bluetooth");
+    rig.tap("qs-device-buds");
+    rig.tap("qs-device-more-buds");
+    assert!(rig.tree().contains("Music · AAC"));
+    rig.tap("qs-device-trust");
+    rig.tap("qs-profile-headset-head-unit-msbc");
+    rig.tap("qs-device-forget");
+    let sent = rig.sent();
+    for expected in [
+        Command::TrustDevice("buds".to_owned(), false),
+        Command::SetCardProfile {
+            card: "bluez_card.00_1A_7D_DA_71_48".to_owned(),
+            profile: "headset-head-unit-msbc".to_owned(),
+        },
+        Command::ForgetDevice("buds".to_owned()),
+    ] {
+        assert!(sent.contains(&expected), "{expected:?}");
+    }
+    // Back on the list, without the forgotten one.
+    assert!(!rig.tree().contains("Pixel Buds"));
+}
+
+#[test]
+fn the_output_port_and_card_profile_can_be_chosen() {
+    let mut rig = Rig::open();
+    rig.drill("qs-sound");
+    let rect = rig.session.hit_rect("qs-output-port").expect("ports");
+    rig.click_at(rect.x + rect.w * 0.75, rect.y + rect.h * 0.5);
+    rig.tap("qs-profile-pro-audio");
+    let sent = rig.sent();
+    assert!(sent.contains(&Command::SetPort {
+        input: false,
+        device: "speakers".to_owned(),
+        port: "headphones".to_owned(),
+    }));
+    assert!(sent.contains(&Command::SetCardProfile {
+        card: "pci".to_owned(),
+        profile: "pro-audio".to_owned(),
+    }));
+}

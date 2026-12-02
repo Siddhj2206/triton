@@ -233,7 +233,11 @@ fn bluetooth(state: &ShellState, width: f32, ctx: &mut ViewContext<'_>) -> Eleme
     if !state.system.bluetooth.present {
         return placeholder(Icon::BluetoothDisabled, "No Bluetooth adapter", state);
     }
-    let (controls, devices) = bluetooth_content(state, host(width), ctx);
+    let open = state
+        .settings
+        .as_ref()
+        .and_then(|s| s.controls.device.as_deref());
+    let (controls, devices) = bluetooth_content(state, open, host(width), ctx);
     let head = Setting::new("Bluetooth")
         .glyph(Icon::Bluetooth)
         .control(row().children(controls))

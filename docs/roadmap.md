@@ -295,11 +295,13 @@ session will find bugs no nested session can.
   or shut down for 0.5 s does it at once; a tap still counts down. Up and
   Down on Restart pick firmware setup, a systemd-boot entry or an EFI entry
   (`efibootmgr --bootnext` through pkexec).
-- [ ] **Quick Settings, Bluetooth:** audio codec picker (SBC, AAC, LDAC, aptX)
+- [x] **Quick Settings, Bluetooth:** audio codec picker (SBC, AAC, LDAC, aptX)
   and the headset profile for the mic (dux `Details/BluetoothCodecSelector.qml`);
   trust, forget, battery in the list, pairing failed state
-  (`Details/BluetoothDetail.qml`).
-- [ ] **Quick Settings, Sound:** port picker (speakers, headphones, HDMI) and
+  (`Details/BluetoothDetail.qml`). A paired device's chevron opens it at
+  length, in Quick Settings and Settings; codecs are the headset card's
+  profiles (`pactl set-card-profile`), not dux's `wpexec` script.
+- [x] **Quick Settings, Sound:** port picker (speakers, headphones, HDMI) and
   card profile (dux `Details/AudioPortSelector.qml`); mic level slider.
 - [ ] **Quick Settings, Wi-Fi:** share as a QR code, hotspot, "Log in to
   network" for captive portals (NetworkManager connectivity `PORTAL`),

@@ -59,15 +59,15 @@ pub use charge::ChargeControl;
 pub use history::{ClipContent, ClipEntry, History, SECRET_TTL};
 pub use idle::{Idle, IdleTimes};
 pub use model::{
-    AccessPoint, Account, Asker, Audio, AudioDevice, AudioStream, AuthRequest, Battery, Bluetooth,
-    BluetoothDevice, Calendar, CalendarEvent, CalendarState, CloseReason, Command, DayWeather,
-    DeviceKind, Enroll, EventTime, Family, FoundPrinter, Host, HourWeather, Inhibitor, IpConfig,
-    IpMethod, KeyboardLight, Link, LinkSettings, LinkState, MediaAction, MediaPlayer, Metered,
-    Monitor, Network, Notification, NotificationImage, NotificationTimeout, Place, Places, Power,
-    PowerProfile, PrintJob, Printer, PrinterState, Printers, PromptId, PromptKind, Proxy,
-    ProxyMode, Repeat, RestartInto, RestartTarget, Secret, SessionAction, SessionCaps, SystemState,
-    TimeState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency, Vpn, Weather, WeatherNow,
-    WifiSecurity,
+    AccessPoint, Account, Asker, Audio, AudioCard, AudioDevice, AudioPort, AudioStream,
+    AuthRequest, Battery, Bluetooth, BluetoothDevice, Calendar, CalendarEvent, CalendarState,
+    CardProfile, CloseReason, Command, DayWeather, DeviceKind, Enroll, EventTime, Family,
+    FoundPrinter, Host, HourWeather, Inhibitor, IpConfig, IpMethod, KeyboardLight, Link,
+    LinkSettings, LinkState, MediaAction, MediaPlayer, Metered, Monitor, Network, Notification,
+    NotificationImage, NotificationTimeout, Place, Places, Power, PowerProfile, PrintJob, Printer,
+    PrinterState, Printers, PromptId, PromptKind, Proxy, ProxyMode, Repeat, RestartInto,
+    RestartTarget, Secret, SessionAction, SessionCaps, SystemState, TimeState, TrayEntry, TrayIcon,
+    TrayItem, TrayMenu, Update, Urgency, Vpn, Weather, WeatherNow, WifiSecurity,
 };
 pub use night_light::wayland_socket_from_env;
 pub use polkit::Helper as PolkitHelper;

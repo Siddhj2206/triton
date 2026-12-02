@@ -11,13 +11,14 @@ use jiff::tz::TimeZone;
 
 use crate::history::{ClipContent, ClipEntry, History};
 use crate::model::{
-    AccessPoint, Account, Asker, Audio, AudioDevice, AudioStream, AuthRequest, Battery, Bluetooth,
-    BluetoothDevice, Calendar, CalendarEvent, CalendarState, Command, DayWeather, DeviceKind,
-    EventTime, FoundPrinter, Host, HourWeather, Inhibitor, KeyboardLight, Link, LinkSettings,
-    LinkState, MediaAction, MediaPlayer, Network, Notification, NotificationImage,
-    NotificationTimeout, Place, Places, Power, PowerProfile, PrintJob, Printer, PrinterState,
-    Printers, PromptId, PromptKind, Proxy, Repeat, SessionCaps, SystemState, TimeState, TrayEntry,
-    TrayIcon, TrayItem, TrayMenu, Update, Urgency, Vpn, Weather, WeatherNow, WifiSecurity,
+    AccessPoint, Account, Asker, Audio, AudioCard, AudioDevice, AudioPort, AudioStream,
+    AuthRequest, Battery, Bluetooth, BluetoothDevice, Calendar, CalendarEvent, CalendarState,
+    CardProfile, Command, DayWeather, DeviceKind, EventTime, FoundPrinter, Host, HourWeather,
+    Inhibitor, KeyboardLight, Link, LinkSettings, LinkState, MediaAction, MediaPlayer, Network,
+    Notification, NotificationImage, NotificationTimeout, Place, Places, Power, PowerProfile,
+    PrintJob, Printer, PrinterState, Printers, PromptId, PromptKind, Proxy, Repeat, SessionCaps,
+    SystemState, TimeState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency, Vpn, Weather,
+    WeatherNow, WifiSecurity,
 };
 use crate::web::link_host;
 
@@ -544,8 +545,10 @@ fn initial_bluetooth() -> Bluetooth {
         name: name.to_owned(),
         kind,
         paired: true,
-        state: LinkState::Idle,
+        trusted: true,
         battery: Some(battery),
+        address: Some(format!("00:1A:7D:DA:71:{battery:02X}")),
+        ..BluetoothDevice::default()
     };
     Bluetooth {
         present: true,
@@ -563,14 +566,58 @@ fn initial_audio() -> Audio {
         id: id.to_owned(),
         label: label.to_owned(),
         is_default,
+        ..AudioDevice::default()
+    };
+    let port = |name: &str, label: &str| AudioPort {
+        name: name.to_owned(),
+        label: label.to_owned(),
+    };
+    let profile = |name: &str, label: &str| CardProfile {
+        name: name.to_owned(),
+        label: label.to_owned(),
+    };
+    let speakers = AudioDevice {
+        card: Some("pci".to_owned()),
+        ports: vec![port("speaker", "Speaker"), port("headphones", "Headphones")],
+        port: Some("speaker".to_owned()),
+        ..device("speakers", "Speakers", true)
     };
     Audio {
         available: true,
         volume: 65,
         mic_volume: 80,
-        outputs: vec![
-            device("speakers", "Speakers", true),
-            device("headphones", "Headphones", false),
+        outputs: vec![speakers, device("headphones", "Headphones", false)],
+        cards: vec![
+            AudioCard {
+                name: "pci".to_owned(),
+                label: "Built-in Audio".to_owned(),
+                bluetooth: None,
+                profiles: vec![
+                    profile("stereo", "Analogue Stereo Duplex"),
+                    profile("pro-audio", "Pro Audio"),
+                ],
+                active: "stereo".to_owned(),
+            },
+            AudioCard {
+                name: "bluez_card.00_1A_7D_DA_71_48".to_owned(),
+                label: "Pixel Buds".to_owned(),
+                bluetooth: Some("00:1A:7D:DA:71:48".to_owned()),
+                profiles: vec![
+                    profile(
+                        "a2dp-sink-sbc",
+                        "High Fidelity Playback (A2DP Sink, codec SBC)",
+                    ),
+                    profile(
+                        "a2dp-sink-aac",
+                        "High Fidelity Playback (A2DP Sink, codec AAC)",
+                    ),
+                    profile(
+                        "headset-head-unit-msbc",
+                        "Headset Head Unit (HSP/HFP, codec mSBC)",
+                    ),
+                ],
+                active: "a2dp-sink-aac".to_owned(),
+            },
         ],
         inputs: vec![device("mic", "Internal microphone", true)],
         streams: vec![AudioStream {
@@ -931,13 +978,17 @@ pub fn apply(current: &SystemState, command: &Command, now: SystemTime) -> Vec<U
         Command::SetBluetooth(..)
         | Command::SetDiscovery(..)
         | Command::ConnectDevice(..)
-        | Command::DisconnectDevice(..) => bluetooth(&mut next.bluetooth, command),
+        | Command::DisconnectDevice(..)
+        | Command::TrustDevice(..)
+        | Command::ForgetDevice(..) => bluetooth(&mut next.bluetooth, command),
         Command::SetVolume(..)
         | Command::SetMuted(..)
         | Command::SetMicVolume(..)
         | Command::SetMicMuted(..)
         | Command::SetOutput(..)
         | Command::SetInput(..)
+        | Command::SetCardProfile { .. }
+        | Command::SetPort { .. }
         | Command::SetBalance(..)
         | Command::SetAlertVolume(..) => audio(&mut next.audio, command),
         // The pretend machine has no speakers to hear or microphone to meter.
@@ -1293,6 +1344,12 @@ fn bluetooth(bt: &mut Bluetooth, command: &Command) {
                 };
             }
         }
+        Command::TrustDevice(id, on) => {
+            for device in bt.devices.iter_mut().filter(|d| d.id == *id) {
+                device.trusted = *on;
+            }
+        }
+        Command::ForgetDevice(id) => bt.devices.retain(|d| d.id != *id),
         _ => {}
     }
     bt.sort();
@@ -1320,6 +1377,25 @@ fn audio(audio: &mut Audio, command: &Command) {
         Command::SetInput(id) => {
             for device in &mut audio.inputs {
                 device.is_default = device.id == *id;
+            }
+        }
+        Command::SetCardProfile { card, profile } => {
+            for c in audio.cards.iter_mut().filter(|c| c.name == *card) {
+                c.active.clone_from(profile);
+            }
+        }
+        Command::SetPort {
+            input,
+            device,
+            port,
+        } => {
+            let devices = if *input {
+                &mut audio.inputs
+            } else {
+                &mut audio.outputs
+            };
+            for d in devices.iter_mut().filter(|d| d.id == *device) {
+                d.port = Some(port.clone());
             }
         }
         _ => {}

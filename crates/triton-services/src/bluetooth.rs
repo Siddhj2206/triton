@@ -31,7 +31,14 @@ fn kind(icon: Option<&str>) -> DeviceKind {
 }
 
 /// The adapter path and the state it and its devices report.
-fn parse(objects: &Objects, connecting: &HashSet<String>) -> (Option<String>, Bluetooth) {
+/// Who is being connected now, and whose last attempt failed.
+#[derive(Debug, Default)]
+struct Attempts {
+    connecting: HashSet<String>,
+    failed: HashSet<String>,
+}
+
+fn parse(objects: &Objects, attempts: &Attempts) -> (Option<String>, Bluetooth) {
     let mut adapters: Vec<_> = objects
         .iter()
         .filter_map(|(path, interfaces)| Some((path.as_str(), interfaces.get(ADAPTER)?)))
@@ -57,7 +64,7 @@ fn parse(objects: &Objects, connecting: &HashSet<String>) -> (Option<String>, Bl
         let id = path.as_str().to_owned();
         let link = if dbus::boolean(device, "Connected") {
             LinkState::Connected
-        } else if connecting.contains(&id) {
+        } else if attempts.connecting.contains(&id) {
             LinkState::Connecting
         } else {
             LinkState::Idle
@@ -66,10 +73,13 @@ fn parse(objects: &Objects, connecting: &HashSet<String>) -> (Option<String>, Bl
             name: dbus::string(device, "Alias").unwrap_or(name),
             kind: kind(dbus::string(device, "Icon").as_deref()),
             paired: dbus::boolean(device, "Paired"),
+            trusted: dbus::boolean(device, "Trusted"),
             state: link,
             battery: interfaces
                 .get(BATTERY)
                 .and_then(|b| dbus::byte(b, "Percentage")),
+            address: dbus::string(device, "Address"),
+            failed: link == LinkState::Idle && attempts.failed.contains(&id),
             id,
         });
     }
@@ -77,9 +87,9 @@ fn parse(objects: &Objects, connecting: &HashSet<String>) -> (Option<String>, Bl
     (Some((*adapter).to_owned()), state)
 }
 
-async fn read(conn: &Connection, connecting: &HashSet<String>) -> (Option<String>, Bluetooth) {
+async fn read(conn: &Connection, attempts: &Attempts) -> (Option<String>, Bluetooth) {
     match dbus::managed_objects(conn, SERVICE, "/").await {
-        Ok(objects) => parse(&objects, connecting),
+        Ok(objects) => parse(&objects, attempts),
         Err(err) => {
             debug!(%err, "BlueZ unavailable");
             (None, Bluetooth::default())
@@ -134,6 +144,22 @@ async fn run_command(conn: &Connection, adapter: &str, command: &Command) -> zbu
                 .map(drop)
         }
         Command::DisconnectDevice(device) => device_call(conn, device, "Disconnect").await,
+        Command::TrustDevice(device, on) => {
+            dbus::set_property(conn, SERVICE, device, DEVICE, "Trusted", Variant::from(*on)).await
+        }
+        // BlueZ unpairs it and drops what it kept.
+        Command::ForgetDevice(device) => {
+            let path = zbus::ObjectPath::try_from(device.as_str())?;
+            conn.call_method(
+                Some(SERVICE),
+                adapter,
+                Some(ADAPTER),
+                "RemoveDevice",
+                &(path,),
+            )
+            .await
+            .map(drop)
+        }
         _ => Ok(()),
     }
 }
@@ -163,9 +189,9 @@ pub(crate) async fn run(
     if pairs && let Err(err) = bluetooth_agent::register(&conn, &pairing).await {
         debug!(%err, "no Bluetooth pairing agent");
     }
-    let (done_tx, mut done_rx) = mpsc::channel::<String>(8);
-    let mut connecting = HashSet::new();
-    let (mut adapter, mut state) = read(&conn, &connecting).await;
+    let (done_tx, mut done_rx) = mpsc::channel::<(String, bool)>(8);
+    let mut attempts = Attempts::default();
+    let (mut adapter, mut state) = read(&conn, &attempts).await;
     sink.update(Update::Bluetooth(state.clone()));
 
     loop {
@@ -195,7 +221,8 @@ pub(crate) async fn run(
                     }
                     Some(Command::ConnectDevice(id)) => {
                         let paired = state.devices.iter().any(|d| d.id == id && d.paired);
-                        connecting.insert(id.clone());
+                        attempts.connecting.insert(id.clone());
+                        attempts.failed.remove(&id);
                         let name = state
                             .devices
                             .iter()
@@ -205,11 +232,12 @@ pub(crate) async fn run(
                         let done = done_tx.clone();
                         let failed = sink.clone();
                         tokio::spawn(async move {
-                            if let Err(err) = connect(&conn, &id, paired).await {
+                            let result = connect(&conn, &id, paired).await;
+                            if let Err(err) = &result {
                                 warn!(%err, "Bluetooth connect failed");
                                 failed.event(Event::Failed(Failure::BluetoothConnect(name)));
                             }
-                            let _ = done.send(id).await;
+                            let _ = done.send((id, result.is_ok())).await;
                         });
                     }
                     Some(command) => {
@@ -225,12 +253,15 @@ pub(crate) async fn run(
                     }
                 }
             }
-            Some(id) = done_rx.recv() => {
-                connecting.remove(&id);
+            Some((id, ok)) = done_rx.recv() => {
+                attempts.connecting.remove(&id);
+                if !ok {
+                    attempts.failed.insert(id.clone());
+                }
                 pairing.finished(&id);
             }
         }
-        let (next_adapter, next) = read(&conn, &connecting).await;
+        let (next_adapter, next) = read(&conn, &attempts).await;
         adapter = next_adapter;
         if next != state {
             state = next;

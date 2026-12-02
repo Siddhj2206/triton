@@ -10,10 +10,13 @@ use triton_engine::{
 };
 use triton_kit::{
     Button, ButtonSize, ButtonTone, IconButton, ListFill, PasswordField, ScrollAreaOptions,
-    SearchField, SearchMode, SliderOptions, SliderSurface, button, empty_state, icon_button,
-    list_group, list_row, list_row_text, password_field, scroll_area, search_field, slider, switch,
+    SearchField, SearchMode, SegmentedItem, SegmentedStyle, SliderOptions, SliderSurface, button,
+    empty_state, icon_button, list_group, list_row, list_row_text, password_field, scroll_area,
+    search_field, segmented, slider, switch,
 };
-use triton_services::{AccessPoint, AudioDevice, BluetoothDevice, DeviceKind, LinkState};
+use triton_services::{
+    AccessPoint, AudioCard, AudioDevice, BluetoothDevice, CardProfile, DeviceKind, LinkState,
+};
 
 use super::{Join, Page, QsMessage, State, identity_key, message, password_key};
 use crate::keys::KeyPress;
@@ -114,8 +117,12 @@ pub(crate) fn wifi_content(
     (trailing, body)
 }
 
-pub(super) fn bluetooth(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
-    let (trailing, body) = bluetooth_content(state, PANEL, ctx);
+pub(super) fn bluetooth(
+    view: &State,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
+    let (trailing, body) = bluetooth_content(state, view.device.as_deref(), PANEL, ctx);
     page(
         "qs-page-bluetooth",
         "Bluetooth",
@@ -126,9 +133,10 @@ pub(super) fn bluetooth(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elemen
     )
 }
 
-/// The Bluetooth switch, and the devices.
+/// The Bluetooth switch, and the devices, or the one `open` at length.
 pub(crate) fn bluetooth_content(
     state: &ShellState,
+    open: Option<&str>,
     host: Host,
     ctx: &mut ViewContext<'_>,
 ) -> (Rows, Element<ShellMessage>) {
@@ -162,15 +170,229 @@ pub(crate) fn bluetooth_content(
             "Put your device in pairing mode",
             theme,
         )
+    } else if let Some(device) = open.and_then(|id| bt.devices.iter().find(|d| d.id == id)) {
+        device_details(device, state, host, ctx)
     } else {
         let rows = bt
             .devices
             .iter()
-            .map(|d| device_row(d, theme, host.fill))
+            .map(|d| device_row(d, theme, host.fill, ctx))
             .collect();
         list("qs-bluetooth-list", rows, host, theme, ctx)
     };
     (trailing, body)
+}
+
+/// One device at length: how it connects, its sound, and forgetting it
+/// (dux-shell's `BluetoothDetail.qml`).
+fn device_details(
+    device: &BluetoothDevice,
+    state: &ShellState,
+    host: Host,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
+    let theme = &state.theme;
+    let id = device.id.clone();
+    let back = icon_action(
+        "qs-device-back",
+        Icon::ArrowBack,
+        false,
+        QsMessage::DeviceDetails(None),
+        theme,
+        ctx,
+    );
+    let head = row()
+        .gap(m::GAP)
+        .items_center()
+        .child(back)
+        .child(icon(
+            kind_icon(device.kind),
+            IconStyle::Outlined,
+            SIZE.icon_m,
+            Rgba::from_color(theme.scheme.on_surface_variant),
+        ))
+        .child(row().flex_1().min_w(0.0).child(list_row_text(
+            &device.name,
+            Some(&device_status(device)),
+            false,
+            theme,
+        )));
+    let connected = device.state == LinkState::Connected;
+    let mut rows = vec![entry(
+        NodeKey::named("qs-device-link"),
+        if connected {
+            Icon::BluetoothDisabled
+        } else {
+            Icon::BluetoothConnected
+        },
+        if connected { "Disconnect" } else { "Connect" },
+        None,
+        None,
+        false,
+        QsMessage::ToggleDevice(id.clone()),
+        theme,
+        host.fill,
+    )];
+    if device.paired {
+        let trusted = device.trusted;
+        let toggle = QsMessage::TrustDevice(id.clone(), !trusted);
+        rows.push(list_row(
+            NodeKey::named("qs-device-trust"),
+            host.fill,
+            false,
+            theme,
+            Some(Box::new(message(toggle.clone()))),
+            [
+                icon(
+                    Icon::Sync,
+                    IconStyle::Outlined,
+                    SIZE.icon_m,
+                    Rgba::from_color(theme.scheme.on_surface_variant),
+                ),
+                row().flex_1().min_w(0.0).child(list_row_text(
+                    "Connect automatically",
+                    Some("Without asking, when it is in range"),
+                    false,
+                    theme,
+                )),
+                switch(
+                    NodeKey::named("qs-device-trust-switch"),
+                    trusted,
+                    false,
+                    theme,
+                    ctx.interaction,
+                    ctx.anim,
+                    message(toggle),
+                ),
+            ],
+        ));
+    }
+    let mut body = col()
+        .gap(m::GAP)
+        .child(head)
+        .child(list_group(host.fill, theme, rows));
+    let card = device
+        .address
+        .as_deref()
+        .and_then(|address| state.system.audio.bluetooth_card(address))
+        .filter(|card| connected && card.profiles.len() > 1);
+    if let Some(card) = card {
+        body = body.child(section("Sound", host, theme)).child(list_group(
+            host.fill,
+            theme,
+            profile_rows(card, theme, host.fill),
+        ));
+    }
+    if device.paired {
+        let forget = button(
+            theme,
+            ctx.interaction,
+            ctx.anim,
+            Button {
+                key: NodeKey::named("qs-device-forget"),
+                label: "Forget this device".to_owned(),
+                lead_icon: Some(Icon::Delete),
+                tone: ButtonTone::Destructive,
+                size: ButtonSize::S,
+                disabled: false,
+                on_click: Some(Box::new(message(QsMessage::ForgetDevice(id)))),
+            },
+        );
+        body = body.child(row().justify_end().child(forget));
+    }
+    body
+}
+
+/// A card profile in words: a Bluetooth headset's says what it is for and
+/// with which codec.
+fn profile_words(profile: &CardProfile) -> (String, Option<&'static str>) {
+    let codec = profile
+        .label
+        .rsplit_once("codec ")
+        .map(|(_, codec)| codec.trim_end_matches(')').trim().to_owned());
+    let with = |what: &str| match &codec {
+        Some(codec) => format!("{what} · {codec}"),
+        None => what.to_owned(),
+    };
+    if profile.name.starts_with("a2dp") {
+        (with("Music"), Some("Best sound, without the microphone"))
+    } else if profile.name.starts_with("headset") {
+        (with("Calls"), Some("With the microphone, plainer sound"))
+    } else {
+        (profile.label.clone(), None)
+    }
+}
+
+/// A card's profiles to choose from, the one in use checked.
+fn profile_rows(card: &AudioCard, theme: &Theme, fill: ListFill) -> Rows {
+    card.profiles
+        .iter()
+        .map(|profile| {
+            let (title, note) = profile_words(profile);
+            let on = profile.name == card.active;
+            let glyph = if profile.name.starts_with("headset") {
+                Icon::HeadsetMic
+            } else if profile.name.starts_with("a2dp") {
+                Icon::MusicNote
+            } else {
+                Icon::Tune
+            };
+            entry(
+                NodeKey::named(&format!("qs-profile-{}", profile.name)),
+                glyph,
+                &title,
+                note,
+                on.then_some(Icon::Check),
+                on,
+                QsMessage::SetCardProfile(card.name.clone(), profile.name.clone()),
+                theme,
+                fill,
+            )
+        })
+        .collect()
+}
+
+/// A device's connectors as one connected group, when it has a choice.
+fn port_picker(
+    key: &str,
+    device: &AudioDevice,
+    input: bool,
+    host: Host,
+    theme: &Theme,
+) -> Option<Element<ShellMessage>> {
+    if device.ports.len() < 2 {
+        return None;
+    }
+    let chosen = device
+        .ports
+        .iter()
+        .position(|p| Some(&p.name) == device.port.as_ref());
+    let items = device
+        .ports
+        .iter()
+        .map(|port| SegmentedItem {
+            icon: None,
+            label: Some(port.label.clone()),
+            on_click: Some(Box::new(message(QsMessage::SetPort(
+                input,
+                device.id.clone(),
+                port.name.clone(),
+            )))),
+        })
+        .collect();
+    let group = segmented(
+        NodeKey::named(key),
+        SegmentedStyle::Standard,
+        chosen,
+        theme,
+        items,
+    );
+    Some(
+        col()
+            .gap(m::GAP)
+            .child(section("Port", host, theme))
+            .child(row().w(host.width).child(group.flex_1())),
+    )
 }
 
 pub(super) fn sound(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
@@ -220,6 +442,19 @@ pub(crate) fn sound_content(
             theme,
             ctx,
         ));
+        // How the output in use is reached, and how its card is used.
+        if let Some(output) = audio.outputs.iter().find(|d| d.is_default) {
+            body = body.child_opt(port_picker("qs-output-port", output, false, host, theme));
+            if let Some(card) = audio.card_of(output).filter(|c| c.profiles.len() > 1) {
+                body = body
+                    .child(section("Profile", host, theme))
+                    .child(list_group(
+                        host.fill,
+                        theme,
+                        profile_rows(card, theme, host.fill),
+                    ));
+            }
+        }
     }
     if !audio.inputs.is_empty() {
         let rows = audio
@@ -236,9 +471,15 @@ pub(crate) fn sound_content(
                 )
             })
             .collect();
+        let port = audio
+            .inputs
+            .iter()
+            .find(|d| d.is_default)
+            .and_then(|input| port_picker("qs-input-port", input, true, host, theme));
         body = body
             .child(section("Input", host, theme))
             .child(list("qs-input-list", rows, host, theme, ctx))
+            .child_opt(port)
             .child(mic_level(state, host, ctx));
     }
     body
@@ -672,25 +913,86 @@ fn kind_icon(kind: DeviceKind) -> Icon {
     }
 }
 
-fn device_row(device: &BluetoothDevice, theme: &Theme, fill: ListFill) -> Element<ShellMessage> {
-    let connected = device.state == LinkState::Connected;
-    let status = match (device.state, device.battery) {
+fn device_status(device: &BluetoothDevice) -> String {
+    match (device.state, device.battery) {
         (LinkState::Connected, Some(battery)) => format!("Connected · {battery}%"),
         (LinkState::Connected, None) => "Connected".to_owned(),
         (LinkState::Connecting, _) => "Connecting…".to_owned(),
+        (LinkState::Idle, _) if device.failed && device.paired => "Couldn't connect".to_owned(),
+        (LinkState::Idle, _) if device.failed => "Pairing failed".to_owned(),
+        (LinkState::Idle, Some(battery)) if device.paired => format!("Paired · {battery}%"),
         (LinkState::Idle, _) if device.paired => "Paired".to_owned(),
         (LinkState::Idle, _) => "Available".to_owned(),
+    }
+}
+
+/// A click connects or disconnects; a paired device's own button opens it.
+fn device_row(
+    device: &BluetoothDevice,
+    theme: &Theme,
+    fill: ListFill,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
+    let connected = device.state == LinkState::Connected;
+    let color = Rgba::from_color(if connected {
+        theme.scheme.on_secondary_container
+    } else {
+        theme.scheme.on_surface_variant
+    });
+    let status = device_status(device);
+    let lead = if device.failed {
+        icon(
+            Icon::Error,
+            IconStyle::Outlined,
+            SIZE.icon_m,
+            Rgba::from_color(theme.scheme.error),
+        )
+    } else {
+        icon(
+            kind_icon(device.kind),
+            IconStyle::Outlined,
+            SIZE.icon_m,
+            color,
+        )
     };
-    entry(
+    let more = device.paired.then(|| {
+        icon_button(
+            theme,
+            ctx.interaction,
+            ctx.anim,
+            IconButton {
+                key: NodeKey::named(&format!("qs-device-more-{}", device.id)),
+                icon: Icon::ChevronRight,
+                toggled: false,
+                tone: ButtonTone::Text,
+                size: ButtonSize::S,
+                disabled: false,
+                on_click: Some(Box::new(message(QsMessage::DeviceDetails(Some(
+                    device.id.clone(),
+                ))))),
+            },
+        )
+    });
+    let mut children = vec![
+        lead,
+        row().flex_1().min_w(0.0).child(list_row_text(
+            &device.name,
+            Some(&status),
+            connected,
+            theme,
+        )),
+    ];
+    children.extend(connected.then(|| icon(Icon::Check, IconStyle::Outlined, SIZE.icon_m, color)));
+    children.extend(more);
+    list_row(
         NodeKey::named(&format!("qs-device-{}", device.id)),
-        kind_icon(device.kind),
-        &device.name,
-        Some(&status),
-        connected.then_some(Icon::Check),
-        connected,
-        QsMessage::ToggleDevice(device.id.clone()),
-        theme,
         fill,
+        connected,
+        theme,
+        Some(Box::new(message(QsMessage::ToggleDevice(
+            device.id.clone(),
+        )))),
+        children,
     )
 }
 

@@ -293,15 +293,21 @@ pub enum DeviceKind {
     Other,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BluetoothDevice {
     /// Opaque identifier passed back in commands.
     pub id: String,
     pub name: String,
     pub kind: DeviceKind,
     pub paired: bool,
+    /// Lets it connect by itself, without asking.
+    pub trusted: bool,
     pub state: LinkState,
     pub battery: Option<u8>,
+    /// `AA:BB:CC:DD:EE:FF`, which its sound card is known by.
+    pub address: Option<String>,
+    /// The last attempt to pair or connect failed.
+    pub failed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -331,12 +337,45 @@ impl Bluetooth {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct AudioDevice {
     /// Opaque identifier passed back in commands.
     pub id: String,
     pub label: String,
     pub is_default: bool,
+    /// The sound card it belongs to, by name.
+    pub card: Option<String>,
+    /// Its connectors that can be used now (speakers, headphones, HDMI).
+    pub ports: Vec<AudioPort>,
+    /// The connector in use, by name.
+    pub port: Option<String>,
+}
+
+/// One connector of an output or input.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AudioPort {
+    pub name: String,
+    pub label: String,
+}
+
+/// A sound card and the ways it can be used (its profiles: for a Bluetooth
+/// headset, the codec for music or the headset mode for calls).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct AudioCard {
+    pub name: String,
+    pub label: String,
+    /// The Bluetooth device's address, for a Bluetooth card.
+    pub bluetooth: Option<String>,
+    /// Those that can be used now, "off" left out.
+    pub profiles: Vec<CardProfile>,
+    /// The profile in use, by name.
+    pub active: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CardProfile {
+    pub name: String,
+    pub label: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -360,6 +399,24 @@ pub struct Audio {
     pub channels: Vec<String>,
     /// How loud alert and event sounds play, in percent.
     pub alert_volume: u8,
+    pub cards: Vec<AudioCard>,
+}
+
+impl Audio {
+    /// The card a device belongs to.
+    pub fn card_of(&self, device: &AudioDevice) -> Option<&AudioCard> {
+        let name = device.card.as_ref()?;
+        self.cards.iter().find(|c| &c.name == name)
+    }
+
+    /// The sound card of a Bluetooth device, by its address.
+    pub fn bluetooth_card(&self, address: &str) -> Option<&AudioCard> {
+        self.cards.iter().find(|c| {
+            c.bluetooth
+                .as_deref()
+                .is_some_and(|a| a.eq_ignore_ascii_case(address))
+        })
+    }
 }
 
 /// One application's sound.
@@ -1151,6 +1208,20 @@ pub enum Command {
     SetDiscovery(bool),
     ConnectDevice(String),
     DisconnectDevice(String),
+    /// Let a device connect by itself, or not.
+    TrustDevice(String, bool),
+    /// Unpair a device and forget it.
+    ForgetDevice(String),
+    SetCardProfile {
+        card: String,
+        profile: String,
+    },
+    /// Use a connector of an output (or of an input, `input`).
+    SetPort {
+        input: bool,
+        device: String,
+        port: String,
+    },
     SetVolume(u8),
     SetMuted(bool),
     SetMicVolume(u8),

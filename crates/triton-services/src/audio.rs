@@ -12,7 +12,9 @@ use tokio::sync::mpsc;
 use tracing::{debug, warn};
 
 use crate::dbus;
-use crate::model::{Audio, AudioDevice, AudioStream, Command, Update};
+use crate::model::{
+    Audio, AudioCard, AudioDevice, AudioPort, AudioStream, CardProfile, Command, Update,
+};
 use crate::runtime::{Event, Failure, Sink, drain_latest};
 
 /// `PulseAudio`'s 100 % volume value.
@@ -36,6 +38,67 @@ struct Device {
     /// The speaker positions in order, comma separated.
     #[serde(default)]
     channel_map: String,
+    #[serde(default)]
+    properties: std::collections::BTreeMap<String, serde_json::Value>,
+    #[serde(default)]
+    ports: Vec<Port>,
+    #[serde(default)]
+    active_port: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Port {
+    name: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    availability: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct CardProfileEntry {
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    available: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct Card {
+    name: String,
+    #[serde(default)]
+    properties: std::collections::BTreeMap<String, serde_json::Value>,
+    #[serde(default)]
+    profiles: std::collections::BTreeMap<String, CardProfileEntry>,
+    #[serde(default)]
+    active_profile: String,
+}
+
+impl Card {
+    fn summary(&self) -> AudioCard {
+        let text = |key| self.properties.get(key).and_then(serde_json::Value::as_str);
+        let mut profiles: Vec<CardProfile> = self
+            .profiles
+            .iter()
+            .filter(|(name, p)| p.available && name.as_str() != "off")
+            .map(|(name, p)| CardProfile {
+                name: name.clone(),
+                label: if p.description.is_empty() {
+                    name.clone()
+                } else {
+                    p.description.clone()
+                },
+            })
+            .collect();
+        profiles.sort_by(|a, b| a.label.cmp(&b.label));
+        AudioCard {
+            name: self.name.clone(),
+            label: text("device.description").unwrap_or(&self.name).to_owned(),
+            bluetooth: text("api.bluez5.address").map(str::to_owned),
+            profiles,
+            active: self.active_profile.clone(),
+        }
+    }
 }
 
 impl Device {
@@ -76,6 +139,26 @@ impl Device {
                 self.description.clone()
             },
             is_default: self.name == default,
+            card: self
+                .properties
+                .get("device.name")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned),
+            // GNOME lists only connectors that are, or may be, plugged in.
+            ports: self
+                .ports
+                .iter()
+                .filter(|p| p.availability != "not available")
+                .map(|p| AudioPort {
+                    name: p.name.clone(),
+                    label: if p.description.is_empty() {
+                        p.name.clone()
+                    } else {
+                        p.description.clone()
+                    },
+                })
+                .collect(),
+            port: self.active_port.clone(),
         }
     }
 }
@@ -146,6 +229,7 @@ struct Listing<'a> {
     sources: &'a [u8],
     recorders: &'a [u8],
     players: &'a [u8],
+    cards: &'a [u8],
     default_sink: &'a str,
     default_source: &'a str,
 }
@@ -155,6 +239,7 @@ fn parse(listing: &Listing<'_>) -> Result<Audio, serde_json::Error> {
     let sources: Vec<Device> = serde_json::from_slice(listing.sources)?;
     let recorders: Vec<Recorder> = serde_json::from_slice(listing.recorders)?;
     let players: Vec<Player> = serde_json::from_slice(listing.players)?;
+    let cards: Vec<Card> = serde_json::from_slice(listing.cards)?;
     let sink = sinks.iter().find(|d| d.name == listing.default_sink);
     let source = sources
         .iter()
@@ -187,6 +272,7 @@ fn parse(listing: &Listing<'_>) -> Result<Audio, serde_json::Error> {
         balance: sink.map_or(0, Device::balance),
         channels: sink.map(Device::positions).unwrap_or_default(),
         alert_volume: 100,
+        cards: cards.iter().map(Card::summary).collect(),
     })
 }
 
@@ -462,6 +548,7 @@ async fn read(pactl: &Path) -> Audio {
         let sources = run_pactl(pactl, &["-f", "json", "list", "sources"]).await?;
         let recorders = run_pactl(pactl, &["-f", "json", "list", "source-outputs"]).await?;
         let players = run_pactl(pactl, &["-f", "json", "list", "sink-inputs"]).await?;
+        let cards = run_pactl(pactl, &["-f", "json", "list", "cards"]).await?;
         let default_sink = run_pactl(pactl, &["get-default-sink"]).await?;
         let default_source = run_pactl(pactl, &["get-default-source"]).await?;
         parse(&Listing {
@@ -469,6 +556,7 @@ async fn read(pactl: &Path) -> Audio {
             sources: &sources,
             recorders: &recorders,
             players: &players,
+            cards: &cards,
             default_sink: String::from_utf8_lossy(&default_sink).trim(),
             default_source: String::from_utf8_lossy(&default_source).trim(),
         })
@@ -543,6 +631,23 @@ async fn run_command(pactl: &Path, command: &Command, held: Option<&Audio>) -> s
                 .map(drop)
         }
         Command::SetOutput(id) => run_pactl(pactl, &["set-default-sink", id]).await.map(drop),
+        Command::SetCardProfile { card, profile } => {
+            run_pactl(pactl, &["set-card-profile", card, profile])
+                .await
+                .map(drop)
+        }
+        Command::SetPort {
+            input,
+            device,
+            port,
+        } => {
+            let verb = if *input {
+                "set-source-port"
+            } else {
+                "set-sink-port"
+            };
+            run_pactl(pactl, &[verb, device, port]).await.map(drop)
+        }
         Command::SetInput(id) => run_pactl(pactl, &["set-default-source", id])
             .await
             .map(drop),
@@ -732,9 +837,24 @@ mod tests {
             players: br#"[{"index":7,"properties":{"application.name":"Music"},
                 "volume":{"mono":{"value":32768}}},
                 {"index":8,"properties":{"media.role":"event"}}]"#,
+            cards: br#"[{"name":"bluez_card.AA","active_profile":"a2dp-sink-aac",
+                "properties":{"device.description":"Buds","api.bluez5.address":"AA:BB"},
+                "profiles":{"off":{"description":"Off","available":true},
+                "a2dp-sink-aac":{"description":"High Fidelity Playback (A2DP Sink, codec AAC)","available":true},
+                "a2dp-sink-ldac":{"description":"High Fidelity Playback (A2DP Sink, codec LDAC)","available":false}}}]"#,
             default_sink: "speakers",
             default_source: "mic",
         }
+    }
+
+    #[test]
+    fn cards_offer_the_profiles_that_can_be_used() {
+        let audio = parse(&listing("[]")).expect("parse");
+        let card = audio.bluetooth_card("aa:bb").expect("the headset's card");
+        assert_eq!(card.label, "Buds");
+        assert_eq!(card.active, "a2dp-sink-aac");
+        let names: Vec<&str> = card.profiles.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["a2dp-sink-aac"], "off and unavailable left out");
     }
 
     #[test]
