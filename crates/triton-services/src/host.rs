@@ -7,14 +7,19 @@ use zbus::Connection;
 
 use crate::dbus::{self, Changes};
 use crate::model::{Command, Host, Update};
-use crate::runtime::{Event, Failure, Sink};
+use crate::runtime::{Event, Failure, Shown, Sink};
 
 const HOSTNAME: &str = "org.freedesktop.hostname1";
 const PATH: &str = "/org/freedesktop/hostname1";
 
-async fn read(conn: &Connection) -> Option<Host> {
-    let props = dbus::get_all(conn, HOSTNAME, PATH, HOSTNAME)
-        .await
+/// `start`: start hostnamed if it has exited, as it does when idle.
+async fn read(conn: &Connection, start: bool) -> Option<Host> {
+    let props = if start {
+        dbus::get_all(conn, HOSTNAME, PATH, HOSTNAME).await
+    } else {
+        dbus::get_all_running(conn, HOSTNAME, PATH, HOSTNAME).await
+    };
+    let props = props
         .inspect_err(|err| debug!(%err, "hostnamed unavailable"))
         .ok()?;
     let text = |name| dbus::string(&props, name).filter(|s| !s.is_empty());
@@ -96,20 +101,22 @@ async fn rename(conn: &Connection, pretty: &str) -> zbus::Result<()> {
 }
 
 pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>, sink: Sink) {
-    let mut changes = match Changes::watch(&conn, HOSTNAME).await {
+    let mut changes = match Changes::on_demand(&conn, HOSTNAME).await {
         Ok(changes) => changes,
         Err(err) => {
             warn!(%err, "cannot watch hostnamed");
             return;
         }
     };
-    sink.update(Update::Host(read(&conn).await));
+    let mut shown = Shown::new(sink.clone(), Update::Host);
+    shown.show(read(&conn, true).await);
     loop {
-        tokio::select! {
+        let asked = tokio::select! {
             more = changes.next() => {
                 if !more {
                     return;
                 }
+                false
             }
             command = commands.recv() => {
                 let Some(command) = command else { return };
@@ -121,9 +128,16 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
                     warn!(%err, "cannot rename the device");
                     sink.event(Event::Failed(Failure::DeviceName));
                 }
+                true
             }
+        };
+        // A change seen from hostnamed means it is running; reading it gone
+        // keeps what it last said.
+        match read(&conn, asked).await {
+            Some(host) => shown.show(Some(host)),
+            None if asked => shown.show(None),
+            None => {}
         }
-        sink.update(Update::Host(read(&conn).await));
     }
 }
 

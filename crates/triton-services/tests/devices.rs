@@ -487,3 +487,65 @@ fn logind_can_lock_and_waits_for_the_lock_before_sleeping() {
     services.send(Command::Locked(false));
     eventually("hint cleared", || logged("locked-hint false"));
 }
+
+struct HeldProfiles {
+    log: Log,
+}
+
+#[interface(name = "org.freedesktop.UPower.PowerProfiles")]
+impl HeldProfiles {
+    #[zbus(property)]
+    fn active_profile(&self) -> String {
+        "balanced".into()
+    }
+
+    fn hold_profile(&self, profile: String, _reason: String, _id: String) -> u32 {
+        push(&self.log, format!("hold {profile}"));
+        7
+    }
+}
+
+async fn profiles_daemon(address: &str, log: Log) -> zbus::Result<Connection> {
+    Builder::address(address)
+        .serve_at(
+            "/org/freedesktop/UPower/PowerProfiles",
+            HeldProfiles { log },
+        )
+        .name("org.freedesktop.UPower.PowerProfiles")
+        .build()
+        .await
+}
+
+#[test]
+fn power_saver_is_held_again_when_the_daemon_restarts() {
+    let Some(bus) = Bus::start() else { return };
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    let log: Log = Arc::default();
+    let daemon = runtime
+        .block_on(profiles_daemon(&bus.address, log.clone()))
+        .unwrap();
+    let (services, mut seen) = common::start(bus.config());
+    let holds = || {
+        log.lock()
+            .unwrap()
+            .iter()
+            .filter(|e| *e == "hold power-saver")
+            .count()
+    };
+    seen.until("profiles", |s| s.power.active_profile.is_some());
+
+    services.send(Command::HoldPowerSaver(true));
+    seen.until("held", |s| s.power.saver_held);
+    assert_eq!(holds(), 1);
+
+    drop(daemon);
+    let _daemon = runtime
+        .block_on(profiles_daemon(&bus.address, log.clone()))
+        .unwrap();
+    eventually("held again", || holds() == 2);
+    seen.until("still held", |s| s.power.saver_held);
+}

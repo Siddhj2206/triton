@@ -60,10 +60,12 @@ impl Bus {
         };
         let dir = tempfile::tempdir().expect("tempdir");
         let config = dir.path().join("bus.conf");
+        std::fs::create_dir(dir.path().join("services")).expect("service dir");
         std::fs::write(
             &config,
             format!(
-                r#"<busconfig><type>session</type><listen>unix:dir={}</listen>
+                r#"<busconfig><type>session</type><listen>unix:dir={0}</listen>
+<servicedir>{0}/services</servicedir>
 <policy context="default"><allow send_destination="*" eavesdrop="true"/>
 <allow eavesdrop="true"/><allow own="*"/></policy></busconfig>"#,
                 dir.path().display()
@@ -85,6 +87,21 @@ impl Bus {
             address: address.trim().to_owned(),
             dir,
         })
+    }
+
+    /// Let the bus start `name` on demand, as it starts services that exit
+    /// when idle. Starting it only appends a line to the returned file.
+    pub fn activatable(&self, name: &str) -> PathBuf {
+        let started = self.dir.path().join(format!("{name}.started"));
+        std::fs::write(
+            self.dir.path().join(format!("services/{name}.service")),
+            format!(
+                "[D-BUS Service]\nName={name}\nExec=/bin/sh -c 'echo started >> {}'\n",
+                started.display()
+            ),
+        )
+        .expect("write service file");
+        started
     }
 
     /// Services pointed at this bus and at nothing real.

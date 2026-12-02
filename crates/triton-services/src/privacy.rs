@@ -13,7 +13,7 @@ use zbus::Connection;
 
 use crate::dbus::{self, Changes};
 use crate::model::Update;
-use crate::runtime::Sink;
+use crate::runtime::{Shown, Sink};
 
 const GEOCLUE: &str = "org.freedesktop.GeoClue2";
 const GEOCLUE_MANAGER: &str = "/org/freedesktop/GeoClue2/Manager";
@@ -118,25 +118,23 @@ fn follow_camera(sink: &Sink) -> bool {
     true
 }
 
+/// Never starts GeoClue: not running, it is not in use.
 async fn location_in_use(conn: &Connection) -> bool {
-    dbus::get_all(conn, GEOCLUE, GEOCLUE_MANAGER, GEOCLUE_IFACE)
+    dbus::get_all_running(conn, GEOCLUE, GEOCLUE_MANAGER, GEOCLUE_IFACE)
         .await
         .is_ok_and(|props| dbus::boolean(&props, "InUse"))
 }
 
-/// Follow GeoClue's `InUse`; it starts on demand, so its absence is quiet.
+/// Follow GeoClue's `InUse` while it runs. It starts when an app asks where
+/// the machine is and exits when none does.
 pub(crate) async fn watch_location(conn: Connection, sink: Sink) {
     let Ok(mut changes) = Changes::watch(&conn, GEOCLUE).await else {
         return;
     };
-    let mut shown = location_in_use(&conn).await;
-    sink.update(Update::Location(shown));
+    let mut shown = Shown::new(sink, Update::Location);
+    shown.show(location_in_use(&conn).await);
     while changes.next().await {
-        let now = location_in_use(&conn).await;
-        if now != shown {
-            shown = now;
-            sink.update(Update::Location(now));
-        }
+        shown.show(location_in_use(&conn).await);
     }
 }
 

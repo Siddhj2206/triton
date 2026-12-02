@@ -3,7 +3,6 @@
 use std::collections::HashSet;
 use zbus::Variant;
 
-use futures_util::StreamExt;
 use tokio::sync::mpsc;
 use tracing::{debug, warn};
 use zbus::Connection;
@@ -178,13 +177,6 @@ pub(crate) async fn run(
             return;
         }
     };
-    let mut restarts = match dbus::arrivals(&conn, SERVICE).await {
-        Ok(restarts) => restarts,
-        Err(err) => {
-            warn!(%err, "cannot watch BlueZ");
-            return;
-        }
-    };
     let pairing = Pairing::new(sink.clone());
     if pairs && let Err(err) = bluetooth_agent::register(&conn, &pairing).await {
         debug!(%err, "no Bluetooth pairing agent");
@@ -193,16 +185,21 @@ pub(crate) async fn run(
     let mut attempts = Attempts::default();
     let (mut adapter, mut state) = read(&conn, &attempts).await;
     sink.update(Update::Bluetooth(state.clone()));
+    let mut back = false;
 
     loop {
         tokio::select! {
-            alive = changes.next() => {
+            alive = changes.next_with(|message| {
+                back |= dbus::owner_changed(message).is_some_and(|(_, present)| present);
+            }) => {
                 if !alive {
                     return;
                 }
-            }
-            Some(_) = restarts.next() => {
-                if pairs && let Err(err) = bluetooth_agent::register(&conn, &pairing).await {
+                // What it was told before, it has forgotten.
+                if std::mem::take(&mut back)
+                    && pairs
+                    && let Err(err) = bluetooth_agent::register(&conn, &pairing).await
+                {
                     debug!(%err, "no Bluetooth pairing agent");
                 }
             }

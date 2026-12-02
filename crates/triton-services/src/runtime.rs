@@ -143,6 +143,31 @@ impl Sink {
     }
 }
 
+/// The last value of one kind sent to the shell, so a re-read that finds
+/// nothing new sends nothing.
+pub(crate) struct Shown<T> {
+    sink: Sink,
+    wrap: fn(T) -> Update,
+    last: Option<T>,
+}
+
+impl<T: Clone + PartialEq> Shown<T> {
+    pub(crate) fn new(sink: Sink, wrap: fn(T) -> Update) -> Self {
+        Self {
+            sink,
+            wrap,
+            last: None,
+        }
+    }
+
+    pub(crate) fn show(&mut self, value: T) {
+        if self.last.as_ref() != Some(&value) {
+            self.sink.update((self.wrap)(value.clone()));
+            self.last = Some(value);
+        }
+    }
+}
+
 /// Where to find each system service. Tests point these at fakes.
 #[derive(Debug, Clone)]
 pub struct Config {

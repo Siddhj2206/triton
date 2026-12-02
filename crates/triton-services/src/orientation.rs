@@ -6,7 +6,7 @@ use zbus::Connection;
 
 use crate::dbus::{self, Changes};
 use crate::model::{Orientation, Update};
-use crate::runtime::Sink;
+use crate::runtime::{Shown, Sink};
 
 const SERVICE: &str = "net.hadess.SensorProxy";
 const PATH: &str = "/net/hadess/SensorProxy";
@@ -44,14 +44,12 @@ pub(crate) async fn run(conn: Connection, sink: Sink) {
             return;
         }
     };
-    let mut last = None;
+    let mut shown = Shown::new(sink, Update::Orientation);
     loop {
         let now = read(&conn).await;
-        let shown = now.map(|o| o.unwrap_or_default());
         // No reading yet keeps the last one.
-        if now != Some(None) && shown != last {
-            last = shown;
-            sink.update(Update::Orientation(shown));
+        if now != Some(None) {
+            shown.show(now.map(|o| o.unwrap_or_default()));
         }
         if !changes.next().await {
             return;

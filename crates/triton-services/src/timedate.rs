@@ -10,7 +10,7 @@ use zbus::{Connection, MatchRule, MessageStream, Variant, message};
 
 use crate::dbus::{self, Changes};
 use crate::model::{Command, TimeState, Update};
-use crate::runtime::{Coordinates, Event, Failure, Sink};
+use crate::runtime::{Coordinates, Event, Failure, Shown, Sink};
 
 const TIMEDATE: &str = "org.freedesktop.timedate1";
 const PATH: &str = "/org/freedesktop/timedate1";
@@ -20,9 +20,14 @@ const CLIENT: &str = "org.freedesktop.GeoClue2.Client";
 const CITY: u32 = 4;
 const LOCATE_WAIT: Duration = Duration::from_secs(30);
 
-async fn read(conn: &Connection) -> Option<TimeState> {
-    let props = dbus::get_all(conn, TIMEDATE, PATH, TIMEDATE)
-        .await
+/// `start`: start timedated if it has exited, as it does when idle.
+async fn read(conn: &Connection, start: bool) -> Option<TimeState> {
+    let props = if start {
+        dbus::get_all(conn, TIMEDATE, PATH, TIMEDATE).await
+    } else {
+        dbus::get_all_running(conn, TIMEDATE, PATH, TIMEDATE).await
+    };
+    let props = props
         .inspect_err(|err| debug!(%err, "timedated unavailable"))
         .ok()?;
     Some(TimeState {
@@ -86,20 +91,22 @@ async fn locate(conn: &Connection) -> zbus::Result<(f64, f64)> {
 }
 
 pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>, sink: Sink) {
-    let mut changes = match Changes::watch(&conn, TIMEDATE).await {
+    let mut changes = match Changes::on_demand(&conn, TIMEDATE).await {
         Ok(changes) => changes,
         Err(err) => {
             warn!(%err, "cannot watch timedated");
             return;
         }
     };
-    sink.update(Update::Time(read(&conn).await));
+    let mut shown = Shown::new(sink.clone(), Update::Time);
+    shown.show(read(&conn, true).await);
     loop {
-        tokio::select! {
+        let asked = tokio::select! {
             more = changes.next() => {
                 if !more {
                     return;
                 }
+                false
             }
             command = commands.recv() => {
                 let Some(command) = command else { return };
@@ -138,8 +145,15 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
                     warn!(%err, "cannot change the time settings");
                     sink.event(Event::Failed(Failure::Time));
                 }
+                true
             }
+        };
+        // A change seen from timedated means it is running; reading it gone
+        // keeps what it last said.
+        match read(&conn, asked).await {
+            Some(time) => shown.show(Some(time)),
+            None if asked => shown.show(None),
+            None => {}
         }
-        sink.update(Update::Time(read(&conn).await));
     }
 }

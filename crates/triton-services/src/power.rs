@@ -1,6 +1,5 @@
 //! `UPower` (battery) and `power-profiles-daemon` (or `tuned-ppd`).
 
-use futures_util::stream::{self, StreamExt};
 use tokio::sync::mpsc;
 use tracing::{debug, warn};
 use zbus::Connection;
@@ -76,13 +75,63 @@ async fn keyboard_light(conn: &Connection) -> Option<KeyboardLight> {
     Some(KeyboardLight { level, max })
 }
 
-async fn read(conn: &Connection, charge: &ChargeControl, held: Option<u32>) -> Power {
+/// The hold on power saver for a low battery.
+#[derive(Debug, Default)]
+struct Saver {
+    /// The shell asks for it.
+    wanted: bool,
+    /// power-profiles-daemon's cookie for it; gone with the daemon.
+    cookie: Option<u32>,
+}
+
+impl Saver {
+    fn held(&self) -> bool {
+        self.cookie.is_some()
+    }
+
+    async fn hold(&mut self, conn: &Connection) {
+        let reason = "The battery is low";
+        let cookie: zbus::Result<u32> = dbus::call(
+            conn,
+            PROFILES,
+            PROFILES_PATH,
+            PROFILES,
+            "HoldProfile",
+            &("power-saver", reason, HOLDER),
+        )
+        .await;
+        match cookie {
+            Ok(cookie) => self.cookie = Some(cookie),
+            Err(err) => warn!(%err, "holding power saver failed"),
+        }
+    }
+
+    async fn release(&mut self, conn: &Connection) {
+        let Some(cookie) = self.cookie.take() else {
+            return;
+        };
+        let released: zbus::Result<()> = dbus::call(
+            conn,
+            PROFILES,
+            PROFILES_PATH,
+            PROFILES,
+            "ReleaseProfile",
+            &(cookie,),
+        )
+        .await;
+        if let Err(err) = released {
+            warn!(%err, "letting go of power saver failed");
+        }
+    }
+}
+
+async fn read(conn: &Connection, charge: &ChargeControl, held: bool) -> Power {
     let critical: zbus::Result<String> =
         dbus::call(conn, UPOWER, UPOWER_PATH, UPOWER, "GetCriticalAction", &()).await;
     let mut power = Power {
         charge_limit: charge.read(),
         keyboard_light: keyboard_light(conn).await,
-        saver_held: held.is_some(),
+        saver_held: held,
         critical_action: critical.ok().filter(|a| !a.is_empty()),
         ..Power::default()
     };
@@ -107,27 +156,39 @@ pub(crate) async fn run(
     mut commands: mpsc::Receiver<Command>,
     sink: Sink,
 ) {
-    let mut watched = Vec::new();
-    for service in [UPOWER, PROFILES] {
-        match Changes::watch(&conn, service).await {
-            Ok(changes) => watched.push(Box::pin(stream::unfold(
-                changes,
-                |mut changes| async move { changes.next().await.then_some(((), changes)) },
-            ))),
-            Err(err) => warn!(%err, service, "cannot watch"),
+    let mut changes = match Changes::watch_all(&conn, &[UPOWER, PROFILES]).await {
+        Ok(changes) => changes,
+        Err(err) => {
+            warn!(%err, "cannot watch UPower");
+            return;
         }
-    }
-    let mut changes = stream::select_all(watched);
-    // power-profiles-daemon's cookie for the hold on power saver.
-    let mut held: Option<u32> = None;
-    let mut state = read(&conn, &charge, held).await;
+    };
+    let mut saver = Saver::default();
+    let mut restarted = false;
+    let mut state = read(&conn, &charge, saver.held()).await;
     // The password prompt is answered while this waits.
     let (written_tx, mut written) = mpsc::channel(1);
     sink.update(Update::Power(state.clone()));
 
     loop {
         tokio::select! {
-            Some(()) = changes.next() => {}
+            alive = changes.next_with(|message| {
+                // A daemon that restarts has forgotten the hold.
+                if let Some((PROFILES, back)) = dbus::owner_changed(message)
+                    .as_ref()
+                    .map(|(name, back)| (name.as_str(), *back))
+                {
+                    saver.cookie = None;
+                    restarted = back;
+                }
+            }) => {
+                if !alive {
+                    return;
+                }
+                if std::mem::take(&mut restarted) && saver.wanted {
+                    saver.hold(&conn).await;
+                }
+            }
             // sysfs does not announce the write.
             Some(()) = written.recv() => {}
             command = commands.recv() => {
@@ -150,37 +211,15 @@ pub(crate) async fn run(
                                 sink.event(Event::Failed(Failure::PowerProfile));
                             }
                         }
-                        Command::HoldPowerSaver(true) if held.is_none() => {
-                            let reason = "The battery is low";
-                            let cookie: zbus::Result<u32> = dbus::call(
-                                &conn,
-                                PROFILES,
-                                PROFILES_PATH,
-                                PROFILES,
-                                "HoldProfile",
-                                &("power-saver", reason, HOLDER),
-                            )
-                            .await;
-                            match cookie {
-                                Ok(cookie) => held = Some(cookie),
-                                Err(err) => warn!(%err, "holding power saver failed"),
+                        Command::HoldPowerSaver(true) => {
+                            saver.wanted = true;
+                            if saver.cookie.is_none() {
+                                saver.hold(&conn).await;
                             }
                         }
                         Command::HoldPowerSaver(false) => {
-                            if let Some(cookie) = held.take() {
-                                let released: zbus::Result<()> = dbus::call(
-                                    &conn,
-                                    PROFILES,
-                                    PROFILES_PATH,
-                                    PROFILES,
-                                    "ReleaseProfile",
-                                    &(cookie,),
-                                )
-                                .await;
-                                if let Err(err) = released {
-                                    warn!(%err, "letting go of power saver failed");
-                                }
-                            }
+                            saver.wanted = false;
+                            saver.release(&conn).await;
                         }
                         Command::SetKeyboardLight(level) => {
                             let set: zbus::Result<()> = dbus::call(
@@ -213,7 +252,7 @@ pub(crate) async fn run(
                 }
             }
         }
-        let next = read(&conn, &charge, held).await;
+        let next = read(&conn, &charge, saver.held()).await;
         if next != state {
             state = next;
             sink.update(Update::Power(state.clone()));

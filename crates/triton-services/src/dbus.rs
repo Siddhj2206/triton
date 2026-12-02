@@ -9,7 +9,8 @@ use zbus::{DynamicType, ObjectPath, OwnedObjectPath, OwnedVariant, Type, Variant
 use futures_util::stream::{SelectAll, select_all};
 use futures_util::{Stream, StreamExt};
 use serde::de::DeserializeOwned;
-use zbus::{Connection, MatchRule, MessageStream, message};
+use zbus::proxy::MethodFlags;
+use zbus::{Connection, MatchRule, Message, MessageStream, message};
 
 /// Properties of one interface.
 pub(crate) type Props = HashMap<String, OwnedVariant>;
@@ -166,40 +167,118 @@ pub(crate) async fn arrivals(conn: &Connection, service: &str) -> zbus::Result<M
     MessageStream::for_match_rule(rule, conn, None).await
 }
 
-/// Signals that mean "re-read this service": anything it emits, plus its name
-/// appearing or vanishing.
+/// Signals that mean "re-read these services": anything they emit, plus
+/// their names appearing or vanishing.
 pub(crate) struct Changes {
     streams: SelectAll<MessageStream>,
+    /// Services that exit when idle and start again when called: their name
+    /// leaving changes nothing they said.
+    idle: Vec<String>,
 }
 
 impl Changes {
     pub(crate) async fn watch(conn: &Connection, service: &str) -> zbus::Result<Self> {
-        let emitted = MatchRule::builder()
-            .msg_type(message::Type::Signal)
-            .sender(service)
-            .build()?;
-        let owner = MatchRule::builder()
-            .msg_type(message::Type::Signal)
-            .sender("org.freedesktop.DBus")
-            .member("NameOwnerChanged")
-            .arg(0, service)
-            .build()?;
-        let streams = select_all([
-            MessageStream::for_match_rule(emitted, conn, None).await?,
-            MessageStream::for_match_rule(owner, conn, None).await?,
-        ]);
-        Ok(Self { streams })
+        Self::watch_all(conn, &[service]).await
+    }
+
+    pub(crate) async fn watch_all(conn: &Connection, services: &[&str]) -> zbus::Result<Self> {
+        let mut streams = Vec::with_capacity(services.len() * 2);
+        for service in services {
+            let emitted = MatchRule::builder()
+                .msg_type(message::Type::Signal)
+                .sender(*service)
+                .build()?;
+            let owner = MatchRule::builder()
+                .msg_type(message::Type::Signal)
+                .sender("org.freedesktop.DBus")
+                .member("NameOwnerChanged")
+                .arg(0, *service)
+                .build()?;
+            streams.push(MessageStream::for_match_rule(emitted, conn, None).await?);
+            streams.push(MessageStream::for_match_rule(owner, conn, None).await?);
+        }
+        Ok(Self {
+            streams: select_all(streams),
+            idle: Vec::new(),
+        })
+    }
+
+    /// A service that exits when idle and is started by the next call to it,
+    /// such as `systemd-timedated`. Its leaving is not a change: re-reading
+    /// then would start it again, and it would leave again, for ever. Read
+    /// it after a change with [`get_all_running`].
+    pub(crate) async fn on_demand(conn: &Connection, service: &str) -> zbus::Result<Self> {
+        let mut changes = Self::watch(conn, service).await?;
+        changes.idle.push(service.to_owned());
+        Ok(changes)
     }
 
     /// Wait for the next burst of signals and let it settle. Returns `false`
     /// once the connection is gone. Cancel-safe up to the first signal.
     pub(crate) async fn next(&mut self) -> bool {
-        if self.streams.next().await.is_none() {
-            return false;
+        self.next_with(|_| {}).await
+    }
+
+    /// [`Changes::next`], handing `seen` each signal of the burst.
+    pub(crate) async fn next_with(&mut self, mut seen: impl FnMut(&Message)) -> bool {
+        loop {
+            match self.streams.next().await {
+                None => return false,
+                Some(Ok(message)) if self.counts(&message) => {
+                    seen(&message);
+                    break;
+                }
+                Some(_) => {}
+            }
         }
-        settle(&mut self.streams, drop).await;
+        settle(&mut self.streams, |item| {
+            if let Ok(message) = item {
+                seen(&message);
+            }
+        })
+        .await;
         true
     }
+
+    fn counts(&self, message: &Message) -> bool {
+        match owner_changed(message) {
+            Some((name, false)) => !self.idle.contains(&name),
+            _ => true,
+        }
+    }
+}
+
+/// The name of a `NameOwnerChanged` signal, and whether it has an owner now.
+pub(crate) fn owner_changed(message: &Message) -> Option<(String, bool)> {
+    let header = message.header();
+    if header.member()?.as_str() != "NameOwnerChanged"
+        || header.interface()?.as_str() != "org.freedesktop.DBus"
+    {
+        return None;
+    }
+    let (name, _, new): (String, String, String) = message.body().deserialize().ok()?;
+    Some((name, !new.is_empty()))
+}
+
+/// `GetAll` that does not start `destination` when it is not running: for
+/// following a service that exits when idle.
+pub(crate) async fn get_all_running(
+    conn: &Connection,
+    destination: &str,
+    path: &str,
+    interface: &str,
+) -> zbus::Result<Props> {
+    let proxy: zbus::Proxy<'_> = zbus::proxy::Builder::new(conn)
+        .destination(destination)
+        .path(path)
+        .interface("org.freedesktop.DBus.Properties")
+        .cache_properties(zbus::proxy::CacheProperties::No)
+        .build()
+        .await?;
+    proxy
+        .call_with_flags("GetAll", MethodFlags::NO_AUTO_START, &(interface,))
+        .await?
+        .ok_or_else(|| zbus::Error::Failure("no reply".to_owned()))
 }
 
 /// After the first of a burst: hand `seen` everything else that arrives within
