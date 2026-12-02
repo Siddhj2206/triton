@@ -11,7 +11,7 @@ use super::events::redraw;
 use super::{SurfaceId, TritonShell};
 use crate::TimerTag;
 use crate::locale::{self, Locales, Measure};
-use crate::settings::{Page, SystemField, SystemMsg};
+use crate::settings::{Page, SystemField, SystemHeld as Held, SystemMsg};
 use crate::state::{BackendMode, ShellEvent};
 use crate::{alert, schedule, themes};
 
@@ -66,12 +66,11 @@ impl TritonShell {
     }
 
     pub(super) fn update_system(&mut self, msg: SystemMsg, now: Instant) -> Commands {
-        let held = self
-            .state
-            .system
-            .account
-            .as_ref()
-            .map_or("", |a| a.name.as_str());
+        let system = &self.state.system;
+        let held = Held {
+            name: system.account.as_ref().map_or("", |a| a.name.as_str()),
+            device: system.host.as_ref().map_or("", |h| h.name.as_str()),
+        };
         let Some(open) = self.state.settings.as_mut() else {
             return Vec::new();
         };

@@ -391,6 +391,21 @@ pub struct Enroll {
     pub done: bool,
 }
 
+/// The machine, as `hostnamed` describes it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Host {
+    /// The name people see: the pretty one, else the host name.
+    pub name: String,
+    /// The network's name for it.
+    pub hostname: String,
+    /// Vendor and model.
+    pub model: Option<String>,
+    pub firmware: Option<String>,
+    /// Kernel name and release.
+    pub kernel: Option<String>,
+    pub system: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TimeState {
     pub zone: String,
@@ -692,6 +707,7 @@ pub struct SystemState {
     pub account: Option<Account>,
     pub enroll: Option<Enroll>,
     pub time: Option<TimeState>,
+    pub host: Option<Host>,
     /// In the order of the links last given.
     pub calendars: Vec<Calendar>,
     /// `None` until a place is given and answered for.
@@ -784,6 +800,7 @@ pub enum Update {
     Account(Option<Account>),
     Enroll(Option<Enroll>),
     Time(Option<TimeState>),
+    Host(Option<Host>),
     Calendars(Vec<Calendar>),
     Weather(Option<Weather>),
     Places(Option<Places>),
@@ -801,6 +818,7 @@ impl SystemState {
             Update::Account(v) => set(&mut self.account, v),
             Update::Enroll(v) => set(&mut self.enroll, v),
             Update::Time(v) => set(&mut self.time, v),
+            Update::Host(v) => set(&mut self.host, v),
             Update::Calendars(v) => set(&mut self.calendars, v),
             Update::Weather(v) => set(&mut self.weather, v),
             Update::Places(v) => set(&mut self.places, v),
@@ -1083,6 +1101,8 @@ pub enum Command {
     StopEnroll,
     DeleteFingers,
     SetTimezone(String),
+    /// The pretty name, and the host name made from it.
+    SetDeviceName(String),
     SetNtp(bool),
     /// Find where the machine is; the answer is [`crate::Event::Located`].
     Locate,

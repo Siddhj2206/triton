@@ -417,6 +417,12 @@ const ENTRIES: &[Entry] = &[
         Page::Region,
     ),
     entry("About Triton", "version configuration file", Page::About),
+    entry("Device name", "hostname rename computer", Page::About),
+    entry(
+        "Firmware version",
+        "bios kernel hardware model",
+        Page::About,
+    ),
 ];
 
 /// The settings matching `query`, best first.

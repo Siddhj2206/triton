@@ -13,10 +13,10 @@ use crate::history::{ClipContent, ClipEntry, History};
 use crate::model::{
     AccessPoint, Account, Asker, Audio, AudioDevice, AudioStream, AuthRequest, Battery, Bluetooth,
     BluetoothDevice, Calendar, CalendarEvent, CalendarState, Command, DayWeather, DeviceKind,
-    EventTime, HourWeather, Inhibitor, KeyboardLight, Link, LinkSettings, LinkState, MediaAction,
-    MediaPlayer, Network, Notification, NotificationImage, NotificationTimeout, Place, Places,
-    Power, PowerProfile, PromptId, PromptKind, Proxy, Repeat, SessionCaps, SystemState, TimeState,
-    TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency, Vpn, Weather, WeatherNow,
+    EventTime, Host, HourWeather, Inhibitor, KeyboardLight, Link, LinkSettings, LinkState,
+    MediaAction, MediaPlayer, Network, Notification, NotificationImage, NotificationTimeout, Place,
+    Places, Power, PowerProfile, PromptId, PromptKind, Proxy, Repeat, SessionCaps, SystemState,
+    TimeState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency, Vpn, Weather, WeatherNow,
     WifiSecurity,
 };
 use crate::web::link_host;
@@ -174,6 +174,14 @@ pub fn state() -> SystemState {
             zone: "Europe/London".to_owned(),
             ntp: true,
             can_ntp: true,
+        }),
+        host: Some(Host {
+            name: "Triton Test Machine".to_owned(),
+            hostname: "triton-test-machine".to_owned(),
+            model: Some("ASUSTeK Zenbook".to_owned()),
+            firmware: Some("UM3402YAR.310".to_owned()),
+            kernel: Some("Linux 6.18.0".to_owned()),
+            system: Some("Fedora Linux 45 (Silverblue)".to_owned()),
         }),
         calendars: initial_calendars(),
         weather: Some(initial_weather()),
@@ -744,6 +752,12 @@ pub fn apply(current: &SystemState, command: &Command, now: SystemTime) -> Vec<U
                 time.zone.clone_from(zone);
             }
         }
+        Command::SetDeviceName(name) => {
+            if let Some(host) = &mut next.host {
+                host.name = name.trim().to_owned();
+                host.hostname = crate::host::static_name(&host.name);
+            }
+        }
         Command::SetNtp(on) => {
             if let Some(time) = &mut next.time {
                 time.ntp = *on;
@@ -849,6 +863,9 @@ fn diff(old: &SystemState, new: SystemState) -> Vec<Update> {
     }
     if old.time != new.time {
         updates.push(Update::Time(new.time));
+    }
+    if old.host != new.host {
+        updates.push(Update::Host(new.host));
     }
     if old.tray != new.tray {
         updates.push(Update::Tray(new.tray));

@@ -37,7 +37,7 @@ pub use displays::{DisplayMsg, Draft, Fit, Picker};
 pub use keyboard::{Draft as KeyboardDraft, KeyboardMsg, Part as KeyboardPart};
 pub use network::{Draft as NetworkDraft, Form as WifiForm, NetField, NetworkMsg, Security};
 pub use shortcuts::{Draft as ShortcutDraft, Field, Form, ShortcutMsg, Taken, Target};
-pub use system_draft::{Draft as SystemDraft, Field as SystemField, SystemMsg};
+pub use system_draft::{Draft as SystemDraft, Field as SystemField, Held as SystemHeld, SystemMsg};
 pub(crate) use triton_pages::hero_key;
 pub(crate) use view::{closes, nav_key, view};
 pub use weather_page::WeatherMsg;

@@ -402,3 +402,26 @@ fn the_primary_button_swaps_both_devices_and_the_test_area_feels_clicks() {
     rig.msg(SettingsMsg::PointerTest(Hit::Scroll));
     assert_eq!(felt(&rig), Some(Hit::Scroll));
 }
+
+#[test]
+fn the_device_is_renamed_from_about_and_its_versions_are_shown() {
+    use triton::settings::{SystemField, SystemMsg};
+    let mut rig = Rig::new();
+    rig.open(Some("about"));
+    assert_eq!(rig.page(), Page::About);
+    assert!(rig.shows("settings-Device", (920, 640)));
+    let tree = rig.session.tree_json();
+    assert!(tree.contains("UM3402YAR.310"), "firmware version");
+    assert!(tree.contains("Linux 6.18.0"), "kernel version");
+
+    let typed = |utf8: Option<&str>, key: Key| {
+        let mut press = press(key);
+        press.utf8 = utf8.map(str::to_owned);
+        SettingsMsg::System(SystemMsg::Typed(SystemField::Device, press))
+    };
+    rig.msg(typed(Some("!"), Key::Char('!')));
+    rig.msg(typed(None, Key::Enter));
+    let host = rig.shell.state().system.host.clone().expect("host");
+    assert_eq!(host.name, "Triton Test Machine!");
+    assert_eq!(host.hostname, "triton-test-machine");
+}

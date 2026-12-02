@@ -26,6 +26,7 @@ pub mod fake;
 pub mod files;
 pub mod greetd;
 mod history;
+mod host;
 pub mod icons;
 mod idle;
 mod keys;
@@ -56,7 +57,7 @@ pub use idle::{Idle, IdleTimes};
 pub use model::{
     AccessPoint, Account, Asker, Audio, AudioDevice, AudioStream, AuthRequest, Battery, Bluetooth,
     BluetoothDevice, Calendar, CalendarEvent, CalendarState, CloseReason, Command, DayWeather,
-    DeviceKind, Enroll, EventTime, Family, HourWeather, Inhibitor, IpConfig, IpMethod,
+    DeviceKind, Enroll, EventTime, Family, Host, HourWeather, Inhibitor, IpConfig, IpMethod,
     KeyboardLight, Link, LinkSettings, LinkState, MediaAction, MediaPlayer, Metered, Monitor,
     Network, Notification, NotificationImage, NotificationTimeout, Place, Places, Power,
     PowerProfile, PromptId, PromptKind, Proxy, ProxyMode, Repeat, Secret, SessionAction,

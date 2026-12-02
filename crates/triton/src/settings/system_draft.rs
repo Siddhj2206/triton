@@ -15,6 +15,15 @@ pub enum Field {
     Zone,
     Language,
     Formats,
+    /// The device's name, on About.
+    Device,
+}
+
+/// The names as they are, to start typing from and to compare against.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Held<'a> {
+    pub name: &'a str,
+    pub device: &'a str,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -22,6 +31,8 @@ pub enum SystemMsg {
     Typed(Field, KeyPress),
     /// Keep the typed name.
     Rename,
+    /// Keep the typed device name.
+    RenameDevice,
     /// Open the password form, or close it.
     PasswordForm,
     Reveal,
@@ -62,6 +73,7 @@ impl PasswordForm {
 pub struct Draft {
     /// The name as typed, once typing starts.
     pub name: Option<TextInputState>,
+    pub device: Option<TextInputState>,
     pub password: Option<PasswordForm>,
     /// How the last password change went.
     pub outcome: Option<bool>,
@@ -82,7 +94,7 @@ impl std::fmt::Debug for Draft {
 impl Draft {
     /// Take a choice; what to ask of the system, if anything. `held` is the
     /// name as it is.
-    pub fn update(&mut self, msg: SystemMsg, held: &str) -> Option<Command> {
+    pub fn update(&mut self, msg: SystemMsg, held: Held<'_>) -> Option<Command> {
         match msg {
             SystemMsg::PasswordForm => {
                 self.outcome = None;
@@ -110,17 +122,24 @@ impl Draft {
             }
             SystemMsg::Rename => {
                 let name = self.name.take()?.value.trim().to_owned();
-                (!name.is_empty() && name != held).then_some(Command::SetRealName(name))
+                (!name.is_empty() && name != held.name).then_some(Command::SetRealName(name))
+            }
+            SystemMsg::RenameDevice => {
+                let name = self.device.take()?.value.trim().to_owned();
+                (!name.is_empty() && name != held.device).then_some(Command::SetDeviceName(name))
             }
             SystemMsg::Typed(field, press) => self.typed(field, &press, held),
         }
     }
 
-    fn typed(&mut self, field: Field, press: &KeyPress, held: &str) -> Option<Command> {
+    fn typed(&mut self, field: Field, press: &KeyPress, held: Held<'_>) -> Option<Command> {
         let input = match field {
             Field::Name => self
                 .name
-                .get_or_insert_with(|| TextInputState::new(held.to_owned())),
+                .get_or_insert_with(|| TextInputState::new(held.name.to_owned())),
+            Field::Device => self
+                .device
+                .get_or_insert_with(|| TextInputState::new(held.device.to_owned())),
             Field::Old => &mut self.password.as_mut()?.old,
             Field::New => &mut self.password.as_mut()?.new,
             Field::Again => &mut self.password.as_mut()?.again,
@@ -129,6 +148,7 @@ impl Draft {
         if press.key == Key::Escape {
             match field {
                 Field::Name => self.name = None,
+                Field::Device => self.device = None,
                 Field::Old | Field::New | Field::Again => self.password = None,
                 Field::Zone | Field::Language | Field::Formats => self.list = None,
             }
@@ -137,6 +157,9 @@ impl Draft {
         match input.apply_key(&press.to_event()) {
             Some(TextInputAction::Submit) if field == Field::Name => {
                 self.update(SystemMsg::Rename, held)
+            }
+            Some(TextInputAction::Submit) if field == Field::Device => {
+                self.update(SystemMsg::RenameDevice, held)
             }
             Some(TextInputAction::Submit) => self.update(SystemMsg::ChangePassword, held),
             _ => None,
@@ -161,17 +184,46 @@ mod tests {
     #[test]
     fn a_password_is_sent_only_when_it_is_typed_twice_alike() {
         let mut draft = Draft::default();
-        draft.update(SystemMsg::PasswordForm, "");
+        draft.update(SystemMsg::PasswordForm, Held::default());
         let form = draft.password.as_mut().expect("form");
         form.old = TextInputState::new("old one".to_owned());
         form.new = TextInputState::new("new one".to_owned());
         form.again = TextInputState::new("new on".to_owned());
-        assert!(draft.update(SystemMsg::ChangePassword, "").is_none());
+        assert!(
+            draft
+                .update(SystemMsg::ChangePassword, Held::default())
+                .is_none()
+        );
         draft.password.as_mut().expect("form").again = TextInputState::new("new one".to_owned());
-        assert!(draft.update(SystemMsg::ChangePassword, "").is_some());
+        assert!(
+            draft
+                .update(SystemMsg::ChangePassword, Held::default())
+                .is_some()
+        );
         // Not twice while the first is still being checked.
-        assert!(draft.update(SystemMsg::ChangePassword, "").is_none());
+        assert!(
+            draft
+                .update(SystemMsg::ChangePassword, Held::default())
+                .is_none()
+        );
         draft.password_changed(true);
         assert!(draft.password.is_none());
+    }
+
+    #[test]
+    fn a_device_name_is_sent_when_it_changed() {
+        let mut draft = Draft::default();
+        let held = Held {
+            name: "",
+            device: "Zenbook",
+        };
+        draft.device = Some(TextInputState::new("Zenbook ".to_owned()));
+        assert!(draft.update(SystemMsg::RenameDevice, held).is_none());
+        draft.device = Some(TextInputState::new("Sid's Zenbook".to_owned()));
+        assert_eq!(
+            draft.update(SystemMsg::RenameDevice, held),
+            Some(Command::SetDeviceName("Sid's Zenbook".to_owned()))
+        );
+        assert!(draft.device.is_none(), "kept, not being typed");
     }
 }

@@ -112,8 +112,8 @@ dux-shell's `dms/*.kdl`.
   under niri; camera and mic kill switch where the hardware has one (Sid's
   Zenbook has none: no input device reports `SW_CAMERA_LENS_COVER` or
   `SW_MUTE_DEVICE`, so nothing to show yet).
-- [ ] **About, more:** rename the device (`hostnamed`), firmware and kernel
-  versions.
+- [x] **About, more:** rename the device (`hostnamed`), firmware and kernel
+  versions. Renaming asks polkit; still to try on the real session.
 - [ ] **Users, more:** automatic login (greetd `initial_session`).
 - [ ] **Printers** (CUPS): GNOME `panels/printers/`, dux `PrinterTab.qml`,
   `BuiltinPlugins/CupsWidget.qml`.

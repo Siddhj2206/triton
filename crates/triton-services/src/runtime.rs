@@ -16,7 +16,7 @@ use crate::model::Asker;
 use crate::model::{Command, Notification, SessionAction, Update};
 use crate::weather::WeatherSource;
 use crate::{
-    accounts, airplane, audio, bluetooth, calendar, clipboard, ddc, drives, media, network,
+    accounts, airplane, audio, bluetooth, calendar, clipboard, ddc, drives, host, media, network,
     network_agent, night_light, notifications, polkit, power, session, timedate, tray, weather,
 };
 
@@ -34,6 +34,8 @@ pub enum Failure {
     Fingerprint,
     /// Setting the time zone or network time.
     Time,
+    /// Renaming the device.
+    DeviceName,
     Location,
     Drive,
     /// Switching Wi-Fi or a VPN, or changing a saved network.
@@ -220,6 +222,7 @@ enum Domain {
     Polkit,
     Accounts,
     Time,
+    Host,
     Drives,
     Calendar,
     Weather,
@@ -249,6 +252,7 @@ fn domain(command: &Command) -> Domain {
         | Command::StopEnroll
         | Command::DeleteFingers => Domain::Accounts,
         Command::SetTimezone(_) | Command::SetNtp(_) | Command::Locate => Domain::Time,
+        Command::SetDeviceName(_) => Domain::Host,
         Command::OpenDrive(_) | Command::EjectDrive(_) => Domain::Drives,
         Command::SetCalendars(_) | Command::RefreshCalendars => Domain::Calendar,
         Command::SetWeather(_) | Command::RefreshWeather | Command::SearchPlaces(_) => {
@@ -437,6 +441,7 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
                 route(Domain::Time),
                 sink.clone(),
             ));
+            tokio::spawn(host::run(conn.clone(), route(Domain::Host), sink.clone()));
             tokio::spawn(drives::run(
                 conn.clone(),
                 route(Domain::Drives),

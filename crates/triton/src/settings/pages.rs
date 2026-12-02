@@ -41,7 +41,7 @@ pub(super) fn body(
         Page::Users => super::system_pages::users(settings, state, ctx),
         Page::DateTime => super::system_pages::date_time(settings, state, ctx),
         Page::Region => super::system_pages::region(settings, state, ctx),
-        Page::About => about(state),
+        Page::About => super::system_pages::about(settings, state, ctx),
     }
 }
 
@@ -358,15 +358,3 @@ pub(super) fn choice<const N: usize>(
 }
 
 // ── System ───────────────────────────────────────────────────────────────────
-
-fn about(state: &ShellState) -> Elements {
-    let facts = [
-        ("Triton", env!("CARGO_PKG_VERSION")),
-        ("Compositor", "niri"),
-        ("Settings file", "~/.config/triton/config.kdl"),
-    ];
-    let rows = facts
-        .into_iter()
-        .map(|(name, value)| Setting::new(name).subtitle(value).build(state));
-    vec![group("", rows, state)]
-}
