@@ -225,6 +225,13 @@ fn run_daemon(args: &DaemonArgs) -> Result<()> {
 
     if let Some(address) = std::env::var_os("NOTIFY_SOCKET") {
         app.set_notify_socket(address);
+        let usec = std::env::var_os("WATCHDOG_USEC");
+        let pid = std::env::var_os("WATCHDOG_PID");
+        if let Some(every) =
+            triton::ready::watchdog_every(usec.as_deref(), pid.as_deref(), std::process::id())
+        {
+            app.set_watchdog(every);
+        }
     }
 
     run_with_events(app, event_rx, TritonShell::handle_event)

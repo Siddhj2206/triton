@@ -4,12 +4,19 @@ Documentation=https://github.com/Siddhj2206/triton
 PartOf=graphical-session.target
 After=graphical-session.target
 Requisite=graphical-session.target
+# A crash on start (a bad setting, a frame that panics) is tried for a while
+# before systemd gives up: no shell means no bar, no keys and no lock.
+StartLimitIntervalSec=60
+StartLimitBurst=10
 
 [Service]
 Type=notify
 ExecStart=@bindir@/triton --real-services
 Restart=on-failure
-RestartSec=1
+RestartSec=500ms
+# The shell says WATCHDOG=1 from its main loop every 15 s; a loop that hangs
+# is restarted like one that crashed.
+WatchdogSec=30s
 # Stop only the shell itself: the lock screen it started, and apps, outlive it.
 KillMode=process
 Slice=session.slice

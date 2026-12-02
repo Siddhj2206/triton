@@ -41,6 +41,8 @@ pub enum TimerTag {
     KeepAwake,
     /// See whether Do Not Disturb's time is up.
     DndEnds,
+    /// Tell systemd the main loop still runs.
+    Watchdog,
     /// Autohide Bar hover-reveal timer for `output`.
     BarReveal(OutputKey),
     /// Autohide Bar pointer-leave hide timer for `output`.

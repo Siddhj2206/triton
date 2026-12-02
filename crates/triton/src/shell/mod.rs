@@ -210,6 +210,8 @@ pub struct TritonShell {
     housekeeper: Option<crate::housekeeping::Housekeeper>,
     /// Where systemd waits to hear that the shell is up.
     notify_socket: Option<OsString>,
+    /// How often to tell systemd's watchdog the loop runs.
+    watchdog: Option<Duration>,
     /// Failures not yet put on screen.
     unsaid: Vec<&'static str>,
     /// The drive each of the shell's notes offers to open or eject.
@@ -284,6 +286,7 @@ impl TritonShell {
             saver_asked: None,
             housekeeper: None,
             notify_socket: None,
+            watchdog: None,
             unsaid: Vec::new(),
             drive_notes: HashMap::new(),
             drive_names: HashMap::new(),
@@ -426,6 +429,31 @@ impl TritonShell {
     /// Say `READY=1` on `address` once the shell is connected and starting.
     pub fn set_notify_socket(&mut self, address: OsString) {
         self.notify_socket = Some(address);
+    }
+
+    /// Say `WATCHDOG=1` on the notify socket this often. A main loop that
+    /// hangs stops saying it, and systemd restarts the shell.
+    pub fn set_watchdog(&mut self, every: Duration) {
+        self.watchdog = Some(every);
+    }
+
+    fn tell_systemd(&self, state: &[u8]) {
+        if let Some(address) = &self.notify_socket
+            && let Err(err) = crate::ready::notify(address, state)
+        {
+            tracing::warn!(%err, "could not tell systemd how the shell is");
+        }
+    }
+
+    fn feed_watchdog(&self) -> Vec<AppCommand<SurfaceId, TimerTag>> {
+        let Some(every) = self.watchdog.filter(|_| self.notify_socket.is_some()) else {
+            return Vec::new();
+        };
+        self.tell_systemd(crate::ready::WATCHDOG);
+        vec![AppCommand::ScheduleTimer {
+            tag: TimerTag::Watchdog,
+            delay: every,
+        }]
     }
 
     /// Install the external event sender so wallpapers and pictures can be
@@ -749,6 +777,7 @@ impl TritonShell {
             }
             TimerTag::KeepAwake => self.follow_keep_awake(now),
             TimerTag::DndEnds => self.follow_dnd(now),
+            TimerTag::Watchdog => self.feed_watchdog(),
             TimerTag::BarReveal(_) | TimerTag::BarHide(_) => {
                 self.bar.on_timer(tag, &self.state, now).unwrap_or_default()
             }
@@ -959,16 +988,13 @@ impl ShellApp for TritonShell {
     }
 
     fn on_start(&mut self, now: Instant) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
-        if let Some(address) = self.notify_socket.take()
-            && let Err(err) = crate::ready::notify(&address)
-        {
-            tracing::warn!(%err, "could not tell systemd the shell is up");
-        }
+        self.tell_systemd(crate::ready::READY);
         self.scan_apps();
         self.refresh_pictures();
         self.read_input();
         self.hold_keys();
         let mut cmds = self.bar.on_start(now);
+        cmds.extend(self.feed_watchdog());
         if self.watching.0 {
             cmds.extend(self.send(Command::WatchStats(true), now));
         }

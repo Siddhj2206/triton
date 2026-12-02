@@ -40,7 +40,7 @@ mod pictures;
 mod presence;
 mod preview;
 mod qr;
-mod ready;
+pub mod ready;
 mod run;
 mod screenshot;
 mod shell;
