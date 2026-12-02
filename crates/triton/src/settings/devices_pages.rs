@@ -436,7 +436,31 @@ fn screen(
                 .build(state),
         );
     }
-    if setup.on {
+    if setup.on && display.is_built_in() && state.auto_rotating() {
+        // Turned by the sensor (GNOME's `cc-display-settings.c`, which makes
+        // the orientation row insensitive while auto-rotate is on).
+        let held = button(
+            &state.theme,
+            ctx.interaction,
+            ctx.anim,
+            Button {
+                key: NodeKey::named("settings-pick-Orientation"),
+                label: setup.transform.label().to_owned(),
+                tone: ButtonTone::Tonal,
+                size: ButtonSize::S,
+                disabled: true,
+                ..Button::default()
+            },
+        );
+        rows.push(
+            Setting::new("Orientation")
+                .subtitle(
+                    "Follows how the device is held. Lock rotation in Quick Settings to choose",
+                )
+                .control(held)
+                .build(state),
+        );
+    } else if setup.on {
         let turns = Transform::OFFERED
             .into_iter()
             .chain((!Transform::OFFERED.contains(&setup.transform)).then_some(setup.transform))

@@ -24,7 +24,7 @@ impl TritonShell {
     /// there is a sensor and the rotation is not locked.
     fn sensor_turn(&self) -> Option<Transform> {
         let orientation = self.state.system.orientation?;
-        (!self.state.rotation_lock).then(|| transform(orientation))
+        self.state.auto_rotating().then(|| transform(orientation))
     }
 
     /// `displays` with the built-in screen turned the way the machine is

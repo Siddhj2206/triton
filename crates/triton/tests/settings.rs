@@ -489,3 +489,30 @@ fn a_screen_takes_a_color_profile_and_lets_it_go() {
     let cleared = Command::SetColorProfiles(Vec::new());
     assert_eq!(rig.shell.sent_commands().last(), Some(&cleared));
 }
+
+#[test]
+fn the_built_in_screen_orientation_is_the_sensors_while_it_auto_rotates() {
+    use triton_services::{Event, Orientation, Update};
+    let mut rig = Rig::new();
+    rig.open(Some("displays"));
+    let held = Update::Orientation(Some(Orientation::LeftUp));
+    let _ = rig
+        .shell
+        .handle_event(ShellEvent::Service(Event::Update(held)), rig.session.now());
+    let tap = |rig: &mut Rig| {
+        assert!(rig.shows("settings-pick-Orientation", (920, 640)));
+        rig.session
+            .tap_key("settings-pick-Orientation")
+            .unwrap_or_default()
+    };
+    assert!(
+        tap(&mut rig).is_empty(),
+        "greyed out while the sensor turns it"
+    );
+
+    rig.shell.state_mut().rotation_lock = true;
+    assert!(
+        !tap(&mut rig).is_empty(),
+        "a choice again once rotation is locked"
+    );
+}

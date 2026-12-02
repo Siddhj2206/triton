@@ -515,6 +515,12 @@ pub struct ShellState {
 }
 
 impl ShellState {
+    /// The sensor turns the built-in screen: there is one and the rotation is
+    /// not locked. Its orientation is then not a choice (GNOME greys it out).
+    pub fn auto_rotating(&self) -> bool {
+        self.system.orientation.is_some() && !self.rotation_lock
+    }
+
     /// The loudest the volume goes, in percent.
     pub fn max_volume(&self) -> u8 {
         if self.over_amplify {
