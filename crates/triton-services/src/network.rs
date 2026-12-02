@@ -189,8 +189,8 @@ fn is_secure(props: &dbus::Props) -> bool {
         || dbus::unsigned(props, "RsnFlags").unwrap_or(0) != 0
 }
 
-fn parse(manager: &dbus::Props, objects: &Objects, found: Saved) -> Snapshot {
-    let profiles = found.wifi;
+fn parse(manager: &dbus::Props, objects: &Objects, found: &Saved) -> Snapshot {
+    let profiles = found.wifi.clone();
     let mut snapshot = Snapshot {
         network: Network {
             available: true,
@@ -396,18 +396,46 @@ async fn profiles(conn: &Connection) -> Saved {
     saved
 }
 
-async fn read(conn: &Connection) -> Snapshot {
-    let manager = match dbus::get_all(conn, SERVICE, PATH, SERVICE).await {
-        Ok(props) => props,
-        Err(err) => {
-            debug!(%err, "NetworkManager unavailable");
-            return Snapshot::default();
-        }
-    };
-    let objects = dbus::managed_objects(conn, SERVICE, ROOT)
-        .await
-        .unwrap_or_default();
-    parse(&manager, &objects, profiles(conn).await)
+/// Reads `NetworkManager`, keeping the saved profiles (one call each) until
+/// a signal says they changed.
+#[derive(Debug, Default)]
+struct Reader {
+    saved: Option<Saved>,
+}
+
+impl Reader {
+    /// Whether `signal` can mean a saved profile changed: one came, went or
+    /// was edited, or `NetworkManager` itself came or went.
+    fn touches_profiles(signal: &zbus::Message) -> bool {
+        dbus::owner_changed(signal).is_some()
+            || signal
+                .header()
+                .path()
+                .is_some_and(|p| p.as_str().starts_with(SETTINGS_PATH))
+    }
+
+    fn forget_profiles(&mut self) {
+        self.saved = None;
+    }
+
+    async fn read(&mut self, conn: &Connection) -> Snapshot {
+        let manager = match dbus::get_all(conn, SERVICE, PATH, SERVICE).await {
+            Ok(props) => props,
+            Err(err) => {
+                debug!(%err, "NetworkManager unavailable");
+                self.saved = None;
+                return Snapshot::default();
+            }
+        };
+        let objects = dbus::managed_objects(conn, SERVICE, ROOT)
+            .await
+            .unwrap_or_default();
+        let saved = match &self.saved {
+            Some(saved) => saved,
+            None => self.saved.insert(profiles(conn).await),
+        };
+        parse(&manager, &objects, saved)
+    }
 }
 
 async fn set_wifi(conn: &Connection, on: bool) -> zbus::Result<()> {
@@ -554,16 +582,33 @@ async fn share(conn: &Connection, profile: &Profile) -> zbus::Result<WifiShare> 
 
 /// Eight letters and digits from the kernel's randomness, as GNOME's
 /// hotspot key is.
-fn hotspot_key() -> String {
-    const CHARS: &[u8] = b"abcdefghijkmnpqrstuvwxyz23456789";
+fn hotspot_key() -> Result<String, getrandom::Error> {
+    // 32 signs: each byte picks one evenly.
+    const CHARS: &[u8; 32] = b"abcdefghijkmnpqrstuvwxyz23456789";
     let mut bytes = [0_u8; 8];
-    if let Ok(mut random) = std::fs::File::open("/dev/urandom") {
-        let _ = std::io::Read::read_exact(&mut random, &mut bytes);
-    }
-    bytes
+    getrandom::fill(&mut bytes)?;
+    Ok(bytes
         .iter()
         .map(|b| char::from(CHARS[usize::from(*b) % CHARS.len()]))
-        .collect()
+        .collect())
+}
+
+/// What the machine is called, as GNOME names its hotspot.
+async fn device_name(conn: &Connection) -> String {
+    const HOSTNAME: &str = "org.freedesktop.hostname1";
+    let props = dbus::get_all(conn, HOSTNAME, "/org/freedesktop/hostname1", HOSTNAME)
+        .await
+        .unwrap_or_default();
+    let text = |name| dbus::string(&props, name).filter(|s| !s.trim().is_empty());
+    text("PrettyHostname")
+        .or_else(|| text("StaticHostname"))
+        .or_else(|| {
+            std::fs::read_to_string("/etc/hostname")
+                .ok()
+                .map(|h| h.trim().to_owned())
+                .filter(|h| !h.is_empty())
+        })
+        .unwrap_or_else(|| "Triton".to_owned())
 }
 
 /// Share the connection on Wi-Fi, reusing the hotspot made before, named
@@ -587,12 +632,8 @@ async fn start_hotspot(conn: &Connection, snapshot: &Snapshot) -> zbus::Result<(
             .await
             .map(drop);
     }
-    let name = std::fs::read_to_string("/etc/hostname")
-        .ok()
-        .map(|h| h.trim().to_owned())
-        .filter(|h| !h.is_empty())
-        .unwrap_or_else(|| "Triton".to_owned());
-    let key = hotspot_key();
+    let key = hotspot_key().map_err(|err| zbus::Error::Failure(format!("no randomness: {err}")))?;
+    let name = device_name(conn).await;
     let settings: HashMap<&str, HashMap<&str, Variant<'_>>> = HashMap::from([
         (
             "connection",
@@ -876,17 +917,24 @@ struct Publisher {
     failed_ssid: Option<String>,
     /// `LastScan` at the moment a scan was requested.
     scan_from: Option<i64>,
+    /// When to stop showing a scan that never reports back.
+    scan_until: Option<tokio::time::Instant>,
     /// Kept in GNOME's settings, not by `NetworkManager`.
     proxy: Proxy,
 }
 
 impl Publisher {
+    fn stop_scan(&mut self) {
+        self.scan_from = None;
+        self.scan_until = None;
+    }
+
     fn publish(&mut self, snapshot: &Snapshot) {
         if self
             .scan_from
             .is_some_and(|from| snapshot.last_scan != from)
         {
-            self.scan_from = None;
+            self.stop_scan();
         }
         let mut network = snapshot.network.clone();
         network.scanning = self.scan_from.is_some();
@@ -912,23 +960,29 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
         last: None,
         failed_ssid: None,
         scan_from: None,
+        scan_until: None,
         proxy: proxy::read()
             .await
             .inspect_err(|err| debug!(%err, "cannot read the proxy"))
             .unwrap_or_default(),
     };
     let (done_tx, mut done_rx) = mpsc::channel::<(String, bool)>(4);
-    let mut snapshot = read(&conn).await;
+    let mut reader = Reader::default();
+    let mut snapshot = reader.read(&conn).await;
     publisher.publish(&snapshot);
 
     loop {
-        let scanning = publisher.scan_from.is_some();
+        let scan_until = publisher.scan_until;
         tokio::select! {
-            alive = changes.next() => {
+            alive = changes.next_with(|signal| {
+                if Reader::touches_profiles(signal) {
+                    reader.forget_profiles();
+                }
+            }) => {
                 if !alive {
                     return;
                 }
-                snapshot = read(&conn).await;
+                snapshot = reader.read(&conn).await;
             }
             command = commands.recv() => {
                 let Some(command) = command else { return };
@@ -993,33 +1047,41 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
                             warn!(%err, path = %path.display(), "cannot import the VPN");
                             sink.event(Event::Failed(Failure::VpnImport));
                         }
-                        snapshot = read(&conn).await;
+                        snapshot = reader.read(&conn).await;
                     }
                     command => {
                         if command == Command::ScanWifi {
                             publisher.scan_from = Some(snapshot.last_scan);
+                            publisher.scan_until =
+                                Some(tokio::time::Instant::now() + SCAN_TIMEOUT);
                         }
                         if let Err(err) = run_command(&conn, &snapshot, &command).await {
                             warn!(%err, ?command, "NetworkManager command failed");
-                            publisher.scan_from = None;
+                            publisher.stop_scan();
                             // Scans are also asked for on our own account.
                             if command != Command::ScanWifi {
                                 sink.event(Event::Failed(Failure::Network));
                             }
                         }
-                        snapshot = read(&conn).await;
+                        snapshot = reader.read(&conn).await;
                     }
                 }
             }
             Some((ssid, joined)) = done_rx.recv() => {
                 publisher.failed_ssid = (!joined).then_some(ssid);
-                snapshot = read(&conn).await;
+                snapshot = reader.read(&conn).await;
             }
-            () = tokio::time::sleep(SCAN_TIMEOUT), if scanning => {
-                publisher.scan_from = None;
-            }
+            () = until(scan_until) => publisher.stop_scan(),
         }
         publisher.publish(&snapshot);
+    }
+}
+
+/// Never, without a deadline.
+async fn until(deadline: Option<tokio::time::Instant>) {
+    match deadline {
+        Some(deadline) => tokio::time::sleep_until(deadline).await,
+        None => std::future::pending().await,
     }
 }
 
@@ -1033,5 +1095,21 @@ fn snapshot_for_connect(snapshot: &Snapshot) -> Snapshot {
         profiles: snapshot.profiles.clone(),
         wired_device: None,
         link_paths: HashMap::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hotspot_key_is_eight_unambiguous_signs() {
+        let key = hotspot_key().expect("randomness");
+        assert_eq!(key.len(), 8);
+        assert!(
+            key.chars()
+                .all(|c| c.is_ascii_alphanumeric() && !"lo01".contains(c))
+        );
+        assert_ne!(key, hotspot_key().expect("randomness"));
     }
 }

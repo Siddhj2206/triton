@@ -200,7 +200,14 @@ struct Profile {
 
 #[interface(name = "org.freedesktop.NetworkManager.Settings.Connection")]
 impl Profile {
+    #[zbus(signal)]
+    async fn updated(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
+
     fn get_settings(&self) -> HashMap<String, HashMap<String, Variant<'_>>> {
+        self.log
+            .lock()
+            .unwrap()
+            .push(format!("settings {}", self.ssid));
         HashMap::from([(
             "802-11-wireless".to_owned(),
             HashMap::from([(
@@ -357,4 +364,63 @@ fn a_missing_service_reads_as_unavailable() {
     assert!(!seen.state.bluetooth.present);
     assert!(seen.state.power.battery.is_none());
     assert!(!seen.state.audio.available);
+}
+
+#[test]
+fn saved_profiles_are_read_again_only_when_they_change() {
+    let Some(bus) = Bus::start() else { return };
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    let log: Log = Arc::default();
+    let service = runtime
+        .block_on(fake(&bus.address, log.clone()))
+        .expect("fake NetworkManager");
+    let (_services, mut seen) = common::start(bus.config());
+    let reads = || {
+        log.lock()
+            .unwrap()
+            .iter()
+            .filter(|e| *e == "settings Neptune")
+            .count()
+    };
+    seen.until("the network list", |s| s.network.access_points.len() == 2);
+    let before = reads();
+
+    // A background scan moves the signal of the network in use.
+    let server = service.object_server();
+    let ap = runtime
+        .block_on(
+            server.interface::<_, AccessPoint>("/org/freedesktop/NetworkManager/AccessPoint/1"),
+        )
+        .unwrap();
+    runtime.block_on(async {
+        ap.get_mut().await.strength = 60;
+        ap.get()
+            .await
+            .strength_changed(ap.signal_emitter())
+            .await
+            .unwrap();
+    });
+    seen.until("the new strength", |s| {
+        s.network
+            .access_points
+            .first()
+            .is_some_and(|ap| ap.strength == 60)
+    });
+    assert_eq!(
+        reads(),
+        before,
+        "profiles were read again for a signal change"
+    );
+
+    let profile = runtime
+        .block_on(server.interface::<_, Profile>("/org/freedesktop/NetworkManager/Settings/1"))
+        .unwrap();
+    runtime
+        .block_on(Profile::updated(profile.signal_emitter()))
+        .unwrap();
+    eventually("profiles read again", || reads() > before);
 }
