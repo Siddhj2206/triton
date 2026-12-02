@@ -1,6 +1,6 @@
 # 0004. niri is configured through generated include files that triton owns
 
-Status: accepted, November 2026 (implemented in `crates/triton/src/niri_config.rs`).
+Status: accepted, November 2026 (implemented in `crates/triton/src/niri/owned.rs`).
 
 ## Context
 
@@ -8,7 +8,7 @@ The settings app exists so users never hand-edit niri's or triton's config. But 
 
 ## Decision
 
-Triton writes `~/.config/niri/triton/*.kdl`, one file per topic (binds, window rules, layer rules, colors) behind an `index.kdl`, and adds two lines to the user's `config.kdl`: `include optional=true "triton/index.kdl"` at the end, and `include optional=true "triton/window-rules.kdl"` (Triton's default window rules: blur, the Settings window's size) at the top. Those two lines are the only write the user's file ever gets (`niri_config::install`); every later change, the settings window's included, regenerates files under `triton/`, which niri watches and reloads. The renders are deterministic, so there is no staged validate, swap and rollback; `niri validate -c` checks a render during development. Triton's own `config.kdl` is edited by patching the parsed document, so comments survive.
+Triton writes `~/.config/niri/triton/*.kdl`, one file per topic (binds, window rules, layer rules, colors) behind an `index.kdl`, and adds two lines to the user's `config.kdl`: `include optional=true "triton/index.kdl"` at the end, and `include optional=true "triton/window-rules.kdl"` (Triton's default window rules: blur, the Settings window's size) at the top. Those two lines are the only write the user's file ever gets (`niri::owned::install`); every later change, the settings window's included, regenerates files under `triton/`, which niri watches and reloads. The renders are deterministic, so there is no staged validate, swap and rollback; `niri validate -c` checks a render during development. Triton's own `config.kdl` is edited by patching the parsed document, so comments survive.
 
 ## Consequences
 

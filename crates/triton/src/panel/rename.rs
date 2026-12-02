@@ -13,7 +13,7 @@ use triton_kit::{
 
 use super::{Card, Effect, Placement};
 use crate::keys::KeyPress;
-use crate::niri_ipc::NiriAction;
+use crate::niri::ipc::NiriAction;
 use crate::shell::ShellMessage;
 use crate::state::{ShellState, WorkspaceInfo};
 

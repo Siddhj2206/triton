@@ -10,7 +10,7 @@ use triton_engine::EventSender;
 
 use super::TritonShell;
 use crate::TimerTag;
-use crate::niri_config::NiriConfigError;
+use crate::niri::owned::NiriConfigError;
 use crate::state::ShellEvent;
 
 type Write = Box<dyn FnOnce() -> Result<(), NiriConfigError> + Send>;

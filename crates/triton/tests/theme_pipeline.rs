@@ -500,7 +500,7 @@ fn real_services_regenerates_layer_rules_on_bar_mode_and_variant_changes() {
     let pinned_kdl = std::fs::read_to_string(&layer_rules_path).expect("read pinned layer-rules");
     assert_eq!(
         pinned_kdl,
-        triton::niri_config::render_layer_rules(Variant::Dark, BarMode::Pinned)
+        triton::niri::rules::render_layer_rules(Variant::Dark, BarMode::Pinned)
     );
     assert!(pinned_kdl.contains("xray true"));
 
@@ -509,7 +509,7 @@ fn real_services_regenerates_layer_rules_on_bar_mode_and_variant_changes() {
     let hidden_kdl = std::fs::read_to_string(&layer_rules_path).expect("read hidden layer-rules");
     assert_eq!(
         hidden_kdl,
-        triton::niri_config::render_layer_rules(Variant::Dark, BarMode::Hidden)
+        triton::niri::rules::render_layer_rules(Variant::Dark, BarMode::Hidden)
     );
     assert!(!hidden_kdl.contains("xray true"));
 
@@ -519,7 +519,7 @@ fn real_services_regenerates_layer_rules_on_bar_mode_and_variant_changes() {
         std::fs::read_to_string(&layer_rules_path).expect("read restored layer-rules");
     assert_eq!(
         restored_kdl,
-        triton::niri_config::render_layer_rules(Variant::Dark, BarMode::Pinned)
+        triton::niri::rules::render_layer_rules(Variant::Dark, BarMode::Pinned)
     );
 
     // Switching back to Autohide switches triton-bar to Glass (xray false).
@@ -528,7 +528,7 @@ fn real_services_regenerates_layer_rules_on_bar_mode_and_variant_changes() {
         std::fs::read_to_string(&layer_rules_path).expect("read autohide layer-rules");
     assert_eq!(
         autohide_kdl,
-        triton::niri_config::render_layer_rules(Variant::Dark, BarMode::Autohide)
+        triton::niri::rules::render_layer_rules(Variant::Dark, BarMode::Autohide)
     );
     assert!(autohide_kdl.contains("xray false"));
 
@@ -548,7 +548,7 @@ fn real_services_regenerates_layer_rules_on_bar_mode_and_variant_changes() {
     let light_kdl = std::fs::read_to_string(&layer_rules_path).expect("read light layer-rules");
     assert_eq!(
         light_kdl,
-        triton::niri_config::render_layer_rules(Variant::Light, BarMode::Autohide)
+        triton::niri::rules::render_layer_rules(Variant::Light, BarMode::Autohide)
     );
 
     // Fake dev mode must never write layer-rules.kdl even when ThemeSyncConfig is set.

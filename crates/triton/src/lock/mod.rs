@@ -34,7 +34,7 @@ use crate::clock::Clock;
 use crate::keys::KeyPress;
 use crate::locker::LOCKED_LINE;
 use crate::media::Media;
-use crate::niri_ipc;
+use crate::niri::ipc;
 use crate::pictures;
 use crate::prefs::Prefs;
 use crate::theme_pipeline::extract_scheme;
@@ -562,7 +562,7 @@ fn watch_status(app: &mut LockApp, events: EventSender<LockEvent>) {
     }
     if let Some(socket) = std::env::var_os("NIRI_SOCKET").map(PathBuf::from) {
         let layouts = events.clone();
-        let followed = niri_ipc::follow_layouts(socket, move |names, current| {
+        let followed = ipc::follow_layouts(socket, move |names, current| {
             layouts.send(LockEvent::Layouts(names, current)).is_ok()
         });
         if let Err(err) = followed {

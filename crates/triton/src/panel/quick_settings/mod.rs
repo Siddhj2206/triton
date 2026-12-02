@@ -259,7 +259,7 @@ impl State {
                     .clone()
                     .unwrap_or_else(|| "http://nmcheck.gnome.org/".to_owned());
                 vec![
-                    Effect::Niri(crate::niri_ipc::NiriAction::Spawn(vec![
+                    Effect::Niri(crate::niri::ipc::NiriAction::Spawn(vec![
                         "xdg-open".to_owned(),
                         uri,
                     ])),

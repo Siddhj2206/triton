@@ -10,7 +10,7 @@ use triton_services::defaults::Kind;
 use super::pages::{Elements, Setting, choice, group, picker_or};
 use super::{Picking, SettingsMsg, State};
 use crate::housekeeping::PURGE_DAYS;
-use crate::niri_layout::{Center, Column, Layout, Opens, Rule, Scope, Values};
+use crate::niri::layout::{Center, Column, Layout, Opens, Rule, Scope, Values};
 use crate::prefs::LOCK_DELAYS;
 use crate::shell::{AppChoice, Privacy, ShellMessage};
 use crate::state::ShellState;

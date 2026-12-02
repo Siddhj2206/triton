@@ -7,8 +7,8 @@ use triton_services::Command;
 
 use super::{SurfaceId, TritonShell};
 use crate::keyboard::{Change, Keyboard, System};
-use crate::niri_config;
-use crate::niri_input::{Input, PowerKey};
+use crate::niri::input::{Input, PowerKey};
+use crate::niri::owned;
 use crate::pointer::{self, Device};
 use crate::settings::KeyboardMsg;
 use crate::{BackendMode, ShellEvent, TimerTag};
@@ -93,7 +93,7 @@ impl TritonShell {
         let mut cmds = Vec::new();
         if let Some(dir) = self.niri_dir() {
             let kept = input.clone();
-            let write = move || niri_config::write_input(&dir, &kept);
+            let write = move || owned::write_input(&dir, &kept);
             cmds = self.write_niri("Could not save the input setting", write, now);
         }
         self.state.input = input;

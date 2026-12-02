@@ -8,9 +8,9 @@ use triton_engine::{AppCommand, Chord};
 use super::settings::WINDOW;
 use super::{SurfaceId, TritonShell};
 use crate::TimerTag;
-use crate::niri_config;
+use crate::niri::owned;
+use crate::niri::shortcuts::{Changes, Config};
 use crate::settings::ShortcutMsg;
-use crate::shortcuts::{Changes, Config};
 use crate::state::BackendMode;
 
 type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
@@ -28,7 +28,7 @@ impl TritonShell {
     pub(super) fn read_shortcuts(&mut self) {
         if let Some(dir) = self.niri_dir() {
             self.state.niri_binds = Config::read(&dir);
-            self.state.bind_changes = niri_config::read_changes(&dir);
+            self.state.bind_changes = owned::read_changes(&dir);
         }
     }
 
@@ -36,7 +36,7 @@ impl TritonShell {
         let mut cmds = Vec::new();
         if let Some(dir) = self.niri_dir() {
             let kept = changes.clone();
-            let write = move || niri_config::write_binds(&dir, &kept);
+            let write = move || owned::write_binds(&dir, &kept);
             cmds = self.write_niri("Could not save the keyboard shortcut", write, now);
         }
         self.state.bind_changes = changes;

@@ -1,7 +1,7 @@
 //! The mouse and the touchpad, read from and written to niri's `input`
 //! section. Both sections are written whole, keeping what Triton does not offer.
 
-use crate::niri_input::{Input, Part};
+use crate::niri::input::{Input, Part};
 
 /// What pressing the touchpad does, by niri's `click-method`.
 pub const CLICK_METHODS: [(&str, &str); 3] = [

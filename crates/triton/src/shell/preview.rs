@@ -5,7 +5,7 @@ use std::time::Instant;
 use triton_engine::AppCommand;
 
 use super::{SurfaceId, TritonShell};
-use crate::niri_ipc::NiriAction;
+use crate::niri::ipc::NiriAction;
 use crate::panel::Panel;
 use crate::preview::{PREVIEW_DWELL, PREVIEW_LINGER, Preview, PreviewMsg, windows_on};
 use crate::state::BarMode;

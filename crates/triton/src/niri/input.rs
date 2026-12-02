@@ -9,7 +9,7 @@ use std::path::Path;
 
 use kdl::{KdlDocument, KdlNode};
 
-use crate::niri_files::{self, Found, node_text, quoted};
+use crate::niri::files::{self, Found, node_text, quoted};
 
 /// The settings inside one section, each kept as the line that sets it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -43,7 +43,7 @@ impl Section {
         let entry = node.entries().iter().find(|e| e.name().is_none())?;
         Some(match entry.value().as_string() {
             Some(text) => text.to_owned(),
-            None => niri_files::literal(entry.value()),
+            None => files::literal(entry.value()),
         })
     }
 
@@ -197,7 +197,7 @@ impl Input {
         let ours_path = dir.join("triton").join("input.kdl");
         let mut input = Self::default();
         let mut past = false;
-        niri_files::walk(dir, &ours_path, &mut |found| match found {
+        files::walk(dir, &ours_path, &mut |found| match found {
             Found::Ours => past = true,
             Found::Node(_, node) if !past && node.name().value() == "input" => {
                 input.theirs.merge(node);

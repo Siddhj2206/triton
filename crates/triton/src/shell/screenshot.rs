@@ -9,7 +9,7 @@ use tracing::warn;
 use triton_engine::AppCommand;
 
 use super::{SurfaceId, TritonShell};
-use crate::niri_ipc::NiriAction;
+use crate::niri::ipc::NiriAction;
 use crate::screenshot::{SCREENSHOT_HOLD, Shot, ShotDetails, ShotMsg};
 use crate::state::{BackendMode, ShellEvent};
 use crate::timer::TimerTag;

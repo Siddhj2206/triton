@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::sync::OnceLock;
 
-use crate::niri_input::{Input, Part};
+use crate::niri::input::{Input, Part};
 
 /// xkb holds four layouts at most.
 pub const MAX_LAYOUTS: usize = 4;

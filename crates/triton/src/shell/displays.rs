@@ -15,8 +15,8 @@ use triton_engine::AppCommand;
 use super::{SurfaceId, TritonShell};
 use crate::display_profiles;
 use crate::displays::Display;
-use crate::niri_config;
-use crate::niri_ipc::NiriAction;
+use crate::niri::ipc::NiriAction;
+use crate::niri::owned;
 use crate::panel::PanelKind;
 use crate::panel::keep_display::TrialMsg;
 use crate::state::{DisplayCheck, DisplayTrial};
@@ -138,7 +138,7 @@ impl TritonShell {
         let Some(dir) = self.niri_dir() else {
             return Vec::new();
         };
-        let write = move || niri_config::write_outputs(&dir, &displays);
+        let write = move || owned::write_outputs(&dir, &displays);
         self.write_niri("Could not save the display settings", write, now)
     }
 

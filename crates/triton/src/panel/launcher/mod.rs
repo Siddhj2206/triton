@@ -11,7 +11,7 @@ use triton_services::{Command, Secret, SessionAction};
 use self::results::{Mode, Row, Run, ShellCommand};
 use super::Effect;
 use crate::keys::KeyPress;
-use crate::niri_ipc::NiriAction;
+use crate::niri::ipc::NiriAction;
 use crate::pictures::PictureKey;
 use crate::state::ShellState;
 

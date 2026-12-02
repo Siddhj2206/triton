@@ -45,8 +45,8 @@ pub(crate) use view::{closes, nav_key, view};
 pub use weather_page::WeatherMsg;
 
 use crate::keys::KeyPress;
-use crate::niri_input::PowerKey;
-use crate::niri_layout::Layout;
+use crate::niri::input::PowerKey;
+use crate::niri::layout::Layout;
 use crate::panel::quick_settings;
 use crate::pointer::{Change, Device};
 use crate::prefs::{Accent, SuspendAfter};

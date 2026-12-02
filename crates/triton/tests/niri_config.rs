@@ -1,4 +1,4 @@
-//! Integration tests for `triton::niri_config` — the owned niri config writer
+//! Integration tests for `triton::niri::owned` — the owned niri config writer
 //! (ADR-0004). Every test targets an ephemeral `TempDir`; nothing here may
 //! touch the host's `~/.config/niri`.
 
@@ -7,12 +7,13 @@ use std::io::ErrorKind;
 use std::path::Path;
 use std::process::Command;
 
-use triton::niri_config::{self, DEFAULTS_LINE, INCLUDE_LINE};
+use triton::niri::owned::{self, DEFAULTS_LINE, INCLUDE_LINE};
+use triton::niri::{binds, rules};
 use triton::state::BarMode;
 use triton_design::color::{Scheme, Variant};
 
 fn owned_dir(config_dir: &Path) -> std::path::PathBuf {
-    config_dir.join(niri_config::OWNED_DIR)
+    config_dir.join(owned::OWNED_DIR)
 }
 
 fn read(path: &Path) -> String {
@@ -45,8 +46,7 @@ fn install_writes_all_owned_files_and_appends_include_line() {
     fs::create_dir_all(&config_dir).unwrap();
     fs::write(config_dir.join("config.kdl"), "").unwrap();
 
-    niri_config::install(&config_dir, &Scheme::DARK, Variant::Dark, BarMode::Autohide)
-        .expect("install");
+    owned::install(&config_dir, &Scheme::DARK, Variant::Dark, BarMode::Autohide).expect("install");
 
     let owned = owned_dir(&config_dir);
     for name in [
@@ -103,7 +103,7 @@ input {
     fs::write(config_dir.join("config.kdl"), user_config).unwrap();
 
     for round in 0..3 {
-        niri_config::install(&config_dir, &Scheme::DARK, Variant::Dark, BarMode::Autohide)
+        owned::install(&config_dir, &Scheme::DARK, Variant::Dark, BarMode::Autohide)
             .unwrap_or_else(|err| panic!("install round {round}: {err}"));
     }
 
@@ -132,8 +132,7 @@ fn install_skips_append_when_user_already_includes_index() {
     let config_before = "// my config\ninclude \"triton/index.kdl\"\n";
     fs::write(config_dir.join("config.kdl"), config_before).unwrap();
 
-    niri_config::install(&config_dir, &Scheme::DARK, Variant::Dark, BarMode::Autohide)
-        .expect("install");
+    owned::install(&config_dir, &Scheme::DARK, Variant::Dark, BarMode::Autohide).expect("install");
 
     let config = read(&config_dir.join("config.kdl"));
     assert_eq!(
@@ -154,8 +153,7 @@ fn install_respects_commented_out_include() {
     let config_before = "// include optional=true \"triton/index.kdl\" (disabled for now)\n";
     fs::write(config_dir.join("config.kdl"), config_before).unwrap();
 
-    niri_config::install(&config_dir, &Scheme::DARK, Variant::Dark, BarMode::Autohide)
-        .expect("install");
+    owned::install(&config_dir, &Scheme::DARK, Variant::Dark, BarMode::Autohide).expect("install");
 
     let config = read(&config_dir.join("config.kdl"));
     assert_eq!(
@@ -175,8 +173,7 @@ fn install_appends_include_on_fresh_line_without_trailing_newline() {
     )
     .unwrap();
 
-    niri_config::install(&config_dir, &Scheme::DARK, Variant::Dark, BarMode::Autohide)
-        .expect("install");
+    owned::install(&config_dir, &Scheme::DARK, Variant::Dark, BarMode::Autohide).expect("install");
 
     let config = read(&config_dir.join("config.kdl"));
     assert!(
@@ -187,7 +184,7 @@ fn install_appends_include_on_fresh_line_without_trailing_newline() {
 
 #[test]
 fn index_includes_every_owned_file() {
-    let index = niri_config::render_index();
+    let index = owned::render_index();
     assert!(
         !index.contains("window-rules.kdl"),
         "the default window rules come before the user's, not after:\n{index}"
@@ -202,7 +199,7 @@ fn index_includes_every_owned_file() {
 
 #[test]
 fn binds_cover_resolved_board_shortcuts() {
-    let binds = niri_config::render_binds();
+    let binds = binds::render_binds();
     // Super+B toggles the bar through `triton msg`.
     assert!(binds.contains("Super+B"));
     assert!(binds.contains("spawn \"triton\" \"msg\" \"bar\" \"toggle\""));
@@ -220,7 +217,7 @@ fn binds_cover_resolved_board_shortcuts() {
 fn layer_rules_never_emit_rule_side_blur() {
     for variant in [Variant::Dark, Variant::Light] {
         for mode in [BarMode::Autohide, BarMode::Pinned, BarMode::Hidden] {
-            let rendered = niri_config::render_layer_rules(variant, mode);
+            let rendered = rules::render_layer_rules(variant, mode);
             assert!(
                 !rendered.contains("blur true"),
                 "rule-side blur true in {variant:?}/{mode:?}:\n{rendered}"
@@ -233,7 +230,7 @@ fn layer_rules_never_emit_rule_side_blur() {
 fn layer_rules_leave_shape_and_shadow_to_the_surface() {
     // niri would draw them around the whole surface, not what is painted on it.
     for mode in [BarMode::Autohide, BarMode::Pinned] {
-        let rendered = niri_config::render_layer_rules(Variant::Dark, mode);
+        let rendered = rules::render_layer_rules(Variant::Dark, mode);
         assert!(!rendered.contains("shadow"), "{rendered}");
         assert!(!rendered.contains("geometry-corner-radius"), "{rendered}");
     }
@@ -241,7 +238,7 @@ fn layer_rules_leave_shape_and_shadow_to_the_surface() {
 
 #[test]
 fn settings_floats_at_its_own_size() {
-    let rules = niri_config::render_window_rules();
+    let rules = rules::render_window_rules();
     assert!(
         rules.contains(r#"app-id="^org\\.triton\\.Settings$""#),
         "{rules}"
@@ -255,19 +252,19 @@ fn settings_floats_at_its_own_size() {
 #[test]
 fn layer_rules_xray_follows_material_spec() {
     // Autohide bar = Glass islands → xray false. OSD = Glass → xray false.
-    let autohide = niri_config::render_layer_rules(Variant::Dark, BarMode::Autohide);
+    let autohide = rules::render_layer_rules(Variant::Dark, BarMode::Autohide);
     assert!(layer_rule_block(&autohide, "triton-bar").contains("xray false"));
     assert!(layer_rule_block(&autohide, "triton-osd").contains("xray false"));
 
     // Pinned bar = Mica strip → xray true. OSD stays Glass → xray false.
-    let pinned = niri_config::render_layer_rules(Variant::Dark, BarMode::Pinned);
+    let pinned = rules::render_layer_rules(Variant::Dark, BarMode::Pinned);
     assert!(layer_rule_block(&pinned, "triton-bar").contains("xray true"));
     assert!(layer_rule_block(&pinned, "triton-osd").contains("xray false"));
 }
 
 #[test]
 fn layer_rules_match_shell_surface_namespaces() {
-    let rendered = niri_config::render_layer_rules(Variant::Dark, BarMode::Autohide);
+    let rendered = rules::render_layer_rules(Variant::Dark, BarMode::Autohide);
     for namespace in ["triton-bar", "triton-osd"] {
         assert!(
             rendered.contains(&format!("namespace=\"^{namespace}$\"")),
@@ -278,7 +275,7 @@ fn layer_rules_match_shell_surface_namespaces() {
 
 #[test]
 fn colors_kdl_renders_reference_scheme_roles() {
-    let rendered = niri_config::render_colors(&Scheme::DARK);
+    let rendered = rules::render_colors(&Scheme::DARK);
     // tokens.json dark scheme literals (RGBA hex): primary, outline, error, surface.
     for hex in ["#b0c6ffff", "#8e9099ff", "#ffb4abff", "#111318ff"] {
         assert!(
@@ -293,7 +290,7 @@ fn write_colors_updates_only_colors_kdl() {
     let tmp = tempfile::tempdir().expect("temp dir");
     let config_dir = tmp.path().join("niri");
 
-    let path = niri_config::write_colors(&config_dir, &Scheme::LIGHT).expect("write_colors");
+    let path = owned::write_colors(&config_dir, &Scheme::LIGHT).expect("write_colors");
     assert_eq!(path, owned_dir(&config_dir).join("colors.kdl"));
 
     let rendered = read(&path);
@@ -311,7 +308,7 @@ fn write_layer_rules_updates_only_layer_rules_kdl() {
     let tmp = tempfile::tempdir().expect("temp dir");
     let config_dir = tmp.path().join("niri");
 
-    let path = niri_config::write_layer_rules(&config_dir, Variant::Dark, BarMode::Pinned)
+    let path = owned::write_layer_rules(&config_dir, Variant::Dark, BarMode::Pinned)
         .expect("write_layer_rules");
     assert_eq!(path, owned_dir(&config_dir).join("layer-rules.kdl"));
     assert!(read(&path).contains("xray true"));
@@ -319,15 +316,15 @@ fn write_layer_rules_updates_only_layer_rules_kdl() {
 
 #[test]
 fn renders_are_deterministic() {
-    assert_eq!(niri_config::render_index(), niri_config::render_index());
-    assert_eq!(niri_config::render_binds(), niri_config::render_binds());
+    assert_eq!(owned::render_index(), owned::render_index());
+    assert_eq!(binds::render_binds(), binds::render_binds());
     assert_eq!(
-        niri_config::render_colors(&Scheme::DARK),
-        niri_config::render_colors(&Scheme::DARK)
+        rules::render_colors(&Scheme::DARK),
+        rules::render_colors(&Scheme::DARK)
     );
     assert_eq!(
-        niri_config::render_layer_rules(Variant::Dark, BarMode::Autohide),
-        niri_config::render_layer_rules(Variant::Dark, BarMode::Autohide)
+        rules::render_layer_rules(Variant::Dark, BarMode::Autohide),
+        rules::render_layer_rules(Variant::Dark, BarMode::Autohide)
     );
 }
 
@@ -336,8 +333,7 @@ fn owned_writes_are_atomic_and_leave_no_temp_files() {
     let tmp = tempfile::tempdir().expect("temp dir");
     let config_dir = tmp.path().join("niri");
 
-    niri_config::install(&config_dir, &Scheme::DARK, Variant::Dark, BarMode::Autohide)
-        .expect("install");
+    owned::install(&config_dir, &Scheme::DARK, Variant::Dark, BarMode::Autohide).expect("install");
 
     let mut leftovers = Vec::new();
     for entry in fs::read_dir(owned_dir(&config_dir)).unwrap() {
@@ -359,8 +355,7 @@ fn niri_validate_accepts_the_generated_config() {
     let config_dir = tmp.path().join("niri");
     fs::create_dir_all(&config_dir).unwrap();
     fs::write(config_dir.join("config.kdl"), "").unwrap();
-    niri_config::install(&config_dir, &Scheme::DARK, Variant::Dark, BarMode::Autohide)
-        .expect("install");
+    owned::install(&config_dir, &Scheme::DARK, Variant::Dark, BarMode::Autohide).expect("install");
     let config = config_dir.join("config.kdl");
 
     run_niri_validate(&config);

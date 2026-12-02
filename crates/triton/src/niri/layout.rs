@@ -8,7 +8,7 @@ use std::path::Path;
 
 use kdl::{KdlDocument, KdlNode};
 
-use crate::niri_files::{self, Found, quoted};
+use crate::niri::files::{self, Found, quoted};
 
 /// How wide a new window opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -343,7 +343,7 @@ impl Layout {
         let ours_path = dir.join("triton").join("layout.kdl");
         let mut layout = Self::default();
         let mut past = false;
-        niri_files::walk(dir, &ours_path, &mut |found| match found {
+        files::walk(dir, &ours_path, &mut |found| match found {
             Found::Ours => past = true,
             Found::Node(_, node) if !past => read_node(node, &mut layout.theirs),
             Found::Node(..) => {}

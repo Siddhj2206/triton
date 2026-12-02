@@ -4,8 +4,8 @@ use triton_engine::{Chord, Key};
 use triton_kit::TextInputState;
 
 use crate::keys::KeyPress;
-use crate::niri_config::shipped_binds;
-use crate::shortcuts::{Bind, Changes, Config, Entry, chord_key, is_one_action, key_id};
+use crate::niri::binds::shipped_binds;
+use crate::niri::shortcuts::{Bind, Changes, Config, Entry, chord_key, is_one_action, key_id};
 
 /// Which text field of the page a key went to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -220,7 +220,7 @@ impl Draft {
         });
         if let Some(holder) = holder {
             let fixed = match (&holder.from, holder.fixed) {
-                (crate::shortcuts::Origin::File(file), true) => Some(file.clone()),
+                (crate::niri::shortcuts::Origin::File(file), true) => Some(file.clone()),
                 _ => None,
             };
             self.taken = Some(Taken {

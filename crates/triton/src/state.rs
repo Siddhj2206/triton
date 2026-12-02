@@ -7,7 +7,7 @@ use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use crate::locale::Locales;
-use crate::niri_layout;
+use crate::niri::layout;
 use crate::notice_apps::NoticeApps;
 use serde::{Deserialize, Serialize};
 use triton_design::color::{Scheme, Variant};
@@ -24,14 +24,14 @@ use crate::ipc::{IpcCommand, IpcResponse, PanelCommand};
 use crate::keyboard;
 use crate::locker::LockerEvent;
 use crate::media::Media;
-use crate::niri_input;
+use crate::niri::input;
+use crate::niri::shortcuts;
 use crate::notifications::Inbox;
 use crate::osd::{OsdPayload, OsdState};
 use crate::panel::{Panel, PanelKind};
 use crate::pictures::Pictures;
 use crate::prefs::{Accent, Prefs, SuspendAfter};
 use crate::schedule::Schedule;
-use crate::shortcuts;
 use crate::themes::Installed;
 use crate::wallpaper::{BRIGHT_BACKDROP_THRESHOLD, WallpaperImage};
 use crate::wallpaper_library::{self, Folder};
@@ -469,7 +469,7 @@ pub struct ShellState {
     /// Who has notified, and what they may do.
     pub notice_apps: NoticeApps,
     /// niri's layout and Triton's window rules.
-    pub window_layout: niri_layout::Layout,
+    pub window_layout: layout::Layout,
     /// The application chosen for each kind, by desktop id.
     pub default_apps: Vec<(Kind, Option<String>)>,
     pub autostart: Vec<Autostart>,
@@ -482,7 +482,7 @@ pub struct ShellState {
     /// What the user changed about the shortcuts.
     pub bind_changes: shortcuts::Changes,
     /// niri's input settings, and the system's layout behind them.
-    pub input: niri_input::Input,
+    pub input: input::Input,
     pub system_layout: keyboard::System,
     /// The layouts niri has loaded, by name, and the one in use.
     pub layouts: Vec<String>,
@@ -601,7 +601,7 @@ impl ShellState {
             },
             settings_page: crate::settings::Page::Appearance,
             notice_apps: NoticeApps::default(),
-            window_layout: niri_layout::Layout::default(),
+            window_layout: layout::Layout::default(),
             default_apps: Vec::new(),
             autostart: Vec::new(),
             settings: None,
@@ -616,7 +616,7 @@ impl ShellState {
             display_set: None,
             niri_binds: shortcuts::Config::default(),
             bind_changes: shortcuts::Changes::default(),
-            input: niri_input::Input::default(),
+            input: input::Input::default(),
             system_layout: keyboard::System::default(),
             layouts: Vec::new(),
             layout: 0,

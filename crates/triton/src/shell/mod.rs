@@ -56,7 +56,7 @@ use crate::display_label;
 use crate::history::LaunchHistory;
 use crate::locker::{self, LockerCommand};
 use crate::media::MediaMsg;
-use crate::niri_ipc::{NiriAction, NiriActionSender};
+use crate::niri::ipc::{NiriAction, NiriActionSender};
 use crate::notifications::card::NotifyMsg;
 use crate::notifications::toasts;
 use crate::osd;

@@ -10,7 +10,7 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::lock::auth;
-use crate::niri_config;
+use crate::niri::owned;
 
 /// The first niri with `include optional=true`.
 const NIRI: (u32, u32) = (26, 4);
@@ -113,7 +113,7 @@ fn config(dir: &Path) -> Vec<Finding> {
     };
     let mut found = Vec::new();
     found.push(if !includes_triton(&text) {
-        let line = niri_config::INCLUDE_LINE;
+        let line = owned::INCLUDE_LINE;
         finding(
             Level::Fail,
             "include",
@@ -126,7 +126,7 @@ fn config(dir: &Path) -> Vec<Finding> {
             "triton/index.kdl is missing; start the shell once",
         )
     } else if !includes(&text, "triton/window-rules.kdl") {
-        let line = niri_config::DEFAULTS_LINE;
+        let line = owned::DEFAULTS_LINE;
         finding(
             Level::Warn,
             "include",
@@ -135,7 +135,7 @@ fn config(dir: &Path) -> Vec<Finding> {
     } else {
         finding(Level::Ok, "include", "niri reads Triton's files")
     });
-    found.push(if niri_config::niri_accepts(&file) {
+    found.push(if owned::niri_accepts(&file) {
         finding(Level::Ok, "config", "niri accepts it")
     } else {
         finding(Level::Fail, "config", "niri rejects it: `niri validate`")
@@ -226,7 +226,7 @@ fn units() -> Vec<Finding> {
 #[must_use]
 pub fn run() -> Vec<Finding> {
     let mut found = vec![niri()];
-    match niri_config::niri_config_dir() {
+    match owned::niri_config_dir() {
         Some(dir) => found.extend(config(&dir)),
         None => found.push(finding(Level::Fail, "config", "HOME is not set")),
     }

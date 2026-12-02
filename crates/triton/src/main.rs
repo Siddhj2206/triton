@@ -12,12 +12,13 @@ use tracing_subscriber::EnvFilter;
 use triton::crash::install_panic_hook;
 use triton::lock::LockError;
 use triton::locker::{LockerCommand, REFUSED_EXIT};
+use triton::niri::owned;
 use triton::{
     BackendMode, CliCommand, DaemonArgs, HeadlessArgs, IpcCommand, IpcError, IpcResponse,
     IpcServer, MsgArgs, NiriIpc, ShellEvent, ThemeSyncConfig, TritonShell, parse_args,
     resolve_socket_path, send_command,
 };
-use triton::{doctor, headless, niri_config, theme_pipeline};
+use triton::{doctor, headless, theme_pipeline};
 use triton_engine::{EventSender, event_channel, run_with_events};
 
 /// Set by the nested dev session: live niri, pretend hardware.
@@ -300,14 +301,14 @@ fn watch_prefs(dir: &Path, events: EventSender<ShellEvent>) {
 /// A failure degrades blur/xray rules and niri-side colors; it never takes the
 /// shell down — the daemon reports it and keeps running.
 fn install_niri_config(app: &TritonShell) {
-    let Some(config_dir) = niri_config::niri_config_dir() else {
+    let Some(config_dir) = owned::niri_config_dir() else {
         warn!("HOME/XDG_CONFIG_HOME unset; skipping owned niri config install");
         return;
     };
     let state = app.state();
     let config = config_dir.join("config.kdl");
     let before = std::fs::read_to_string(&config).ok();
-    match niri_config::install(
+    match owned::install(
         &config_dir,
         &state.theme.scheme,
         state.theme.variant,
@@ -320,8 +321,8 @@ fn install_niri_config(app: &TritonShell) {
     }
     // An older niri would reject the include and keep the user from the desktop.
     if let Some(before) = before
-        && !niri_config::niri_accepts(&config)
-        && let Err(err) = niri_config::restore(&config, &before)
+        && !owned::niri_accepts(&config)
+        && let Err(err) = owned::restore(&config, &before)
     {
         error!(%err, "could not restore the niri config");
     }

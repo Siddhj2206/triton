@@ -20,7 +20,7 @@ use triton_services::{
 use super::events::redraw;
 use super::{SurfaceId, TritonShell};
 use crate::media;
-use crate::niri_ipc::NiriAction;
+use crate::niri::ipc::NiriAction;
 use crate::notifications::card;
 use crate::osd::{OsdPayload, Switch};
 use crate::panel::{PanelKind, PanelView};

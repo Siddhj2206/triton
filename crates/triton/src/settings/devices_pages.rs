@@ -19,7 +19,7 @@ use super::pages::{
 };
 use super::{DisplayMsg, Draft, Fit, Picker, Picking, SettingsMsg, State};
 use crate::displays::{Display, Transform, refresh_label, resolution_label, scale_label};
-use crate::niri_input::PowerKey;
+use crate::niri::input::PowerKey;
 use crate::panel::quick_settings::{QsMessage, sound_content};
 use crate::prefs::{
     BLANK_CHOICES, DIM_CHOICES, LOCKED_OFF_CHOICES, NIGHT_KELVIN, SUSPEND_CHOICES, SuspendAfter,

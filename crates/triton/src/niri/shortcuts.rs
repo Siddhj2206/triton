@@ -11,7 +11,7 @@ use kdl::{KdlDocument, KdlNode, KdlValue};
 use tracing::warn;
 use triton_engine::Chord;
 
-use crate::niri_files::{self, Found, literal, node_text, quoted};
+use crate::niri::files::{self, Found, literal, node_text, quoted};
 
 /// Marks a line of `binds.kdl` as the user's choice.
 const YOURS: &str = " // yours";
@@ -492,7 +492,7 @@ impl Config {
         let mut config = Self::default();
         let ours = dir.join("triton").join("binds.kdl");
         let mut past = false;
-        let unread = niri_files::walk(dir, &ours, &mut |found| match found {
+        let unread = files::walk(dir, &ours, &mut |found| match found {
             Found::Ours => past = true,
             Found::Node(file, node) if node.name().value() == "binds" => {
                 let into = if past {

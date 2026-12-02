@@ -8,7 +8,7 @@ use triton_engine::AppCommand;
 
 use super::{SurfaceId, TritonShell};
 use crate::TimerTag;
-use crate::niri_config;
+use crate::niri::owned;
 use crate::schedule::Schedule;
 use crate::state::{BackendMode, ShellEvent};
 use crate::themes::{self, Installed};
@@ -50,7 +50,7 @@ impl TritonShell {
     pub(super) fn read_themes(&mut self) {
         self.state.themes = Installed::read();
         if let Some(dir) = self.niri_dir() {
-            self.state.cursor = niri_config::read_cursor(&dir);
+            self.state.cursor = owned::read_cursor(&dir);
         }
         if self.state.backend == BackendMode::RealServices {
             let names = triton_services::icons::Theme::current().names;
@@ -62,7 +62,7 @@ impl TritonShell {
         let mut cmds = Vec::new();
         if let Some(dir) = self.niri_dir() {
             let name = theme.clone();
-            let write = move || niri_config::write_cursor(&dir, &name, size);
+            let write = move || owned::write_cursor(&dir, &name, size);
             cmds = self.write_niri("Could not save the cursor", write, now);
             themes::set_gsettings("cursor-theme", theme.clone());
             themes::set_gsettings("cursor-size", size.to_string());

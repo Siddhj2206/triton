@@ -7,7 +7,7 @@ use triton_services::Orientation;
 use super::TritonShell;
 use super::events::{Commands, redraw};
 use crate::displays::{Display, Transform};
-use crate::niri_ipc::NiriAction;
+use crate::niri::ipc::NiriAction;
 
 /// mutter's `meta_monitor_transform_from_orientation`.
 fn transform(orientation: Orientation) -> Transform {

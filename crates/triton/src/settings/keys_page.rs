@@ -13,9 +13,9 @@ use super::pages::{Elements, Setting, group, placeholder, send};
 use super::{Field, SettingsMsg, ShortcutMsg, State, Target};
 use crate::fuzzy;
 use crate::keys::KeyPress;
-use crate::niri_config::shipped_binds;
+use crate::niri::binds::shipped_binds;
+use crate::niri::shortcuts::{Bind, Category, Entry, Origin, key_id, key_labels};
 use crate::shell::ShellMessage;
-use crate::shortcuts::{Bind, Category, Entry, Origin, key_id, key_labels};
 use crate::state::ShellState;
 
 type Message = Element<ShellMessage>;

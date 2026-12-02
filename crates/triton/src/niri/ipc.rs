@@ -842,7 +842,7 @@ mod wire {
         },
     }
 
-    /// `niri_ipc::OutputAction`, as far as Settings goes.
+    /// `ipc::OutputAction`, as far as Settings goes.
     #[derive(Debug, Serialize)]
     pub enum OutputAction {
         Off,
@@ -917,7 +917,7 @@ mod wire {
         StopCast {
             session_id: u64,
         },
-        /// `layout` is `niri_ipc::LayoutSwitchTarget`.
+        /// `layout` is `ipc::LayoutSwitchTarget`.
         SwitchLayout {
             layout: &'static str,
         },
@@ -930,13 +930,13 @@ mod wire {
         },
     }
 
-    /// `niri_ipc::WorkspaceReferenceArg` (only `Id` is needed today).
+    /// `ipc::WorkspaceReferenceArg` (only `Id` is needed today).
     #[derive(Debug, Serialize)]
     pub enum WorkspaceRef {
         Id(u64),
     }
 
-    /// `niri_ipc::Output` (fields triton does not need are ignored).
+    /// `ipc::Output` (fields triton does not need are ignored).
     #[derive(Debug, Deserialize)]
     pub struct Output {
         #[serde(default)]
@@ -959,7 +959,7 @@ mod wire {
         pub logical: Option<LogicalOutput>,
     }
 
-    /// `niri_ipc::Mode`.
+    /// `ipc::Mode`.
     #[derive(Debug, Deserialize)]
     pub struct Mode {
         pub width: u32,
@@ -969,7 +969,7 @@ mod wire {
         pub is_preferred: bool,
     }
 
-    /// `niri_ipc::LogicalOutput`.
+    /// `ipc::LogicalOutput`.
     #[derive(Debug, Deserialize)]
     pub struct LogicalOutput {
         #[serde(default)]
@@ -1023,7 +1023,7 @@ mod wire {
         }
     }
 
-    /// `niri_ipc::Workspace`.
+    /// `ipc::Workspace`.
     #[derive(Debug, Clone, Deserialize)]
     pub struct Workspace {
         pub id: u64,
@@ -1042,21 +1042,21 @@ mod wire {
         pub active_window_id: Option<u64>,
     }
 
-    /// `niri_ipc::Timestamp`: time since an arbitrary monotonic start.
+    /// `ipc::Timestamp`: time since an arbitrary monotonic start.
     #[derive(Debug, Clone, Copy, Deserialize)]
     pub struct Timestamp {
         pub secs: u64,
         pub nanos: u32,
     }
 
-    /// `niri_ipc::KeyboardLayouts`.
+    /// `ipc::KeyboardLayouts`.
     #[derive(Debug, Deserialize)]
     pub struct KeyboardLayouts {
         pub names: Vec<String>,
         pub current_idx: u8,
     }
 
-    /// `niri_ipc::Window` (`pid` ignored).
+    /// `ipc::Window` (`pid` ignored).
     #[derive(Debug, Clone, Deserialize)]
     pub struct Window {
         pub id: u64,
@@ -1077,7 +1077,7 @@ mod wire {
         pub layout: WindowLayout,
     }
 
-    /// `niri_ipc::WindowLayout` — triton only needs `tile_size` for the
+    /// `ipc::WindowLayout` — triton only needs `tile_size` for the
     /// fullscreen approximation; niri's other layout fields are skipped by
     /// serde during deserialization.
     #[derive(Debug, Clone, Copy, Deserialize)]
@@ -1087,7 +1087,7 @@ mod wire {
         pub tile_pos_in_workspace_view: Option<(f64, f64)>,
     }
 
-    /// `niri_ipc::Event` — every variant niri 26.04 emits, so known events
+    /// `ipc::Event` — every variant niri 26.04 emits, so known events
     /// never hit the unknown-line debug path. Variants triton ignores carry
     /// `serde_json::Value` payloads.
     #[derive(Debug, Deserialize)]
@@ -1156,7 +1156,7 @@ mod wire {
         },
     }
 
-    /// `niri_ipc::Cast` (the target is not shown).
+    /// `ipc::Cast` (the target is not shown).
     #[derive(Debug, Deserialize)]
     pub struct Cast {
         pub stream_id: u64,

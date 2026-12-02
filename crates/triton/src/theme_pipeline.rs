@@ -19,7 +19,7 @@ use triton_design::material::{Material, ShadowToken};
 use triton_engine::ImageData;
 
 use crate::fs_util;
-use crate::niri_config::{self, NiriConfigError};
+use crate::niri::owned::{self, NiriConfigError};
 use crate::state::BackendMode;
 
 const GENERATED_CSS_HEADER: &str =
@@ -420,7 +420,7 @@ pub fn sync_config_files(
     let (gtk3, gtk4) = write_gtk_css(config_root, scheme, variant)?;
     crate::theme_apps::write(config_root, scheme)
         .map_err(|(op, path, source)| ThemePipelineError::Io { op, path, source })?;
-    let niri_colors = niri_config::write_colors(&config_root.join("niri"), scheme)?;
+    let niri_colors = owned::write_colors(&config_root.join("niri"), scheme)?;
     Ok(ThemeSyncPaths {
         gtk3,
         gtk4,

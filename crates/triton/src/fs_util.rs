@@ -1,4 +1,4 @@
-//! Shared filesystem helpers for owned config writers (`niri_config` and
+//! Shared filesystem helpers for owned config writers (`niri::owned` and
 //! `theme_pipeline`).
 
 use std::fs;

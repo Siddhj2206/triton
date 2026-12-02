@@ -17,8 +17,8 @@ use crate::TimerTag;
 use crate::fs_util;
 use crate::housekeeping::Purge;
 use crate::locker::LockState;
-use crate::niri_config;
-use crate::niri_layout::Layout;
+use crate::niri::layout::Layout;
+use crate::niri::owned;
 use crate::notice_apps::NoticeApp;
 use crate::schedule::Schedule;
 use crate::state::BackendMode;
@@ -199,7 +199,7 @@ impl TritonShell {
         let mut cmds = Vec::new();
         if let Some(dir) = self.niri_dir() {
             let kept = layout.clone();
-            let write = move || niri_config::write_layout(&dir, &kept);
+            let write = move || owned::write_layout(&dir, &kept);
             cmds = self.write_niri("Could not save the window setting", write, now);
         }
         self.state.window_layout = layout;

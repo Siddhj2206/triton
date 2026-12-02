@@ -38,7 +38,7 @@ use triton_kit::{KeyHint, hint_strip};
 use triton_services::{Command, SessionAction};
 
 use crate::keys::KeyPress;
-use crate::niri_ipc::NiriAction;
+use crate::niri::ipc::NiriAction;
 use crate::notifications::card::NotifyMsg;
 use crate::presence;
 use crate::shell::ShellMessage;

@@ -5,7 +5,7 @@ use std::time::Instant;
 use super::{SurfaceId, TritonShell};
 use crate::TimerTag;
 use crate::ipc::LevelKey;
-use crate::niri_ipc::NiriAction;
+use crate::niri::ipc::NiriAction;
 
 /// One notch of a wheel, in the engine's scroll distance.
 const NOTCH: f32 = 36.0;

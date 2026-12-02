@@ -12,7 +12,7 @@ use crate::ipc::{
     BarCommand, IpcCommand, IpcResponse, LevelKey, MediaKey, PanelCommand, SwitchCommand,
     ThemeCommand,
 };
-use crate::niri_ipc::NiriAction;
+use crate::niri::ipc::NiriAction;
 use crate::osd::{OsdPayload, Switch};
 use crate::panel::PanelKind;
 use crate::pointer::{Change, Device, Pointer};

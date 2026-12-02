@@ -12,7 +12,7 @@ use triton_services::xdg;
 
 use super::{SurfaceId, TritonShell};
 use crate::TimerTag;
-use crate::niri_config;
+use crate::niri::owned;
 use crate::panel::PanelView;
 use crate::state::{BackendMode, OutputKey, ShellEvent};
 use crate::theme_pipeline;
@@ -339,7 +339,7 @@ impl TritonShell {
         };
         let niri_dir = cfg.config_root.join("niri");
         if let Err(err) =
-            niri_config::write_layer_rules(&niri_dir, self.state.theme.variant, self.state.bar_mode)
+            owned::write_layer_rules(&niri_dir, self.state.theme.variant, self.state.bar_mode)
         {
             warn!(
                 dir = %niri_dir.display(),
