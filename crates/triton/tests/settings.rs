@@ -425,3 +425,13 @@ fn the_device_is_renamed_from_about_and_its_versions_are_shown() {
     assert_eq!(host.name, "Triton Test Machine!");
     assert_eq!(host.hostname, "triton-test-machine");
 }
+
+#[test]
+fn automatic_login_is_switched_from_users() {
+    let mut rig = Rig::new();
+    rig.open(Some("users"));
+    assert!(rig.shows("settings-auto-login", (920, 640)));
+    rig.msg(SettingsMsg::Service(Command::SetAutoLogin(true)));
+    let account = rig.shell.state().system.account.clone().expect("account");
+    assert_eq!(account.auto_login, Some(true));
+}

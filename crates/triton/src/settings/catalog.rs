@@ -391,6 +391,11 @@ const ENTRIES: &[Entry] = &[
     ),
     entry("Cursor size", "pointer large", Page::Appearance),
     entry("Name", "account user full real", Page::Users),
+    entry(
+        "Automatic login",
+        "autologin greetd startup password",
+        Page::Users,
+    ),
     entry("Profile picture", "avatar photo face account", Page::Users),
     entry("Password", "change sign in login", Page::Users),
     entry(

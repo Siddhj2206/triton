@@ -114,7 +114,8 @@ dux-shell's `dms/*.kdl`.
   `SW_MUTE_DEVICE`, so nothing to show yet).
 - [x] **About, more:** rename the device (`hostnamed`), firmware and kernel
   versions. Renaming asks polkit; still to try on the real session.
-- [ ] **Users, more:** automatic login (greetd `initial_session`).
+- [x] **Users, more:** automatic login (greetd `initial_session`, written
+  through `pkexec`). Still to try on the real session.
 - [ ] **Printers** (CUPS): GNOME `panels/printers/`, dux `PrinterTab.qml`,
   `BuiltinPlugins/CupsWidget.qml`.
 - [ ] **Colour profiles** (ICC through colord): GNOME `panels/color/`, dux

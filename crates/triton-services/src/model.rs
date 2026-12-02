@@ -378,6 +378,8 @@ pub struct Account {
     pub icon: Option<std::path::PathBuf>,
     /// Enrolled fingers, by fprintd's names; `None` without a reader.
     pub fingerprints: Option<Vec<String>>,
+    /// Signed in at boot without the greeter; `None` without greetd.
+    pub auto_login: Option<bool>,
 }
 
 /// Where enrolling a finger has got to.
@@ -1091,6 +1093,8 @@ pub enum Command {
     SetStreamVolume(u32, u8),
     SetStreamMuted(u32, bool),
     SetRealName(String),
+    /// Sign in at boot without the greeter, or stop.
+    SetAutoLogin(bool),
     /// A picture file, or empty for none.
     SetAvatar(String),
     ChangePassword {

@@ -110,6 +110,11 @@ impl Bus {
                 elevate: self.dir.path().join("no-pkexec"),
                 keep: self.dir.path().join("keep.conf"),
             },
+            auto_login: triton_services::autologin::AutoLogin {
+                config: self.dir.path().join("greetd.toml"),
+                elevate: self.dir.path().join("no-pkexec"),
+                session: "niri-session".to_owned(),
+            },
             has_locker: false,
             serve_notifications: true,
             wayland_socket: None,

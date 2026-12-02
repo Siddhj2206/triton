@@ -13,6 +13,7 @@ mod accounts;
 mod airplane;
 pub mod apps;
 mod audio;
+pub mod autologin;
 mod bluetooth;
 mod bluetooth_agent;
 mod calendar;

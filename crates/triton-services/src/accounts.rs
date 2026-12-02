@@ -11,6 +11,7 @@ use tracing::{debug, warn};
 use zbus::OwnedObjectPath;
 use zbus::{Connection, MatchRule, MessageStream, message};
 
+use crate::autologin::AutoLogin;
 use crate::dbus;
 use crate::model::{Account, Command, Enroll, Secret, Update};
 use crate::runtime::{Event, Failure, Sink};
@@ -26,6 +27,7 @@ struct User {
     conn: Connection,
     uid: u32,
     passwd: PathBuf,
+    auto_login: AutoLogin,
 }
 
 impl User {
@@ -84,6 +86,7 @@ impl User {
             .filter(|p| p.is_file());
         Some(Account {
             name: dbus::string(&props, "RealName").unwrap_or_default(),
+            auto_login: self.auto_login.read(&user),
             user,
             icon,
             fingerprints,
@@ -206,10 +209,16 @@ pub(crate) async fn run(
     conn: Connection,
     uid: u32,
     passwd: PathBuf,
+    auto_login: AutoLogin,
     mut commands: mpsc::Receiver<Command>,
     sink: Sink,
 ) {
-    let user = User { conn, uid, passwd };
+    let user = User {
+        conn,
+        uid,
+        passwd,
+        auto_login,
+    };
     let mut enrolling: Option<Enrolling> = None;
     sink.update(Update::Account(user.read().await));
     loop {
@@ -233,6 +242,16 @@ pub(crate) async fn run(
                     Command::SetRealName(name) => {
                         if let Err(err) = user.set("SetRealName", &name).await {
                             warn!(%err, "cannot set the name");
+                            sink.event(Event::Failed(Failure::Account));
+                        }
+                    }
+                    Command::SetAutoLogin(on) => {
+                        let name = user.read().await.map(|a| a.user);
+                        let set = match name {
+                            Some(name) => user.auto_login.write(&name, on).await,
+                            None => false,
+                        };
+                        if !set {
                             sink.event(Event::Failed(Failure::Account));
                         }
                     }

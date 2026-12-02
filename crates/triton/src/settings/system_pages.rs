@@ -350,6 +350,19 @@ fn sign_in(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> E
         password = password.subtitle("Password changed");
     }
     let mut rows = vec![password.build(state)];
+    // GNOME's Automatic Login, as greetd's initial session.
+    if let Some(on) = state.system.account.as_ref().and_then(|a| a.auto_login) {
+        let row = Setting::new("Automatic login")
+            .subtitle("Sign in at startup without the password")
+            .control(flip(
+                "settings-auto-login",
+                on,
+                service(Command::SetAutoLogin(!on)),
+                state,
+                ctx,
+            ));
+        rows.push(row.build(state));
+    }
     rows.extend(fingerprints(state, ctx));
     rows
 }

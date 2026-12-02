@@ -168,6 +168,7 @@ pub fn state() -> SystemState {
             name: "Ada Lovelace".to_owned(),
             icon: None,
             fingerprints: Some(vec!["right-index-finger".to_owned()]),
+            auto_login: Some(false),
         }),
         enroll: None,
         time: Some(TimeState {
@@ -735,6 +736,11 @@ pub fn apply(current: &SystemState, command: &Command, now: SystemTime) -> Vec<U
         Command::SetRealName(name) => {
             if let Some(account) = &mut next.account {
                 account.name.clone_from(name);
+            }
+        }
+        Command::SetAutoLogin(on) => {
+            if let Some(account) = &mut next.account {
+                account.auto_login = account.auto_login.map(|_| *on);
             }
         }
         Command::SetAvatar(path) => {

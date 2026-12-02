@@ -10,6 +10,7 @@ use tracing::{debug, warn};
 use zbus::Connection;
 use zbus::connection::Builder;
 
+use crate::autologin::AutoLogin;
 use crate::charge::ChargeControl;
 use crate::idle::{self, Idle, IdleTimes};
 use crate::model::Asker;
@@ -146,6 +147,7 @@ pub struct Config {
     pub weather_cache: Option<PathBuf>,
     pub backlight_root: PathBuf,
     pub charge: ChargeControl,
+    pub auto_login: AutoLogin,
     /// A screen locker is installed to answer logind's lock signal.
     pub has_locker: bool,
     /// Claim `org.freedesktop.Notifications`.
@@ -178,6 +180,7 @@ impl Default for Config {
             weather_cache: None,
             backlight_root: PathBuf::from("/sys/class/backlight"),
             charge: ChargeControl::default(),
+            auto_login: AutoLogin::default(),
             has_locker: false,
             serve_notifications: true,
             wayland_socket: None,
@@ -246,6 +249,7 @@ fn domain(command: &Command) -> Domain {
         | Command::ConnectDevice(_)
         | Command::DisconnectDevice(_) => Domain::Bluetooth,
         Command::SetRealName(_)
+        | Command::SetAutoLogin(_)
         | Command::SetAvatar(_)
         | Command::ChangePassword { .. }
         | Command::EnrollFinger(_)
@@ -432,6 +436,7 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
                     conn.clone(),
                     std::os::unix::fs::MetadataExt::uid(&me),
                     config.passwd,
+                    config.auto_login,
                     route(Domain::Accounts),
                     sink.clone(),
                 ));
