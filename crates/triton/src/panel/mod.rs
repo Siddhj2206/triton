@@ -562,14 +562,26 @@ fn frame(
 }
 
 /// Where on the bar `kind` hangs from on `output`: the middle of what last
-/// opened it there, else the end of the bar its trigger sits at.
+/// opened it there; opened by a key, the section its item sits in (the
+/// screen's left end, middle or right end), and the right end without one.
 fn anchor(kind: PanelKind, output: &str, state: &ShellState, screen: f32) -> f32 {
-    match state.anchors.get(&kind) {
-        Some((at, center)) if at == output => *center,
-        // Opened by a key: the centre panel under the clock, the rest at the
-        // right end, where their buttons are.
-        _ if kind == PanelKind::Centre => screen * 0.5,
-        _ => screen,
+    use crate::bar_layout::{BarItem, Section};
+    if let Some((at, center)) = state.anchors.get(&kind)
+        && at == output
+    {
+        return *center;
+    }
+    let item = match kind {
+        PanelKind::Centre => BarItem::Clock,
+        PanelKind::Stats => BarItem::Readings,
+        PanelKind::Tray => BarItem::Tray,
+        PanelKind::Notifications => BarItem::Notifications,
+        _ => BarItem::Status,
+    };
+    match state.bar_layout.section_of(item) {
+        Some(Section::Left) => 0.0,
+        Some(Section::Centre) => screen * 0.5,
+        Some(Section::Right) | None => screen,
     }
 }
 

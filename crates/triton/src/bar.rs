@@ -34,6 +34,7 @@ use triton_kit::{
 };
 use triton_services::apps;
 
+use crate::bar_layout::{BarItem, Section};
 use crate::media::{self, PillDetail};
 use crate::panel::centre::{CentreMsg, CentreView};
 use crate::panel::{PanelKind, PanelView};
@@ -528,19 +529,14 @@ impl BarController {
         let content = row()
             .w_full()
             .items_center()
-            .justify_between()
             .gap(SPACE[2])
-            .child(parts.left)
-            .child(parts.right);
-        let centre = centre_row(
-            parts.media,
-            parts.clock,
-            parts.weather,
-            metric::bar::ISLAND_GAP,
-        )
-        .absolute()
-        .inset_xy(0.0, 0.0)
-        .h(SIZE.bar_height);
+            .child_opt(parts.left)
+            .child(row().flex_1())
+            .child_opt(parts.right);
+        let centre = centre_row(parts.centre, parts.pivot, metric::bar::ISLAND_GAP)
+            .absolute()
+            .inset_xy(0.0, 0.0)
+            .h(SIZE.bar_height);
 
         panel(Material::Mica, RADII.tiled, theme)
             .id(NodeKey::named(&format!("bar-pinned-{output_name}")))
@@ -559,9 +555,10 @@ impl BarController {
     }
 
     /// What the bar holds, cut down to what the output has room for. The clock
-    /// stays in the exact centre, so each side has half of what it leaves: the
-    /// date goes first, then the battery figure, then the player's artist and
-    /// title. `frame` puts a cluster in whatever it sits in.
+    /// stays in the exact centre when it is there, so each side has half of
+    /// what it leaves: the date goes first, then the battery figure, then the
+    /// weather, then the player's artist and title. `frame` puts a cluster in
+    /// whatever it sits in.
     fn parts(
         &self,
         output_name: &str,
@@ -570,59 +567,132 @@ impl BarController {
         frame: impl Fn(Element<ShellMessage>) -> Element<ShellMessage>,
     ) -> Parts {
         let screen = ctx.logical_size.0 as f32;
-        let player = state.media.on_bar(&state.system.media);
-        let left = frame(view_left_cluster(output_name, state, ctx))
-            .id(NodeKey::named(&format!("bar-island-left-{output_name}")));
-        let left_width = width_of(&left, ctx) + metric::bar::SIDE;
-        let mut media = player.map(|player| {
-            let pill = media::pill(output_name, player, PillDetail::Full, state, ctx);
-            frame(pill)
-        });
-        let compact = player.map_or(0.0, |player| {
-            let pill = media::pill(output_name, player, PillDetail::Compact, state, ctx);
-            width_of(&frame(pill), ctx) + metric::bar::ISLAND_GAP
-        });
-        let mut right = frame(view_right_cluster(output_name, state, true, ctx));
-        let right_width = width_of(&right, ctx) + metric::bar::SIDE;
-
-        let at = self.clock.timestamp(ctx.now);
-        let mut weather = view_weather(output_name, state, at).map(&frame);
-        let beside = weather.as_ref().map_or(0.0, |island| {
-            width_of(island, ctx) + metric::bar::ISLAND_GAP
-        });
-
-        let mut clock = frame(view_clock(&self.clock, output_name, state, true, ctx.now));
-        let mut room = (screen - width_of(&clock, ctx)) * 0.5 - metric::bar::ISLAND_GAP;
-        if right_width + beside > room || left_width + compact > room {
-            clock = frame(view_clock(&self.clock, output_name, state, false, ctx.now));
-            room = (screen - width_of(&clock, ctx)) * 0.5 - metric::bar::ISLAND_GAP;
-        }
-        if right_width + beside > room {
-            right = frame(view_right_cluster(output_name, state, false, ctx));
-            // The weather is the next thing to go.
-            if width_of(&right, ctx) + metric::bar::SIDE + beside > room {
-                weather = None;
+        let mut fit = Fit::FULL;
+        loop {
+            let parts = self.build(output_name, state, &fit, ctx, &frame);
+            let Some(smaller) = fit.smaller() else {
+                return parts;
+            };
+            if parts.fits(screen, ctx) {
+                return parts;
             }
+            fit = smaller;
         }
+    }
 
-        let room = room - left_width;
-        if let Some(player) = player {
-            for detail in [PillDetail::NoArtist, PillDetail::Compact] {
-                if media.as_ref().is_none_or(|m| width_of(m, ctx) <= room) {
-                    break;
-                }
-                let pill = media::pill(output_name, player, detail, state, ctx);
-                media = Some(frame(pill));
+    /// Every section at the detail `fit` allows.
+    fn build(
+        &self,
+        output_name: &str,
+        state: &ShellState,
+        fit: &Fit,
+        ctx: &mut ViewContext<'_>,
+        frame: &impl Fn(Element<ShellMessage>) -> Element<ShellMessage>,
+    ) -> Parts {
+        let layout = &state.bar_layout;
+        let corner = |section: Section, ctx: &mut ViewContext<'_>| {
+            let items: Vec<Element<ShellMessage>> = layout
+                .section(section)
+                .into_iter()
+                .flat_map(|item| self.item(item, output_name, state, fit, ctx))
+                .collect();
+            let name = match section {
+                Section::Left => "left",
+                _ => "right",
+            };
+            (!items.is_empty()).then(|| {
+                frame(row().gap(metric::bar::GAP).items_center().children(items))
+                    .id(NodeKey::named(&format!("bar-island-{name}-{output_name}")))
+            })
+        };
+        let left = corner(Section::Left, ctx);
+        let right = corner(Section::Right, ctx);
+        let mut centre = Vec::new();
+        let mut pivot = None;
+        for item in layout.section(Section::Centre) {
+            let parts = self.item(item, output_name, state, fit, ctx);
+            if parts.is_empty() {
+                continue;
             }
+            if item == BarItem::Clock {
+                pivot = Some(centre.len());
+            }
+            let island = frame(row().gap(metric::bar::GAP).items_center().children(parts)).id(
+                NodeKey::named(&format!("bar-island-{}-{output_name}", item.name())),
+            );
+            centre.push(island);
         }
-
         Parts {
             left,
-            media: media.map(|m| m.id(NodeKey::named(&format!("bar-island-media-{output_name}")))),
-            clock: clock.id(NodeKey::named(&format!("bar-island-clock-{output_name}"))),
-            weather: weather
-                .map(|w| w.id(NodeKey::named(&format!("bar-island-weather-{output_name}")))),
-            right: right.id(NodeKey::named(&format!("bar-island-right-{output_name}"))),
+            centre,
+            pivot,
+            right,
+        }
+    }
+
+    /// What `item` puts on the bar; nothing while it has nothing to show.
+    fn item(
+        &self,
+        item: BarItem,
+        output_name: &str,
+        state: &ShellState,
+        fit: &Fit,
+        ctx: &mut ViewContext<'_>,
+    ) -> Vec<Element<ShellMessage>> {
+        match item {
+            BarItem::Launcher => vec![view_launcher_button(output_name, &state.theme)],
+            BarItem::Workspaces => vec![view_workspaces(output_name, state, ctx)],
+            BarItem::Title => view_focused_title(output_name, state).into_iter().collect(),
+            BarItem::Media => state
+                .media
+                .on_bar(&state.system.media)
+                .map(|player| media::pill(output_name, player, fit.media, state, ctx))
+                .into_iter()
+                .collect(),
+            BarItem::Clock => vec![view_clock(
+                &self.clock,
+                output_name,
+                state,
+                fit.date,
+                ctx.now,
+            )],
+            BarItem::Weather if fit.weather => {
+                let at = self.clock.timestamp(ctx.now);
+                view_weather(output_name, state, at).into_iter().collect()
+            }
+            BarItem::Weather => Vec::new(),
+            BarItem::Privacy => {
+                let status = state.status();
+                [
+                    view_cast_chip(output_name, state, ctx),
+                    view_mic_chip(output_name, &status, &state.theme, ctx),
+                    view_privacy_chip(output_name, state, ctx),
+                ]
+                .into_iter()
+                .flatten()
+                .collect()
+            }
+            BarItem::Readings => view_stats_pills(output_name, state, ctx),
+            BarItem::Tray => view_tray_button(output_name, state, ctx)
+                .into_iter()
+                .collect(),
+            BarItem::Layout => view_layout_button(output_name, state, ctx)
+                .into_iter()
+                .collect(),
+            BarItem::Status => {
+                let status = state.status();
+                vec![view_status_pill(
+                    output_name,
+                    state,
+                    &status,
+                    fit.figure,
+                    ctx,
+                )]
+            }
+            BarItem::Notifications => {
+                let status = state.status();
+                vec![view_notification_bell(output_name, state, &status, ctx)]
+            }
         }
     }
 
@@ -687,34 +757,27 @@ impl BarController {
             });
             // The shadow gutter pads each island; pull it back so the island
             // itself sits `bar::SIDE` from the screen edge.
-            let left_island = shadow_gutter(parts.left).m(Edges::new(
-                0.0,
-                0.0,
-                0.0,
-                metric::bar::SIDE - gutter.left,
-            ));
-            let right_island = shadow_gutter(parts.right).m(Edges::new(
-                0.0,
-                metric::bar::SIDE - gutter.right,
-                0.0,
-                0.0,
-            ));
+            let left_island = parts.left.map(|left| {
+                shadow_gutter(left).m(Edges::new(0.0, 0.0, 0.0, metric::bar::SIDE - gutter.left))
+            });
+            let right_island = parts.right.map(|right| {
+                shadow_gutter(right).m(Edges::new(0.0, metric::bar::SIDE - gutter.right, 0.0, 0.0))
+            });
 
             let islands_row = row()
                 .id(NodeKey::named(&format!("bar-islands-{output_name}")))
                 .absolute()
                 .inset_xy(0.0, BAR_TOP_OFFSET - gutter.top)
                 .w_full()
-                .justify_between()
                 .items_center()
                 .transform(slide)
-                .child(left_island)
-                .child(right_island);
+                .child_opt(left_island)
+                .child(row().flex_1())
+                .child_opt(right_island);
 
             let centre = centre_row(
-                parts.media.map(shadow_gutter),
-                shadow_gutter(parts.clock),
-                parts.weather.map(shadow_gutter),
+                parts.centre.into_iter().map(shadow_gutter).collect(),
+                parts.pivot,
                 metric::bar::ISLAND_GAP - gutter.left - gutter.right,
             )
             .absolute()
@@ -730,56 +793,127 @@ impl BarController {
 
 /// The bar's pieces, ready to be placed.
 struct Parts {
-    left: Element<ShellMessage>,
-    media: Option<Element<ShellMessage>>,
-    clock: Element<ShellMessage>,
-    weather: Option<Element<ShellMessage>>,
-    right: Element<ShellMessage>,
+    left: Option<Element<ShellMessage>>,
+    /// The centre's islands, in order.
+    centre: Vec<Element<ShellMessage>>,
+    /// The clock's place among them, which keeps the middle of the screen.
+    pivot: Option<usize>,
+    right: Option<Element<ShellMessage>>,
+}
+
+impl Parts {
+    /// Whether the corners clear the centre on an output `screen` wide.
+    fn fits(&self, screen: f32, ctx: &mut ViewContext<'_>) -> bool {
+        let gap = metric::bar::ISLAND_GAP;
+        let corner = |el: &Option<Element<ShellMessage>>, ctx: &mut ViewContext<'_>| {
+            el.as_ref()
+                .map_or(0.0, |el| width_of(el, ctx) + metric::bar::SIDE + gap)
+        };
+        let left = corner(&self.left, ctx);
+        let right = corner(&self.right, ctx);
+        let widths: Vec<f32> = self.centre.iter().map(|el| width_of(el, ctx)).collect();
+        let run = |w: &[f32]| w.iter().map(|w| w + gap).sum::<f32>();
+        let half = screen * 0.5;
+        match self.pivot {
+            Some(at) => {
+                let middle = widths[at] * 0.5;
+                left + run(&widths[..at]) + middle <= half
+                    && right + run(&widths[at + 1..]) + middle <= half
+            }
+            None => {
+                let middle = run(&widths) * 0.5;
+                left + middle <= half && right + middle <= half
+            }
+        }
+    }
+}
+
+/// How much detail the bar keeps, from all of it down.
+#[derive(Debug, Clone, Copy)]
+struct Fit {
+    date: bool,
+    figure: bool,
+    weather: bool,
+    media: PillDetail,
+}
+
+impl Fit {
+    const FULL: Self = Self {
+        date: true,
+        figure: true,
+        weather: true,
+        media: PillDetail::Full,
+    };
+
+    /// The next thing to give up, in the order the spec gives.
+    fn smaller(self) -> Option<Self> {
+        if self.date {
+            return Some(Self {
+                date: false,
+                ..self
+            });
+        }
+        if self.figure {
+            return Some(Self {
+                figure: false,
+                ..self
+            });
+        }
+        if self.weather {
+            return Some(Self {
+                weather: false,
+                ..self
+            });
+        }
+        match self.media {
+            PillDetail::Full => Some(Self {
+                media: PillDetail::NoArtist,
+                ..self
+            }),
+            PillDetail::NoArtist => Some(Self {
+                media: PillDetail::Compact,
+                ..self
+            }),
+            PillDetail::Compact => None,
+        }
+    }
 }
 
 fn width_of(element: &Element<ShellMessage>, ctx: &mut ViewContext<'_>) -> f32 {
     measure_tree(element, (None, None), ctx.text).0
 }
 
-/// The clock in the exact centre, the player growing out to its left and the
-/// weather to its right. Two equal columns keep the clock where it is whatever
-/// comes and goes.
+/// The centre's islands. With the clock among them it keeps the exact middle
+/// and the rest grow out from it, so it stays put whatever comes and goes;
+/// without, they are centred together.
 fn centre_row(
-    media: Option<Element<ShellMessage>>,
-    clock: Element<ShellMessage>,
-    weather: Option<Element<ShellMessage>>,
+    mut islands: Vec<Element<ShellMessage>>,
+    pivot: Option<usize>,
     gap: f32,
 ) -> Element<ShellMessage> {
+    let Some(at) = pivot else {
+        return row()
+            .w_full()
+            .items_center()
+            .justify_center()
+            .gap(gap)
+            .children(islands);
+    };
+    let after = islands.split_off(at + 1);
+    let clock = islands.pop();
     row()
         .w_full()
         .items_center()
-        .child(row().flex_1().min_w(0.0).justify_end().child_opt(media))
-        .child(clock.flex_shrink(0.0).m(Edges::new(0.0, gap, 0.0, gap)))
-        .child(row().flex_1().min_w(0.0).child_opt(weather))
-}
-
-fn view_right_cluster(
-    output_name: &str,
-    state: &ShellState,
-    figure: bool,
-    ctx: &mut ViewContext<'_>,
-) -> Element<ShellMessage> {
-    let theme = &state.theme;
-    let status = state.status();
-    let status_el = view_status_pill(output_name, state, &status, figure, ctx);
-    let bell_el = view_notification_bell(output_name, state, &status, ctx);
-
-    row()
-        .gap(metric::bar::GAP)
-        .items_center()
-        .child_opt(view_cast_chip(output_name, state, ctx))
-        .child_opt(view_mic_chip(output_name, &status, theme, ctx))
-        .child_opt(view_privacy_chip(output_name, state, ctx))
-        .children(view_stats_pills(output_name, state, ctx))
-        .child_opt(view_tray_button(output_name, state, ctx))
-        .child_opt(view_layout_button(output_name, state, ctx))
-        .child(status_el)
-        .child(bell_el)
+        .child(
+            row()
+                .flex_1()
+                .min_w(0.0)
+                .justify_end()
+                .gap(gap)
+                .children(islands),
+        )
+        .child_opt(clock.map(|c| c.flex_shrink(0.0).m(Edges::new(0.0, gap, 0.0, gap))))
+        .child(row().flex_1().min_w(0.0).gap(gap).children(after))
 }
 
 /// `element` opens `kind`: it says where it is as it is released, just before
@@ -848,23 +982,6 @@ fn focused_window_for_output<'a>(
         None if state.focused_output.as_deref() == Some(output_name) => Some(win),
         _ => None,
     }
-}
-
-/// Launcher button, workspaces and the focused window.
-fn view_left_cluster(
-    output_name: &str,
-    state: &ShellState,
-    ctx: &mut ViewContext<'_>,
-) -> Element<ShellMessage> {
-    let mut left = row()
-        .gap(metric::bar::GAP)
-        .items_center()
-        .child(view_launcher_button(output_name, &state.theme))
-        .child(view_workspaces(output_name, state, ctx));
-    if let Some(title) = view_focused_title(output_name, state) {
-        left = left.child(title);
-    }
-    left
 }
 
 /// The wave identity button. It emits [`ShellMessage::LauncherClicked`].

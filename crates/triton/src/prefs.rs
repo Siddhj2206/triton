@@ -99,6 +99,8 @@ pub struct Prefs {
     /// The strip that says what a keyboard surface's keys do.
     pub key_hints: bool,
     pub bar_stats: BarStats,
+    /// What the bar holds, and where.
+    pub bar_layout: crate::bar_layout::BarLayout,
     pub suspend: SuspendAfter,
     /// Minutes idle before dimming, and before locking with the screens off.
     pub dim_after: u32,
@@ -177,6 +179,7 @@ impl Default for Prefs {
             reveal_delay: Duration::from_millis(REVEAL_DELAYS[1]),
             key_hints: true,
             bar_stats: BarStats::default(),
+            bar_layout: crate::bar_layout::BarLayout::default(),
             suspend: SuspendAfter::default(),
             dim_after: 4,
             blank_after: 5,
@@ -289,6 +292,9 @@ impl Prefs {
             if let Some(on) = value(&doc, "bar", key).and_then(KdlValue::as_bool) {
                 *held = on;
             }
+        }
+        if let Some(layout) = text("bar", "layout").and_then(crate::bar_layout::BarLayout::parse) {
+            prefs.bar_layout = layout;
         }
         if let Some(on) = value(&doc, "bar", "key-hints").and_then(KdlValue::as_bool) {
             prefs.key_hints = on;
@@ -425,7 +431,7 @@ impl Prefs {
     }
 
     /// Each choice as the file spells it.
-    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 47] {
+    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 48] {
         let mode = match self.variant {
             Variant::Dark => "dark",
             Variant::Light => "light",
@@ -468,6 +474,7 @@ impl Prefs {
             ("bar", "mode", bar.into()),
             ("bar", "reveal-delay", delay.into()),
             ("bar", "key-hints", self.key_hints.into()),
+            ("bar", "layout", self.bar_layout.text().into()),
             ("bar", "show-cpu", self.bar_stats.cpu.into()),
             (
                 "bar",
@@ -613,6 +620,8 @@ mod tests {
                 disk: false,
             },
             bar_mode: BarMode::Pinned,
+            bar_layout: crate::bar_layout::BarLayout::parse("clock | status | workspaces")
+                .expect("a layout"),
             reveal_delay: Duration::from_millis(250),
             night_light: true,
             night_schedule: Schedule::Times {

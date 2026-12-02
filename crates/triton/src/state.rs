@@ -357,6 +357,8 @@ pub struct ShellState {
     pub key_hints: bool,
     /// Which of the machine's readings the bar shows.
     pub bar_stats: BarStats,
+    /// What the bar holds, and where.
+    pub bar_layout: crate::bar_layout::BarLayout,
     /// The last two minutes of them, for the graphs.
     pub monitor: crate::monitor::History,
     /// Where the theme's colours come from.
@@ -505,6 +507,7 @@ impl ShellState {
             reduce_motion: false,
             key_hints: true,
             bar_stats: BarStats::default(),
+            bar_layout: crate::bar_layout::BarLayout::default(),
             monitor: crate::monitor::History::default(),
             accent: Accent::Wallpaper,
             reveal_delay: Prefs::default().reveal_delay,

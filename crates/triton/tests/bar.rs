@@ -726,3 +726,31 @@ fn resting_short_of_the_edge_waits_longer_than_touching_it() {
     assert_eq!(delay(0.0), Some(Duration::ZERO));
     assert_eq!(delay(6.0), Some(Duration::from_millis(120)));
 }
+
+/// Items moved between sections are drawn where they were put: the clock
+/// in the left corner's island, the status pill floating in the centre, and
+/// an item taken off the bar nowhere.
+#[test]
+fn items_sit_in_the_sections_they_are_given() {
+    use triton::bar_layout::{BarItem, BarLayout, Section};
+    let mut shell = TritonShell::new(BackendMode::Fake);
+    let mut session = HeadlessSession::<ShellMessage>::new((1920.0, 1080.0), 1.0);
+    let mut layout = BarLayout::default();
+    layout.place(BarItem::Clock, Some(Section::Left));
+    layout.place(BarItem::Status, Some(Section::Centre));
+    layout.place(BarItem::Workspaces, None);
+    shell.state_mut().bar_layout = layout;
+    let _ = shell.handle_event(ShellEvent::SetBarMode(BarMode::Pinned), session.now());
+    let (bar_id, bar_spec) = shell
+        .surfaces()
+        .into_iter()
+        .find(|(id, _)| id.role == SurfaceRole::Bar)
+        .expect("bar");
+    session.render_surface(&mut shell, bar_id, bar_spec.sizing);
+    let clock = session.hit_rect("bar-clock-eDP-1").expect("clock");
+    let status = session.hit_rect("bar-status-eDP-1").expect("status");
+    assert!(clock.x < 960.0, "{clock:?}");
+    let middle = status.x + status.w * 0.5;
+    assert!((middle - 960.0).abs() < 200.0, "{status:?}");
+    assert!(session.hit_rect("bar-workspaces-eDP-1").is_none());
+}

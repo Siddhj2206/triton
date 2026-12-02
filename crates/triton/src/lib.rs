@@ -12,6 +12,7 @@
 pub mod accessibility;
 mod alert;
 mod backdrop;
+pub mod bar_layout;
 mod calc;
 pub mod clock;
 mod display_label;

@@ -340,6 +340,11 @@ const ENTRIES: &[Entry] = &[
     entry("Bar", "autohide pinned hidden top panel", Page::Bar),
     entry("Reveal delay", "bar edge hover", Page::Bar),
     entry(
+        "Bar items",
+        "move widgets left centre center right order clock weather media player tray status",
+        Page::Bar,
+    ),
+    entry(
         "Show key hints",
         "keyboard shortcuts launcher switcher strip",
         Page::Bar,

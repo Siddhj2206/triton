@@ -297,10 +297,75 @@ pub(super) fn bar(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_
         .control(hints)
         .build(state);
     page.push(group("", [hints], state));
+    page.push(bar_items(state, ctx));
     page.push(readings(state, ctx));
     page.push(super::weather_page::section(&settings.weather, state, ctx));
     page.push(super::calendar_links::links(&settings.calendar, state, ctx));
     page
+}
+
+/// What the bar holds and where: each item in a corner, the centre or off,
+/// and its place among its neighbours.
+fn bar_items(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
+    use crate::bar_layout::{BarItem, Section};
+    let layout = &state.bar_layout;
+    let placed = Section::ALL.into_iter().flat_map(|section| {
+        layout
+            .section(section)
+            .into_iter()
+            .enumerate()
+            .map(move |(at, item)| (item, Some(section), at))
+    });
+    let off = BarItem::ALL
+        .into_iter()
+        .filter(|item| layout.section_of(*item).is_none())
+        .map(|item| (item, None, 0));
+    let rows: Vec<(BarItem, Option<Section>, usize)> = placed.chain(off).collect();
+    let items = rows.into_iter().map(|(item, section, at)| {
+        let mut places: Vec<(String, bool, SettingsMsg)> = Section::ALL
+            .into_iter()
+            .map(|s| {
+                let to = SettingsMsg::BarPlace(item, Some(s));
+                (s.title().to_owned(), section == Some(s), to)
+            })
+            .collect();
+        places.push((
+            "Off".to_owned(),
+            section.is_none(),
+            SettingsMsg::BarPlace(item, None),
+        ));
+        let [a, b, c, d]: [(String, bool, SettingsMsg); 4] = places
+            .try_into()
+            .unwrap_or_else(|_| unreachable!("four places"));
+        let picker = choice(
+            &format!("settings-bar-item-{}", item.name()),
+            [a, b, c, d],
+            state,
+        );
+        let raise = (section.is_some() && at > 0).then(|| {
+            triton_kit::icon_button(
+                &state.theme,
+                ctx.interaction,
+                ctx.anim,
+                triton_kit::IconButton {
+                    key: NodeKey::named(&format!("settings-bar-raise-{}", item.name())),
+                    icon: Icon::ExpandLess,
+                    toggled: false,
+                    tone: ButtonTone::Text,
+                    size: ButtonSize::S,
+                    disabled: false,
+                    on_click: Some(Box::new(send(SettingsMsg::BarRaise(item)))),
+                },
+            )
+        });
+        let control = row()
+            .gap(m::HEADING_GAP)
+            .items_center()
+            .child_opt(raise)
+            .child(picker);
+        Setting::new(item.title()).control(control).build(state)
+    });
+    group("Items", items, state)
 }
 
 /// Which of the machine's readings the bar shows, each its own pill.

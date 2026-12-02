@@ -306,7 +306,11 @@ impl TritonShell {
             .filter(|p| p.is_open())
             .map(Panel::kind);
         let monitor = matches!(open, Some(PanelKind::Stats)) || self.state.system_monitor.is_some();
-        let bar = self.state.bar_stats.any() && self.state.bar_mode != BarMode::Hidden;
+        let bar = self.state.bar_stats.any()
+            && self.state.bar_mode != BarMode::Hidden
+            && (self.state.bar_layout)
+                .section_of(crate::bar_layout::BarItem::Readings)
+                .is_some();
         let mut cmds = Vec::new();
         if (bar || monitor) != self.watching.0 {
             self.watching.0 = bar || monitor;

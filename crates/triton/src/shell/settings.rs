@@ -195,6 +195,18 @@ impl TritonShell {
                 self.remember_prefs();
                 vec![AppCommand::RedrawAll]
             }
+            SettingsMsg::BarPlace(item, section) => {
+                self.state.bar_layout.place(item, section);
+                self.remember_prefs();
+                let mut cmds = self.follow_monitor(now);
+                cmds.push(AppCommand::RedrawAll);
+                cmds
+            }
+            SettingsMsg::BarRaise(item) => {
+                self.state.bar_layout.raise(item);
+                self.remember_prefs();
+                vec![AppCommand::RedrawAll]
+            }
             SettingsMsg::BarStats(shown) => {
                 self.state.bar_stats = shown;
                 self.remember_prefs();

@@ -75,7 +75,11 @@ fn one_popout_turns_into_another_on_the_same_surface() {
     frames(&mut shell, &mut sessions, 3);
     send(&mut shell, "triton-bar", ShellMessage::StatusPillClicked);
     frames(&mut shell, &mut sessions, 10);
-    send(&mut shell, "triton-bar", ShellMessage::NotificationBellClicked);
+    send(
+        &mut shell,
+        "triton-bar",
+        ShellMessage::NotificationBellClicked,
+    );
     let popouts: Vec<_> = shell
         .surfaces()
         .into_iter()

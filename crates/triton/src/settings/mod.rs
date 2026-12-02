@@ -103,6 +103,13 @@ pub enum SettingsMsg {
     KeyHints(bool),
     /// Which of the machine's readings the bar shows.
     BarStats(crate::state::BarStats),
+    /// Put an item in a section of the bar, at its end, or off the bar.
+    BarPlace(
+        crate::bar_layout::BarItem,
+        Option<crate::bar_layout::Section>,
+    ),
+    /// Move an item one place towards the start of its section.
+    BarRaise(crate::bar_layout::BarItem),
     SuspendAfter(SuspendAfter),
     DoNotDisturb(bool),
     PowerProfile(PowerProfile),
