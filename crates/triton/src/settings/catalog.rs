@@ -24,11 +24,12 @@ pub enum Page {
     Users,
     DateTime,
     Region,
+    Accessibility,
     About,
 }
 
 impl Page {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::Network,
         Self::Bluetooth,
         Self::Displays,
@@ -47,6 +48,7 @@ impl Page {
         Self::Users,
         Self::DateTime,
         Self::Region,
+        Self::Accessibility,
         Self::About,
     ];
 
@@ -71,6 +73,7 @@ impl Page {
             Self::Users => "users",
             Self::DateTime => "date-time",
             Self::Region => "region",
+            Self::Accessibility => "accessibility",
             Self::About => "about",
         }
     }
@@ -99,6 +102,7 @@ impl Page {
             Self::Users => "Users",
             Self::DateTime => "Date & Time",
             Self::Region => "Region & Language",
+            Self::Accessibility => "Accessibility",
             Self::About => "About",
         }
     }
@@ -120,6 +124,7 @@ impl Page {
             | Self::Users
             | Self::DateTime
             | Self::Region
+            | Self::Accessibility
             | Self::About => "SYSTEM",
         }
     }
@@ -144,6 +149,7 @@ impl Page {
             Self::Users => Icon::Person,
             Self::DateTime => Icon::Schedule,
             Self::Region => Icon::Language,
+            Self::Accessibility => Icon::AccessibilityNew,
             Self::About => Icon::Info,
         }
     }
@@ -300,6 +306,37 @@ const ENTRIES: &[Entry] = &[
     entry("Cursor", "pointer theme size", Page::Appearance),
     entry("Icon theme", "icons", Page::Appearance),
     entry("Reduce motion", "animation accessibility", Page::Appearance),
+    entry("High contrast", "accessibility seeing", Page::Accessibility),
+    entry(
+        "Large text",
+        "accessibility font size scaling",
+        Page::Accessibility,
+    ),
+    entry(
+        "Always show scrollbars",
+        "accessibility overlay",
+        Page::Accessibility,
+    ),
+    entry(
+        "Cursor blinking",
+        "accessibility text caret",
+        Page::Accessibility,
+    ),
+    entry(
+        "Activate windows on hover",
+        "focus follows mouse pointer",
+        Page::Accessibility,
+    ),
+    entry(
+        "Double-click delay",
+        "accessibility mouse speed",
+        Page::Accessibility,
+    ),
+    entry(
+        "Screen reader",
+        "orca accessibility blind",
+        Page::Accessibility,
+    ),
     entry("Bar", "autohide pinned hidden top panel", Page::Bar),
     entry("Reveal delay", "bar edge hover", Page::Bar),
     entry(

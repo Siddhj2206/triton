@@ -113,7 +113,7 @@ impl TritonShell {
                 self.read_displays();
                 self.read_color_profiles();
             }
-            Page::Keyboard | Page::Pointer => self.read_input(),
+            Page::Keyboard | Page::Pointer | Page::Accessibility => self.read_input(),
             Page::Power => {
                 self.read_input();
                 // What keeps the machine awake, as of now.
@@ -216,6 +216,8 @@ impl TritonShell {
                 self.remember_prefs();
                 vec![AppCommand::RedrawAll]
             }
+            SettingsMsg::A11y(change) => self.set_a11y(change),
+            SettingsMsg::HoverFocus(on) => self.set_hover_focus(on, now),
             SettingsMsg::LowBatterySaver(on) => {
                 self.state.low_battery_saver = on;
                 self.remember_prefs();

@@ -30,6 +30,7 @@ impl TritonShell {
                     if let Some(on) = crate::themes::get_gsettings("gtk-enable-primary-paste") {
                         let _ = sender.send(ShellEvent::MiddlePaste(on == "true"));
                     }
+                    let _ = sender.send(ShellEvent::A11yRead(crate::accessibility::A11y::read()));
                 });
             if let Err(err) = read {
                 tracing::warn!(%err, "failed to read the middle-click paste setting");
@@ -120,6 +121,20 @@ impl TritonShell {
         let mut input = self.state.input.clone();
         Keyboard::of(&input, &self.state.system_layout).change(change, &mut input);
         self.keep_input(input, now)
+    }
+
+    pub(super) fn set_hover_focus(&mut self, on: bool, now: Instant) -> Commands {
+        let mut input = self.state.input.clone();
+        input.set_hover_focus(on);
+        self.keep_input(input, now)
+    }
+
+    pub(super) fn set_a11y(&mut self, change: crate::accessibility::Change) -> Commands {
+        self.state.a11y = self.state.a11y.with(change);
+        if self.state.backend == BackendMode::RealServices {
+            crate::accessibility::apply(change);
+        }
+        vec![AppCommand::RedrawAll]
     }
 
     pub(super) fn change_pointer(

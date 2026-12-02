@@ -364,10 +364,16 @@ session will find bugs no nested session can.
 - [~] External monitor brightness (DDC) and keyboard backlight: sliders in
   Quick Settings. Still to try on the real session, the DDC one with an
   external monitor plugged in.
-- [ ] Input methods (`text-input-v3`), accessibility baseline, translations.
-  The accessibility page: reduce motion, larger cursor, text scaling, high
+- [x] The accessibility page: reduce motion, larger cursor, text scaling, high
   contrast, sticky keys, locate the pointer with Ctrl (GNOME
   `panels/universal-access/`, `locatePointer.js`; dux `AccessibilityTab.qml`).
+  Kept in GNOME's keys so applications follow (high contrast, large text,
+  scrollbars, cursor blinking, double-click delay, animations), Orca started
+  when the screen reader is on, and niri's `focus-follows-mouse` for
+  activating windows on hover. niri has no sticky, slow or bounce keys,
+  mouse keys or pointer locating, so those are not offered.
+- [ ] Input methods (`text-input-v3`).
+- [ ] Translations.
 - [ ] Headset plug-in prompt on combo jacks ("headphones, headset or
   microphone?", `audioDeviceSelection.js`).
 - [ ] Thunderbolt device authorisation through boltd (`status/thunderbolt.js`).

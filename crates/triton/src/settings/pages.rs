@@ -42,6 +42,7 @@ pub(super) fn body(
         Page::Users => super::system_pages::users(settings, state, ctx),
         Page::DateTime => super::system_pages::date_time(settings, state, ctx),
         Page::Region => super::system_pages::region(settings, state, ctx),
+        Page::Accessibility => super::accessibility_page::body(state, ctx),
         Page::About => super::system_pages::about(settings, state, ctx),
     }
 }

@@ -161,6 +161,14 @@ impl TritonShell {
                 self.state.middle_paste = on;
                 vec![AppCommand::RedrawAll]
             }
+            ShellEvent::A11yRead(a11y) => {
+                // GNOME Shell starts the screen reader at login when it is on.
+                if a11y.screen_reader && !self.state.a11y.screen_reader {
+                    crate::accessibility::screen_reader(true);
+                }
+                self.state.a11y = a11y;
+                vec![AppCommand::RedrawAll]
+            }
             ShellEvent::PictureReady(decoded) => {
                 self.state.pictures.finish(decoded);
                 redraw()
@@ -189,6 +197,9 @@ impl TritonShell {
     pub(super) fn set_reduce_motion(&mut self, enabled: bool, now: Instant) -> Commands {
         self.state.reduce_motion = enabled;
         self.remember_prefs();
+        if self.state.backend == crate::BackendMode::RealServices {
+            crate::accessibility::animations(!enabled);
+        }
         self.wallpapers.set_reduce_motion(enabled);
         self.bar.set_reduce_motion(enabled, now);
         self.state.inbox.set_reduce_motion(enabled, now);

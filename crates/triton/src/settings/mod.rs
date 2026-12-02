@@ -3,6 +3,7 @@
 //!
 //! A setting is shown only if something obeys it.
 
+mod accessibility_page;
 pub mod calendar_links;
 mod catalog;
 mod devices_pages;
@@ -93,6 +94,10 @@ pub enum SettingsMsg {
     CursorSize(u8),
     IconTheme(String),
     ReduceMotion(bool),
+    /// One of GNOME's accessibility settings.
+    A11y(crate::accessibility::Change),
+    /// niri's `focus-follows-mouse`.
+    HoverFocus(bool),
     BarMode(BarMode),
     RevealDelay(Duration),
     KeyHints(bool),

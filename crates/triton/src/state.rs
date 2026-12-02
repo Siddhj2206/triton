@@ -389,6 +389,8 @@ pub struct ShellState {
     pub over_amplify: bool,
     /// The middle button pastes what is selected, as GNOME's setting says.
     pub middle_paste: bool,
+    /// GNOME's accessibility settings, as last read or set.
+    pub a11y: crate::accessibility::A11y,
     /// Power saver while the battery is low.
     pub low_battery_saver: bool,
     /// Which event sounds play.
@@ -519,6 +521,7 @@ impl ShellState {
             icc_profiles: Vec::new(),
             over_amplify: false,
             middle_paste: true,
+            a11y: crate::accessibility::A11y::default(),
             low_battery_saver: true,
             sounds: crate::sounds::Sounds::default(),
             locked_off: crate::prefs::SuspendAfter {
@@ -817,6 +820,8 @@ pub enum ShellEvent {
     PictureReady(crate::pictures::Decoded),
     /// What GNOME's middle-click paste setting holds, read off the UI thread.
     MiddlePaste(bool),
+    /// GNOME's accessibility settings, read.
+    A11yRead(crate::accessibility::A11y),
     /// Shut down the daemon cleanly.
     Quit,
 }

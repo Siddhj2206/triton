@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod accessibility;
 mod alert;
 mod backdrop;
 mod calc;

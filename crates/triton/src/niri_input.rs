@@ -176,6 +176,18 @@ pub struct Input {
     theirs: Sections,
     ours: Sections,
     pub power_key: PowerKey,
+    /// niri's `focus-follows-mouse`, as Triton sets it.
+    hover_focus: bool,
+    /// Set in the user's own files, which Triton cannot take back.
+    theirs_hover: bool,
+}
+
+const HOVER_FOCUS: &str = "focus-follows-mouse";
+
+fn has_hover(input: &KdlNode) -> bool {
+    input
+        .children()
+        .is_some_and(|c| c.get(HOVER_FOCUS).is_some())
 }
 
 impl Input {
@@ -189,12 +201,17 @@ impl Input {
             Found::Ours => past = true,
             Found::Node(_, node) if !past && node.name().value() == "input" => {
                 input.theirs.merge(node);
+                input.theirs_hover |= has_hover(node);
             }
             Found::Node(..) => {}
         });
         if let Ok(text) = std::fs::read_to_string(&ours_path) {
             input.ours = Self::parse(&text);
             input.power_key = power_key(&text);
+            input.hover_focus = KdlDocument::parse_v1(&text)
+                .ok()
+                .and_then(|doc| doc.get("input").map(has_hover))
+                .unwrap_or(false);
         }
         input
     }
@@ -243,16 +260,34 @@ impl Input {
         ours.put_subsection("xkb", &xkb);
     }
 
+    /// Windows take focus when the pointer goes over them.
+    pub const fn hover_focus(&self) -> bool {
+        self.hover_focus || self.theirs_hover
+    }
+
+    /// Whether the user's own files turned it on, so it cannot be turned off
+    /// here.
+    pub const fn hover_focus_theirs(&self) -> bool {
+        self.theirs_hover
+    }
+
+    pub fn set_hover_focus(&mut self, on: bool) {
+        self.hover_focus = on;
+    }
+
     /// `triton/input.kdl`, under `header`.
     pub fn render(&self, header: &str) -> String {
         let mut out = String::from(header);
         let own_key = self.power_key != PowerKey::Suspend;
-        if self.ours.0.iter().all(Option::is_none) && !own_key {
+        if self.ours.0.iter().all(Option::is_none) && !own_key && !self.hover_focus {
             return out;
         }
         out.push_str("input {\n");
         if own_key {
             out.push_str(&format!("    {NO_POWER_KEY}\n"));
+        }
+        if self.hover_focus {
+            out.push_str(&format!("    {HOVER_FOCUS}\n"));
         }
         for part in Part::ALL {
             if let Some(section) = &self.ours.0[part as usize] {
@@ -346,5 +381,19 @@ mod tests {
         std::fs::create_dir(dir.path().join("triton")).expect("dir");
         std::fs::write(dir.path().join("triton/input.kdl"), &file).expect("write");
         assert_eq!(Input::read(dir.path()), input);
+    }
+
+    #[test]
+    fn hover_focus_is_written_and_read_back_and_theirs_stays_on() {
+        let (dir, mut input) = read("");
+        assert!(!input.hover_focus());
+        input.set_hover_focus(true);
+        let text = input.render("");
+        assert!(text.contains("focus-follows-mouse"));
+        std::fs::create_dir_all(dir.path().join("triton")).expect("dir");
+        std::fs::write(dir.path().join("triton/input.kdl"), text).expect("write");
+        assert!(Input::read(dir.path()).hover_focus());
+        let (_dir, theirs) = read("input {\n    focus-follows-mouse\n}");
+        assert!(theirs.hover_focus() && theirs.hover_focus_theirs());
     }
 }
