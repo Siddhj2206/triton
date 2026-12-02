@@ -57,6 +57,7 @@ use crate::notifications::toasts;
 use crate::osd;
 use crate::panel::centre::CentreMsg;
 use crate::panel::keep_display::TrialMsg;
+use crate::panel::rename::RenameMsg;
 use crate::panel::{
     self, PanelKind, auth::AuthMsg, clipboard::ClipMsg, launcher::LauncherMsg, power::PowerMsg,
     quick_settings::QsMessage, tray::TrayMsg, wallpapers::WallpaperMsg,
@@ -112,6 +113,7 @@ pub enum ShellMessage {
     /// Interaction with the password prompt.
     Auth(AuthMsg),
     Trial(TrialMsg),
+    Rename(RenameMsg),
     /// Interaction with the screenshot card.
     Screenshot(ShotMsg),
     /// Click outside the open panel, or `Esc`.
@@ -556,6 +558,7 @@ impl TritonShell {
             ShellMessage::Screenshot(msg) => self.update_screenshot(msg),
             ShellMessage::Auth(msg) => self.update_auth(msg, now),
             ShellMessage::Trial(msg) => self.update_trial(msg, now),
+            ShellMessage::Rename(msg) => self.update_rename(msg, now),
             ShellMessage::NextLayout => {
                 self.niri_action(NiriAction::NextLayout);
                 Vec::new()

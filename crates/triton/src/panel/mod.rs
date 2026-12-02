@@ -15,6 +15,7 @@ pub mod media;
 pub mod notifications;
 pub mod power;
 pub mod quick_settings;
+pub mod rename;
 pub mod tray;
 pub mod wallpapers;
 mod weather;
@@ -74,10 +75,12 @@ pub enum PanelKind {
     Auth,
     /// "Keep these display settings?", after a display change.
     KeepDisplay,
+    /// A name for the focused workspace.
+    Rename,
 }
 
 impl PanelKind {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::QuickSettings,
         Self::Launcher,
         Self::PowerMenu,
@@ -88,6 +91,7 @@ impl PanelKind {
         Self::Wallpapers,
         Self::Auth,
         Self::KeepDisplay,
+        Self::Rename,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -102,6 +106,7 @@ impl PanelKind {
             Self::Wallpapers => "wallpapers",
             Self::Auth => "auth",
             Self::KeepDisplay => "keep-display",
+            Self::Rename => "rename",
         }
     }
 
@@ -117,6 +122,7 @@ impl PanelKind {
             Self::Wallpapers => "triton-wallpapers",
             Self::Auth => "triton-auth",
             Self::KeepDisplay => "triton-keep-display",
+            Self::Rename => "triton-rename",
         }
     }
 
@@ -134,7 +140,7 @@ impl PanelKind {
             Self::QuickSettings | Self::Notifications | Self::Centre | Self::Tray => {
                 Material::Glass
             }
-            Self::Launcher | Self::Clipboard | Self::Auth => Material::Thick,
+            Self::Launcher | Self::Clipboard | Self::Auth | Self::Rename => Material::Thick,
             // Full screen: no corners or shadow; they ask for their own blur.
             Self::PowerMenu | Self::Wallpapers | Self::KeepDisplay => Material::Solid,
         }
@@ -158,6 +164,7 @@ pub enum PanelView {
     Wallpapers(wallpapers::State),
     Auth(auth::State),
     KeepDisplay,
+    Rename(rename::State),
 }
 
 /// The open (or leaving) panel and the output it is bound to.
@@ -215,6 +222,7 @@ impl PanelView {
             PanelKind::Wallpapers => Self::Wallpapers(wallpapers::State::default()),
             PanelKind::Auth => Self::Auth(auth::State::default()),
             PanelKind::KeepDisplay => Self::KeepDisplay,
+            PanelKind::Rename => Self::Rename(rename::State::default()),
         }
     }
 }
@@ -241,6 +249,7 @@ impl Panel {
             PanelView::Wallpapers(_) => PanelKind::Wallpapers,
             PanelView::Auth(_) => PanelKind::Auth,
             PanelView::KeepDisplay => PanelKind::KeepDisplay,
+            PanelView::Rename(_) => PanelKind::Rename,
         }
     }
 
@@ -260,6 +269,7 @@ impl Panel {
             PanelView::Launcher(_) => vec![Effect::Focus(launcher::search_key())],
             PanelView::Clipboard(_) => vec![Effect::Focus(clipboard::search_key())],
             PanelView::Auth(_) => vec![Effect::Focus(auth::field_key())],
+            PanelView::Rename(_) => vec![Effect::Focus(rename::field_key())],
             PanelView::Notifications(_)
             | PanelView::Centre(_)
             | PanelView::Tray(_)
@@ -276,6 +286,7 @@ impl Panel {
             | PanelView::Notifications(_)
             | PanelView::Centre(_)
             | PanelView::Clipboard(_)
+            | PanelView::Rename(_)
             // The countdown outlives the question and still reverts.
             | PanelView::KeepDisplay => Vec::new(),
             PanelView::PowerMenu(view) => view.stop(),
@@ -361,6 +372,7 @@ pub(crate) fn view(
         PanelView::Wallpapers(view) => wallpapers::card(view, state, ctx),
         PanelView::Auth(view) => auth::card(view, state, ctx),
         PanelView::KeepDisplay => keep_display::card(state, ctx),
+        PanelView::Rename(view) => rename::card(view, state, ctx),
     };
     frame(panel, card, state, ctx)
 }

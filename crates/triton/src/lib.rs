@@ -87,6 +87,7 @@ pub use panel::keep_display::TrialMsg;
 pub use panel::launcher::{LauncherMsg, Scope};
 pub use panel::power::{COUNTDOWN as POWER_COUNTDOWN, Greeting, PowerMsg};
 pub use panel::quick_settings::{Page, QsMessage};
+pub use panel::rename::RenameMsg;
 pub use panel::tray::TrayMsg;
 pub use panel::wallpapers::WallpaperMsg;
 pub use panel::{Panel, PanelKind, PanelView};

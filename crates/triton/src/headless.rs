@@ -140,7 +140,7 @@ impl Default for HeadlessArgs {
 }
 
 /// Everything `--all` renders.
-const EVERY_SURFACE: [SurfaceRole; 20] = [
+const EVERY_SURFACE: [SurfaceRole; 21] = [
     SurfaceRole::Background,
     SurfaceRole::Bar,
     SurfaceRole::Osd,
@@ -156,6 +156,7 @@ const EVERY_SURFACE: [SurfaceRole; 20] = [
     SurfaceRole::Panel(PanelKind::Wallpapers),
     SurfaceRole::Panel(PanelKind::Auth),
     SurfaceRole::Panel(PanelKind::KeepDisplay),
+    SurfaceRole::Panel(PanelKind::Rename),
     SurfaceRole::Preview,
     SurfaceRole::Switcher,
     SurfaceRole::Lock,

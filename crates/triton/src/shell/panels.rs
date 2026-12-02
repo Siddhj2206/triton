@@ -15,6 +15,7 @@ use crate::panel::clipboard::ClipMsg;
 use crate::panel::launcher::LauncherMsg;
 use crate::panel::power::{Greeting, PowerMsg};
 use crate::panel::quick_settings::QsMessage;
+use crate::panel::rename::RenameMsg;
 use crate::panel::tray::TrayMsg;
 use crate::panel::wallpapers::WallpaperMsg;
 use crate::panel::{Effect, Panel, PanelKind, PanelView, tray};
@@ -123,6 +124,9 @@ impl TritonShell {
         }
         if let Some(PanelView::Auth(view)) = self.state.panel.as_mut().map(|p| &mut p.view) {
             view.prompt = self.state.system.prompt().map(|r| r.id);
+        }
+        if let Some(PanelView::Rename(view)) = self.state.panel.as_mut().map(|p| &mut p.view) {
+            view.begin(&self.state.workspaces);
         }
         let effects = self
             .state
@@ -404,6 +408,19 @@ impl TritonShell {
                 view: PanelView::Auth(view),
                 ..
             }) => view.update(msg, self.state.system.prompt()),
+            _ => Vec::new(),
+        };
+        let mut cmds = self.run_effects(effects, now);
+        cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+
+    pub(super) fn update_rename(&mut self, msg: RenameMsg, now: Instant) -> Commands {
+        let effects = match self.state.panel.as_mut().filter(|p| p.is_open()) {
+            Some(Panel {
+                view: PanelView::Rename(view),
+                ..
+            }) => view.update(msg),
             _ => Vec::new(),
         };
         let mut cmds = self.run_effects(effects, now);

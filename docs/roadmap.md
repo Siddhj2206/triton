@@ -263,8 +263,9 @@ session will find bugs no nested session can.
   and Settings writes say so as a notification. The copies kept for GTK apps
   through `gsettings` are only logged.
 
-- [ ] **Rename workspace** (Sid binds dux `workspace-rename`): a prompt that
-  calls niri's `set-workspace-name`.
+- [x] **Rename workspace** (Sid binds dux `workspace-rename`): a prompt that
+  calls niri's `set-workspace-name` (`Alt+Shift+R`); an empty name unsets it.
+  niri keeps the name until it restarts, as with dux.
 - [ ] **Process list** (Sid binds dux `processlist`): CPU, memory, end a
   process (dux `Modules/ProcessList/`, kept small).
 - [ ] **Caffeinate for a set time:** for N minutes, until turned off, and

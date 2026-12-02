@@ -110,6 +110,8 @@ pub enum NiriAction {
     ReadDisplays,
     /// The next keyboard layout.
     NextLayout,
+    /// Name a workspace, or with `None` take its name away.
+    NameWorkspace { id: u64, name: Option<String> },
 }
 
 impl NiriAction {
@@ -137,6 +139,16 @@ impl NiriAction {
             },
             Self::PowerOffMonitors => wire::Action::PowerOffMonitors {},
             Self::NextLayout => wire::Action::SwitchLayout { layout: "Next" },
+            Self::NameWorkspace {
+                id,
+                name: Some(name),
+            } => wire::Action::SetWorkspaceName {
+                name: name.clone(),
+                workspace: Some(wire::WorkspaceRef::Id(*id)),
+            },
+            Self::NameWorkspace { id, name: None } => wire::Action::UnsetWorkspaceName {
+                reference: Some(wire::WorkspaceRef::Id(*id)),
+            },
             Self::ConfigureOutput { output, setup } => return configure(output, *setup),
             Self::ReadDisplays => return vec![wire::Request::Outputs],
         };
@@ -995,6 +1007,13 @@ mod wire {
         /// `layout` is `niri_ipc::LayoutSwitchTarget`.
         SwitchLayout {
             layout: &'static str,
+        },
+        SetWorkspaceName {
+            name: String,
+            workspace: Option<WorkspaceRef>,
+        },
+        UnsetWorkspaceName {
+            reference: Option<WorkspaceRef>,
         },
     }
 

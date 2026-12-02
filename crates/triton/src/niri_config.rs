@@ -536,6 +536,11 @@ const BINDS: &[Shipped] = &[
         action: Action::Spawn(&["triton", "msg", "panel", "wallpapers"]),
     },
     Shipped {
+        key: "Alt+Shift+R",
+        overlay_title: Some("Triton: Rename Workspace"),
+        action: Action::Spawn(&["triton", "msg", "panel", "rename"]),
+    },
+    Shipped {
         key: "Super+Shift+V",
         overlay_title: None,
         action: Action::Niri("toggle-window-floating"),
