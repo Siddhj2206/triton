@@ -333,7 +333,7 @@ session will find bugs no nested session can.
   `pw-play` at the alert volume; a switch each under Sound → Event sounds.
 - [ ] **Drives, more:** passphrase prompt for an encrypted (LUKS) drive, and
   the apps still using a drive on eject (`shellMountOperation.js`).
-- [ ] **Launcher, more:** settings search, clipboard and power actions as
+- [ ] *(deferred by Sid)* **Launcher, more:** settings search, clipboard and power actions as
   results (Sid's DMS triggers `?`, `cb`, `pw`); emoji and symbols; files
   (look at fff, the fast fuzzy file finder, for the search, as Sid asked);
   unit and currency conversion; web search fallback; QR code from text (Sid's
