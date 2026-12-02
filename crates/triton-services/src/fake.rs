@@ -13,12 +13,12 @@ use crate::history::{ClipContent, ClipEntry, History};
 use crate::model::{
     AccessPoint, Account, Asker, Audio, AudioCard, AudioDevice, AudioPort, AudioStream,
     AuthRequest, Battery, Bluetooth, BluetoothDevice, Calendar, CalendarEvent, CalendarState,
-    CardProfile, Command, DayWeather, DeviceKind, EventTime, FoundPrinter, Host, HourWeather,
-    Inhibitor, KeyboardLight, Link, LinkSettings, LinkState, Locks, MediaAction, MediaPlayer,
-    Network, Notification, NotificationImage, NotificationTimeout, Place, Places, Power,
-    PowerProfile, PrintJob, Printer, PrinterState, Printers, PromptId, PromptKind, Proxy, Repeat,
-    SessionCaps, SystemState, TimeState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency,
-    Vpn, Weather, WeatherNow, WifiSecurity,
+    CardProfile, ComboJack, Command, DayWeather, DeviceKind, EventTime, FoundPrinter, Host,
+    HourWeather, Inhibitor, KeyboardLight, Link, LinkSettings, LinkState, Locks, MediaAction,
+    MediaPlayer, Network, Notification, NotificationImage, NotificationTimeout, Place, Places,
+    Power, PowerProfile, PrintJob, Printer, PrinterState, Printers, PromptId, PromptKind, Proxy,
+    Repeat, SessionCaps, SystemState, TimeState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update,
+    Urgency, Vpn, Weather, WeatherNow, WifiSecurity,
 };
 use crate::web::link_host;
 
@@ -610,6 +610,11 @@ fn initial_audio() -> Audio {
                     profile("pro-audio", "Pro Audio"),
                 ],
                 active: "stereo".to_owned(),
+                jack: Some(ComboJack {
+                    plugged: false,
+                    headset: true,
+                    mic: true,
+                }),
             },
             AudioCard {
                 name: "bluez_card.00_1A_7D_DA_71_48".to_owned(),
@@ -630,6 +635,7 @@ fn initial_audio() -> Audio {
                     ),
                 ],
                 active: "a2dp-sink-aac".to_owned(),
+                jack: None,
             },
         ],
         inputs: vec![device("mic", "Internal microphone", true)],
@@ -1011,6 +1017,7 @@ pub fn apply(current: &SystemState, command: &Command, now: SystemTime) -> Vec<U
         | Command::SetInput(..)
         | Command::SetCardProfile { .. }
         | Command::SetPort { .. }
+        | Command::UseJack { .. }
         | Command::SetBalance(..)
         | Command::SetAlertVolume(..) => audio(&mut next.audio, command),
         // The pretend machine has no speakers to hear or microphone to meter.

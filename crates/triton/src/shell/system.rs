@@ -197,6 +197,9 @@ impl TritonShell {
         if self.answered_drive(&command) || self.answered_attention(&command) {
             return Vec::new();
         }
+        if let Some(cmds) = self.answered_jack(&command, now) {
+            return cmds;
+        }
         // Night light has hours; the switch is only part of it.
         if let Command::SetNightLight(on) = command {
             return self.switch_night(on);
@@ -544,6 +547,9 @@ impl TritonShell {
         }
         if before.tray != self.state.system.tray {
             cmds.extend(self.tray_changed(now));
+        }
+        if before.audio.cards != self.state.system.audio.cards {
+            cmds.extend(self.follow_jacks(&before, now));
         }
         // Back online: what is fetched from the web is likely old.
         let online = joined(&self.state.system);

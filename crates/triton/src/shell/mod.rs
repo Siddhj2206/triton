@@ -14,6 +14,7 @@ mod displays;
 mod events;
 mod input;
 mod ipc;
+mod jack;
 mod lock;
 mod media;
 mod niri_writes;
@@ -216,6 +217,8 @@ pub struct TritonShell {
     drive_names: HashMap<String, String>,
     /// The note each window asking for attention has, by window.
     attention: HashMap<u64, u32>,
+    /// The note asking what went into each combo jack, by note, with its card.
+    jack_notes: HashMap<u32, String>,
     /// Answers to a notification, held until there is a token to send first
     /// with which its application may come to the front.
     awaiting_token: HashMap<u64, (u32, Vec<Command>)>,
@@ -284,6 +287,7 @@ impl TritonShell {
             drive_notes: HashMap::new(),
             drive_names: HashMap::new(),
             attention: HashMap::new(),
+            jack_notes: HashMap::new(),
             awaiting_token: HashMap::new(),
             toasts_output: None,
             dnd_file: None,

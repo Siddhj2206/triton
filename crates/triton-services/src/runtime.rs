@@ -309,6 +309,7 @@ fn domain(command: &Command) -> Domain {
         | Command::SetInput(_)
         | Command::SetCardProfile { .. }
         | Command::SetPort { .. }
+        | Command::UseJack { .. }
         | Command::SetBalance(_)
         | Command::SetAlertVolume(_)
         | Command::TestSpeaker(_)

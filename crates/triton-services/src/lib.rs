@@ -64,9 +64,9 @@ pub use idle::{Idle, IdleTimes};
 pub use model::{
     AccessPoint, Account, Asker, Audio, AudioCard, AudioDevice, AudioPort, AudioStream,
     AuthRequest, Battery, Bluetooth, BluetoothDevice, Calendar, CalendarEvent, CalendarState,
-    CardProfile, CloseReason, Command, DayWeather, DeviceKind, Enroll, EventTime, Family,
-    FoundPrinter, Host, HourWeather, Inhibitor, IpConfig, IpMethod, KeyboardLight, Link,
-    LinkSettings, LinkState, Locks, MediaAction, MediaPlayer, Metered, Monitor, Network,
+    CardProfile, CloseReason, ComboJack, Command, DayWeather, DeviceKind, Enroll, EventTime,
+    Family, FoundPrinter, Host, HourWeather, Inhibitor, IpConfig, IpMethod, JackUse, KeyboardLight,
+    Link, LinkSettings, LinkState, Locks, MediaAction, MediaPlayer, Metered, Monitor, Network,
     Notification, NotificationImage, NotificationTimeout, Place, Places, Power, PowerProfile,
     PrintJob, Printer, PrinterState, Printers, PromptId, PromptKind, Proxy, ProxyMode, Repeat,
     RestartInto, RestartTarget, Secret, SessionAction, SessionCaps, SystemState, TimeState,

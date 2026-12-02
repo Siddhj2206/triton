@@ -13,7 +13,8 @@ use tracing::{debug, warn};
 
 use crate::dbus;
 use crate::model::{
-    Audio, AudioCard, AudioDevice, AudioPort, AudioStream, CardProfile, Command, Update,
+    Audio, AudioCard, AudioDevice, AudioPort, AudioStream, CardProfile, ComboJack, Command,
+    JackUse, Update,
 };
 use crate::runtime::{Event, Failure, Sink, drain_latest};
 
@@ -64,6 +65,16 @@ struct CardProfileEntry {
 }
 
 #[derive(Debug, Deserialize)]
+struct CardPort {
+    #[serde(default, rename = "type")]
+    kind: String,
+    #[serde(default)]
+    availability_group: String,
+    #[serde(default)]
+    availability: String,
+}
+
+#[derive(Debug, Deserialize)]
 struct Card {
     name: String,
     #[serde(default)]
@@ -72,6 +83,120 @@ struct Card {
     profiles: std::collections::BTreeMap<String, CardProfileEntry>,
     #[serde(default)]
     active_profile: String,
+    #[serde(default)]
+    ports: std::collections::BTreeMap<String, CardPort>,
+}
+
+/// A card's ports that matter to a combo jack, by name, found as gvc's
+/// `get_headset_ports` finds them: the headphones with an availability
+/// group, the inputs sharing that group, and the built-in speaker and mic.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct JackPorts<'a> {
+    headphones: Option<&'a str>,
+    headset_mic: Option<&'a str>,
+    headphone_mic: Option<&'a str>,
+    speaker: Option<&'a str>,
+    internal_mic: Option<&'a str>,
+}
+
+/// `PulseAudio` names inputs `analog-input-…`, `PipeWire` `[In] …`.
+fn is_input(port: &str) -> bool {
+    port.starts_with("[In]") || port.contains("input")
+}
+
+impl Card {
+    fn jack_ports(&self) -> JackPorts<'_> {
+        let mut found = JackPorts::default();
+        for (name, port) in &self.ports {
+            match port.kind.as_str() {
+                "Headphones" if !port.availability_group.is_empty() => {
+                    found.headphones.get_or_insert(name);
+                }
+                "Speaker" => {
+                    found.speaker.get_or_insert(name);
+                }
+                "Mic" if port.availability_group.is_empty() && is_input(name) => {
+                    found.internal_mic.get_or_insert(name);
+                }
+                _ => {}
+            }
+        }
+        let group = found
+            .headphones
+            .and_then(|h| self.ports.get(h))
+            .map(|h| h.availability_group.as_str());
+        for (name, port) in &self.ports {
+            if Some(port.availability_group.as_str()) != group || !is_input(name) {
+                continue;
+            }
+            match port.kind.as_str() {
+                "Headset" => {
+                    found.headset_mic.get_or_insert(name);
+                }
+                "Mic" => {
+                    found.headphone_mic.get_or_insert(name);
+                }
+                _ => {}
+            }
+        }
+        found
+    }
+
+    fn jack(&self) -> Option<ComboJack> {
+        let ports = self.jack_ports();
+        let headphones = self.ports.get(ports.headphones?)?;
+        (ports.headset_mic.is_some() || ports.headphone_mic.is_some()).then(|| ComboJack {
+            plugged: headphones.availability != "not available",
+            headset: ports.headset_mic.is_some(),
+            mic: ports.headphone_mic.is_some(),
+        })
+    }
+}
+
+/// The `pactl` calls that make `card` use its jack for `what`, as gvc's
+/// `gvc_mixer_control_set_headset_port` does: the port on whichever of the
+/// card's outputs and inputs has it, and that device made the default.
+fn use_jack(listing: &Listing<'_>, card: &str, what: JackUse) -> Vec<Vec<String>> {
+    let (Ok(cards), Ok(sinks), Ok(sources)) = (
+        serde_json::from_slice::<Vec<Card>>(listing.cards),
+        serde_json::from_slice::<Vec<Device>>(listing.sinks),
+        serde_json::from_slice::<Vec<Device>>(listing.sources),
+    ) else {
+        return Vec::new();
+    };
+    let Some(found) = cards.iter().find(|c| c.name == card) else {
+        return Vec::new();
+    };
+    let ports = found.jack_ports();
+    let (output, input) = match what {
+        JackUse::Headphones => (ports.headphones, ports.internal_mic),
+        JackUse::Headset => (ports.headphones, ports.headset_mic),
+        JackUse::Microphone => (ports.speaker, ports.headphone_mic),
+    };
+    let mut calls = Vec::new();
+    let mut choose = |devices: &[Device], port: Option<&str>, set_port: &str, default: &str| {
+        let Some(port) = port else { return };
+        let Some(device) = devices.iter().find(|d| {
+            d.properties
+                .get("device.name")
+                .and_then(serde_json::Value::as_str)
+                == Some(card)
+                && d.ports.iter().any(|p| p.name == port)
+        }) else {
+            return;
+        };
+        if device.active_port.as_deref() != Some(port) {
+            calls.push(vec![
+                set_port.to_owned(),
+                device.name.clone(),
+                port.to_owned(),
+            ]);
+        }
+        calls.push(vec![default.to_owned(), device.name.clone()]);
+    };
+    choose(&sinks, output, "set-sink-port", "set-default-sink");
+    choose(&sources, input, "set-source-port", "set-default-source");
+    calls
 }
 
 impl Card {
@@ -97,6 +222,7 @@ impl Card {
             bluetooth: text("api.bluez5.address").map(str::to_owned),
             profiles,
             active: self.active_profile.clone(),
+            jack: self.jack(),
         }
     }
 }
@@ -648,6 +774,25 @@ async fn run_command(pactl: &Path, command: &Command, held: Option<&Audio>) -> s
             };
             run_pactl(pactl, &[verb, device, port]).await.map(drop)
         }
+        Command::UseJack { card, what } => {
+            let sinks = run_pactl(pactl, &["-f", "json", "list", "sinks"]).await?;
+            let sources = run_pactl(pactl, &["-f", "json", "list", "sources"]).await?;
+            let cards = run_pactl(pactl, &["-f", "json", "list", "cards"]).await?;
+            let listing = Listing {
+                sinks: &sinks,
+                sources: &sources,
+                recorders: b"[]",
+                players: b"[]",
+                cards: &cards,
+                default_sink: "",
+                default_source: "",
+            };
+            for call in use_jack(&listing, card, *what) {
+                let args: Vec<&str> = call.iter().map(String::as_str).collect();
+                run_pactl(pactl, &args).await?;
+            }
+            Ok(())
+        }
         Command::SetInput(id) => run_pactl(pactl, &["set-default-source", id])
             .await
             .map(drop),
@@ -845,6 +990,82 @@ mod tests {
             default_sink: "speakers",
             default_source: "mic",
         }
+    }
+
+    const JACK_CARD: &str = r#"[{"name":"alsa_card.pci","active_profile":"HiFi","profiles":{},
+        "ports":{
+          "[Out] Speaker":{"type":"Speaker","availability_group":"","availability":"availability unknown"},
+          "[Out] Headphones":{"type":"Headphones","availability_group":"Headphone Mic","availability":"available"},
+          "[In] Mic1":{"type":"Mic","availability_group":"","availability":"availability unknown"},
+          "[In] Headset Mic":{"type":"Headset","availability_group":"Headphone Mic","availability":"available"},
+          "[In] Mic2":{"type":"Mic","availability_group":"Headphone Mic","availability":"available"}}}]"#;
+
+    #[test]
+    fn a_jack_that_cannot_tell_headphones_from_a_headset_asks() {
+        let cards: Vec<Card> = serde_json::from_str(JACK_CARD).unwrap();
+        assert_eq!(
+            cards[0].jack(),
+            Some(ComboJack {
+                plugged: true,
+                headset: true,
+                mic: true
+            })
+        );
+        // Headphones whose group holds no microphone can be told apart.
+        let plain = r#"[{"name":"c","ports":{
+          "[Out] Headphones":{"type":"Headphones","availability_group":"Headphone","availability":"not available"},
+          "[In] Mic1":{"type":"Mic","availability_group":"","availability":"availability unknown"}}}]"#;
+        let cards: Vec<Card> = serde_json::from_str(plain).unwrap();
+        assert_eq!(cards[0].jack(), None);
+    }
+
+    #[test]
+    fn using_the_jack_picks_ports_and_defaults_as_gvc_does() {
+        let sinks = br#"[{"index":1,"name":"out","properties":{"device.name":"alsa_card.pci"},
+            "ports":[{"name":"[Out] Speaker"},{"name":"[Out] Headphones"}],"active_port":"[Out] Speaker"}]"#;
+        let sources = br#"[{"index":2,"name":"in","properties":{"device.name":"alsa_card.pci"},
+            "ports":[{"name":"[In] Mic1"},{"name":"[In] Headset Mic"},{"name":"[In] Mic2"}],
+            "active_port":"[In] Mic1"}]"#;
+        let listing = Listing {
+            sinks,
+            sources,
+            recorders: b"[]",
+            players: b"[]",
+            cards: JACK_CARD.as_bytes(),
+            default_sink: "",
+            default_source: "",
+        };
+        let calls = |what| {
+            use_jack(&listing, "alsa_card.pci", what)
+                .into_iter()
+                .map(|c| c.join(" "))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            calls(JackUse::Headset),
+            [
+                "set-sink-port out [Out] Headphones",
+                "set-default-sink out",
+                "set-source-port in [In] Headset Mic",
+                "set-default-source in",
+            ]
+        );
+        assert_eq!(
+            calls(JackUse::Headphones),
+            [
+                "set-sink-port out [Out] Headphones",
+                "set-default-sink out",
+                "set-default-source in",
+            ]
+        );
+        assert_eq!(
+            calls(JackUse::Microphone),
+            [
+                "set-default-sink out",
+                "set-source-port in [In] Mic2",
+                "set-default-source in",
+            ]
+        );
     }
 
     #[test]

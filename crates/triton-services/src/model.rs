@@ -418,6 +418,28 @@ pub struct AudioCard {
     pub profiles: Vec<CardProfile>,
     /// The profile in use, by name.
     pub active: String,
+    /// A jack that cannot tell what is plugged into it.
+    pub jack: Option<ComboJack>,
+}
+
+/// A jack shared by headphones and a microphone that cannot tell which is
+/// plugged in, so the user is asked (gvc's audio device selection).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ComboJack {
+    /// Something is in it.
+    pub plugged: bool,
+    /// It takes a headset's microphone.
+    pub headset: bool,
+    /// It takes a microphone alone.
+    pub mic: bool,
+}
+
+/// What was plugged into a combo jack.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JackUse {
+    Headphones,
+    Headset,
+    Microphone,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1310,6 +1332,11 @@ pub enum Command {
     SetCardProfile {
         card: String,
         profile: String,
+    },
+    /// Say what is plugged into a card's combo jack.
+    UseJack {
+        card: String,
+        what: JackUse,
     },
     /// Use a connector of an output (or of an input, `input`).
     SetPort {

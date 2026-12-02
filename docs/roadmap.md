@@ -376,8 +376,12 @@ session will find bugs no nested session can.
   input method (fcitx5, IBus with Wayland support) commits. What it is still
   composing is not drawn inline; the input method's own popup shows it.
 - [ ] Translations.
-- [ ] Headset plug-in prompt on combo jacks ("headphones, headset or
-  microphone?", `audioDeviceSelection.js`).
+- [x] Headset plug-in prompt on combo jacks ("headphones, headset or
+  microphone?", `audioDeviceSelection.js`): found from the card's ports as gvc
+  does (headphones sharing an availability group with a microphone), asked
+  with a note offering each, and answered by switching ports and defaults as
+  gvc does. The note goes when the plug comes out. This laptop's jack tells
+  headphones apart, so it has not been seen asking here.
 - [ ] Thunderbolt device authorisation through boltd (`status/thunderbolt.js`).
 - [x] Keyring password prompt (gcr system prompter, `components/keyring.js`):
   Triton owns `org.gnome.keyring.SystemPrompter`, so oo7-daemon (or
