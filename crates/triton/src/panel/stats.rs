@@ -113,12 +113,15 @@ fn tiles(stats: &Stats, state: &ShellState) -> Element<ShellMessage> {
     let tiles = devices.into_iter().map(|device| {
         let chosen = device == state.stats_device;
         let (figure, level, values) = summary(device, stats, state);
+        // On glass the resting tile is a veil, as Quick Settings' are.
         let (bg, fg) = if chosen {
-            (s.primary_container, s.on_primary_container)
+            (
+                Rgba::from_color(s.primary_container),
+                Rgba::from_color(s.on_primary_container),
+            )
         } else {
-            (s.surface_container_highest, s.on_surface)
+            (theme.veil(), Rgba::from_color(s.on_surface))
         };
-        let (bg, fg) = (Rgba::from_color(bg), Rgba::from_color(fg));
         let line = if chosen { fg } else { tone(level, theme) };
         let key = NodeKey::named(&format!("stats-tile-{device:?}"));
         col()

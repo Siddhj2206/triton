@@ -342,16 +342,12 @@ fn dock(
     let height = m::THUMB_HEIGHT + m::CAPTION_GAP + m::CAPTION;
     let count = count(state);
     let shelf_row = if count == 0 {
-        row()
-            .w_full()
-            .h(height)
-            .items_center()
-            .justify_center()
-            .child(text(
-                "No pictures here.",
-                TypeStyle::BODY_M,
-                Rgba::from_color(theme.scheme.on_surface_variant),
-            ))
+        row().w_full().h(height).child(triton_kit::empty_state(
+            Some(Icon::Wallpaper),
+            "No pictures here",
+            None,
+            theme,
+        ))
     } else {
         // The padding keeps the first and last tile clear of the fade.
         let tiles = row()

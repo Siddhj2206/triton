@@ -134,7 +134,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         .items_center()
         .child(row().flex_1().child(text(
             "Notifications",
-            TypeStyle::HEADLINE_M,
+            TypeStyle::TITLE_L,
             theme.scheme.on_surface,
         )))
         .child(button(
@@ -209,10 +209,11 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
             .h(list_height)
             .items_center()
             .justify_center()
-            .child(text(
+            .child(triton_kit::empty_state(
+                Some(Icon::Notifications),
                 "Nothing new",
-                TypeStyle::BODY_M,
-                theme.scheme.on_surface_variant,
+                None,
+                theme,
             ))
     } else {
         let rendered: Vec<Element<ShellMessage>> = groups
