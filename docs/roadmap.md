@@ -372,7 +372,9 @@ session will find bugs no nested session can.
   when the screen reader is on, and niri's `focus-follows-mouse` for
   activating windows on hover. niri has no sticky, slow or bounce keys,
   mouse keys or pointer locating, so those are not offered.
-- [ ] Input methods (`text-input-v3`).
+- [x] Input methods (`text-input-v3`): Triton's text fields take the text an
+  input method (fcitx5, IBus with Wayland support) commits. What it is still
+  composing is not drawn inline; the input method's own popup shows it.
 - [ ] Translations.
 - [ ] Headset plug-in prompt on combo jacks ("headphones, headset or
   microphone?", `audioDeviceSelection.js`).

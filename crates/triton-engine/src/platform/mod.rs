@@ -293,6 +293,12 @@ struct Runtime<A: ShellApp> {
     effect_state: BackgroundEffectState,
     fs_manager: Option<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1>,
     inhibit_manager: Option<ZwpKeyboardShortcutsInhibitManagerV1>,
+    /// Typing through an input method (`text-input-v3`), where the
+    /// compositor offers it.
+    text_input_manager: Option<smithay_client_toolkit::reexports::protocols::wp::text_input::zv3::client::zwp_text_input_manager_v3::ZwpTextInputManagerV3>,
+    text_input: Option<smithay_client_toolkit::reexports::protocols::wp::text_input::zv3::client::zwp_text_input_v3::ZwpTextInputV3>,
+    /// Text the input method committed, applied at its `done`.
+    ime_commit: Option<String>,
     seat: Option<wl_seat::WlSeat>,
     qh: QueueHandle<Runtime<A>>,
     activation: Option<ActivationState>,
@@ -376,6 +382,13 @@ impl<A: ShellApp> Runtime<A> {
         let inhibit_manager = globals
             .bind::<ZwpKeyboardShortcutsInhibitManagerV1, _, _>(qh, 1..=1, GlobalData)
             .ok();
+        let text_input_manager = globals
+            .bind::<smithay_client_toolkit::reexports::protocols::wp::text_input::zv3::client::zwp_text_input_manager_v3::ZwpTextInputManagerV3, _, _>(
+                qh,
+                1..=1,
+                GlobalData,
+            )
+            .ok();
         let viewporter = globals
             .bind::<wp_viewporter::WpViewporter, _, _>(qh, 1..=1, GlobalData)
             .ok();
@@ -405,6 +418,9 @@ impl<A: ShellApp> Runtime<A> {
             effect_state,
             fs_manager,
             inhibit_manager,
+            text_input_manager,
+            text_input: None,
+            ime_commit: None,
             seat: None,
             activation: ActivationState::bind(globals, qh)
                 .inspect_err(|e| tracing::info!(%e, "xdg_activation_v1 unavailable"))

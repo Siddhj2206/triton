@@ -20,6 +20,10 @@ use smithay_client_toolkit::reexports::protocols::wp::keyboard_shortcuts_inhibit
     zwp_keyboard_shortcuts_inhibit_manager_v1::{self, ZwpKeyboardShortcutsInhibitManagerV1},
     zwp_keyboard_shortcuts_inhibitor_v1::{self, ZwpKeyboardShortcutsInhibitorV1},
 };
+use smithay_client_toolkit::reexports::protocols::wp::text_input::zv3::client::{
+    zwp_text_input_manager_v3::{self, ZwpTextInputManagerV3},
+    zwp_text_input_v3::{self, ZwpTextInputV3},
+};
 use smithay_client_toolkit::reexports::protocols::wp::viewporter::client::{
     wp_viewport, wp_viewporter,
 };
@@ -190,6 +194,9 @@ impl<A: ShellApp> SeatHandler for Runtime<A> {
         match capability {
             Capability::Keyboard if self.keyboard.is_none() => {
                 self.seat = Some(seat.clone());
+                if let Some(manager) = &self.text_input_manager {
+                    self.text_input = Some(manager.get_text_input(&seat, qh, GlobalData));
+                }
                 if let Ok(kb) = self.seat_state.get_keyboard(qh, &seat, None) {
                     self.keyboard = Some(kb);
                 }
@@ -614,6 +621,68 @@ impl<A: ShellApp> Dispatch2<ZwpKeyboardShortcutsInhibitorV1, Runtime<A>> for Glo
         _: &Connection,
         _: &QueueHandle<Runtime<A>>,
     ) {
+    }
+}
+
+impl<A: ShellApp> Dispatch2<ZwpTextInputManagerV3, Runtime<A>> for GlobalData {
+    fn event(
+        &self,
+        _: &mut Runtime<A>,
+        _: &ZwpTextInputManagerV3,
+        _: zwp_text_input_manager_v3::Event,
+        _: &Connection,
+        _: &QueueHandle<Runtime<A>>,
+    ) {
+    }
+}
+
+/// An input method types into whichever surface has the keyboard: its
+/// committed text arrives as typed text. What it is still composing is not
+/// drawn.
+impl<A: ShellApp> Dispatch2<ZwpTextInputV3, Runtime<A>> for GlobalData {
+    fn event(
+        &self,
+        rt: &mut Runtime<A>,
+        input: &ZwpTextInputV3,
+        event: zwp_text_input_v3::Event,
+        _: &Connection,
+        qh: &QueueHandle<Runtime<A>>,
+    ) {
+        match event {
+            zwp_text_input_v3::Event::Enter { .. } => {
+                input.enable();
+                input.set_content_type(
+                    zwp_text_input_v3::ContentHint::None,
+                    zwp_text_input_v3::ContentPurpose::Normal,
+                );
+                input.commit();
+            }
+            zwp_text_input_v3::Event::Leave { .. } => {
+                input.disable();
+                input.commit();
+                rt.ime_commit = None;
+            }
+            zwp_text_input_v3::Event::CommitString { text } => rt.ime_commit = text,
+            zwp_text_input_v3::Event::Done { .. } => {
+                let Some(text) = rt.ime_commit.take().filter(|t| !t.is_empty()) else {
+                    return;
+                };
+                let Some(id) = rt.keyboard_surface else {
+                    return;
+                };
+                let first = text.chars().next().unwrap_or(' ');
+                let ev = InputEvent::KeyDown {
+                    key: crate::ui::Key::Char(first),
+                    utf8: Some(text),
+                    ctrl: false,
+                    shift: false,
+                    alt: false,
+                    caps_lock: false,
+                };
+                rt.dispatch_ui_event(id, &ev, qh);
+            }
+            _ => {}
+        }
     }
 }
 
