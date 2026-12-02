@@ -310,9 +310,11 @@ session will find bugs no nested session can.
   The network in use shows its band, rate, security and address, an
   autoconnect switch and Share; the hotspot is GNOME's (named after the
   machine, a random 8-letter key, reused once made).
-- [ ] **Privacy indicators:** camera and location (`status/camera.js`,
+- [x] **Privacy indicators:** camera and location (`status/camera.js`,
   `status/location.js`); stop sharing from the screencast chip
   (`status/remoteAccess.js`).
+  The camera is read from `pw-dump --monitor` (a camera node running),
+  location from GeoClue's `InUse`; the screencast chip's stop was there.
 - [ ] **More OSDs:** Caps Lock, Num Lock, audio output changed, airplane mode,
   Do Not Disturb, Caffeinate, touchpad toggled, power profile (Sid uses it),
   mic level (dux `Modules/OSD/`).

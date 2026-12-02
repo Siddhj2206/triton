@@ -496,6 +496,15 @@ fn clock_status_pill_and_notification_bell_align_to_minutes_and_update_live() {
     session.render_surface(&mut shell, bar_id, bar_spec.sizing);
     let updated = session.tree_json();
     assert!(updated.contains("10%"), "expected the new battery level");
+
+    // The camera streaming is shown, and named while it is the only one.
+    assert!(session.hit_rect("bar-privacy-eDP-1").is_none());
+    tx.send(ShellEvent::Service(Event::Update(Update::Camera(true))))
+        .unwrap();
+    let _ = session.drain_events(&mut shell, &rx, TritonShell::handle_event);
+    session.render_surface(&mut shell, bar_id, bar_spec.sizing);
+    assert!(session.hit_rect("bar-privacy-eDP-1").is_some());
+    assert!(session.tree_json().contains("Camera"));
 }
 
 fn status_updates(volume: u8, battery: u8) -> [Update; 2] {

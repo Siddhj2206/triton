@@ -884,6 +884,10 @@ pub struct SystemState {
     /// Where a restart can go besides the usual system, as of the last
     /// [`Command::ReadRestartTargets`].
     pub restart_targets: Vec<RestartTarget>,
+    /// An application has the camera streaming.
+    pub camera_in_use: bool,
+    /// An application is being told where this machine is.
+    pub location_in_use: bool,
     /// The network asked for with [`Command::ShareWifi`].
     pub wifi_share: Option<WifiShare>,
     pub account: Option<Account>,
@@ -991,6 +995,8 @@ pub enum Update {
     KeptAwake(Vec<Inhibitor>),
     Others(Vec<String>),
     WifiShare(Option<WifiShare>),
+    Camera(bool),
+    Location(bool),
     RestartTargets(Vec<RestartTarget>),
     Account(Option<Account>),
     Enroll(Option<Enroll>),
@@ -1047,6 +1053,8 @@ impl SystemState {
             Update::KeptAwake(v) => set(&mut self.kept_awake, v),
             Update::Others(v) => set(&mut self.others, v),
             Update::WifiShare(v) => set(&mut self.wifi_share, v),
+            Update::Camera(v) => set(&mut self.camera_in_use, v),
+            Update::Location(v) => set(&mut self.location_in_use, v),
             Update::RestartTargets(v) => set(&mut self.restart_targets, v),
         }
     }

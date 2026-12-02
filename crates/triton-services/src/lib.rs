@@ -42,6 +42,7 @@ mod notifications;
 mod polkit;
 mod power;
 pub mod printers;
+mod privacy;
 mod proxy;
 mod runtime;
 mod session;

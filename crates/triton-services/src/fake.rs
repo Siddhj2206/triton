@@ -163,6 +163,8 @@ pub fn state() -> SystemState {
         others: Vec::new(),
         restart_targets: Vec::new(),
         wifi_share: None,
+        camera_in_use: false,
+        location_in_use: false,
         kept_awake: vec![Inhibitor {
             who: "Videos".to_owned(),
             why: "Playing a film".to_owned(),

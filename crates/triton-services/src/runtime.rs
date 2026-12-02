@@ -20,8 +20,8 @@ use crate::sysmon::MonitorTools;
 use crate::weather::WeatherSource;
 use crate::{
     accounts, airplane, audio, bluetooth, calendar, clipboard, ddc, drives, host, media, network,
-    network_agent, night_light, notifications, polkit, power, printers, session, sysmon, timedate,
-    tray, weather,
+    network_agent, night_light, notifications, polkit, power, printers, privacy, session, sysmon,
+    timedate, tray, weather,
 };
 
 /// Commands queued per domain before new ones are dropped.
@@ -390,6 +390,9 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
     let all = !config.status_only;
     tokio::spawn(audio::run(config.pactl, route(Domain::Audio), sink.clone()));
     if all {
+        tokio::spawn(privacy::watch_camera(sink.clone()));
+    }
+    if all {
         tokio::spawn(ddc::run(
             config.ddcutil,
             route(Domain::Monitors),
@@ -445,6 +448,9 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
                 route(Domain::NetworkAgent),
                 sink.clone(),
             ));
+        }
+        if all {
+            tokio::spawn(privacy::watch_location(conn.clone(), sink.clone()));
         }
         tokio::spawn(network::run(
             conn.clone(),

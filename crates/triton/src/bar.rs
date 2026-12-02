@@ -774,6 +774,7 @@ fn view_right_cluster(
         .items_center()
         .child_opt(view_cast_chip(output_name, state, ctx))
         .child_opt(view_mic_chip(output_name, &status, theme, ctx))
+        .child_opt(view_privacy_chip(output_name, state, ctx))
         .children(view_stats_pills(output_name, state, ctx))
         .child_opt(view_tray_button(output_name, state, ctx))
         .child_opt(view_layout_button(output_name, state, ctx))
@@ -1305,6 +1306,44 @@ fn view_cast_chip(
     } else {
         chip
     })
+}
+
+/// The camera streaming, or the location being read, as GNOME's privacy
+/// indicators show them: one pill, named when there is one.
+fn view_privacy_chip(
+    output_name: &str,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Option<Element<ShellMessage>> {
+    let system = &state.system;
+    let watching: Vec<(Icon, &str)> = [
+        (system.camera_in_use, Icon::PhotoCamera, "Camera"),
+        (system.location_in_use, Icon::NearMe, "Location"),
+    ]
+    .into_iter()
+    .filter(|(on, ..)| *on)
+    .map(|(_, glyph, name)| (glyph, name))
+    .collect();
+    if watching.is_empty() {
+        return None;
+    }
+    let theme = &state.theme;
+    let ink = status_fg(PillStatus::Attention, theme);
+    let glyphs = watching
+        .iter()
+        .map(|(glyph, _)| icon(*glyph, IconStyle::Filled, SIZE.icon_s, ink));
+    let name = match watching.as_slice() {
+        [(_, name)] => Some(text((*name).to_owned(), TypeStyle::LABEL_L, ink)),
+        _ => None,
+    };
+    Some(status_pill(
+        NodeKey::named(&format!("bar-privacy-{output_name}")),
+        PillStatus::Attention,
+        theme,
+        ctx.anim,
+        None,
+        glyphs.chain(name),
+    ))
 }
 
 fn view_mic_chip(
