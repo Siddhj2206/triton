@@ -55,6 +55,7 @@ impl TritonShell {
                 (IpcResponse::ok("switching"), cmds)
             }
             IpcCommand::Settings { page } => self.ipc_settings(page.as_deref(), now),
+            IpcCommand::Monitor { page } => self.ipc_monitor(page.as_deref(), now),
             IpcCommand::Lock => {
                 let cmds = self.send(Command::Session(SessionAction::Lock), now);
                 (IpcResponse::ok("locking"), cmds)
@@ -77,6 +78,22 @@ impl TritonShell {
             }
             Err(name) => (
                 IpcResponse::error(format!("no settings page called {name}")),
+                Vec::new(),
+            ),
+        }
+    }
+
+    fn ipc_monitor(&mut self, name: Option<&str>, now: Instant) -> Reply {
+        let page = name.map(|name| {
+            crate::system_monitor::Page::from_name(name, Some(&self.state)).ok_or(name)
+        });
+        match page.transpose() {
+            Ok(page) => {
+                let cmds = self.open_monitor(page, now);
+                (IpcResponse::ok("system monitor open"), cmds)
+            }
+            Err(name) => (
+                IpcResponse::error(format!("no system monitor page called {name}")),
                 Vec::new(),
             ),
         }

@@ -7,7 +7,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::history::ClipEntry;
-use crate::sysmon::{Process, ProcessDetail, Signal, Stats};
+use crate::sysmon::{DriveHealth, Process, ProcessDetail, Signal, Stats};
 
 /// A string that must never reach a log (Wi-Fi keys, passwords).
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -768,6 +768,8 @@ pub struct SystemState {
     pub processes: Option<Vec<Process>>,
     /// The process being looked at.
     pub process_detail: Option<ProcessDetail>,
+    /// Each drive's SMART readings, while the monitor is open.
+    pub drive_health: Option<Vec<DriveHealth>>,
     /// In the order of the links last given.
     pub calendars: Vec<Calendar>,
     /// `None` until a place is given and answered for.
@@ -865,6 +867,7 @@ pub enum Update {
     Stats(Option<Box<Stats>>),
     Processes(Option<Vec<Process>>),
     ProcessDetail(Option<ProcessDetail>),
+    DriveHealth(Option<Vec<DriveHealth>>),
     Calendars(Vec<Calendar>),
     Weather(Option<Weather>),
     Places(Option<Places>),
@@ -887,6 +890,7 @@ impl SystemState {
             Update::Stats(v) => set(&mut self.stats, v),
             Update::Processes(v) => set(&mut self.processes, v),
             Update::ProcessDetail(v) => set(&mut self.process_detail, v),
+            Update::DriveHealth(v) => set(&mut self.drive_health, v),
             Update::Calendars(v) => set(&mut self.calendars, v),
             Update::Weather(v) => set(&mut self.weather, v),
             Update::Places(v) => set(&mut self.places, v),

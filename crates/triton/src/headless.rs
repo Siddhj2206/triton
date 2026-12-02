@@ -82,6 +82,9 @@ pub struct HeadlessArgs {
     /// Settings page to render.
     #[arg(long = "page", value_parser = settings_page, requires = "target")]
     pub settings_page: Option<Page>,
+    /// System Monitor page to render.
+    #[arg(long = "monitor-page", value_parser = monitor_page, requires = "target")]
+    pub monitor_page: Option<crate::system_monitor::Page>,
     /// Hover the Autohide reveal edge so the Bar shows.
     #[arg(long, requires = "target")]
     pub reveal: bool,
@@ -112,6 +115,11 @@ impl HeadlessArgs {
     }
 }
 
+fn monitor_page(name: &str) -> Result<crate::system_monitor::Page, String> {
+    crate::system_monitor::Page::from_name(name, None)
+        .ok_or_else(|| format!("no system monitor page called {name}"))
+}
+
 fn settings_page(name: &str) -> Result<Page, String> {
     Page::from_name(name).ok_or_else(|| format!("no settings page called {name}"))
 }
@@ -128,6 +136,7 @@ impl Default for HeadlessArgs {
             bar_mode: None,
             osd: None,
             settings_page: None,
+            monitor_page: None,
             reveal: false,
             scale: DEFAULT_SCALE,
             size: None,
@@ -157,13 +166,13 @@ const EVERY_SURFACE: [SurfaceRole; 23] = [
     SurfaceRole::Panel(PanelKind::Auth),
     SurfaceRole::Panel(PanelKind::KeepDisplay),
     SurfaceRole::Panel(PanelKind::Rename),
-    SurfaceRole::Panel(PanelKind::Monitor),
     SurfaceRole::Panel(PanelKind::Stats),
     SurfaceRole::Preview,
     SurfaceRole::Switcher,
     SurfaceRole::Lock,
     SurfaceRole::Greeter,
     SurfaceRole::Settings,
+    SurfaceRole::Monitor,
 ];
 
 /// Errors produced by the headless dev runner.
@@ -261,7 +270,7 @@ pub fn run(args: &HeadlessArgs) -> Result<HeadlessReport, HeadlessError> {
             }
             if matches!(
                 role,
-                SurfaceRole::Bar | SurfaceRole::Panel(PanelKind::Stats | PanelKind::Monitor)
+                SurfaceRole::Bar | SurfaceRole::Monitor | SurfaceRole::Panel(PanelKind::Stats)
             ) {
                 read_machine(&mut app, session.now());
             }
@@ -736,6 +745,10 @@ fn setup_events(
     }
     if surfaces.contains(&SurfaceRole::Settings) {
         cmds.extend(app.open_settings(args.settings_page, now));
+    }
+    if surfaces.contains(&SurfaceRole::Monitor) {
+        cmds.extend(app.open_monitor(args.monitor_page.clone(), now));
+        cmds.extend(app.sample_monitor(now));
     }
     if surfaces.contains(&SurfaceRole::Switcher) {
         cmds.extend(app.sample_switcher(now));

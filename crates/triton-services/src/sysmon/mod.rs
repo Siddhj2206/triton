@@ -8,6 +8,7 @@
 //! as dux-shell does.
 
 mod gpu;
+mod health;
 mod procs;
 mod sensors;
 mod system;
@@ -147,6 +148,28 @@ pub struct Stats {
     pub tasks: u32,
 }
 
+/// How a drive is wearing, from SMART.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DriveHealth {
+    /// Its kernel name, as [`Disk::name`].
+    pub name: String,
+    pub model: Option<String>,
+    pub temp: Option<Celsius>,
+    pub power_on_hours: Option<u64>,
+    /// How much of its rated life is used, in percent (NVMe).
+    pub used: Option<u8>,
+    /// Spare blocks left, in percent (NVMe).
+    pub spare: Option<u8>,
+    /// What the drive warns of; none when it is well.
+    pub warnings: Vec<String>,
+    pub media_errors: Option<u64>,
+    pub unsafe_shutdowns: Option<u64>,
+    pub power_cycles: Option<u64>,
+}
+
+/// How often drive health is read while the monitor is open.
+pub const HEALTH_EVERY: Duration = Duration::from_secs(60);
+
 /// What a process is doing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ProcState {
@@ -285,6 +308,7 @@ struct Sampler {
 pub(crate) async fn run(
     tools: MonitorTools,
     me: u32,
+    conn: Option<zbus::Connection>,
     mut commands: mpsc::Receiver<Command>,
     sink: Sink,
 ) {
@@ -296,9 +320,16 @@ pub(crate) async fn run(
         ..Sampler::default()
     };
     let mut tick = tokio::time::interval(EVERY);
+    let mut health = tokio::time::interval(HEALTH_EVERY);
     loop {
         tokio::select! {
             _ = tick.tick(), if stats || processes => {}
+            _ = health.tick(), if processes && conn.is_some() => {
+                if let Some(conn) = &conn {
+                    sink.update(Update::DriveHealth(Some(health::read(conn).await)));
+                }
+                continue;
+            }
             command = commands.recv() => {
                 let Some(command) = command else { return };
                 match command {
@@ -310,7 +341,10 @@ pub(crate) async fn run(
                     }
                     Command::WatchProcesses(on) => {
                         processes = on;
+                        // Read health at once, then every so often.
+                        health.reset_immediately();
                         if !on {
+                            sink.update(Update::DriveHealth(None));
                             inspect = None;
                             sampler.procs = procs::Before::default();
                             sink.update(Update::Processes(None));

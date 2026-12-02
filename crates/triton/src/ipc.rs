@@ -165,6 +165,11 @@ pub enum IpcCommand {
         #[serde(default)]
         page: Option<String>,
     },
+    /// Open the System Monitor window.
+    Monitor {
+        #[serde(default)]
+        page: Option<String>,
+    },
     /// Lock the session.
     Lock,
     /// Alt+Tab through the windows.

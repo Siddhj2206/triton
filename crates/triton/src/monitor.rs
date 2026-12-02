@@ -2,7 +2,7 @@
 //! for the graphs, readable units, and when a reading is worth a warning
 //! colour (dux-shell's `SysmonCatalog` thresholds).
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
 use triton_design::icon::Icon;
 use triton_services::Stats;
@@ -28,6 +28,31 @@ pub struct History {
     pub up: VecDeque<u64>,
     pub read: VecDeque<u64>,
     pub write: VecDeque<u64>,
+    /// Each logical processor's share, as [`Self::cpu`].
+    pub threads: Vec<VecDeque<u16>>,
+    /// Each drive's reading and writing, by kernel name.
+    pub drives: BTreeMap<String, Pair>,
+    /// Each network interface's receiving and sending, by name.
+    pub links: BTreeMap<String, Pair>,
+}
+
+/// Two rates read together: in and out, read and written.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Pair {
+    pub a: VecDeque<u64>,
+    pub b: VecDeque<u64>,
+}
+
+impl Pair {
+    fn record(&mut self, a: u64, b: u64) {
+        push(&mut self.a, a);
+        push(&mut self.b, b);
+    }
+
+    /// Both together, for a small graph.
+    pub fn sum(&self) -> VecDeque<u64> {
+        self.a.iter().zip(&self.b).map(|(a, b)| a + b).collect()
+    }
 }
 
 fn push<T>(list: &mut VecDeque<T>, value: T) {
@@ -65,6 +90,27 @@ impl History {
         push(&mut self.up, stats.networks.iter().map(|n| n.up).sum());
         push(&mut self.read, stats.disks.iter().map(|d| d.read).sum());
         push(&mut self.write, stats.disks.iter().map(|d| d.write).sum());
+        self.threads
+            .resize_with(stats.cpu.threads.len(), VecDeque::new);
+        for (list, &share) in self.threads.iter_mut().zip(&stats.cpu.threads) {
+            push(list, share);
+        }
+        self.drives
+            .retain(|name, _| stats.disks.iter().any(|d| &d.name == name));
+        for d in &stats.disks {
+            self.drives
+                .entry(d.name.clone())
+                .or_default()
+                .record(d.read, d.write);
+        }
+        self.links
+            .retain(|name, _| stats.networks.iter().any(|n| &n.name == name));
+        for n in &stats.networks {
+            self.links
+                .entry(n.name.clone())
+                .or_default()
+                .record(n.down, n.up);
+        }
     }
 }
 

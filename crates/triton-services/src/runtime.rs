@@ -476,6 +476,7 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
                 tokio::spawn(sysmon::run(
                     MonitorTools::default(),
                     std::os::unix::fs::MetadataExt::uid(&me),
+                    Some(conn.clone()),
                     route(Domain::Monitor),
                     sink.clone(),
                 ));

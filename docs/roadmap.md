@@ -272,10 +272,14 @@ session will find bugs no nested session can.
   They share one popout: a tile per device picks its graph, its figures and
   the order of the programs under it, and a picked program can be ended.
   Read from `/proc` and `/sys` only while shown.
-- [ ] **Process list** (Sid binds dux `processlist`): CPU, memory, end a
-  process (dux `Modules/ProcessList/`). `Ctrl+Alt+Delete` opens a basic list;
-  still to do: columns, sort, tree and filters, pause, priority and end tree,
-  a detail strip, and Performance, Disks and System pages.
+- [x] **Process list** (Sid binds dux `processlist`): the System Monitor
+  window, an app like Settings, laid out as Resources is (`Ctrl+Alt+Delete`,
+  `triton msg monitor [page]`). Processes: sort by any column, tree, all
+  users, search; pause, priority, end, end tree, force quit and copy, with the
+  picked one's details. Then a page per device, each with its graph in the
+  sidebar: processor (a graph per logical CPU), memory, graphics, each drive
+  (SMART health from UDisks2, its filesystems) and each network interface,
+  and System, a report to copy.
 - [ ] **Caffeinate for a set time:** for N minutes, until turned off, and
   stay awake with the lid closed (dux `Details/IdleInhibitorDetail.qml`).
 - [ ] **Do Not Disturb for a set time:** for 1 hour, until 8 AM, until turned

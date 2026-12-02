@@ -96,6 +96,8 @@ pub enum SurfaceRole {
     Greeter,
     /// The Settings window, an ordinary toplevel.
     Settings,
+    /// The System Monitor window, another.
+    Monitor,
     /// A popover or modal panel (`Layer::Overlay`).
     Panel(PanelKind),
     /// A screen's number and name while the Displays page is up.
@@ -116,6 +118,7 @@ impl SurfaceRole {
             Self::Lock => "triton-lock",
             Self::Greeter => "triton-greeter",
             Self::Settings => crate::settings::APP_ID,
+            Self::Monitor => crate::system_monitor::APP_ID,
             Self::Panel(kind) => kind.namespace(),
             Self::DisplayLabel => "triton-display-label",
         }
@@ -134,6 +137,7 @@ impl SurfaceRole {
             Self::Lock => "lock",
             Self::Greeter => "greeter",
             Self::Settings => "settings",
+            Self::Monitor => "monitor",
             Self::Panel(kind) => kind.as_str(),
             Self::DisplayLabel => "display-label",
         }
@@ -395,6 +399,8 @@ pub struct ShellState {
     pub autostart: Vec<Autostart>,
     /// The Settings window, while it is open.
     pub settings: Option<crate::settings::State>,
+    /// The System Monitor window, while it is open.
+    pub system_monitor: Option<crate::system_monitor::State>,
     /// The binds of the user's own niri files.
     pub niri_binds: shortcuts::Config,
     /// What the user changed about the shortcuts.
@@ -515,6 +521,7 @@ impl ShellState {
             default_apps: Vec::new(),
             autostart: Vec::new(),
             settings: None,
+            system_monitor: None,
             displays: if backend == BackendMode::Fake {
                 displays::fake()
             } else {

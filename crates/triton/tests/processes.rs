@@ -1,56 +1,67 @@
-//! The process list, driven at the `TritonShell` seam.
+//! The System Monitor window, driven at the `TritonShell` seam.
 
 use std::time::Instant;
 
 use triton::{
-    BackendMode, KeyPress, PanelCommand, PanelKind, ProcMsg, ShellEvent, ShellMessage, SurfaceRole,
+    BackendMode, IpcCommand, KeyPress, MonitorMsg, ShellEvent, ShellMessage, SurfaceRole,
     TritonShell,
 };
 use triton_engine::{Key, ShellApp};
 use triton_services::{Command, Signal};
 
-fn show(shell: &mut TritonShell, action: PanelCommand, now: Instant) {
-    let _ = shell.handle_event(
-        ShellEvent::Panel {
-            kind: PanelKind::Monitor,
-            action,
-            output: None,
-        },
-        now,
-    );
+fn open(shell: &mut TritonShell, page: Option<&str>, now: Instant) {
+    let (reply, _rx) = std::sync::mpsc::channel();
+    let command = IpcCommand::Monitor {
+        page: page.map(str::to_owned),
+    };
+    let _ = shell.handle_event(ShellEvent::Ipc { command, reply }, now);
 }
 
-fn key(shell: &mut TritonShell, key: Key, shift: bool, now: Instant) {
+fn send(shell: &mut TritonShell, msg: MonitorMsg, now: Instant) {
     let id = shell
         .surfaces()
         .into_iter()
         .map(|(id, _)| id)
-        .find(|id| id.role == SurfaceRole::Panel(PanelKind::Monitor))
-        .expect("mounted");
+        .find(|id| id.role == SurfaceRole::Monitor)
+        .expect("window open");
+    let _ = shell.update(id, ShellMessage::Monitor(msg), now);
+}
+
+fn key(shell: &mut TritonShell, key: Key, ctrl: bool, shift: bool, now: Instant) {
     let press = KeyPress {
         key,
         utf8: None,
-        ctrl: false,
+        ctrl,
         shift,
     };
-    let _ = shell.update(id, ShellMessage::Processes(ProcMsg::Key(press)), now);
+    send(shell, MonitorMsg::Key(press), now);
 }
 
 #[test]
-fn the_list_is_read_while_up_and_the_busiest_can_be_ended() {
+fn the_list_is_read_while_the_window_is_up_and_the_busiest_can_be_ended() {
     let now = Instant::now();
     let mut shell = TritonShell::new(BackendMode::Fake);
-    show(&mut shell, PanelCommand::Show, now);
+    open(&mut shell, None, now);
     let listed = shell.state().system.processes.clone().expect("watched");
     // Others' are there, but only the user's are shown at first.
     assert!(listed.iter().any(|p| !p.mine));
-    key(&mut shell, Key::Delete, false, now);
+    // Down picks the busiest; Delete asks it to quit.
+    key(&mut shell, Key::Down, false, false, now);
+    key(&mut shell, Key::Delete, false, false, now);
     // The list closes up over the ended one: firefox is first, then down.
-    key(&mut shell, Key::Down, false, now);
-    key(&mut shell, Key::Delete, true, now);
-    show(&mut shell, PanelCommand::Hide, now);
+    key(&mut shell, Key::Down, false, false, now);
+    key(&mut shell, Key::Down, false, false, now);
+    key(&mut shell, Key::Delete, false, true, now);
+    key(&mut shell, Key::Char('w'), true, false, now);
+    assert!(shell.state().system_monitor.is_none());
+    let sent: Vec<Command> = shell
+        .sent_commands()
+        .iter()
+        .filter(|c| !matches!(c, Command::InspectProcess(_)))
+        .cloned()
+        .collect();
     assert_eq!(
-        shell.sent_commands(),
+        sent,
         [
             Command::WatchProcesses(true),
             Command::SignalProcess {
@@ -67,4 +78,76 @@ fn the_list_is_read_while_up_and_the_busiest_can_be_ended() {
         ]
     );
     assert!(shell.state().system.processes.is_none());
+}
+
+#[test]
+fn a_picked_process_is_read_at_length_and_can_be_paused_or_reniced() {
+    let now = Instant::now();
+    let mut shell = TritonShell::new(BackendMode::Fake);
+    open(&mut shell, Some("processes"), now);
+    send(&mut shell, MonitorMsg::Select(2210), now);
+    send(
+        &mut shell,
+        MonitorMsg::Signal {
+            pid: 2210,
+            signal: Signal::Stop,
+            tree: false,
+        },
+        now,
+    );
+    send(
+        &mut shell,
+        MonitorMsg::Priority {
+            pid: 2210,
+            nice: 10,
+        },
+        now,
+    );
+    // Pausing keeps it picked; a second click lets it go.
+    send(&mut shell, MonitorMsg::Select(2210), now);
+    let sent = shell.sent_commands();
+    let tail = &sent[sent.len() - 4..];
+    assert_eq!(
+        tail,
+        [
+            Command::InspectProcess(Some(2210)),
+            Command::SignalProcess {
+                pid: 2210,
+                signal: Signal::Stop,
+                tree: false
+            },
+            Command::SetPriority {
+                pid: 2210,
+                nice: 10
+            },
+            Command::InspectProcess(None),
+        ]
+    );
+}
+
+#[test]
+fn the_window_opens_on_a_named_page_and_ctrl_digits_switch_it() {
+    let now = Instant::now();
+    let mut shell = TritonShell::new(BackendMode::Fake);
+    // Started as the session starts it, so the machine is read.
+    let _ = shell.on_start(now);
+    open(&mut shell, Some("disks"), now);
+    let page = |shell: &TritonShell| {
+        shell
+            .state()
+            .system_monitor
+            .as_ref()
+            .map(|m| m.page.clone())
+    };
+    assert_eq!(
+        page(&shell),
+        Some(triton::MonitorPage::Drive(String::new()))
+    );
+    // The drives' health is read while the window is up.
+    assert!(shell.state().system.drive_health.is_some());
+    // Processes, Processor, Memory, Graphics, the drive, the network, System.
+    key(&mut shell, Key::Char('2'), true, false, now);
+    assert_eq!(page(&shell), Some(triton::MonitorPage::Processor));
+    key(&mut shell, Key::Char('7'), true, false, now);
+    assert_eq!(page(&shell), Some(triton::MonitorPage::System));
 }

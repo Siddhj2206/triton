@@ -14,7 +14,6 @@ pub mod launcher;
 pub mod media;
 pub mod notifications;
 pub mod power;
-pub mod processes;
 pub mod quick_settings;
 pub mod rename;
 pub mod stats;
@@ -79,14 +78,12 @@ pub enum PanelKind {
     KeepDisplay,
     /// A name for the focused workspace.
     Rename,
-    /// The system monitor: what runs, and how busy the machine is.
-    Monitor,
     /// The graphs under the bar's readings.
     Stats,
 }
 
 impl PanelKind {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 12] = [
         Self::QuickSettings,
         Self::Launcher,
         Self::PowerMenu,
@@ -98,7 +95,6 @@ impl PanelKind {
         Self::Auth,
         Self::KeepDisplay,
         Self::Rename,
-        Self::Monitor,
         Self::Stats,
     ];
 
@@ -115,7 +111,6 @@ impl PanelKind {
             Self::Auth => "auth",
             Self::KeepDisplay => "keep-display",
             Self::Rename => "rename",
-            Self::Monitor => "monitor",
             Self::Stats => "stats",
         }
     }
@@ -133,7 +128,6 @@ impl PanelKind {
             Self::Auth => "triton-auth",
             Self::KeepDisplay => "triton-keep-display",
             Self::Rename => "triton-rename",
-            Self::Monitor => "triton-monitor",
             Self::Stats => "triton-stats",
         }
     }
@@ -152,9 +146,7 @@ impl PanelKind {
             Self::QuickSettings | Self::Notifications | Self::Centre | Self::Tray | Self::Stats => {
                 Material::Glass
             }
-            Self::Launcher | Self::Clipboard | Self::Auth | Self::Rename | Self::Monitor => {
-                Material::Thick
-            }
+            Self::Launcher | Self::Clipboard | Self::Auth | Self::Rename => Material::Thick,
             // Full screen: no corners or shadow; they ask for their own blur.
             Self::PowerMenu | Self::Wallpapers | Self::KeepDisplay => Material::Solid,
         }
@@ -179,7 +171,6 @@ pub enum PanelView {
     Auth(auth::State),
     KeepDisplay,
     Rename(rename::State),
-    Monitor(processes::State),
     Stats,
 }
 
@@ -239,7 +230,6 @@ impl PanelView {
             PanelKind::Auth => Self::Auth(auth::State::default()),
             PanelKind::KeepDisplay => Self::KeepDisplay,
             PanelKind::Rename => Self::Rename(rename::State::default()),
-            PanelKind::Monitor => Self::Monitor(processes::State::default()),
             PanelKind::Stats => Self::Stats,
         }
     }
@@ -268,7 +258,6 @@ impl Panel {
             PanelView::Auth(_) => PanelKind::Auth,
             PanelView::KeepDisplay => PanelKind::KeepDisplay,
             PanelView::Rename(_) => PanelKind::Rename,
-            PanelView::Monitor(_) => PanelKind::Monitor,
             PanelView::Stats => PanelKind::Stats,
         }
     }
@@ -290,7 +279,6 @@ impl Panel {
             PanelView::Clipboard(_) => vec![Effect::Focus(clipboard::search_key())],
             PanelView::Auth(_) => vec![Effect::Focus(auth::field_key())],
             PanelView::Rename(_) => vec![Effect::Focus(rename::field_key())],
-            PanelView::Monitor(_) => vec![Effect::Focus(processes::search_key())],
             PanelView::Notifications(_)
             | PanelView::Centre(_)
             | PanelView::Tray(_)
@@ -309,7 +297,6 @@ impl Panel {
             | PanelView::Centre(_)
             | PanelView::Clipboard(_)
             | PanelView::Rename(_)
-            | PanelView::Monitor(_)
             | PanelView::Stats
             // The countdown outlives the question and still reverts.
             | PanelView::KeepDisplay => Vec::new(),
@@ -397,7 +384,6 @@ pub(crate) fn view(
         PanelView::Auth(view) => auth::card(view, state, ctx),
         PanelView::KeepDisplay => keep_display::card(state, ctx),
         PanelView::Rename(view) => rename::card(view, state, ctx),
-        PanelView::Monitor(view) => processes::card(view, state, ctx),
         PanelView::Stats => stats::card(state, ctx),
     };
     frame(panel, card, state, ctx)

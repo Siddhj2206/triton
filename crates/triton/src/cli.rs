@@ -124,6 +124,7 @@ pub(crate) fn surface_role(raw: &str) -> Result<SurfaceRole, String> {
         "lock" => SurfaceRole::Lock,
         "greeter" => SurfaceRole::Greeter,
         "settings" => SurfaceRole::Settings,
+        "monitor" => SurfaceRole::Monitor,
         "wallpaper" => SurfaceRole::Background,
         other => PanelKind::from_name(other)
             .map(SurfaceRole::Panel)

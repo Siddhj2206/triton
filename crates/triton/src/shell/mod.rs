@@ -26,6 +26,7 @@ mod settings;
 mod shortcuts;
 mod switcher;
 mod system;
+mod system_monitor;
 mod wallpaper;
 mod weather;
 mod wheel;
@@ -57,7 +58,6 @@ use crate::notifications::toasts;
 use crate::osd;
 use crate::panel::centre::CentreMsg;
 use crate::panel::keep_display::TrialMsg;
-use crate::panel::processes::ProcMsg;
 use crate::panel::rename::RenameMsg;
 use crate::panel::stats::StatsMsg;
 use crate::panel::{
@@ -120,7 +120,8 @@ pub enum ShellMessage {
     Auth(AuthMsg),
     Trial(TrialMsg),
     Rename(RenameMsg),
-    Processes(ProcMsg),
+    /// Interaction inside the System Monitor window.
+    Monitor(crate::system_monitor::MonitorMsg),
     Stats(StatsMsg),
     /// Interaction with the screenshot card.
     Screenshot(ShotMsg),
@@ -422,11 +423,12 @@ impl TritonShell {
             .into_iter()
             .filter_map(|(id, spec)| {
                 // A window has no output of its own to report.
-                let (role, output) = if id.role == SurfaceRole::Settings {
-                    (id.role, "")
-                } else {
-                    self.surface_descriptor(id)?
-                };
+                let (role, output) =
+                    if matches!(id.role, SurfaceRole::Settings | SurfaceRole::Monitor) {
+                        (id.role, "")
+                    } else {
+                        self.surface_descriptor(id)?
+                    };
                 Some(SurfaceSummary {
                     role: role.as_str().to_owned(),
                     output: output.to_owned(),
@@ -522,6 +524,7 @@ impl TritonShell {
             | SurfaceRole::Bar
             | SurfaceRole::Toasts
             | SurfaceRole::Settings
+            | SurfaceRole::Monitor
             | SurfaceRole::Lock
             | SurfaceRole::Greeter
             | SurfaceRole::DisplayLabel => {}
@@ -571,11 +574,8 @@ impl TritonShell {
             ShellMessage::Auth(msg) => self.update_auth(msg, now),
             ShellMessage::Trial(msg) => self.update_trial(msg, now),
             ShellMessage::Rename(msg) => self.update_rename(msg, now),
-            ShellMessage::Processes(msg) => self.update_processes(msg, now),
-            ShellMessage::Stats(StatsMsg::Monitor) => {
-                let output = self.output_name(id.output).map(str::to_owned);
-                self.open_panel(PanelKind::Monitor, output, now)
-            }
+            ShellMessage::Monitor(msg) => self.update_monitor(msg, now),
+            ShellMessage::Stats(StatsMsg::Monitor) => self.open_monitor(None, now),
             ShellMessage::NextLayout => {
                 self.niri_action(NiriAction::NextLayout);
                 Vec::new()
@@ -781,6 +781,12 @@ impl ShellApp for TritonShell {
         if self.state.settings.is_some() {
             specs.push((settings::WINDOW, prefs_window::surface_spec()));
         }
+        if self.state.system_monitor.is_some() {
+            specs.push((
+                system_monitor::WINDOW,
+                crate::system_monitor::surface_spec(),
+            ));
+        }
 
         // Which screen is which, while they are being arranged.
         let arranging = self
@@ -848,6 +854,10 @@ impl ShellApp for TritonShell {
                 Some(open) => prefs_window::view(open, &self.state, ctx),
                 None => box_(),
             },
+            SurfaceRole::Monitor => match &self.state.system_monitor {
+                Some(open) => crate::system_monitor::view(open, &self.state, ctx),
+                None => box_(),
+            },
             SurfaceRole::Switcher => match &self.state.switcher {
                 Some(open) if here(&open.output) => switch::view(open, &self.state, ctx),
                 _ => box_(),
@@ -894,6 +904,7 @@ impl ShellApp for TritonShell {
             | SurfaceRole::Lock
             | SurfaceRole::Greeter
             | SurfaceRole::Settings
+            | SurfaceRole::Monitor
             | SurfaceRole::DisplayLabel
             | SurfaceRole::Panel(_) => false,
             SurfaceRole::Toasts => self.state.inbox.is_animating(now),
@@ -939,6 +950,9 @@ impl ShellApp for TritonShell {
     ) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
         if id.role == SurfaceRole::Settings {
             return self.close_settings(now);
+        }
+        if id.role == SurfaceRole::Monitor {
+            return self.close_monitor(now);
         }
         Vec::new()
     }

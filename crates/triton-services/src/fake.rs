@@ -197,6 +197,7 @@ pub fn state() -> SystemState {
         stats: None,
         processes: None,
         process_detail: None,
+        drive_health: None,
         host: Some(Host {
             name: "Triton Test Machine".to_owned(),
             hostname: "triton-test-machine".to_owned(),
@@ -717,6 +718,22 @@ pub fn processes() -> Vec<crate::Process> {
     list
 }
 
+/// How the drives are wearing.
+pub fn drive_health() -> Vec<crate::DriveHealth> {
+    vec![crate::DriveHealth {
+        name: "nvme0n1".to_owned(),
+        model: Some("Micron 2450 NVMe 512GB".to_owned()),
+        temp: Some(549),
+        power_on_hours: Some(11_147),
+        used: Some(17),
+        spare: Some(100),
+        warnings: Vec::new(),
+        media_errors: Some(0),
+        unsafe_shutdowns: Some(175),
+        power_cycles: Some(1_423),
+    }]
+}
+
 /// How busy the machine is.
 pub fn stats() -> crate::Stats {
     use crate::sysmon::{Cpu, Disk, Filesystem, Gpu, Memory, Network, Sensor, SensorKind};
@@ -810,6 +827,7 @@ pub fn apply(current: &SystemState, command: &Command, now: SystemTime) -> Vec<U
         Command::WatchStats(on) => next.stats = on.then(|| Box::new(stats())),
         Command::WatchProcesses(on) => {
             next.processes = on.then(processes);
+            next.drive_health = on.then(drive_health);
             if !on {
                 next.process_detail = None;
             }
@@ -1111,6 +1129,9 @@ fn diff(old: &SystemState, new: SystemState) -> Vec<Update> {
     }
     if old.process_detail != new.process_detail {
         updates.push(Update::ProcessDetail(new.process_detail));
+    }
+    if old.drive_health != new.drive_health {
+        updates.push(Update::DriveHealth(new.drive_health));
     }
     if old.printers != new.printers {
         updates.push(Update::Printers(new.printers));

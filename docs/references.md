@@ -93,3 +93,4 @@ dux-shell has. This is the order of the sidebar.
 | Power menu, end session | `js/ui/endSessionDialog.js` | `Modules/PowerMenu/` |
 | Alt+Tab | `js/ui/altTab.js`, `js/ui/switcherPopup.js` | `Services/NiriService.qml` |
 | Keyboard shortcut overlay | | `Modals/KeybindsModal.qml` |
+| System Monitor window | Layout from the Resources app (`net.nokyan.Resources`, Flathub): a sidebar page per device with its graph | `Modules/ProcessList/`, `DBar/Widgets/SystemMonitor.qml` |

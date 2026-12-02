@@ -63,6 +63,7 @@ pub mod settings;
 pub mod shortcuts;
 pub mod state;
 pub mod switcher;
+pub mod system_monitor;
 mod theme_apps;
 pub mod theme_pipeline;
 mod themes;
@@ -87,7 +88,6 @@ pub use panel::clipboard::{ClipFilter, ClipMsg};
 pub use panel::keep_display::TrialMsg;
 pub use panel::launcher::{LauncherMsg, Scope};
 pub use panel::power::{COUNTDOWN as POWER_COUNTDOWN, Greeting, PowerMsg};
-pub use panel::processes::ProcMsg;
 pub use panel::quick_settings::{Page, QsMessage};
 pub use panel::rename::RenameMsg;
 pub use panel::stats::StatsMsg;
@@ -104,6 +104,7 @@ pub use state::{
     ShellStatusSnapshot, StatusSummary, SurfaceRole, WindowInfo, WorkspaceInfo,
 };
 pub use switcher::{Switcher, SwitcherMsg, SwitcherStep};
+pub use system_monitor::{MonitorMsg, Page as MonitorPage};
 pub use theme_pipeline::{
     ThemeSyncConfig, apply_gsettings, extract_scheme, extract_source_color,
     gsettings_color_scheme_args, render_gtk3_css, render_gtk4_css, scheme_from_seed,
