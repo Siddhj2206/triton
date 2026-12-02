@@ -143,13 +143,13 @@ Under `reduce_motion`, every transition becomes a `120 ms` fade, delays are drop
 | `effects_default` | `2400` | `1.0` | Standard color and opacity transitions |
 | `effects_slow` | `1200` | `1.0` | Scrims, crossfades |
 
-Exits only fade.
+Exits only fade. Two exceptions: the autohide bar slides back up to its own edge as it leaves, and the wallpaper crossfade is linear (it blends two pictures; it is not motion).
 
 ## Required Empty States Checklist
 
 Include explicit empty states when building each panel:
 
-- [ ] **Notification Center** — no notifications.
-- [ ] **Launcher** — no search results matching query.
-- [ ] **Quick Settings (Wi-Fi)** — Wi-Fi turned off, and Wi-Fi on with no networks found.
-- [ ] **Wallpaper picker** — empty wallpaper folder.
+- [x] **Notification Center** — no notifications.
+- [x] **Launcher** — no search results matching query.
+- [x] **Quick Settings (Wi-Fi)** — Wi-Fi turned off, and Wi-Fi on with no networks found.
+- [x] **Wallpaper picker** — empty wallpaper folder.
