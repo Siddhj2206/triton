@@ -11,44 +11,46 @@ pub enum Page {
     Displays,
     Sound,
     Power,
-    Keyboard,
     Pointer,
-    Printers,
+    Keyboard,
     Shortcuts,
+    Printers,
     Appearance,
-    Bar,
     Windows,
+    Bar,
+    Calendar,
     Notifications,
     Apps,
+    Accessibility,
     Privacy,
     Users,
     DateTime,
     Region,
-    Accessibility,
     About,
 }
 
 impl Page {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::Network,
         Self::Bluetooth,
         Self::Displays,
         Self::Sound,
         Self::Power,
-        Self::Keyboard,
         Self::Pointer,
-        Self::Printers,
+        Self::Keyboard,
         Self::Shortcuts,
+        Self::Printers,
         Self::Appearance,
-        Self::Bar,
         Self::Windows,
+        Self::Bar,
+        Self::Calendar,
         Self::Notifications,
         Self::Apps,
+        Self::Accessibility,
         Self::Privacy,
         Self::Users,
         Self::DateTime,
         Self::Region,
-        Self::Accessibility,
         Self::About,
     ];
 
@@ -66,6 +68,7 @@ impl Page {
             Self::Shortcuts => "shortcuts",
             Self::Appearance => "appearance",
             Self::Bar => "bar",
+            Self::Calendar => "calendar",
             Self::Notifications => "notifications",
             Self::Windows => "windows",
             Self::Apps => "apps",
@@ -95,6 +98,7 @@ impl Page {
             Self::Shortcuts => "Shortcuts",
             Self::Appearance => "Appearance",
             Self::Bar => "Bar & Shell",
+            Self::Calendar => "Calendar & Weather",
             Self::Notifications => "Notifications",
             Self::Windows => "Windows",
             Self::Apps => "Apps",
@@ -118,9 +122,13 @@ impl Page {
             | Self::Pointer
             | Self::Printers
             | Self::Shortcuts => "DEVICES",
-            Self::Appearance | Self::Bar | Self::Windows | Self::Notifications => "TRITON",
-            Self::Apps
-            | Self::Privacy
+            Self::Appearance
+            | Self::Windows
+            | Self::Bar
+            | Self::Calendar
+            | Self::Notifications
+            | Self::Apps => "DESKTOP",
+            Self::Privacy
             | Self::Users
             | Self::DateTime
             | Self::Region
@@ -142,6 +150,7 @@ impl Page {
             Self::Shortcuts => Icon::Keyboard,
             Self::Appearance => Icon::Palette,
             Self::Bar => Icon::Toolbar,
+            Self::Calendar => Icon::Event,
             Self::Notifications => Icon::Notifications,
             Self::Windows => Icon::WebAsset,
             Self::Apps => Icon::Apps,
@@ -303,9 +312,13 @@ const ENTRIES: &[Entry] = &[
         "night light mode sunset automatic",
         Page::Appearance,
     ),
-    entry("Cursor", "pointer theme size", Page::Appearance),
+    entry("Cursor theme", "pointer", Page::Appearance),
     entry("Icon theme", "icons", Page::Appearance),
-    entry("Reduce motion", "animation accessibility", Page::Appearance),
+    entry(
+        "Reduce motion",
+        "animation accessibility fades",
+        Page::Accessibility,
+    ),
     entry("High contrast", "accessibility seeing", Page::Accessibility),
     entry(
         "Large text",
@@ -352,13 +365,13 @@ const ENTRIES: &[Entry] = &[
     entry(
         "Show key hints",
         "keyboard shortcuts launcher switcher strip",
-        Page::Bar,
+        Page::Shortcuts,
     ),
-    entry("Calendars", "events ics ical google agenda", Page::Bar),
+    entry("Calendars", "events ics ical google agenda", Page::Calendar),
     entry(
         "Weather",
         "forecast city location temperature units",
-        Page::Bar,
+        Page::Calendar,
     ),
     entry(
         "Do not disturb",
@@ -390,7 +403,11 @@ const ENTRIES: &[Entry] = &[
         "automatic delay suspend security",
         Page::Privacy,
     ),
-    entry("Lock screen notifications", "privacy hide", Page::Privacy),
+    entry(
+        "Notifications on the lock screen",
+        "privacy hide",
+        Page::Notifications,
+    ),
     entry(
         "Empty trash automatically",
         "privacy delete old files",
@@ -431,7 +448,6 @@ const ENTRIES: &[Entry] = &[
         Page::Power,
     ),
     entry("Variable refresh rate", "vrr adaptive sync", Page::Displays),
-    entry("Primary display", "main monitor", Page::Displays),
     entry(
         "Night light temperature",
         "warm colour kelvin",
@@ -442,7 +458,7 @@ const ENTRIES: &[Entry] = &[
         "sunset sunrise hours",
         Page::Displays,
     ),
-    entry("Cursor size", "pointer large", Page::Appearance),
+    entry("Cursor size", "pointer large", Page::Accessibility),
     entry("Name", "account user full real", Page::Users),
     entry("Printers", "printing cups queue jobs", Page::Printers),
     entry(

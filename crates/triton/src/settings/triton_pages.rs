@@ -22,7 +22,6 @@ use crate::prefs::{ACCENTS, Accent, REVEAL_DELAYS, seed_color};
 use crate::schedule::Schedule;
 use crate::shell::{Privacy, ShellMessage};
 use crate::state::{BarMode, ShellState};
-use crate::themes::CURSOR_SIZES;
 use triton_services::Urgency;
 
 pub(super) fn appearance(
@@ -51,13 +50,6 @@ pub(super) fn appearance(
             })
             .collect(),
     );
-    let motion = toggle(
-        "settings-motion",
-        state.reduce_motion,
-        send(SettingsMsg::ReduceMotion(!state.reduce_motion)),
-        state,
-        ctx,
-    );
     vec![
         col()
             .gap(m::HEADING_GAP)
@@ -66,15 +58,6 @@ pub(super) fn appearance(
         schedule(state, width, ctx),
         accents(state),
         themes(settings, state, ctx),
-        group(
-            "Motion",
-            [Setting::new("Reduce motion")
-                .glyph(Icon::Animation)
-                .subtitle("Use fades instead of motion")
-                .control(motion)
-                .build(state)],
-            state,
-        ),
     ]
 }
 
@@ -127,7 +110,7 @@ fn themes(
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
-    let (cursor, size) = &state.cursor;
+    let (cursor, _) = &state.cursor;
     // What is in use is shown even if it is not among those found.
     let unlisted = (!state.themes.cursors.contains(cursor)).then_some(cursor);
     let cursors = unlisted
@@ -141,7 +124,6 @@ fn themes(
         let msg = SettingsMsg::IconTheme(name.clone());
         (name.clone(), Some(name) == state.icon_theme.as_ref(), msg)
     });
-    let sizes = CURSOR_SIZES.map(|s| (s.to_string(), s == *size, SettingsMsg::CursorSize(s)));
     let list = |which, title, options, ctx: &mut ViewContext<'_>| {
         let toggle = SettingsMsg::OpenList(which);
         picker(
@@ -155,9 +137,6 @@ fn themes(
     };
     let rows = [
         list(ThemeList::Cursors, "Cursor theme", cursors.collect(), ctx),
-        Setting::new("Cursor size")
-            .below(choice("settings-cursor-size", sizes, state))
-            .build(state),
         list(ThemeList::Icons, "Icon theme", icons.collect(), ctx),
     ];
     group("Cursor and icons", rows, state)
@@ -262,7 +241,7 @@ fn accents(state: &ShellState) -> Element<ShellMessage> {
     group("Accent", [card], state)
 }
 
-pub(super) fn bar(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
+pub(super) fn bar(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
     let choices = [
         (
             BarMode::Autohide,
@@ -285,24 +264,22 @@ pub(super) fn bar(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_
     if state.bar_mode == BarMode::Autohide {
         page.push(group("", [reveal_delay(state)], state));
     }
-    let hints = toggle(
-        "settings-key-hints",
-        state.key_hints,
-        send(SettingsMsg::KeyHints(!state.key_hints)),
-        state,
-        ctx,
-    );
-    let hints = Setting::new("Show key hints")
-        .subtitle("What the keys do, under the launcher, switcher and the like")
-        .control(hints)
-        .build(state);
-    page.push(group("", [hints], state));
     page.push(bar_items(state, ctx));
     page.push(readings(state, ctx));
     page.push(qs_tiles(state, ctx));
-    page.push(super::weather_page::section(&settings.weather, state, ctx));
-    page.push(super::calendar_links::links(&settings.calendar, state, ctx));
     page
+}
+
+/// What the centre panel's agenda and weather come from.
+pub(super) fn calendar(
+    settings: &State,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Elements {
+    vec![
+        super::calendar_links::links(&settings.calendar, state, ctx),
+        super::weather_page::section(&settings.weather, state, ctx),
+    ]
 }
 
 /// What the bar holds and where: each item in a corner, the centre or off,

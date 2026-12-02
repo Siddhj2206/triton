@@ -132,7 +132,7 @@ fn keys_walk_the_pages_and_a_narrow_window_takes_turns() {
     let mut rig = Rig::new();
     rig.open(None);
     rig.msg(SettingsMsg::Key(press(Key::Down), false));
-    assert_eq!(rig.page(), Page::Bar);
+    assert_eq!(rig.page(), Page::Windows);
 
     assert!(rig.shows("settings-nav-bar", (920, 640)));
     assert!(!rig.shows("settings-back", (920, 640)));

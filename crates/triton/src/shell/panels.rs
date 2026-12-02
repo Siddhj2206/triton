@@ -186,7 +186,7 @@ impl TritonShell {
         // Without weather to show, its island leads to where it is set up.
         let unset = msg == CentreMsg::Island(CentreView::Weather) && !has_weather;
         if unset || msg == CentreMsg::AddCalendar {
-            return self.open_settings(Some(Page::Bar), now);
+            return self.open_settings(Some(Page::Calendar), now);
         }
         if let CentreMsg::Island(view) = msg {
             if view == CentreView::Music && !has_player {

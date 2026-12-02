@@ -296,7 +296,10 @@ mod tests {
     #[test]
     fn arrows_walk_the_pages_and_stop_at_the_ends() {
         let mut state = State::new();
-        assert_eq!(state.key(&press(Key::Down, None), false), Some(Page::Bar));
+        assert_eq!(
+            state.key(&press(Key::Down, None), false),
+            Some(Page::Windows)
+        );
         state.page = Page::Network;
         assert_eq!(state.key(&press(Key::Up, None), false), Some(Page::Network));
     }

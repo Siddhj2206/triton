@@ -337,7 +337,18 @@ pub(super) fn body(
             ctx,
         ));
     }
-    let mut groups = vec![top];
+    let hints = super::pages::toggle(
+        "settings-key-hints",
+        state.key_hints,
+        send(SettingsMsg::KeyHints(!state.key_hints)),
+        state,
+        ctx,
+    );
+    let hints = Setting::new("Show key hints")
+        .subtitle("What the keys do, under the launcher, switcher and the like")
+        .control(hints)
+        .build(state);
+    let mut groups = vec![group("", [hints], state), top];
     if !state.niri_binds.unread.is_empty() {
         groups.push(note(
             format!(

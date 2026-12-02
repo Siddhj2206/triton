@@ -129,6 +129,7 @@ impl TritonShell {
             Page::Network
             | Page::Bluetooth
             | Page::Bar
+            | Page::Calendar
             | Page::Notifications
             | Page::Privacy
             | Page::Printers
