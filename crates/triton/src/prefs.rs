@@ -130,6 +130,34 @@ pub struct Prefs {
     pub over_amplify: bool,
     /// The Settings page last open, where Settings opens again, as GNOME's.
     pub settings_page: Page,
+    /// Caffeinate, which outlasts a restart as dux-shell's keep awake does.
+    pub keep_awake: Timed,
+    /// Caffeinate also keeps the machine up with the lid closed.
+    pub keep_awake_lid: bool,
+}
+
+/// Something on until turned off, or until a moment (Unix seconds).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Timed {
+    #[default]
+    Off,
+    On,
+    Until(i64),
+}
+
+impl Timed {
+    pub const fn on(self) -> bool {
+        !matches!(self, Self::Off)
+    }
+
+    /// Off once `now` (Unix seconds) has reached its end.
+    #[must_use]
+    pub const fn at(self, now: i64) -> Self {
+        match self {
+            Self::Until(end) if end <= now => Self::Off,
+            other => other,
+        }
+    }
 }
 
 /// The loudest volume over-amplification allows, in percent, as GNOME's.
@@ -167,6 +195,8 @@ impl Default for Prefs {
             over_amplify: false,
             auto_zone: false,
             settings_page: Page::Appearance,
+            keep_awake: Timed::Off,
+            keep_awake_lid: false,
         }
     }
 }
@@ -363,11 +393,20 @@ impl Prefs {
         if let Some(page) = text("settings", "page").and_then(Page::from_name) {
             prefs.settings_page = page;
         }
+        let until = value(&doc, "awake", "until").and_then(KdlValue::as_integer);
+        prefs.keep_awake = match (text("awake", "caffeinate"), until) {
+            (Some("on"), _) => Timed::On,
+            (Some("until"), Some(end)) => i64::try_from(end).map_or(Timed::Off, Timed::Until),
+            _ => Timed::Off,
+        };
+        if let Some(on) = value(&doc, "awake", "with-lid-closed").and_then(KdlValue::as_bool) {
+            prefs.keep_awake_lid = on;
+        }
         prefs
     }
 
     /// Each choice as the file spells it.
-    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 39] {
+    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 42] {
         let mode = match self.variant {
             Variant::Dark => "dark",
             Variant::Light => "light",
@@ -388,6 +427,11 @@ impl Prefs {
             Schedule::Off => ("always", 20 * 60, 6 * 60),
             Schedule::Sun => ("sun", 20 * 60, 6 * 60),
             Schedule::Times { from, to } => ("times", to, from),
+        };
+        let (caffeinate, until) = match self.keep_awake {
+            Timed::Off => ("off", 0),
+            Timed::On => ("on", 0),
+            Timed::Until(end) => ("until", end),
         };
         let lid = if self.lid_suspends {
             "suspend"
@@ -470,6 +514,9 @@ impl Prefs {
                 "saver-on-low-battery",
                 self.low_battery_saver.into(),
             ),
+            ("awake", "caffeinate", caffeinate.into()),
+            ("awake", "until", i128::from(until).into()),
+            ("awake", "with-lid-closed", self.keep_awake_lid.into()),
         ]
     }
 
@@ -553,6 +600,8 @@ mod tests {
             auto_zone: true,
             over_amplify: true,
             settings_page: Page::Sound,
+            keep_awake: Timed::Until(1_796_100_000),
+            keep_awake_lid: true,
             low_battery_saver: false,
             locked_off: SuspendAfter {
                 battery: 10,

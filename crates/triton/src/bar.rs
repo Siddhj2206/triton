@@ -444,6 +444,8 @@ impl BarController {
             | TimerTag::MediaFade
             | TimerTag::MediaTick
             | TimerTag::AutoLock
+            | TimerTag::KeepAwake
+            | TimerTag::DndEnds
             | TimerTag::MediaAnnounce
             | TimerTag::ScreenshotHide
             | TimerTag::PreviewShow

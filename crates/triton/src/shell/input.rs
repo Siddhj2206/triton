@@ -103,7 +103,8 @@ impl TritonShell {
     pub(super) fn hold_keys(&mut self) {
         self.tell(Command::HoldKeys {
             power: self.state.input.power_key != PowerKey::Suspend,
-            lid: !self.state.lid_suspends,
+            lid: !self.state.lid_suspends
+                || (self.state.keep_awake.on() && self.state.keep_awake_lid),
         });
     }
 

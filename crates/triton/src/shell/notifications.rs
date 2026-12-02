@@ -2,7 +2,7 @@
 //! takes toasts down.
 
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use tracing::warn;
 use triton_engine::{AppCommand, Key, OutputInfo, SurfaceSpec};
@@ -13,7 +13,7 @@ use super::{SurfaceId, TritonShell};
 use crate::NiriAction;
 use crate::fs_util;
 use crate::keys::KeyPress;
-use crate::notifications::card::NotifyMsg;
+use crate::notifications::card::{DndFor, NotifyMsg};
 use crate::notifications::toasts;
 use crate::panel::{PanelKind, PanelView};
 use crate::state::{BarMode, SurfaceRole};
@@ -74,29 +74,74 @@ impl TritonShell {
         self.after_inbox(commands, now)
     }
 
+    /// On until turned off, or off.
     pub(super) fn set_dnd(&mut self, dnd: bool, now: Instant) -> Commands {
         self.state.inbox.dnd = dnd;
+        self.state.dnd_until = None;
         self.after_inbox(Vec::new(), now)
     }
 
-    /// Keep Do Not Disturb across restarts, in `file`.
+    /// On for a while, as the centre's menu offers.
+    pub(super) fn dnd_for(&mut self, choice: DndFor, now: Instant) -> Commands {
+        let clock = *self.bar.clock();
+        let start = clock.timestamp(now).as_second();
+        let end = match choice {
+            DndFor::UntilOff => {
+                self.with_center(|view| view.dnd_menu = false);
+                return self.set_dnd(true, now);
+            }
+            DndFor::Minutes(m) => start + i64::from(m) * 60,
+            DndFor::Morning => clock.next_at_hour(8, now),
+        };
+        self.state.inbox.dnd = true;
+        self.state.dnd_until = Some(end);
+        self.with_center(|view| view.dnd_menu = false);
+        let mut cmds = self.after_inbox(Vec::new(), now);
+        cmds.extend(self.follow_dnd(now));
+        cmds
+    }
+
+    /// Turn Do Not Disturb off once its time is up, else look again later.
+    pub(super) fn follow_dnd(&mut self, now: Instant) -> Commands {
+        let Some(end) = self.state.dnd_until.filter(|_| self.state.inbox.dnd) else {
+            return Vec::new();
+        };
+        let left = end - self.bar.clock().timestamp(now).as_second();
+        if left <= 0 {
+            return self.set_dnd(false, now);
+        }
+        let left = Duration::from_secs(u64::try_from(left).unwrap_or(0));
+        vec![AppCommand::ScheduleTimer {
+            tag: TimerTag::DndEnds,
+            delay: left.min(Duration::from_secs(60)),
+        }]
+    }
+
+    /// Keep Do Not Disturb across restarts, in `file`: `on`, `off`, or
+    /// `until` and the moment it ends.
     pub fn set_dnd_file(&mut self, file: PathBuf) {
-        let dnd = std::fs::read_to_string(&file).is_ok_and(|held| held.trim() == "on");
+        let held = std::fs::read_to_string(&file).unwrap_or_default();
+        let mut words = held.split_whitespace();
+        let (dnd, until) = match (words.next(), words.next().and_then(|w| w.parse().ok())) {
+            (Some("on"), _) => (true, None),
+            (Some("until"), Some(end)) => (true, Some(end)),
+            _ => (false, None),
+        };
         self.state.inbox.dnd = dnd;
-        self.dnd_file = Some((file, dnd));
+        self.state.dnd_until = until;
+        self.dnd_file = Some((file, dnd_word(dnd, until)));
     }
 
     fn remember_dnd(&mut self) {
-        let dnd = self.state.inbox.dnd;
+        let word = dnd_word(self.state.inbox.dnd, self.state.dnd_until);
         let Some((file, held)) = &mut self.dnd_file else {
             return;
         };
-        if *held == dnd {
+        if *held == word {
             return;
         }
-        *held = dnd;
-        let word = if dnd { "on" } else { "off" };
-        if let Err((op, path, err)) = fs_util::atomic_write(file, word, "dnd") {
+        held.clone_from(&word);
+        if let Err((op, path, err)) = fs_util::atomic_write(file, &word, "dnd") {
             warn!(op, path = %path.display(), %err, "failed to remember do not disturb");
             self.unsaid.push("Could not remember Do Not Disturb");
         }
@@ -151,8 +196,14 @@ impl TritonShell {
             NotifyMsg::Clear(app) => inbox.clear(&app, now),
             NotifyMsg::ToggleDnd => {
                 inbox.dnd = !inbox.dnd;
+                self.state.dnd_until = None;
                 Vec::new()
             }
+            NotifyMsg::DndMenu => {
+                self.with_center(|view| view.dnd_menu = !view.dnd_menu);
+                return vec![AppCommand::RedrawAll];
+            }
+            NotifyMsg::DndFor(choice) => return self.dnd_for(choice, now),
             NotifyMsg::Fold(app) => {
                 self.with_center(|view| view.fold(app));
                 Vec::new()
@@ -337,4 +388,12 @@ impl TritonShell {
 
 fn output_height(output: &OutputInfo) -> u32 {
     output.logical_size.map_or(1080, |(_, height)| height)
+}
+
+fn dnd_word(dnd: bool, until: Option<i64>) -> String {
+    match (dnd, until) {
+        (false, _) => "off".to_owned(),
+        (true, None) => "on".to_owned(),
+        (true, Some(end)) => format!("until {end}"),
+    }
 }

@@ -602,9 +602,11 @@ impl TritonShell {
         if msg == QsMessage::Settings {
             return self.open_settings(None, now);
         }
-        if msg == QsMessage::ToggleKeepAwake {
-            self.state.keep_awake = !self.state.keep_awake;
-            return vec![AppCommand::RedrawAll];
+        match msg {
+            QsMessage::ToggleKeepAwake => return self.toggle_keep_awake(now),
+            QsMessage::KeepAwakeFor(minutes) => return self.keep_awake_for(minutes, now),
+            QsMessage::KeepAwakeLid(on) => return self.set_keep_awake_lid(on),
+            _ => {}
         }
         if msg == QsMessage::ToggleDarkMode {
             let variant = match self.state.theme.variant {

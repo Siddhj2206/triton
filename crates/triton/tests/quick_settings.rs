@@ -259,10 +259,17 @@ fn power_mode_and_caffeinate_tiles() {
     rig.press(Key::Escape, None);
 
     rig.tap("qs-caffeinate");
-    assert!(rig.shell.state().keep_awake);
+    assert!(rig.shell.state().keep_awake.on());
     let before = rig.sent().len();
     rig.event(ShellEvent::Service(Event::Idle(Idle::Waited(5))));
     assert_eq!(rig.sent().len(), before, "nothing dims, locks or suspends");
+    // Its page sets a time.
+    rig.drill("qs-caffeinate");
+    rig.tap("qs-awake-60");
+    assert!(matches!(
+        rig.shell.state().keep_awake,
+        triton::prefs::Timed::Until(_)
+    ));
 }
 
 #[test]

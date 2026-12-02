@@ -90,6 +90,25 @@ impl Clock {
         [hour / 10, hour % 10, minute / 10, minute % 10]
     }
 
+    /// The next time the local clock reads `hour`:00, as Unix seconds.
+    pub fn next_at_hour(&self, hour: i8, now: Instant) -> i64 {
+        let here = self.read(now);
+        let at = here
+            .with()
+            .hour(hour)
+            .minute(0)
+            .second(0)
+            .subsec_nanosecond(0)
+            .build()
+            .unwrap_or_else(|_| here.clone());
+        let at = if at <= here {
+            at.checked_add(jiff::Span::new().days(1)).unwrap_or(at)
+        } else {
+            at
+        };
+        at.timestamp().as_second()
+    }
+
     /// `Thu 1 Jan`.
     pub fn format_date(&self, now: Instant) -> String {
         self.read(now).strftime("%a %-d %b").to_string()

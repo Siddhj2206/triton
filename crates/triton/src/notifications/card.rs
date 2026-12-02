@@ -33,6 +33,9 @@ pub enum NotifyMsg {
     /// Dismiss everything one application sent.
     Clear(String),
     ToggleDnd,
+    /// Show or hide the times Do Not Disturb can be on for.
+    DndMenu,
+    DndFor(DndFor),
     /// Fold or unfold an application's group.
     Fold(String),
     ShowAll(String),
@@ -42,6 +45,35 @@ pub enum NotifyMsg {
     Hold(u32, bool),
     /// The count of waiting toasts was clicked.
     OpenCenter,
+}
+
+/// How long Do Not Disturb stays on (dux-shell's `DndPresets.qml`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DndFor {
+    Minutes(u32),
+    /// Until 8:00 the next morning.
+    Morning,
+    UntilOff,
+}
+
+impl DndFor {
+    pub const ALL: [Self; 5] = [
+        Self::Minutes(60),
+        Self::Minutes(180),
+        Self::Minutes(480),
+        Self::Morning,
+        Self::UntilOff,
+    ];
+
+    pub fn label(self) -> String {
+        match self {
+            Self::Minutes(60) => "1 hour".to_owned(),
+            Self::Minutes(m) if m % 60 == 0 => format!("{} hours", m / 60),
+            Self::Minutes(m) => format!("{m} minutes"),
+            Self::Morning => "Until 8 AM".to_owned(),
+            Self::UntilOff => "Until turned off".to_owned(),
+        }
+    }
 }
 
 pub(crate) fn send(message: NotifyMsg) -> Box<dyn Fn() -> ShellMessage> {

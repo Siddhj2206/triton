@@ -536,3 +536,12 @@ fn frame(
         )
     }
 }
+
+/// When something on for a while ends, as the clock reads: `Until 14:30`.
+pub(crate) fn until_label(end: i64, twelve_hour: bool) -> Option<String> {
+    let form = if twelve_hour { "%-I:%M %p" } else { "%H:%M" };
+    let at = jiff::Timestamp::from_second(end)
+        .ok()?
+        .to_zoned(jiff::tz::TimeZone::system());
+    Some(format!("Until {}", at.strftime(form)))
+}

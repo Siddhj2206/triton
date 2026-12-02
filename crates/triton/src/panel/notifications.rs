@@ -10,8 +10,8 @@ use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{Edges, Element, Key, NodeKey, Rgba, ViewContext, box_, col, icon, row, text};
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, IconButton, ScrollAreaOptions, button, icon_button, panel,
-    scroll_area,
+    Button, ButtonSize, ButtonTone, Chip, ChipKind, IconButton, ScrollAreaOptions, button, chip,
+    icon_button, panel, scroll_area,
 };
 
 use super::{Card, Effect, Placement};
@@ -27,6 +27,8 @@ pub struct State {
     opened: HashSet<String>,
     /// The notification the keyboard is on.
     pub selected: Option<u32>,
+    /// The times Do Not Disturb can be on for are shown.
+    pub dnd_menu: bool,
 }
 
 /// The cards of a group that are listed.
@@ -126,7 +128,10 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
             ctx.anim,
             Button {
                 key: NodeKey::named("notes-dnd"),
-                label: "DND".to_owned(),
+                label: state
+                    .dnd_until
+                    .and_then(|end| crate::panel::until_label(end, state.twelve_hour))
+                    .unwrap_or_else(|| "DND".to_owned()),
                 lead_icon: Some(Icon::Bedtime),
                 tone: if dnd {
                     ButtonTone::Filled
@@ -137,8 +142,52 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
                 disabled: false,
                 on_click: Some(send(NotifyMsg::ToggleDnd)),
             },
+        ))
+        .child(icon_button(
+            theme,
+            ctx.interaction,
+            ctx.anim,
+            IconButton {
+                key: NodeKey::named("notes-dnd-menu"),
+                icon: if view.dnd_menu {
+                    Icon::ExpandLess
+                } else {
+                    Icon::ExpandMore
+                },
+                toggled: view.dnd_menu,
+                tone: ButtonTone::Veil,
+                size: ButtonSize::M,
+                disabled: false,
+                on_click: Some(send(NotifyMsg::DndMenu)),
+            },
         ));
-    let list_height = (height - 2.0 * m::PAD - SIZE.control_m - m::GAP).max(0.0);
+    // How long it stays on.
+    let menu = view.dnd_menu.then(|| {
+        let chips = card::DndFor::ALL.map(|choice| {
+            chip(
+                theme,
+                Chip {
+                    key: NodeKey::named(&format!("notes-dnd-{}", choice.label())),
+                    label: choice.label(),
+                    kind: ChipKind::Filter,
+                    selected: false,
+                    on_click: Some(send(NotifyMsg::DndFor(choice))),
+                    ..Chip::default()
+                },
+            )
+        });
+        let [a, b, c, d, e] = chips;
+        col()
+            .gap(m::GAP / 2.0)
+            .child(row().gap(m::GAP / 2.0).child(a).child(b).child(c))
+            .child(row().gap(m::GAP / 2.0).child(d).child(e))
+    });
+    let menu_height = if menu.is_some() {
+        2.0 * metric::chip::HEIGHT + m::GAP / 2.0 + m::GAP
+    } else {
+        0.0
+    };
+    let list_height = (height - 2.0 * m::PAD - SIZE.control_m - m::GAP - menu_height).max(0.0);
     let groups = state.inbox.groups();
     let body = if groups.is_empty() {
         col()
@@ -174,6 +223,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         .p(Edges::all(m::PAD))
         .gap(m::GAP)
         .child(header)
+        .child_opt(menu)
         .child(body);
     Card {
         element,

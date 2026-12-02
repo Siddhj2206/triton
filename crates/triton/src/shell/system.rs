@@ -245,6 +245,9 @@ impl TritonShell {
                     self.tell(Command::Locate);
                 }
                 let mut cmds = self.bar.woke(now);
+                // A Caffeinate time may have run out while asleep.
+                cmds.extend(self.follow_keep_awake(now));
+                cmds.extend(self.follow_dnd(now));
                 cmds.extend(self.follow_schedule(now));
                 self.follow_night();
                 cmds
@@ -350,7 +353,7 @@ impl TritonShell {
             {
                 self.niri_action(NiriAction::PowerOffMonitors);
             }
-            Idle::Waited(_) if self.state.keep_awake => {}
+            Idle::Waited(_) if self.state.keep_awake.on() => {}
             Idle::Waited(minutes) => {
                 if minutes == self.state.dim_after
                     && let Some(level) = self.state.system.brightness

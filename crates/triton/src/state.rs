@@ -365,8 +365,13 @@ pub struct ShellState {
     pub(crate) themes: Installed,
     /// Whether night light was left on; the compositor forgets.
     pub night_light_wanted: bool,
-    /// Nothing dims, locks or suspends for being idle; not kept across restarts.
-    pub keep_awake: bool,
+    /// Nothing dims, locks or suspends for being idle, until turned off or
+    /// for a while (Caffeinate).
+    pub keep_awake: crate::prefs::Timed,
+    /// Caffeinate holds the lid's suspend off too.
+    pub keep_awake_lid: bool,
+    /// When Do Not Disturb ends by itself (Unix seconds), if it does.
+    pub dnd_until: Option<i64>,
     pub night_schedule: Schedule,
     pub night_temperature: u32,
     pub auto_lock: bool,
@@ -498,7 +503,9 @@ impl ShellState {
             icon_theme: None,
             themes: Installed::default(),
             night_light_wanted: false,
-            keep_awake: false,
+            keep_awake: crate::prefs::Timed::Off,
+            keep_awake_lid: false,
+            dnd_until: None,
             night_schedule: Schedule::Off,
             night_temperature: 2700,
             auto_lock: true,

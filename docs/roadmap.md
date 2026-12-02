@@ -280,10 +280,13 @@ session will find bugs no nested session can.
   sidebar: processor (a graph per logical CPU), memory, graphics, each drive
   (SMART health from UDisks2, its filesystems) and each network interface,
   and System, a report to copy.
-- [ ] **Caffeinate for a set time:** for N minutes, until turned off, and
-  stay awake with the lid closed (dux `Details/IdleInhibitorDetail.qml`).
-- [ ] **Do Not Disturb for a set time:** for 1 hour, until 8 AM, until turned
-  off (dux `Notifications/DndPresets.qml`, `Details/DoNotDisturbDetail.qml`).
+- [x] **Caffeinate for a set time:** the tile's page in Quick Settings: 15
+  minutes to 8 hours or until turned off, and stay awake with the lid closed
+  (logind's lid inhibitor). The end is on the wall clock, so it holds across
+  suspend, and it is kept across restarts.
+- [x] **Do Not Disturb for a set time:** the notification centre's DND menu:
+  1, 3 or 8 hours, until 8 AM, until turned off; the button says when it
+  ends, and the time is kept across restarts.
 - [ ] **Power menu:** hold to confirm (Sid uses `powerActionConfirm`, 0.5 s);
   restart into firmware setup or another boot entry (logind
   `SetRebootToFirmwareSetup`, dux `Services/BootEntryService.qml`); before

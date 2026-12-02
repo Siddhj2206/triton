@@ -35,6 +35,7 @@ pub enum Page {
     Bluetooth,
     Sound,
     Power,
+    Caffeinate,
     Vpn,
 }
 
@@ -79,6 +80,9 @@ pub enum QsMessage {
     TogglePowerMode,
     SelectPowerProfile(PowerProfile),
     ToggleKeepAwake,
+    /// Caffeinate for this many minutes, or until turned off for none.
+    KeepAwakeFor(u32),
+    KeepAwakeLid(bool),
     SetBrightness(u8),
     /// A monitor's bus and its level.
     SetMonitorBrightness(u8, u8),
@@ -124,6 +128,8 @@ impl State {
             QsMessage::Power
             | QsMessage::Settings
             | QsMessage::ToggleKeepAwake
+            | QsMessage::KeepAwakeFor(_)
+            | QsMessage::KeepAwakeLid(_)
             | QsMessage::ToggleDarkMode => Vec::new(),
             QsMessage::ToggleWifi => {
                 self.join = None;
@@ -396,6 +402,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         Page::Bluetooth => pages::bluetooth(state, ctx),
         Page::Sound => pages::sound(state, ctx),
         Page::Power => pages::power(state, ctx),
+        Page::Caffeinate => pages::caffeinate(state, ctx),
         Page::Vpn => pages::vpn(state, ctx),
     };
     let element = panel(Material::Glass, RADII.panel, &state.theme)
@@ -534,6 +541,23 @@ struct Tile {
     page: Option<Page>,
 }
 
+/// When Caffeinate ends, as the clock reads: `Until 14:30`.
+fn awake_until(state: &ShellState) -> Option<String> {
+    let crate::prefs::Timed::Until(end) = state.keep_awake else {
+        return None;
+    };
+    crate::panel::until_label(end, state.twelve_hour)
+}
+
+/// Caffeinate's state in a sentence, while it is on.
+pub(super) fn awake_status(state: &ShellState) -> Option<String> {
+    match state.keep_awake {
+        crate::prefs::Timed::Off => None,
+        crate::prefs::Timed::On => Some("On until turned off".to_owned()),
+        crate::prefs::Timed::Until(_) => awake_until(state).map(|until| format!("On · {until}")),
+    }
+}
+
 fn on_off(on: bool) -> String {
     if on { "On" } else { "Off" }.to_owned()
 }
@@ -650,10 +674,10 @@ fn tile_list(state: &ShellState) -> Vec<Tile> {
         key: "qs-caffeinate",
         glyph: Icon::Coffee,
         title: "Caffeinate",
-        subtitle: on_off(state.keep_awake),
-        on: state.keep_awake,
+        subtitle: awake_until(state).unwrap_or_else(|| on_off(state.keep_awake.on())),
+        on: state.keep_awake.on(),
         toggle: QsMessage::ToggleKeepAwake,
-        page: None,
+        page: Some(Page::Caffeinate),
     });
     if let Some(on) = system.airplane {
         tiles.push(Tile {

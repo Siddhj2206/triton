@@ -47,6 +47,8 @@ impl TritonShell {
             settings_page: self.state.settings_page,
             low_battery_saver: self.state.low_battery_saver,
             locked_off: self.state.locked_off,
+            keep_awake: self.state.keep_awake,
+            keep_awake_lid: self.state.keep_awake_lid,
         }
     }
 
@@ -134,6 +136,8 @@ impl TritonShell {
         self.state.settings_page = prefs.settings_page;
         self.state.low_battery_saver = prefs.low_battery_saver;
         self.state.locked_off = prefs.locked_off;
+        self.state.keep_awake_lid = prefs.keep_awake_lid;
+        cmds.extend(self.set_keep_awake(prefs.keep_awake, now));
         cmds
     }
 

@@ -6,6 +6,7 @@
 //! services seam and `wallpaper`.
 
 mod appearance;
+mod caffeinate;
 mod calendar;
 mod color;
 mod displays;
@@ -212,7 +213,7 @@ pub struct TritonShell {
     /// Where the toast stack is, while there is one.
     toasts_output: Option<String>,
     /// Where Do Not Disturb is remembered, and what it last held.
-    dnd_file: Option<(PathBuf, bool)>,
+    dnd_file: Option<(PathBuf, String)>,
     /// The machine's readings, and its programs, are being read.
     watching: (bool, bool),
     calendars_file: Option<PathBuf>,
@@ -708,6 +709,8 @@ impl TritonShell {
                 self.lock_screen();
                 Vec::new()
             }
+            TimerTag::KeepAwake => self.follow_keep_awake(now),
+            TimerTag::DndEnds => self.follow_dnd(now),
             TimerTag::BarReveal(_) | TimerTag::BarHide(_) => {
                 self.bar.on_timer(tag, &self.state, now).unwrap_or_default()
             }
@@ -932,6 +935,9 @@ impl ShellApp for TritonShell {
         }
         cmds.extend(self.follow_monitor(now));
         cmds.extend(self.follow_schedule(now));
+        // Set for a while before a restart: end now, or keep watching.
+        cmds.extend(self.follow_keep_awake(now));
+        cmds.extend(self.follow_dnd(now));
         cmds
     }
 

@@ -37,6 +37,10 @@ pub enum TimerTag {
     DisplayCheck,
     /// The screen has been off long enough to lock.
     AutoLock,
+    /// See whether Caffeinate's time is up.
+    KeepAwake,
+    /// See whether Do Not Disturb's time is up.
+    DndEnds,
     /// Autohide Bar hover-reveal timer for `output`.
     BarReveal(OutputKey),
     /// Autohide Bar pointer-leave hide timer for `output`.
