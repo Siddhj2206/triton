@@ -22,7 +22,7 @@ pub use app::{
     event_channel,
 };
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use smithay_client_toolkit::background_effect::BackgroundEffectState;
@@ -167,7 +167,7 @@ where
     }
 
     runtime.started = true;
-    runtime.notify_outputs(&qh, true);
+    runtime.notify_outputs(&qh, true, None);
 
     let start_cmds = runtime.app.on_start(Instant::now());
     runtime.sync_app_images();
@@ -197,7 +197,8 @@ const MAX_LINGER: Duration = Duration::from_secs(3);
 /// The shell role object behind a host's `wl_surface`.
 enum Role {
     Layer(LayerSurface),
-    Lock(SessionLockSurface),
+    /// A lock surface and the output it covers.
+    Lock(SessionLockSurface, wl_output::WlOutput),
     Window(Window),
 }
 
@@ -205,7 +206,7 @@ impl Role {
     fn wl_surface(&self) -> &wl_surface::WlSurface {
         match self {
             Self::Layer(l) => l.wl_surface(),
-            Self::Lock(l) => l.wl_surface(),
+            Self::Lock(l, _) => l.wl_surface(),
             Self::Window(w) => w.wl_surface(),
         }
     }
@@ -226,13 +227,17 @@ enum LockPhase {
     /// created now: the compositor sends `locked` once each output has one.
     Pending(SessionLock),
     Locked(SessionLock),
+    /// The lock was refused or ended by the compositor. It is not asked for
+    /// again until the app has let go of every lock surface, so an app that
+    /// keeps them does not loop lock, refuse, lock.
+    Refused,
 }
 
 impl LockPhase {
     /// The lock that lock surfaces are created on, once it has been requested.
     fn session_lock(&self) -> Option<&SessionLock> {
         match self {
-            Self::Unlocked => None,
+            Self::Unlocked | Self::Refused => None,
             Self::Pending(lock) | Self::Locked(lock) => Some(lock),
         }
     }
@@ -338,6 +343,9 @@ struct Runtime<A: ShellApp> {
     started: bool,
     /// Last output inventory delivered to `app.on_outputs_changed`.
     last_outputs: Vec<OutputInfo>,
+    /// Surfaces waiting for the output they name, logged once each until
+    /// the outputs next change.
+    unplaced: HashSet<A::SurfaceId>,
 }
 
 /// Fields drop in order, and `egl` and `wl_egl` (the loaded libraries) come
@@ -449,20 +457,21 @@ impl<A: ShellApp> Runtime<A> {
             reduce_motion: false,
             started: false,
             last_outputs: Vec::new(),
+            unplaced: HashSet::new(),
         })
     }
 
-    fn collect_outputs(&self) -> Vec<OutputInfo> {
+    /// The outputs there are, leaving out `gone`: SCTK reports a destroyed
+    /// output before it drops it from its list.
+    fn collect_outputs(&self, gone: Option<&wl_output::WlOutput>) -> Vec<OutputInfo> {
         let mut out: Vec<OutputInfo> = self
             .output_state
             .outputs()
+            .filter(|wl_out| Some(wl_out) != gone)
             .filter_map(|wl_out| {
                 let info = self.output_state.info(&wl_out)?;
                 let scale_factor = info.scale_factor.max(1);
-                let name = info
-                    .name
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| format!("output-{}", info.id));
+                let name = output_name(&info);
                 let logical_size = info
                     .logical_size
                     .and_then(|(w, h)| {
@@ -492,22 +501,46 @@ impl<A: ShellApp> Runtime<A> {
         out
     }
 
-    fn find_wl_output(&self, name: &str) -> Option<wl_output::WlOutput> {
-        self.output_state.outputs().find(|wl_out| {
-            self.output_state
-                .info(wl_out)
-                .and_then(|info| info.name)
-                .as_deref()
-                == Some(name)
+    /// The outputs the app was last told about, with their names. One being
+    /// destroyed is left out even while SCTK still lists it.
+    fn live_outputs(&self) -> impl Iterator<Item = (String, wl_output::WlOutput)> + '_ {
+        self.output_state.outputs().filter_map(|wl_out| {
+            let name = output_name(&self.output_state.info(&wl_out)?);
+            self.last_outputs
+                .iter()
+                .any(|o| o.name == name)
+                .then_some((name, wl_out))
         })
     }
 
-    fn notify_outputs(&mut self, qh: &QueueHandle<Self>, force: bool) {
-        let outputs = self.collect_outputs();
+    fn find_wl_output(&self, name: &str) -> Option<wl_output::WlOutput> {
+        self.live_outputs()
+            .find(|(n, _)| n == name)
+            .map(|(_, wl_out)| wl_out)
+    }
+
+    /// Whether a lock surface already covers `output`; the protocol allows
+    /// one per output.
+    fn has_lock_surface(&self, output: &wl_output::WlOutput) -> bool {
+        self.hosts
+            .values()
+            .any(|h| matches!(&h.role, Role::Lock(_, on) if on == output))
+    }
+
+    /// Tell the app the outputs there are now, without `gone` (one being
+    /// destroyed), if they changed.
+    fn notify_outputs(
+        &mut self,
+        qh: &QueueHandle<Self>,
+        force: bool,
+        gone: Option<&wl_output::WlOutput>,
+    ) {
+        let outputs = self.collect_outputs(gone);
         if !force && outputs == self.last_outputs {
             return;
         }
         self.last_outputs.clone_from(&outputs);
+        self.unplaced.clear();
         let cmds = self.app.on_outputs_changed(&outputs, Instant::now());
         self.flush_app_commands(cmds, qh, "output change");
     }
@@ -631,7 +664,7 @@ impl<A: ShellApp> Runtime<A> {
                                 window.set_min_size(w.min_size);
                             }
                         }
-                        Role::Lock(_) => {}
+                        Role::Lock(..) => {}
                     }
                     if host.spec.shaped_input != spec.shaped_input || revived {
                         host.last_input = None;
@@ -686,6 +719,7 @@ impl<A: ShellApp> Runtime<A> {
                 }
                 Err(e) => {
                     tracing::warn!(%e, "ext-session-lock-v1 unavailable; cannot lock");
+                    self.lock = LockPhase::Refused;
                     let cmds = self
                         .app
                         .on_session_lock(SessionLockEvent::Denied, Instant::now());
@@ -700,6 +734,8 @@ impl<A: ShellApp> Runtime<A> {
                     .on_session_lock(SessionLockEvent::Unlocked, Instant::now());
                 self.apply_commands(cmds, qh);
             }
+            // The app has let go of its lock surfaces: it may ask again.
+            (LockPhase::Refused, false) => self.lock = LockPhase::Unlocked,
             // Pending + unwanted: settled in `locked` / `finished`.
             _ => {}
         }
@@ -711,17 +747,53 @@ impl<A: ShellApp> Runtime<A> {
         spec: SurfaceSpec,
         qh: &QueueHandle<Self>,
     ) -> Result<(), EngineError> {
-        let target_output = spec.output.as_deref().and_then(|name| {
-            let found = self.find_wl_output(name);
-            if found.is_none() {
-                tracing::warn!(
-                    output = name,
-                    ?id,
-                    "requested Wayland output not found; falling back to compositor default"
-                );
-            }
-            found
-        });
+        let target_output = match spec.output.as_deref() {
+            None => None,
+            Some(name) => match self.find_wl_output(name) {
+                Some(found) => Some(found),
+                None => {
+                    // Never another output: a second bar there, or a second
+                    // lock surface (a protocol error). It is made when the
+                    // output comes.
+                    if self.unplaced.insert(id) {
+                        tracing::warn!(
+                            output = name,
+                            ?id,
+                            "output not found; surface waits for it"
+                        );
+                    }
+                    return Ok(());
+                }
+            },
+        };
+        // A lock surface goes on the lock once it is asked for, one to an
+        // output: the one named, or the first that has none.
+        let lock_on = if spec.kind == SurfaceKind::Lock {
+            let Some(lock) = self.lock.session_lock().cloned() else {
+                // No lock requested (or it was refused): nothing to put it on.
+                return Ok(());
+            };
+            let output = match target_output.clone() {
+                Some(output) => Some(output).filter(|o| !self.has_lock_surface(o)),
+                None => self
+                    .live_outputs()
+                    .map(|(_, o)| o)
+                    .find(|o| !self.has_lock_surface(o)),
+            };
+            let Some(output) = output else {
+                if self.unplaced.insert(id) {
+                    tracing::warn!(?id, "no output without a lock surface; it waits");
+                }
+                return Ok(());
+            };
+            Some((lock, output))
+        } else {
+            None
+        };
+        if matches!(spec.kind, SurfaceKind::Window(_)) && self.xdg_shell.is_none() {
+            tracing::warn!(?id, "xdg_wm_base unavailable; window not created");
+            return Ok(());
+        }
         let initial_logical = self.compute_initial_size(id, &spec);
         let wl = self.compositor.create_surface(qh);
         let role = match &spec.kind {
@@ -756,22 +828,15 @@ impl<A: ShellApp> Runtime<A> {
                 Role::Layer(layer)
             }
             SurfaceKind::Lock => {
-                let Some(lock) = self.lock.session_lock() else {
-                    // No lock requested (or it was denied): nothing to put it on.
-                    return Ok(());
-                };
-                let Some(output) = target_output.or_else(|| self.output_state.outputs().next())
-                else {
-                    tracing::warn!(?id, "no output for a lock surface");
-                    return Ok(());
-                };
-                Role::Lock(lock.create_lock_surface(wl, &output, qh))
+                let (lock, output) = lock_on.expect("checked before the wl_surface was made");
+                let surface = lock.create_lock_surface(wl, &output, qh);
+                Role::Lock(surface, output)
             }
             SurfaceKind::Window(w) => {
-                let Some(xdg) = &self.xdg_shell else {
-                    tracing::warn!(?id, "xdg_wm_base unavailable; window not created");
-                    return Ok(());
-                };
+                let xdg = self
+                    .xdg_shell
+                    .as_ref()
+                    .expect("checked before the wl_surface was made");
                 let window = xdg.create_window(wl, WindowDecorations::RequestServer, qh);
                 window.set_title(w.title.clone());
                 window.set_app_id(w.app_id.clone());
@@ -804,7 +869,7 @@ impl<A: ShellApp> Runtime<A> {
         }
 
         // Lock surfaces must not commit before their first configure.
-        if !matches!(role, Role::Lock(_)) {
+        if !matches!(role, Role::Lock(..)) {
             surface.commit();
         }
 
@@ -1446,6 +1511,14 @@ fn queue_frame<A: ShellApp>(host: &mut SurfaceHost<A>, qh: &QueueHandle<Runtime<
         .frame(qh, FrameCallbackData(host.wl_surface().clone()));
     host.frame_pending = true;
     host.wl_surface().commit();
+}
+
+/// What an output is called: its `wl_output` name, or one made from its id.
+fn output_name(info: &smithay_client_toolkit::output::OutputInfo) -> String {
+    info.name
+        .clone()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| format!("output-{}", info.id))
 }
 
 fn set_margin(layer: &LayerSurface, m: SurfaceMargin) {

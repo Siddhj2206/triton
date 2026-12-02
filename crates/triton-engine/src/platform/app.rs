@@ -118,7 +118,8 @@ pub enum SessionLockEvent {
     Locked,
     /// The compositor refused the lock (another locker holds it, or the
     /// protocol is missing), or ended a lock it had granted. The lock
-    /// surfaces are not shown; drop them from `surfaces()` and retry later.
+    /// surfaces are not shown. The engine asks again only after the app has
+    /// dropped every lock surface from `surfaces()`.
     Denied,
     /// The session was unlocked after the last lock surface went away.
     Unlocked,
@@ -147,7 +148,10 @@ pub struct SurfaceSpec {
     pub sizing: SurfaceSize,
     /// If true, pointer events outside painted input rects pass through to windows below.
     pub shaped_input: bool,
-    /// Optional Wayland output name to bind this layer surface to (`None` = compositor default).
+    /// The output to put this surface on, by name. `None` lets the
+    /// compositor choose (for a lock surface: the first output without one).
+    /// A named output that is not there is never swapped for another: the
+    /// surface is made when that output appears.
     pub output: Option<String>,
     /// Layer surface, lock surface or window.
     pub kind: SurfaceKind,

@@ -136,17 +136,39 @@ impl<A: ShellApp> OutputHandler for Runtime<A> {
     }
     fn new_output(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: wl_output::WlOutput) {
         if self.started {
-            self.notify_outputs(qh, false);
+            self.notify_outputs(qh, false, None);
         }
     }
     fn update_output(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: wl_output::WlOutput) {
         if self.started {
-            self.notify_outputs(qh, false);
+            self.notify_outputs(qh, false, None);
         }
     }
-    fn output_destroyed(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: wl_output::WlOutput) {
+    fn output_destroyed(
+        &mut self,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+        output: wl_output::WlOutput,
+    ) {
         if self.started {
-            self.notify_outputs(qh, false);
+            // SCTK still lists the output while it reports it destroyed.
+            self.notify_outputs(qh, false, Some(&output));
+        }
+        // A lock surface gets no `closed`: one still on the output (not named
+        // after it, or lingering) goes with it, so another output can have it.
+        let locks: Vec<A::SurfaceId> = self
+            .hosts
+            .iter()
+            .filter(|(_, h)| matches!(&h.role, Role::Lock(_, on) if *on == output))
+            .map(|(id, _)| *id)
+            .collect();
+        if !locks.is_empty() {
+            for id in locks {
+                self.remove_surface(id, qh);
+            }
+            if let Err(e) = self.sync_surfaces(qh) {
+                tracing::error!(%e, "sync_surfaces failed");
+            }
         }
     }
 }
@@ -505,11 +527,11 @@ impl<A: ShellApp> SessionLockHandler for Runtime<A> {
         // Denied, or a granted lock was ended by the compositor. Dropping the
         // last handle destroys the lock object, as the protocol asks.
         drop(session_lock);
-        self.lock = LockPhase::Unlocked;
+        self.lock = LockPhase::Refused;
         let lock_hosts: Vec<A::SurfaceId> = self
             .hosts
             .iter()
-            .filter(|(_, h)| matches!(h.role, Role::Lock(_)))
+            .filter(|(_, h)| matches!(h.role, Role::Lock(..)))
             .map(|(id, _)| *id)
             .collect();
         for id in lock_hosts {
