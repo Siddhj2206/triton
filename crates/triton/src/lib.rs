@@ -15,6 +15,7 @@ mod backdrop;
 pub mod bar_layout;
 mod calc;
 pub mod clock;
+pub mod crash;
 mod display_label;
 pub mod display_profiles;
 pub mod doctor;

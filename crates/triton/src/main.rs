@@ -9,6 +9,7 @@ use std::process::ExitCode;
 use anyhow::{Context, Result};
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
+use triton::crash::install_panic_hook;
 use triton::lock::LockError;
 use triton::locker::{LockerCommand, REFUSED_EXIT};
 use triton::{
@@ -325,12 +326,4 @@ fn init_logging() {
         .with_writer(std::io::stderr)
         .with_ansi(use_ansi)
         .try_init();
-}
-
-fn install_panic_hook() {
-    let default_hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        error!(panic = %info, "unhandled panic in triton");
-        default_hook(info);
-    }));
 }

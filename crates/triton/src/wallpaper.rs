@@ -71,13 +71,22 @@ pub enum WallpaperError {
         /// Path that produced invalid data.
         path: PathBuf,
     },
+    /// The decoder panicked on the file.
+    #[error("the decoder broke on wallpaper {}", .path.display())]
+    Panicked {
+        /// Path the decoder broke on.
+        path: PathBuf,
+    },
 }
 
 impl WallpaperError {
     /// The wallpaper path this error refers to.
     pub fn path(&self) -> &Path {
         match self {
-            Self::Io { path, .. } | Self::Decode { path, .. } | Self::InvalidData { path } => path,
+            Self::Io { path, .. }
+            | Self::Decode { path, .. }
+            | Self::InvalidData { path }
+            | Self::Panicked { path } => path,
         }
     }
 }
@@ -113,8 +122,17 @@ impl WallpaperImage {
     /// Decode a wallpaper file (PNG, JPEG, WebP, GIF) into RGBA8 pixels.
     ///
     /// Blocking file I/O and pixel decoding — call off the UI thread (see
-    /// [`spawn_decode`]).
+    /// [`spawn_decode`]). A decoder that panics on the file fails it, and
+    /// only it.
     pub fn decode(path: &Path) -> Result<Self, WallpaperError> {
+        crate::crash::contained(|| Self::read(path)).unwrap_or_else(|| {
+            Err(WallpaperError::Panicked {
+                path: path.to_path_buf(),
+            })
+        })
+    }
+
+    fn read(path: &Path) -> Result<Self, WallpaperError> {
         let path = path.to_path_buf();
         // By what is in the file: the login screen's copy has no extension.
         let mut reader = image::ImageReader::open(&path)

@@ -167,7 +167,13 @@ impl Pictures {
     }
 }
 
+/// A picture file, read and scaled. A decoder that panics on a bad file
+/// fails this one picture, not the shell.
 fn load(path: &Path, max_side: u32) -> Option<ImageData> {
+    crate::crash::contained(|| read(path, max_side)).flatten()
+}
+
+fn read(path: &Path, max_side: u32) -> Option<ImageData> {
     if path.extension().is_some_and(|e| e == "svg") {
         return render_svg(path, max_side);
     }
@@ -296,7 +302,7 @@ pub(crate) fn from_png(key: PictureKey, png: &[u8]) -> Decoded {
         .into_dimensions()
         .is_ok_and(|(w, h)| w <= MAX_SOURCE_SIDE && h <= MAX_SOURCE_SIDE);
     let data = sane
-        .then(|| reader().decode().ok())
+        .then(|| crate::crash::contained(|| reader().decode().ok()).flatten())
         .flatten()
         .and_then(|full| {
             let small = if full.width() > PREVIEW_SIDE || full.height() > PREVIEW_SIDE {
