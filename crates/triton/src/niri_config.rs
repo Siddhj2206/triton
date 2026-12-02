@@ -267,20 +267,34 @@ pub fn render_layer_rules(variant: Variant, bar_mode: BarMode) -> String {
 }
 
 /// Render `triton/window-rules.kdl`: blur behind whatever a window leaves
-/// see-through (GTK apps' glass), and Settings floating at its own size. These
+/// see-through (GTK apps' glass), and Settings and the System Monitor
+/// floating at their own size. These
 /// are defaults: it is an app like any other, so `config.kdl` includes this file
 /// first ([`DEFAULTS_LINE`]), before the user's window rules, and its shape is
 /// left to them.
 pub fn render_window_rules() -> String {
-    let (width, height) = crate::settings::SIZE;
-    format!(
+    let mut out = format!(
         "{GENERATED_HEADER}window-rule {{\n    draw-border-with-background false\n    \
-         background-effect {{\n        blur true\n    }}\n}}\n\
-         window-rule {{\n    match app-id=\"^{}$\"\n    \
-         open-floating true\n    default-column-width {{ fixed {width}; }}\n    \
-         default-window-height {{ fixed {height}; }}\n}}\n",
-        crate::settings::APP_ID.replace('.', r"\\."),
-    )
+         background-effect {{\n        blur true\n    }}\n}}\n"
+    );
+    // Triton's own windows float at their own size.
+    let monitor = (
+        triton_design::metric::system_monitor::WIDTH as u32,
+        triton_design::metric::system_monitor::HEIGHT as u32,
+    );
+    for (app_id, (width, height)) in [
+        (crate::settings::APP_ID, crate::settings::SIZE),
+        (crate::system_monitor::APP_ID, monitor),
+    ] {
+        let _ = write!(
+            out,
+            "window-rule {{\n    match app-id=\"^{}$\"\n    \
+             open-floating true\n    default-column-width {{ fixed {width}; }}\n    \
+             default-window-height {{ fixed {height}; }}\n}}\n",
+            app_id.replace('.', r"\\."),
+        );
+    }
+    out
 }
 
 /// Atomically write all five owned files under `<config_dir>/triton/`.
