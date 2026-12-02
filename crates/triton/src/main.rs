@@ -233,7 +233,7 @@ fn run_daemon(args: &DaemonArgs) -> Result<()> {
     let _niri_ipc = if args.backend == BackendMode::RealServices {
         match NiriIpc::connect(event_tx) {
             Ok(ipc) => {
-                info!(socket = %ipc.socket_path().display(), "connected to niri IPC");
+                info!(socket = %ipc.socket_path().display(), "following niri IPC");
                 app.set_niri_action_sink(ipc.action_sink());
                 Some(ipc)
             }

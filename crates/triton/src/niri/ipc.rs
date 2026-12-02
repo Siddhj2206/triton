@@ -13,6 +13,12 @@
 //! snapshot (`WorkspacesChanged`, `WindowsChanged`, ...). Actions are sent on
 //! short-lived separate connections so they never interleave with the stream.
 //!
+//! niri drops a stream that falls behind, and goes away when it restarts, so
+//! [`follow`] connects again, waiting 100 ms and then twice as long each time
+//! up to 5 s. Each new stream starts from a full snapshot. The shell hears
+//! [`ShellEvent::NiriLost`] and [`ShellEvent::NiriBack`]; the thread reading
+//! the stream does nothing else, so it keeps up.
+//!
 //! Note: niri's IPC does not expose a window `is_fullscreen` flag or a
 //! focused-output-changed event (checked niri-ipc 26.4.0 and `main`). The
 //! focused window carries its tile size, and the shell judges fullscreen
@@ -25,15 +31,15 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, SyncSender};
+use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 use triton_design::shape::SIZE;
 
 use thiserror::Error;
-use tracing::{debug, error, trace, warn};
+use tracing::{debug, info, trace, warn};
 use triton_engine::EventSender;
 
 use crate::displays::{Display, SCALE_UNIT, Setup};
@@ -49,6 +55,11 @@ const ACTION_QUEUE_CAP: usize = 64;
 /// Upper bound on a single niri IPC round-trip so a wedged compositor can
 /// never hang startup, action dispatch, or daemon shutdown.
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The first wait before connecting to niri again, doubled each time it fails.
+const RETRY_FIRST: Duration = Duration::from_millis(100);
+/// The longest wait between attempts.
+const RETRY_MAX: Duration = Duration::from_secs(5);
 
 /// Maximum accepted size of a single niri reply/event line (4 MiB is far above
 /// any realistic `WindowsChanged` snapshot).
@@ -230,14 +241,12 @@ pub struct NiriIpc {
     socket_path: PathBuf,
     action_sink: NiriActionSender,
     shutdown: Arc<AtomicBool>,
-    /// Clone of the event-stream connection used to unblock `read_line` on Drop.
-    event_socket: UnixStream,
-    event_thread: Option<JoinHandle<()>>,
+    events: Follower,
     action_thread: Option<JoinHandle<()>>,
 }
 
 impl NiriIpc {
-    /// Connect to the niri IPC socket named by `$NIRI_SOCKET`.
+    /// Follow the niri IPC socket named by `$NIRI_SOCKET`.
     ///
     /// Only call under `BackendMode::RealServices`; default fake dev mode must
     /// never touch the host's niri socket.
@@ -248,27 +257,35 @@ impl NiriIpc {
         Self::connect_to(PathBuf::from(path), events)
     }
 
-    /// Connect to a niri IPC socket at `socket_path`, perform the
-    /// `Outputs` + `EventStream` handshake, and start the background threads.
+    /// Follow the niri IPC socket at `socket_path` and start the background
+    /// threads. niri need not be there yet: the stream connects when it is,
+    /// and again each time it goes.
     pub fn connect_to(
         socket_path: impl Into<PathBuf>,
         events: EventSender<ShellEvent>,
     ) -> Result<Self, NiriIpcError> {
         let socket_path = socket_path.into();
-        let stream = handshake(&socket_path)?;
-        let event_socket = stream.get_ref().try_clone().map_err(NiriIpcError::Io)?;
-
         let shutdown = Arc::new(AtomicBool::new(false));
         let (action_tx, action_rx) = mpsc::sync_channel::<ActionMsg>(ACTION_QUEUE_CAP);
 
-        let event_shutdown = Arc::clone(&shutdown);
         let action_events = events.clone();
-        let event_thread = thread::Builder::new()
-            .name("triton-niri-events".to_owned())
-            .spawn(move || {
-                event_loop(stream, &events, &event_shutdown);
-            })
-            .map_err(NiriIpcError::Io)?;
+        let mut state = StreamState::new();
+        let mut lost = false;
+        let follower = follow(
+            socket_path.clone(),
+            "triton-niri-events",
+            move |heard| match heard {
+                Heard::Connected => {
+                    state = StreamState::new();
+                    !std::mem::take(&mut lost) || StreamState::push(&events, ShellEvent::NiriBack)
+                }
+                Heard::Event(event) => state.apply(event, &events),
+                Heard::Lost => {
+                    lost = true;
+                    StreamState::push(&events, ShellEvent::NiriLost)
+                }
+            },
+        )?;
 
         let action_path = socket_path.clone();
         let action_shutdown = Arc::clone(&shutdown);
@@ -283,13 +300,12 @@ impl NiriIpc {
             socket_path,
             action_sink: NiriActionSender { tx: action_tx },
             shutdown,
-            event_socket,
-            event_thread: Some(event_thread),
+            events: follower,
             action_thread: Some(action_thread),
         })
     }
 
-    /// Path of the connected niri IPC socket.
+    /// Path of the niri IPC socket.
     pub fn socket_path(&self) -> &Path {
         &self.socket_path
     }
@@ -304,17 +320,172 @@ impl NiriIpc {
 impl Drop for NiriIpc {
     fn drop(&mut self) {
         self.shutdown.store(true, Ordering::Release);
-        // Unblock the event thread's `read_line` without polling.
-        let _ = self.event_socket.shutdown(std::net::Shutdown::Both);
+        self.events.stop();
         // Wake the action worker so it observes the shutdown flag.
         let _ = self.action_sink.tx.try_send(ActionMsg::Stop);
-        if let Some(handle) = self.event_thread.take() {
-            let _ = handle.join();
-        }
         if let Some(handle) = self.action_thread.take() {
             let _ = handle.join();
         }
         debug!(socket = %self.socket_path.display(), "niri IPC connection shut down");
+    }
+}
+
+/// What [`follow`] hears from niri's event stream.
+#[derive(Debug)]
+pub(crate) enum Heard {
+    /// A new stream; what follows starts with a full snapshot.
+    Connected,
+    Event(wire::Event),
+    /// The stream went, or niri is not there: [`follow`] tries again.
+    Lost,
+}
+
+/// A thread following niri's event stream. Dropping it stops the thread and
+/// waits for it.
+#[derive(Debug)]
+pub(crate) struct Follower {
+    shutdown: Arc<AtomicBool>,
+    /// The stream being read, to cut it short on stop.
+    reading: Arc<Mutex<Option<UnixStream>>>,
+    /// Ends the wait between attempts.
+    wake: mpsc::Sender<()>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Follower {
+    fn stop(&mut self) {
+        let Some(handle) = self.thread.take() else {
+            return;
+        };
+        self.shutdown.store(true, Ordering::Release);
+        if let Ok(reading) = self.reading.lock()
+            && let Some(stream) = reading.as_ref()
+        {
+            let _ = stream.shutdown(std::net::Shutdown::Both);
+        }
+        let _ = self.wake.send(());
+        let _ = handle.join();
+    }
+
+    /// Let the thread run on its own until `heard` says to stop.
+    pub(crate) fn detach(mut self) {
+        self.thread = None;
+    }
+}
+
+impl Drop for Follower {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// Follow niri's event stream at `socket_path` on a thread called `name`,
+/// connecting again whenever it goes, until `heard` returns `false`. `Lost`
+/// comes once each time the stream goes, or when niri is not there at first.
+pub(crate) fn follow(
+    socket_path: PathBuf,
+    name: &str,
+    mut heard: impl FnMut(Heard) -> bool + Send + 'static,
+) -> Result<Follower, NiriIpcError> {
+    let shutdown = Arc::new(AtomicBool::new(false));
+    let reading = Arc::new(Mutex::new(None::<UnixStream>));
+    let (wake, sleep) = mpsc::channel::<()>();
+    let stopped = Arc::clone(&shutdown);
+    let current = Arc::clone(&reading);
+    // Held by the thread too, so that the wait between attempts only ends
+    // early when asked, also once the `Follower` is detached.
+    let held = wake.clone();
+    let thread = thread::Builder::new()
+        .name(name.to_owned())
+        .spawn(move || {
+            let _held = held;
+            let stopped = || stopped.load(Ordering::Acquire);
+            let mut delay = RETRY_FIRST;
+            // Whether the last attempt got through; `None` before the first.
+            let mut up = None;
+            while !stopped() {
+                match handshake(&socket_path) {
+                    Ok(stream) => {
+                        if let (Ok(mut slot), Ok(clone)) =
+                            (current.lock(), stream.get_ref().try_clone())
+                        {
+                            *slot = Some(clone);
+                        }
+                        // A stop that came before the stream was stored.
+                        if stopped() {
+                            return;
+                        }
+                        if up == Some(false) {
+                            info!(socket = %socket_path.display(), "niri event stream is back");
+                        }
+                        up = Some(true);
+                        delay = RETRY_FIRST;
+                        if !heard(Heard::Connected) || !read_events(stream, &mut heard) {
+                            return;
+                        }
+                        if let Ok(mut slot) = current.lock() {
+                            *slot = None;
+                        }
+                        if stopped() {
+                            return;
+                        }
+                        warn!("niri event stream ended; connecting again");
+                    }
+                    Err(err) => {
+                        if up != Some(false) {
+                            warn!(error = %err, "cannot follow niri; trying again");
+                        } else {
+                            debug!(error = %err, "niri is still not there");
+                        }
+                    }
+                }
+                if up != Some(false) {
+                    up = Some(false);
+                    if !heard(Heard::Lost) {
+                        return;
+                    }
+                }
+                match sleep.recv_timeout(delay) {
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Ok(()) | Err(RecvTimeoutError::Disconnected) => return,
+                }
+                delay = (delay * 2).min(RETRY_MAX);
+            }
+        })?;
+    Ok(Follower {
+        shutdown,
+        reading,
+        wake,
+        thread: Some(thread),
+    })
+}
+
+/// Read events until the stream ends (`true`) or `heard` says to stop
+/// (`false`).
+fn read_events(mut stream: BufReader<UnixStream>, heard: &mut impl FnMut(Heard) -> bool) -> bool {
+    let mut line = String::new();
+    loop {
+        line.clear();
+        match (&mut stream).take(MAX_LINE_BYTES).read_line(&mut line) {
+            Ok(0) => {
+                debug!("niri event stream closed by compositor");
+                return true;
+            }
+            Ok(_) => match serde_json::from_str::<wire::Event>(&line) {
+                Ok(event) => {
+                    if !heard(Heard::Event(event)) {
+                        return false;
+                    }
+                }
+                Err(err) => {
+                    debug!(error = %err, line = %line.trim(), "skipping unrecognized niri event");
+                }
+            },
+            Err(err) => {
+                debug!(error = %err, "niri event stream read failed");
+                return true;
+            }
+        }
     }
 }
 
@@ -368,36 +539,25 @@ fn send_request(
 
 /// Tell `changed` the keyboard layouts niri holds and the one in use, first as
 /// they are and then each time they change, from niri's event stream on a
-/// thread of its own. It stops when `changed` returns `false` or niri goes.
+/// thread of its own, which follows niri when it comes back. It stops when
+/// `changed` returns `false`.
 pub(crate) fn follow_layouts(
     socket_path: PathBuf,
     mut changed: impl FnMut(Vec<String>, usize) -> bool + Send + 'static,
 ) -> Result<(), NiriIpcError> {
-    let mut stream = handshake(&socket_path)?;
-    thread::Builder::new()
-        .name("triton-niri-layouts".to_owned())
-        .spawn(move || {
-            let mut layouts = Vec::new();
-            let mut line = String::new();
-            loop {
-                line.clear();
-                match (&mut stream).take(MAX_LINE_BYTES).read_line(&mut line) {
-                    Ok(0) | Err(_) => return,
-                    Ok(_) => {}
-                }
-                let current = match serde_json::from_str::<wire::Event>(&line) {
-                    Ok(wire::Event::KeyboardLayoutsChanged { keyboard_layouts }) => {
-                        layouts = keyboard_layouts.names;
-                        keyboard_layouts.current_idx
-                    }
-                    Ok(wire::Event::KeyboardLayoutSwitched { idx }) => idx,
-                    _ => continue,
-                };
-                if !changed(layouts.clone(), usize::from(current)) {
-                    return;
-                }
+    let mut layouts = Vec::new();
+    let follower = follow(socket_path, "triton-niri-layouts", move |heard| {
+        let current = match heard {
+            Heard::Event(wire::Event::KeyboardLayoutsChanged { keyboard_layouts }) => {
+                layouts = keyboard_layouts.names;
+                keyboard_layouts.current_idx
             }
-        })?;
+            Heard::Event(wire::Event::KeyboardLayoutSwitched { idx }) => idx,
+            Heard::Connected | Heard::Lost | Heard::Event(_) => return true,
+        };
+        changed(layouts.clone(), usize::from(current))
+    })?;
+    follower.detach();
     Ok(())
 }
 
@@ -422,45 +582,6 @@ fn parse_displays(reply: &serde_json::Value) -> Result<Vec<Display>, NiriIpcErro
         .collect();
     displays.sort_by_key(|d| (!d.is_built_in(), d.name.clone()));
     Ok(displays)
-}
-
-/// Blocking read loop translating niri [`wire::Event`]s into [`ShellEvent`]s.
-/// Runs on the dedicated `triton-niri-events` thread; exits on stream EOF,
-/// read error, or shutdown.
-fn event_loop(
-    mut stream: BufReader<UnixStream>,
-    events: &EventSender<ShellEvent>,
-    shutdown: &AtomicBool,
-) {
-    let mut state = StreamState::new();
-    let mut line = String::new();
-    loop {
-        line.clear();
-        let read = (&mut stream).take(MAX_LINE_BYTES).read_line(&mut line);
-        match read {
-            Ok(0) => {
-                debug!("niri event stream closed by compositor");
-                break;
-            }
-            Ok(_) => match serde_json::from_str::<wire::Event>(&line) {
-                Ok(event) => {
-                    if !state.apply(event, events) {
-                        break;
-                    }
-                }
-                Err(err) => {
-                    debug!(error = %err, line = %line.trim(), "skipping unrecognized niri event");
-                }
-            },
-            Err(err) => {
-                if shutdown.load(Ordering::Acquire) {
-                    break;
-                }
-                error!(error = %err, "niri event stream read failed; stopping niri IPC thread");
-                break;
-            }
-        }
-    }
 }
 
 /// Blocking worker draining queued [`NiriAction`]s onto short-lived niri
@@ -1179,7 +1300,41 @@ mod wire {
 mod tests {
     use super::*;
     use std::os::unix::net::UnixListener;
+    use std::time::Instant;
     use triton_engine::event_channel;
+
+    const WORKSPACES: &str = "{\"WorkspacesChanged\":{\"workspaces\":[{\"id\":1,\"idx\":1,\
+        \"name\":null,\"output\":\"eDP-1\",\"is_urgent\":false,\"is_active\":true,\
+        \"is_focused\":true,\"active_window_id\":null}]}}";
+
+    /// Answer one `EventStream` request on a connection from `listener`.
+    fn accept(listener: &UnixListener) -> UnixStream {
+        let (mut stream, _) = listener.accept().expect("accept client");
+        let mut reader = BufReader::new(stream.try_clone().expect("clone stream"));
+        let mut line = String::new();
+        reader.read_line(&mut line).expect("read EventStream");
+        stream
+            .write_all(b"{\"Ok\":\"Handled\"}\n")
+            .expect("write EventStream reply");
+        stream
+    }
+
+    /// Wait until what `rx` has given is what `wanted` waits for.
+    fn wait_for(
+        rx: &triton_engine::EventReceiver<ShellEvent>,
+        seen: &mut Vec<ShellEvent>,
+        wanted: impl Fn(&[ShellEvent]) -> bool,
+    ) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            seen.extend(rx.drain());
+            if wanted(seen) {
+                return;
+            }
+            thread::yield_now();
+        }
+        panic!("never came; saw {seen:?}");
+    }
 
     #[test]
     fn event_stream_clears_read_timeout_and_delivers_events_after_idle_pause() {
@@ -1189,65 +1344,111 @@ mod tests {
 
         let (release_tx, release_rx) = mpsc::channel::<()>();
         let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().expect("accept client");
-            let mut reader = BufReader::new(stream.try_clone().expect("clone stream"));
-            let mut line = String::new();
-
-            // EventStream handshake
-            reader.read_line(&mut line).expect("read EventStream");
-            stream
-                .write_all(b"{\"Ok\":\"Handled\"}\n")
-                .expect("write EventStream reply");
-            stream.flush().expect("flush reply");
-
-            // Wait for the test to confirm read_timeout is None and pause briefly,
-            // then deliver an event on the idle stream.
+            let mut stream = accept(&listener);
+            // Wait for the test to look at the read timeout, then deliver an
+            // event on the idle stream.
             release_rx.recv().expect("wait for release signal");
-            writeln!(
-                stream,
-                "{{\"WorkspacesChanged\":{{\"workspaces\":[{{\"id\":1,\"idx\":1,\"name\":null,\"output\":\"eDP-1\",\"is_urgent\":false,\"is_active\":true,\"is_focused\":true,\"active_window_id\":null}}]}}}}"
-            )
-            .expect("write delayed event");
-            stream.flush().expect("flush delayed event");
-
-            // Keep socket open until client shuts it down.
-            line.clear();
-            let _ = reader.read_line(&mut line);
+            writeln!(stream, "{WORKSPACES}").expect("write delayed event");
+            // Keep the socket open until the client shuts it down.
+            let mut line = String::new();
+            let _ = BufReader::new(stream).read_line(&mut line);
         });
 
         let (tx, rx) = event_channel::<ShellEvent>();
         let ipc = NiriIpc::connect_to(&sock_path, tx).expect("connect_to succeeds");
 
-        // Regression check: handshake must clear the 5 s read timeout before
-        // entering the blocking event loop.
-        assert_eq!(
-            ipc.event_socket.read_timeout().expect("query read_timeout"),
-            None,
-            "event stream socket must have no read timeout after handshake"
-        );
-
-        // Release the delayed event on the idle stream and confirm delivery.
-        release_tx.send(()).expect("release delayed event");
-
-        let deadline = std::time::Instant::now() + Duration::from_secs(2);
-        let mut received = Vec::new();
-        while std::time::Instant::now() < deadline {
-            received.extend(rx.drain());
-            if received
-                .iter()
-                .any(|e| matches!(e, ShellEvent::WorkspacesUpdated(_)))
-            {
-                break;
+        // The handshake must clear the 5 s read timeout before the stream is
+        // read, or an idle stretch would end it.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let timeout = loop {
+            let reading = ipc.events.reading.lock().expect("lock");
+            if let Some(stream) = reading.as_ref() {
+                break stream.read_timeout().expect("query read_timeout");
             }
+            drop(reading);
+            assert!(Instant::now() < deadline, "never connected");
             thread::yield_now();
-        }
-        assert!(
-            received
-                .iter()
-                .any(|e| matches!(e, ShellEvent::WorkspacesUpdated(_))),
-            "stream must still deliver events after an idle stretch"
-        );
+        };
+        assert_eq!(timeout, None);
 
+        release_tx.send(()).expect("release delayed event");
+        let mut seen = Vec::new();
+        wait_for(&rx, &mut seen, |seen| {
+            seen.iter()
+                .any(|e| matches!(e, ShellEvent::WorkspacesUpdated(_)))
+        });
+
+        drop(ipc);
+        server.join().expect("server thread exits cleanly");
+    }
+
+    #[test]
+    fn a_stream_that_ends_is_followed_again_from_a_fresh_snapshot() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let sock_path = dir.path().join("niri.sock");
+        let listener = UnixListener::bind(&sock_path).expect("bind mock socket");
+        let server = thread::spawn(move || {
+            // niri drops a reader that falls behind.
+            let mut first = accept(&listener);
+            writeln!(first, "{WORKSPACES}").expect("write event");
+            drop(first);
+            let mut second = accept(&listener);
+            writeln!(second, "{WORKSPACES}").expect("write event");
+            let mut line = String::new();
+            let _ = BufReader::new(second).read_line(&mut line);
+        });
+
+        let (tx, rx) = event_channel::<ShellEvent>();
+        let ipc = NiriIpc::connect_to(&sock_path, tx).expect("connect_to succeeds");
+        let mut seen = Vec::new();
+        let workspaces_after_back = |seen: &[ShellEvent]| {
+            seen.iter()
+                .skip_while(|e| !matches!(e, ShellEvent::NiriBack))
+                .any(|e| matches!(e, ShellEvent::WorkspacesUpdated(_)))
+        };
+        wait_for(&rx, &mut seen, workspaces_after_back);
+        let workspaces = seen
+            .iter()
+            .filter(|e| matches!(e, ShellEvent::WorkspacesUpdated(_)))
+            .count();
+        // The same snapshot again is said again: the shell may have missed
+        // anything in between.
+        assert_eq!(workspaces, 2, "{seen:?}");
+        let lost = seen.iter().position(|e| matches!(e, ShellEvent::NiriLost));
+        let back = seen.iter().position(|e| matches!(e, ShellEvent::NiriBack));
+        assert!(lost < back, "{seen:?}");
+
+        drop(ipc);
+        server.join().expect("server thread exits cleanly");
+    }
+
+    #[test]
+    fn niri_not_there_at_first_is_waited_for() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let sock_path = dir.path().join("niri.sock");
+        let (tx, rx) = event_channel::<ShellEvent>();
+        let ipc = NiriIpc::connect_to(&sock_path, tx).expect("no niri is not an error");
+        let mut seen = Vec::new();
+        wait_for(&rx, &mut seen, |seen| {
+            seen.iter().any(|e| matches!(e, ShellEvent::NiriLost))
+        });
+
+        let listener = UnixListener::bind(&sock_path).expect("bind mock socket");
+        let server = thread::spawn(move || {
+            let stream = accept(&listener);
+            let mut line = String::new();
+            let _ = BufReader::new(stream).read_line(&mut line);
+        });
+        wait_for(&rx, &mut seen, |seen| {
+            seen.iter().any(|e| matches!(e, ShellEvent::NiriBack))
+        });
+        assert_eq!(
+            seen.iter()
+                .filter(|e| matches!(e, ShellEvent::NiriLost))
+                .count(),
+            1,
+            "said once while it waits: {seen:?}"
+        );
         drop(ipc);
         server.join().expect("server thread exits cleanly");
     }

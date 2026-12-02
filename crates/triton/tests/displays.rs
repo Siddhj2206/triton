@@ -252,3 +252,15 @@ fn a_config_reload_turns_the_built_in_screen_again() {
     screens(&mut shell, upright);
     assert_eq!(built_in_turn(&shell), Transform::Rotate270);
 }
+
+#[test]
+fn niri_back_after_its_stream_went_reads_the_screens_again() {
+    let mut shell = TritonShell::new(BackendMode::Fake);
+    let _ = shell.handle_event(ShellEvent::NiriLost, Instant::now());
+    let reads = shell.sent_actions().len();
+    let _ = shell.handle_event(ShellEvent::NiriBack, Instant::now());
+    assert!(
+        shell.sent_actions()[reads..].contains(&NiriAction::ReadDisplays),
+        "a hotplug may have gone unheard"
+    );
+}

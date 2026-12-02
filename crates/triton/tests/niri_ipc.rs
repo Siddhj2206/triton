@@ -11,8 +11,8 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use triton::{
-    BackendMode, NiriAction, NiriIpc, NiriIpcError, OutputKey, ShellEvent, ShellMessage, SurfaceId,
-    SurfaceRole, TritonShell,
+    BackendMode, NiriAction, NiriIpc, OutputKey, ShellEvent, ShellMessage, SurfaceId, SurfaceRole,
+    TritonShell,
 };
 use triton_engine::{EventReceiver, ShellApp, event_channel};
 
@@ -426,6 +426,7 @@ fn workspace_pill_click_dispatches_niri_focus_action() {
     let mock = MockNiri::start("pill-click", MockConfig::events(Vec::new()));
     let (tx, _rx) = event_channel::<ShellEvent>();
     let ipc = NiriIpc::connect_to(mock.socket_path(), tx).expect("connect to mock niri");
+    assert_eq!(mock.next_request(), "\"EventStream\"");
 
     let mut shell = TritonShell::new(BackendMode::RealServices);
     shell.set_niri_action_sink(ipc.action_sink());
@@ -438,22 +439,21 @@ fn workspace_pill_click_dispatches_niri_focus_action() {
 
     assert_eq!(
         mock.next_request(),
-        "\"EventStream\"",
-        "event-stream handshake happens first"
-    );
-    assert_eq!(
-        mock.next_request(),
         r#"{"Action":{"FocusWorkspace":{"reference":{"Id":9}}}}"#
     );
 }
 
 #[test]
-fn missing_socket_and_rejected_event_stream_report_errors_cleanly() {
+fn a_missing_socket_or_a_refused_event_stream_is_lost_and_tried_again() {
     let dir = TempRuntimeDir::new("missing-sock");
-    let (tx, _rx) = event_channel::<ShellEvent>();
-    let err = NiriIpc::connect_to(dir.path.join("does-not-exist.sock"), tx)
-        .expect_err("missing socket path must fail");
-    assert!(matches!(err, NiriIpcError::Io(_)));
+    let (tx, rx) = event_channel::<ShellEvent>();
+    let ipc = NiriIpc::connect_to(dir.path.join("does-not-exist.sock"), tx)
+        .expect("niri not being there yet is not an error");
+    let seen = collect_until(&rx, 1, Duration::from_secs(5), |e| {
+        matches!(e, ShellEvent::NiriLost)
+    });
+    assert!(seen.iter().any(|e| matches!(e, ShellEvent::NiriLost)));
+    drop(ipc);
 
     let mock = MockNiri::start(
         "rejected",
@@ -462,10 +462,20 @@ fn missing_socket_and_rejected_event_stream_report_errors_cleanly() {
             ..MockConfig::events(Vec::new())
         },
     );
-    let (tx, _rx) = event_channel::<ShellEvent>();
-    let err =
-        NiriIpc::connect_to(mock.socket_path(), tx).expect_err("rejected EventStream must fail");
-    assert!(matches!(err, NiriIpcError::RequestRejected(_)));
+    let (tx, rx) = event_channel::<ShellEvent>();
+    let ipc = NiriIpc::connect_to(mock.socket_path(), tx).expect("refusal is not an error");
+    assert_eq!(mock.next_request(), "\"EventStream\"");
+    assert_eq!(mock.next_request(), "\"EventStream\"", "asked again");
+    let seen = collect_until(&rx, 1, Duration::from_secs(5), |e| {
+        matches!(e, ShellEvent::NiriLost)
+    });
+    assert_eq!(
+        seen.iter()
+            .filter(|e| matches!(e, ShellEvent::NiriLost))
+            .count(),
+        1
+    );
+    drop(ipc);
 }
 
 #[test]

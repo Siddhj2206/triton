@@ -810,6 +810,12 @@ pub enum ShellEvent {
     PrefsEdited,
     /// niri read its configuration again.
     NiriConfigLoaded,
+    /// The niri event stream went; what the shell knows of niri may be old
+    /// until [`Self::NiriBack`].
+    NiriLost,
+    /// The niri event stream is back after [`Self::NiriLost`], starting from
+    /// a full snapshot.
+    NiriBack,
     /// Something a background thread could not write down.
     NotSaved(&'static str),
     /// The installed languages were listed for the Region page.

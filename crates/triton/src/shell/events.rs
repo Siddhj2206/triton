@@ -67,6 +67,13 @@ impl TritonShell {
                 self.config_reloaded();
                 self.reread_niri()
             }
+            ShellEvent::NiriLost => Vec::new(),
+            // A reload or a hotplug may have come and gone unheard.
+            ShellEvent::NiriBack => {
+                self.read_displays();
+                self.config_reloaded();
+                self.reread_niri()
+            }
             ShellEvent::Ipc { command, reply } => {
                 let (response, cmds) = self.handle_ipc_command(command, now);
                 let _ = reply.send(response);
