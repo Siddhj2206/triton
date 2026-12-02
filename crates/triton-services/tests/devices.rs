@@ -220,6 +220,11 @@ impl Logind {
     fn suspend(&self, interactive: bool) {
         push(&self.log, format!("suspend {interactive}"));
     }
+    /// Waits as if polkit were asking for a password nobody types.
+    async fn set_reboot_to_boot_loader_entry(&self, id: String) {
+        push(&self.log, format!("boot {id}"));
+        std::future::pending::<()>().await;
+    }
     fn reboot(&self, _interactive: bool) -> fdo::Result<()> {
         Err(fdo::Error::AccessDenied("inhibited".into()))
     }
@@ -401,10 +406,9 @@ fn bluetooth_power_and_session() {
                 why: "Installing".to_owned(),
             }]
     });
-    assert!(
-        seen.others
-            .contains(&Event::Failed(Failure::Session(SessionAction::Restart)))
-    );
+    seen.until_event("the refused restart", |e| {
+        *e == Event::Failed(Failure::Session(SessionAction::Restart))
+    });
     assert!(seen.others.contains(&Event::LogOut));
 }
 
@@ -548,4 +552,32 @@ fn power_saver_is_held_again_when_the_daemon_restarts() {
         .unwrap();
     eventually("held again", || holds() == 2);
     seen.until("still held", |s| s.power.saver_held);
+}
+
+#[test]
+fn a_restart_waiting_on_a_password_does_not_hold_up_locking() {
+    let Some(bus) = Bus::start() else { return };
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    let log: Log = Arc::default();
+    let _service = runtime
+        .block_on(fake(&bus.address, log.clone(), Delay::default()))
+        .expect("fake services");
+    let config = triton_services::Config {
+        has_locker: true,
+        ..bus.config()
+    };
+    let (services, mut seen) = common::start(config);
+    let logged = |entry: &str| log.lock().unwrap().iter().any(|e| e == entry);
+    seen.until("a locker", |s| s.session.lock);
+
+    services.send(Command::RestartInto(triton_services::RestartInto::Loader(
+        "windows.conf".to_owned(),
+    )));
+    eventually("asked", || logged("boot windows.conf"));
+    services.send(Command::Locked(true));
+    eventually("locked meanwhile", || logged("locked-hint true"));
 }

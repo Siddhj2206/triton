@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 use futures_util::StreamExt;
 use futures_util::stream::{SelectAll, select_all};
+use tokio::io::Interest;
+use tokio::io::unix::AsyncFd;
 use tokio::sync::mpsc;
 use tracing::{debug, warn};
 use zbus::{Connection, MatchRule, Message, MessageStream, OwnedFd, OwnedObjectPath, message};
@@ -13,7 +15,7 @@ use crate::dbus;
 use crate::model::{
     Command, Inhibitor, RestartInto, RestartTarget, SessionAction, SessionCaps, Update,
 };
-use crate::runtime::{Event, Failure, Sink, drain_latest};
+use crate::runtime::{Event, Failure, Shown, Sink, drain_latest};
 
 const SERVICE: &str = "org.freedesktop.login1";
 const PATH: &str = "/org/freedesktop/login1";
@@ -33,18 +35,75 @@ fn read_number(path: &Path) -> Option<u32> {
     std::fs::read_to_string(path).ok()?.trim().parse().ok()
 }
 
+/// The panel's backlight. With several interfaces, the one the firmware
+/// offers, then the platform's, then a raw one, as gsd-backlight chooses:
+/// `acpi_video0` beside `intel_backlight` is often the one that does nothing,
+/// and its `type` says so.
 fn find_backlight(root: &Path) -> Option<Backlight> {
-    let mut entries: Vec<_> = std::fs::read_dir(root).ok()?.flatten().collect();
-    entries.sort_by_key(std::fs::DirEntry::file_name);
-    entries.into_iter().find_map(|entry| {
-        let dir = entry.path();
-        let max = read_number(&dir.join("max_brightness")).filter(|m| *m > 0)?;
-        Some(Backlight {
-            name: entry.file_name().to_str()?.to_owned(),
-            dir,
-            max,
+    let rank = |dir: &Path| match std::fs::read_to_string(dir.join("type")).as_deref() {
+        Ok("firmware\n" | "firmware") => 0,
+        Ok("platform\n" | "platform") => 1,
+        Ok("raw\n" | "raw") => 2,
+        _ => 3,
+    };
+    let mut found: Vec<(u8, Backlight)> = std::fs::read_dir(root)
+        .ok()?
+        .flatten()
+        .filter_map(|entry| {
+            let dir = entry.path();
+            let max = read_number(&dir.join("max_brightness")).filter(|m| *m > 0)?;
+            let light = Backlight {
+                name: entry.file_name().to_str()?.to_owned(),
+                dir,
+                max,
+            };
+            Some((rank(&light.dir), light))
         })
-    })
+        .collect();
+    found.sort_by(|(a, x), (b, y)| a.cmp(b).then_with(|| x.name.cmp(&y.name)));
+    found.into_iter().next().map(|(_, light)| light)
+}
+
+/// Wakes when the backlight changes, by anyone: the kernel notifies
+/// `actual_brightness` on every write and on hotkey changes.
+struct BacklightWatch {
+    fd: AsyncFd<std::fs::File>,
+}
+
+impl BacklightWatch {
+    /// `None` where the file cannot be watched.
+    fn open(light: &Backlight) -> Option<Self> {
+        let file = std::fs::File::open(light.dir.join("actual_brightness")).ok()?;
+        // The replacement is `unsafe`; the concern is an inner value that
+        // swaps its descriptor, which a `File` cannot.
+        #[expect(deprecated)]
+        let fd = AsyncFd::with_interest(file, Interest::PRIORITY)
+            .inspect_err(|err| debug!(%err, "cannot follow the backlight"))
+            .ok()?;
+        let watch = Self { fd };
+        watch.rearm();
+        Some(watch)
+    }
+
+    /// The kernel signals again only once the file has been read.
+    fn rearm(&self) {
+        let mut buf = [0_u8; 16];
+        let _ = std::os::unix::fs::FileExt::read_at(self.fd.get_ref(), &mut buf, 0);
+    }
+
+    /// Never resolves without a watch.
+    async fn changed(watch: &Option<Self>) {
+        let Some(watch) = watch else {
+            return std::future::pending().await;
+        };
+        match watch.fd.ready(Interest::PRIORITY).await {
+            Ok(mut ready) => {
+                ready.clear_ready();
+                watch.rearm();
+            }
+            Err(_) => std::future::pending().await,
+        }
+    }
 }
 
 impl Backlight {
@@ -287,9 +346,9 @@ pub(crate) async fn run(
     sink: Sink,
 ) {
     let backlight = find_backlight(&backlight_root);
-    sink.update(Update::Brightness(
-        backlight.as_ref().and_then(Backlight::percent),
-    ));
+    let follow = backlight.as_ref().and_then(BacklightWatch::open);
+    let mut brightness = Shown::new(sink.clone(), Update::Brightness);
+    brightness.show(backlight.as_ref().and_then(Backlight::percent));
     sink.update(Update::Session(capabilities(&conn, has_locker).await));
 
     // Without a locker, logind's requests are somebody else's to answer.
@@ -317,7 +376,9 @@ pub(crate) async fn run(
                         (Command::HoldKeys { power, lid }, _) => {
                             _held = hold(&conn, power, lid).await;
                         }
-                        (command, _) => handle(&conn, backlight.as_ref(), command, &sink).await,
+                        (command, _) => {
+                            handle(&conn, backlight.as_ref(), &mut brightness, command, &sink).await;
+                        }
                     }
                 }
             }
@@ -325,6 +386,10 @@ pub(crate) async fn run(
                 (Some(signal), Some(locking)) => locking.signal(&conn, &signal, &sink).await,
                 _ => locking = None,
             },
+            // Hotkeys, firmware and other tools move it too.
+            () = BacklightWatch::changed(&follow) => {
+                brightness.show(backlight.as_ref().and_then(Backlight::percent));
+            }
         }
     }
 }
@@ -489,7 +554,13 @@ impl Locking {
     }
 }
 
-async fn handle(conn: &Connection, backlight: Option<&Backlight>, command: Command, sink: &Sink) {
+async fn handle(
+    conn: &Connection,
+    backlight: Option<&Backlight>,
+    brightness: &mut Shown<Option<u8>>,
+    command: Command,
+    sink: &Sink,
+) {
     match command {
         Command::SetBrightness(percent) => {
             let Some(light) = backlight else { return };
@@ -503,7 +574,7 @@ async fn handle(conn: &Connection, backlight: Option<&Backlight>, command: Comma
                 )
                 .await;
             match result {
-                Ok(_) => sink.update(Update::Brightness(Some(percent.min(100)))),
+                Ok(_) => brightness.show(Some(percent.min(100))),
                 Err(err) => {
                     warn!(%err, "setting brightness failed");
                     sink.event(Event::Failed(Failure::Brightness));
@@ -512,7 +583,7 @@ async fn handle(conn: &Connection, backlight: Option<&Backlight>, command: Comma
         }
         // Hardware or other tools may have moved the backlight.
         Command::Refresh => {
-            sink.update(Update::Brightness(backlight.and_then(Backlight::percent)));
+            brightness.show(backlight.and_then(Backlight::percent));
             let (blockers, awake) = inhibitors(conn).await;
             sink.update(Update::Blockers(blockers));
             sink.update(Update::KeptAwake(awake));
@@ -521,18 +592,25 @@ async fn handle(conn: &Connection, backlight: Option<&Backlight>, command: Comma
         Command::ReadRestartTargets => {
             sink.update(Update::RestartTargets(restart_targets(conn).await));
         }
+        // Each may wait on a password, while locking and sleep go on.
         Command::RestartInto(into) => {
-            if let Err(err) = restart_into(conn, &into).await {
-                warn!(%err, ?into, "restarting elsewhere failed");
-                sink.event(Event::Failed(Failure::Session(SessionAction::Restart)));
-            }
+            let (conn, sink) = (conn.clone(), sink.clone());
+            tokio::spawn(async move {
+                if let Err(err) = restart_into(&conn, &into).await {
+                    warn!(%err, ?into, "restarting elsewhere failed");
+                    sink.event(Event::Failed(Failure::Session(SessionAction::Restart)));
+                }
+            });
         }
         Command::Session(SessionAction::LogOut) => sink.event(Event::LogOut),
         Command::Session(action) => {
-            if let Err(err) = session_action(conn, action).await {
-                warn!(%err, ?action, "session action failed");
-                sink.event(Event::Failed(Failure::Session(action)));
-            }
+            let (conn, sink) = (conn.clone(), sink.clone());
+            tokio::spawn(async move {
+                if let Err(err) = session_action(&conn, action).await {
+                    warn!(%err, ?action, "session action failed");
+                    sink.event(Event::Failed(Failure::Session(action)));
+                }
+            });
         }
         other => debug!(?other, "not a session command"),
     }
@@ -584,6 +662,17 @@ mod tests {
                 ("USB (0004)".to_owned(), RestartInto::Efi("0004".to_owned())),
             ]
         );
+    }
+
+    #[test]
+    fn the_firmware_backlight_is_chosen_over_a_raw_one() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        backlight(tmp.path(), "acpi_video0", 5, 10);
+        backlight(tmp.path(), "amdgpu_bl1", 128, 255);
+        std::fs::write(tmp.path().join("acpi_video0/type"), "raw\n").expect("write");
+        std::fs::write(tmp.path().join("amdgpu_bl1/type"), "firmware\n").expect("write");
+        let light = find_backlight(tmp.path()).expect("backlight");
+        assert_eq!(light.name, "amdgpu_bl1");
     }
 
     #[test]
