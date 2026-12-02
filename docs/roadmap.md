@@ -297,7 +297,8 @@ session will find bugs no nested session can.
 - [ ] **Drives, more:** passphrase prompt for an encrypted (LUKS) drive, and
   the apps still using a drive on eject (`shellMountOperation.js`).
 - [ ] **Launcher, more:** settings search, clipboard and power actions as
-  results (Sid's DMS triggers `?`, `cb`, `pw`); emoji and symbols; files;
+  results (Sid's DMS triggers `?`, `cb`, `pw`); emoji and symbols; files
+  (look at fff, the fast fuzzy file finder, for the search, as Sid asked);
   unit and currency conversion; web search fallback; QR code from text (Sid's
   `qrg`) (dux `Modals/DLauncherV2/`).
 - [ ] **Media volume keys** reach the player's own volume (Sid binds dux
