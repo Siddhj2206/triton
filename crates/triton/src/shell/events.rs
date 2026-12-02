@@ -73,6 +73,14 @@ impl TritonShell {
                 self.read_niri();
                 Vec::new()
             }
+            ShellEvent::NiriConfigFailed => {
+                self.ask_niri_why();
+                Vec::new()
+            }
+            ShellEvent::NiriRefused(reason) => {
+                self.read_niri();
+                self.system_note(format!("niri kept its old settings: {reason}"), now)
+            }
             ShellEvent::NiriLost => Vec::new(),
             // A reload or a hotplug may have come and gone unheard.
             ShellEvent::NiriBack => {

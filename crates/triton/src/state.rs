@@ -810,6 +810,10 @@ pub enum ShellEvent {
     PrefsEdited,
     /// niri read its configuration again.
     NiriConfigLoaded,
+    /// niri could not read its configuration again, and keeps the old one.
+    NiriConfigFailed,
+    /// What `niri validate` says is wrong with the configuration.
+    NiriRefused(String),
     /// The niri event stream went; what the shell knows of niri may be old
     /// until [`Self::NiriBack`].
     NiriLost,

@@ -117,6 +117,9 @@ pub fn write_binds(config_dir: &Path, changes: &Changes) -> Result<(), NiriConfi
 /// Replace `path` only with something niri accepts: a file it refuses would
 /// take the whole config with it.
 fn write_checked(path: &Path, contents: &str) -> Result<(), NiriConfigError> {
+    if unchanged(path, contents) {
+        return Ok(());
+    }
     let trial = path.with_extension("kdl.check");
     atomic_write(&trial, contents)?;
     let accepted = niri_accepts(&trial);
@@ -140,7 +143,9 @@ pub fn write_owned_files(
     atomic_write(&owned.join("index.kdl"), &render_index())?;
     // The user's shortcuts live in this file; carry them over.
     let binds = render_binds_with(&read_changes(config_dir), &Config::read(config_dir));
-    atomic_write(&owned.join("binds.kdl"), &binds)?;
+    // A shortcut of the user's that niri no longer takes would take the
+    // whole config with it.
+    write_checked(&owned.join("binds.kdl"), &binds)?;
     atomic_write(&owned.join("window-rules.kdl"), &render_window_rules())?;
     atomic_write(&owned.join("colors.kdl"), &render_colors(scheme))?;
     atomic_write(
@@ -206,21 +211,18 @@ fn render_cursor(theme: &str, size: u8) -> String {
 /// Keep this cursor, if niri accepts the file.
 pub fn write_cursor(config_dir: &Path, theme: &str, size: u8) -> Result<(), NiriConfigError> {
     let owned = ensure_owned_dir(config_dir)?;
-    write_checked(&owned.join("cursor.kdl"), &render_cursor(theme, size))?;
-    atomic_write(&owned.join("index.kdl"), &render_index())
+    write_checked(&owned.join("cursor.kdl"), &render_cursor(theme, size))
 }
 
 /// Keep these input settings, if niri accepts them.
 pub fn write_input(config_dir: &Path, input: &Input) -> Result<(), NiriConfigError> {
     let owned = ensure_owned_dir(config_dir)?;
-    write_checked(&owned.join("input.kdl"), &input.render(GENERATED_HEADER))?;
-    atomic_write(&owned.join("index.kdl"), &render_index())
+    write_checked(&owned.join("input.kdl"), &input.render(GENERATED_HEADER))
 }
 
 pub fn write_layout(config_dir: &Path, layout: &Layout) -> Result<(), NiriConfigError> {
     let owned = ensure_owned_dir(config_dir)?;
-    write_checked(&owned.join("layout.kdl"), &layout.render(GENERATED_HEADER))?;
-    atomic_write(&owned.join("index.kdl"), &render_index())
+    write_checked(&owned.join("layout.kdl"), &layout.render(GENERATED_HEADER))
 }
 
 /// Keep this display setup: rewrite `triton/outputs.kdl`, with the screens
@@ -230,8 +232,7 @@ pub fn write_outputs(config_dir: &Path, displays: &[Display]) -> Result<(), Niri
     let path = owned.join("outputs.kdl");
     let before = fs::read_to_string(&path).unwrap_or_default();
     let after = outputs::render(GENERATED_HEADER, displays, &before);
-    write_checked(&path, &after)?;
-    atomic_write(&owned.join("index.kdl"), &render_index())
+    write_checked(&path, &after)
 }
 
 /// Regenerate only `triton/colors.kdl` — the live-theming seam used when a new
@@ -340,22 +341,104 @@ pub fn restore(path: &Path, contents: &str) -> Result<(), NiriConfigError> {
 }
 
 /// Whether niri takes the config at `path`. Assumed so if niri cannot be asked.
+pub fn niri_accepts(path: &Path) -> bool {
+    niri_refuses(path).is_none()
+}
+
+/// What `niri validate` says is wrong with the config at `path`; `None` when
+/// it takes it, or cannot be asked.
 #[expect(
     clippy::disallowed_methods,
-    reason = "at start, from `triton doctor`, and on the niri config writer thread; never the event loop"
+    reason = "at start, from `triton doctor`, and on the writer thread; never the event loop"
 )]
-pub fn niri_accepts(path: &Path) -> bool {
-    std::process::Command::new("niri")
+pub fn niri_refuses(path: &Path) -> Option<String> {
+    let out = std::process::Command::new("niri")
         .args(["validate", "--config"])
         .arg(path)
         .output()
-        .map_or(true, |out| out.status.success())
+        .ok()?;
+    if out.status.success() {
+        return None;
+    }
+    Some(reason(&String::from_utf8_lossy(&out.stderr)))
+}
+
+/// What niri's error output says last, which is the most exact, and in
+/// which file: `unexpected node `x` in input.kdl`.
+fn reason(said: &str) -> String {
+    let mut found = None;
+    let mut lines = said.lines().peekable();
+    while let Some(line) = lines.next() {
+        let Some((_, why)) = line.split_once('×') else {
+            continue;
+        };
+        let file = lines
+            .peek()
+            .and_then(|next| next.split_once("─[")?.1.split_once(':'))
+            .map(|(file, _)| file.rsplit('/').next().unwrap_or(file).to_owned());
+        found = Some(match file {
+            Some(file) => format!("{} in {file}", why.trim()),
+            None => why.trim().to_owned(),
+        });
+    }
+    found.unwrap_or_else(|| {
+        said.lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .unwrap_or("niri gives no reason")
+            .to_owned()
+    })
+}
+
+/// Whether `path` already holds `contents`: writing it again would only make
+/// niri load its config again.
+fn unchanged(path: &Path, contents: &str) -> bool {
+    fs::read(path).is_ok_and(|held| held == contents.as_bytes())
 }
 
 /// Write `contents` to `path` atomically: temp file in the same directory,
 /// `fsync`, rename. niri watches the directory so the rename is the reload
 /// trigger — a half-written file is never observed.
 fn atomic_write(path: &Path, contents: &str) -> Result<(), NiriConfigError> {
+    if unchanged(path, contents) {
+        return Ok(());
+    }
     fs_util::atomic_write(path, contents, "triton.kdl")
         .map_err(|(op, path, source)| NiriConfigError::Io { op, path, source })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn niris_complaint_is_put_in_a_line() {
+        let said = "Error:   × error loading config\n  ├─▶ error parsing\n\n\
+                    Error:   × unexpected node `bogus-thing`\n   \
+                    ╭─[/home/u/.config/niri/triton/input.kdl:1:1]\n 1 │ input {\n";
+        assert_eq!(reason(said), "unexpected node `bogus-thing` in input.kdl");
+        assert_eq!(reason("\nsomething broke\n"), "something broke");
+    }
+
+    #[test]
+    fn a_file_that_already_says_it_is_not_written_again() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("index.kdl");
+        atomic_write(&path, "a").expect("write");
+        let at = fs::metadata(&path)
+            .and_then(|m| m.modified())
+            .expect("mtime");
+        std::thread::yield_now();
+        atomic_write(&path, "a").expect("write");
+        let inode = |p: &Path| std::os::unix::fs::MetadataExt::ino(&fs::metadata(p).expect("meta"));
+        let first = inode(&path);
+        atomic_write(&path, "a").expect("write");
+        assert_eq!(inode(&path), first, "not replaced");
+        assert_eq!(
+            fs::metadata(&path)
+                .and_then(|m| m.modified())
+                .expect("mtime"),
+            at
+        );
+    }
 }

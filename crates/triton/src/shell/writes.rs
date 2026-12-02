@@ -201,6 +201,34 @@ impl TritonShell {
         }
     }
 
+    /// niri did not take its config: find out why, on the writer thread, and
+    /// say so, as dux-shell does. A hand edit can break it as well as a
+    /// write of Triton's that niri took alone but not with the rest.
+    pub(super) fn ask_niri_why(&mut self) {
+        let Some(dir) = self.niri_dir() else {
+            return;
+        };
+        let (Some(writer), Some(events)) = (&self.writes.writer, &self.event_sender) else {
+            self.unsaid.push("niri kept its old settings");
+            return;
+        };
+        let events = events.clone();
+        let config = dir.join("config.kdl");
+        let ask = Job {
+            key: config.clone(),
+            work: Box::new(move |_| {
+                if let Some(reason) = crate::niri::owned::niri_refuses(&config) {
+                    let _ = events.send(ShellEvent::NiriRefused(reason));
+                }
+                Ok(())
+            }),
+            failed: "niri kept its old settings",
+        };
+        if writer.push(ask).is_err() {
+            self.unsaid.push("niri kept its old settings");
+        }
+    }
+
     /// niri's files as read by job `job`.
     pub(super) fn niri_read(&mut self, job: u64, files: NiriFiles) {
         if self.writes.niri > job {

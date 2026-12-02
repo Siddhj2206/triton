@@ -703,12 +703,13 @@ impl StreamState {
             | wire::Event::WindowFocusTimestampChanged { .. }
             | wire::Event::WindowLayoutsChanged { .. }) => self.apply_window(event, events),
             wire::Event::ConfigLoaded { failed } => {
-                if failed {
+                let event = if failed {
                     warn!("niri configuration reload failed");
+                    ShellEvent::NiriConfigFailed
                 } else {
-                    let _ = events.send(ShellEvent::NiriConfigLoaded);
-                }
-                true
+                    ShellEvent::NiriConfigLoaded
+                };
+                Self::push(events, event)
             }
             wire::Event::KeyboardLayoutSwitched { idx } => {
                 self.layout = usize::from(idx);
