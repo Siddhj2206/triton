@@ -134,6 +134,8 @@ pub struct Prefs {
     pub keep_awake: Timed,
     /// Caffeinate also keeps the machine up with the lid closed.
     pub keep_awake_lid: bool,
+    /// Which event sounds play.
+    pub sounds: crate::sounds::Sounds,
 }
 
 /// Something on until turned off, or until a moment (Unix seconds).
@@ -197,6 +199,7 @@ impl Default for Prefs {
             settings_page: Page::Appearance,
             keep_awake: Timed::Off,
             keep_awake_lid: false,
+            sounds: crate::sounds::Sounds::default(),
         }
     }
 }
@@ -387,6 +390,16 @@ impl Prefs {
         if let Some(on) = value(&doc, "sound", "over-amplify").and_then(KdlValue::as_bool) {
             prefs.over_amplify = on;
         }
+        for (key, held) in [
+            ("notifications", &mut prefs.sounds.notifications),
+            ("volume-change", &mut prefs.sounds.volume),
+            ("charger", &mut prefs.sounds.charger),
+            ("low-battery", &mut prefs.sounds.low_battery),
+        ] {
+            if let Some(on) = value(&doc, "event-sounds", key).and_then(KdlValue::as_bool) {
+                *held = on;
+            }
+        }
         if let Some(on) = value(&doc, "power", "saver-on-low-battery").and_then(KdlValue::as_bool) {
             prefs.low_battery_saver = on;
         }
@@ -406,7 +419,7 @@ impl Prefs {
     }
 
     /// Each choice as the file spells it.
-    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 42] {
+    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 46] {
         let mode = match self.variant {
             Variant::Dark => "dark",
             Variant::Light => "light",
@@ -517,6 +530,14 @@ impl Prefs {
             ("awake", "caffeinate", caffeinate.into()),
             ("awake", "until", i128::from(until).into()),
             ("awake", "with-lid-closed", self.keep_awake_lid.into()),
+            (
+                "event-sounds",
+                "notifications",
+                self.sounds.notifications.into(),
+            ),
+            ("event-sounds", "volume-change", self.sounds.volume.into()),
+            ("event-sounds", "charger", self.sounds.charger.into()),
+            ("event-sounds", "low-battery", self.sounds.low_battery.into()),
         ]
     }
 
@@ -602,6 +623,12 @@ mod tests {
             settings_page: Page::Sound,
             keep_awake: Timed::Until(1_796_100_000),
             keep_awake_lid: true,
+            sounds: crate::sounds::Sounds {
+                notifications: false,
+                volume: false,
+                charger: false,
+                low_battery: false,
+            },
             low_battery_saver: false,
             locked_off: SuspendAfter {
                 battery: 10,

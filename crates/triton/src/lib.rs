@@ -42,6 +42,7 @@ mod run;
 mod screenshot;
 mod shell;
 mod signin;
+pub mod sounds;
 mod timer;
 mod wallpaper;
 mod weather;

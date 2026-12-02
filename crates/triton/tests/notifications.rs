@@ -206,3 +206,17 @@ fn do_not_disturb_keeps_all_but_critical_off_screen() {
     assert!(rig.surface(SurfaceRole::Toasts).is_some());
     assert!(rig.shell.state().status().do_not_disturb);
 }
+
+#[test]
+fn a_new_notification_sounds_unless_do_not_disturb_keeps_it_quiet() {
+    use triton::sounds::Sound;
+    let mut rig = Rig::notified(1);
+    assert_eq!(rig.shell.sounds_played(), [Sound::Notification]);
+    rig.msg(IpcCommand::Dnd {
+        action: triton::SwitchCommand::On,
+    });
+    rig.notify(2);
+    assert_eq!(rig.shell.sounds_played().len(), 1, "quiet while on");
+    rig.notify(5);
+    assert_eq!(rig.shell.sounds_played().last(), Some(&Sound::Urgent));
+}

@@ -54,6 +54,13 @@ impl TritonShell {
             }
         }
         let watched = self.center_open();
+        let urgent = note.urgency == triton_services::Urgency::Critical;
+        let quiet = self.state.inbox.quiet.contains(note.app_name.as_str());
+        if urgent {
+            self.play(crate::sounds::Sound::Urgent);
+        } else if !self.state.inbox.dnd && !quiet {
+            self.play(crate::sounds::Sound::Notification);
+        }
         let commands = self.state.inbox.receive(note, watched, now);
         self.after_inbox(commands, now)
     }

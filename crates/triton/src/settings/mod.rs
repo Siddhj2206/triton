@@ -106,6 +106,8 @@ pub enum SettingsMsg {
     Idle(u32, u32),
     LidSuspends(bool),
     LowBatterySaver(bool),
+    /// Which event sounds play.
+    Sounds(crate::sounds::Sounds),
     /// Minutes before the screens go off once locked.
     LockedOff(SuspendAfter),
     PowerKey(PowerKey),

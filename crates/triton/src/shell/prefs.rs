@@ -49,6 +49,7 @@ impl TritonShell {
             locked_off: self.state.locked_off,
             keep_awake: self.state.keep_awake,
             keep_awake_lid: self.state.keep_awake_lid,
+            sounds: self.state.sounds,
         }
     }
 
@@ -137,6 +138,7 @@ impl TritonShell {
         self.state.low_battery_saver = prefs.low_battery_saver;
         self.state.locked_off = prefs.locked_off;
         self.state.keep_awake_lid = prefs.keep_awake_lid;
+        self.state.sounds = prefs.sounds;
         cmds.extend(self.set_keep_awake(prefs.keep_awake, now));
         cmds
     }

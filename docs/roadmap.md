@@ -325,8 +325,10 @@ session will find bugs no nested session can.
   history; dux `NotificationRulesTab.qml`); keyboard navigation in the centre
   and a context menu with "turn off for this app"; "X is ready" when a window
   asks for attention (`windowAttentionHandler.js`).
-- [ ] **Event sounds:** notification, charger plugged in, volume change, low
+- [x] **Event sounds:** notification, charger plugged in, volume change, low
   battery (dux `SoundsTab.qml`, `Services/AudioSoundPlayers.qml`).
+  From GNOME's sound theme (inheriting down to freedesktop), played with
+  `pw-play` at the alert volume; a switch each under Sound → Event sounds.
 - [ ] **Drives, more:** passphrase prompt for an encrypted (LUKS) drive, and
   the apps still using a drive on eject (`shellMountOperation.js`).
 - [ ] **Launcher, more:** settings search, clipboard and power actions as

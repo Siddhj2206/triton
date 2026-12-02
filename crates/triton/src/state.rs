@@ -391,6 +391,8 @@ pub struct ShellState {
     pub middle_paste: bool,
     /// Power saver while the battery is low.
     pub low_battery_saver: bool,
+    /// Which event sounds play.
+    pub sounds: crate::sounds::Sounds,
     /// Minutes idle on the lock screen before the screens go off.
     pub locked_off: crate::prefs::SuspendAfter,
     /// The Settings page last open.
@@ -518,6 +520,7 @@ impl ShellState {
             over_amplify: false,
             middle_paste: true,
             low_battery_saver: true,
+            sounds: crate::sounds::Sounds::default(),
             locked_off: crate::prefs::SuspendAfter {
                 battery: 5,
                 mains: 1,

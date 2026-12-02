@@ -211,6 +211,11 @@ impl TritonShell {
                 self.remember_prefs();
                 vec![AppCommand::RedrawAll]
             }
+            SettingsMsg::Sounds(sounds) => {
+                self.state.sounds = sounds;
+                self.remember_prefs();
+                vec![AppCommand::RedrawAll]
+            }
             SettingsMsg::LowBatterySaver(on) => {
                 self.state.low_battery_saver = on;
                 self.remember_prefs();

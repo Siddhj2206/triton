@@ -69,8 +69,13 @@ fn is_icon_theme(index: &str) -> bool {
 /// it off the UI thread.
 #[expect(clippy::disallowed_methods, reason = "called off the UI thread")]
 pub fn get_gsettings(key: &str) -> Option<String> {
+    get_gsettings_key("org.gnome.desktop.interface", key)
+}
+
+/// A key of any GNOME schema, quotes taken off.
+pub fn get_gsettings_key(schema: &str, key: &str) -> Option<String> {
     let output = std::process::Command::new("gsettings")
-        .args(["get", "org.gnome.desktop.interface", key])
+        .args(["get", schema, key])
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .output()

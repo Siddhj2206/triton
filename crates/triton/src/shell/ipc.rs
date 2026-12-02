@@ -206,6 +206,9 @@ impl TritonShell {
         if level != self.state.system.audio.volume {
             cmds.extend(self.send(Command::SetVolume(level), now));
         }
+        if key != LevelKey::Mute && !muted {
+            self.play(crate::sounds::Sound::VolumeChange);
+        }
         // Shown even when nothing changed, at either end of the range.
         let osd = OsdPayload::Volume {
             level: f32::from(level) / 100.0,

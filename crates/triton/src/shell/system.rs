@@ -24,6 +24,7 @@ use crate::media;
 use crate::niri_ipc::NiriAction;
 use crate::notifications::card;
 use crate::osd::{OsdPayload, Switch};
+use crate::sounds::Sound;
 use crate::panel::{PanelKind, PanelView};
 use crate::pictures::{self, PictureKey};
 use crate::settings::{self, Page};
@@ -558,6 +559,15 @@ impl TritonShell {
             .panel
             .as_ref()
             .is_some_and(|p| p.is_open() && p.kind() == PanelKind::QuickSettings);
+        if let (Some(was), Some(is)) = (before.power.battery, self.state.system.power.battery)
+            && was.charging != is.charging
+        {
+            self.play(if is.charging {
+                Sound::PluggedIn
+            } else {
+                Sound::Unplugged
+            });
+        }
         let news = lock_news(&before, &self.state.system)
             .or_else(|| announcement(&before, &self.state.system).filter(|_| !watching));
         cmds.extend(news.map_or_else(Vec::new, |p| self.announce(p)));
@@ -604,6 +614,7 @@ impl TritonShell {
         self.hold_saver();
         let battery = self.state.system.power.battery;
         if let Some(warning) = battery_warning(&mut self.battery_warned, battery) {
+            self.play(Sound::LowBattery);
             return self.show_osd(warning, None);
         }
         let plugged = battery.is_none_or(|b| b.charging);

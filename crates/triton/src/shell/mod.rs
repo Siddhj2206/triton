@@ -183,6 +183,8 @@ pub struct TritonShell {
     /// What the fake backend was asked to do, for tests and scripts.
     sent_commands: Vec<Command>,
     sent_actions: Vec<NiriAction>,
+    /// Event sounds asked for, oldest first; only played on the real backend.
+    sounds_played: Vec<crate::sounds::Sound>,
     /// Scroll left over from the Bar's wheel targets.
     workspace_wheel: wheel::Wheel,
     volume_wheel: wheel::Wheel,
@@ -259,6 +261,7 @@ impl TritonShell {
             was_day: None,
             sent_commands: Vec::new(),
             sent_actions: Vec::new(),
+            sounds_played: Vec::new(),
             workspace_wheel: wheel::Wheel::default(),
             volume_wheel: wheel::Wheel::default(),
             brightness_wheel: wheel::Wheel::default(),
@@ -378,6 +381,22 @@ impl TritonShell {
     /// Compositor actions the fake backend received, oldest first.
     pub fn sent_actions(&self) -> &[NiriAction] {
         &self.sent_actions
+    }
+
+    /// Event sounds asked for, oldest first.
+    pub fn sounds_played(&self) -> &[crate::sounds::Sound] {
+        &self.sounds_played
+    }
+
+    /// Play `sound` if its switch is on, at the alert volume.
+    pub(super) fn play(&mut self, sound: crate::sounds::Sound) {
+        if !self.state.sounds.allows(sound) {
+            return;
+        }
+        self.sounds_played.push(sound);
+        if self.state.backend == BackendMode::RealServices {
+            crate::sounds::play(sound, self.state.system.audio.alert_volume);
+        }
     }
 
     /// Configure external desktop theme syncing (GTK3/4 `gtk.css`,

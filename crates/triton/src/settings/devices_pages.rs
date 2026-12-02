@@ -25,6 +25,7 @@ use crate::prefs::{
     BLANK_CHOICES, DIM_CHOICES, LOCKED_OFF_CHOICES, NIGHT_KELVIN, SUSPEND_CHOICES, SuspendAfter,
 };
 use crate::schedule::Schedule;
+use crate::sounds::Sounds;
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
 
@@ -623,7 +624,61 @@ pub(super) fn sound(
             .build(state),
     );
     page.push(group("Alerts", alerts, state));
+    page.push(group("Event sounds", event_sounds(state, ctx), state));
     page
+}
+
+/// Which of the shell's own sounds play, at the alert volume.
+fn event_sounds(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
+    let held = state.sounds;
+    type Flip = fn(&mut Sounds) -> &mut bool;
+    let mut rows: Vec<(&'static str, &'static str, Option<&'static str>, Flip)> = vec![
+        (
+            "settings-sound-notifications",
+            "New notification",
+            Some("Not while do not disturb is on, unless urgent"),
+            |s| &mut s.notifications,
+        ),
+        (
+            "settings-sound-volume",
+            "Volume changed",
+            Some("When the volume keys or the bar change it"),
+            |s| &mut s.volume,
+        ),
+    ];
+    if state.system.power.battery.is_some() {
+        rows.push((
+            "settings-sound-charger",
+            "Charger plugged in or out",
+            None,
+            |s| &mut s.charger,
+        ));
+        rows.push((
+            "settings-sound-battery",
+            "Low battery",
+            None,
+            |s| &mut s.low_battery,
+        ));
+    }
+    rows.into_iter()
+        .map(|(key, title, subtitle, flip)| {
+            let mut next = held;
+            let on = *flip(&mut next);
+            *flip(&mut next) = !on;
+            let row = Setting::new(title).control(toggle(
+                key,
+                on,
+                send(SettingsMsg::Sounds(next)),
+                state,
+                ctx,
+            ));
+            match subtitle {
+                Some(s) => row.subtitle(s),
+                None => row,
+            }
+            .build(state)
+        })
+        .collect()
 }
 
 /// Balance and a test of each speaker of the default output.
