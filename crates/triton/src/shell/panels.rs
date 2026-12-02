@@ -605,6 +605,9 @@ impl TritonShell {
             QsMessage::ToggleKeepAwake => return self.toggle_keep_awake(now),
             QsMessage::KeepAwakeFor(minutes) => return self.keep_awake_for(minutes, now),
             QsMessage::KeepAwakeLid(on) => return self.set_keep_awake_lid(on),
+            QsMessage::ToggleAutoRotate => {
+                return self.set_rotation_lock(!self.state.rotation_lock);
+            }
             _ => {}
         }
         if msg == QsMessage::ToggleDarkMode {

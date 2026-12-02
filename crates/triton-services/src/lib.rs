@@ -41,6 +41,7 @@ mod network;
 mod network_agent;
 mod night_light;
 mod notifications;
+mod orientation;
 mod polkit;
 mod power;
 pub mod printers;
@@ -67,10 +68,10 @@ pub use model::{
     CardProfile, CloseReason, ComboJack, Command, DayWeather, DeviceKind, Enroll, EventTime,
     Family, FoundPrinter, Host, HourWeather, Inhibitor, IpConfig, IpMethod, JackUse, KeyboardLight,
     Link, LinkSettings, LinkState, Locks, MediaAction, MediaPlayer, Metered, Monitor, Network,
-    Notification, NotificationImage, NotificationTimeout, Place, Places, Power, PowerProfile,
-    PrintJob, Printer, PrinterState, Printers, PromptId, PromptKind, Proxy, ProxyMode, Repeat,
-    RestartInto, RestartTarget, Secret, SessionAction, SessionCaps, SystemState, TimeState,
-    TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency, Vpn, Weather, WeatherNow,
+    Notification, NotificationImage, NotificationTimeout, Orientation, Place, Places, Power,
+    PowerProfile, PrintJob, Printer, PrinterState, Printers, PromptId, PromptKind, Proxy,
+    ProxyMode, Repeat, RestartInto, RestartTarget, Secret, SessionAction, SessionCaps, SystemState,
+    TimeState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency, Vpn, Weather, WeatherNow,
     WifiDetails, WifiSecurity, WifiShare,
 };
 pub use night_light::wayland_socket_from_env;

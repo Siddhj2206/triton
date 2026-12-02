@@ -32,6 +32,7 @@ impl TritonShell {
             dim_after: self.state.dim_after,
             blank_after: self.state.blank_after,
             lid_suspends: self.state.lid_suspends,
+            rotation_lock: self.state.rotation_lock,
             theme_schedule: self.state.theme_schedule,
             night_light: self.state.night_light_wanted,
             night_schedule: self.state.night_schedule,
@@ -119,6 +120,7 @@ impl TritonShell {
         self.state.dim_after = prefs.dim_after;
         self.state.blank_after = prefs.blank_after;
         self.state.lid_suspends = prefs.lid_suspends;
+        self.state.rotation_lock = prefs.rotation_lock;
         if self.state.theme_schedule != prefs.theme_schedule {
             self.state.theme_schedule = prefs.theme_schedule;
             self.was_day = None;

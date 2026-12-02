@@ -104,6 +104,8 @@ pub struct Prefs {
     pub dim_after: u32,
     pub blank_after: u32,
     pub lid_suspends: bool,
+    /// The built-in screen keeps its turn whichever way the machine is held.
+    pub rotation_lock: bool,
     /// Power saver while the battery is low, as GNOME's Automatic Power Saver.
     pub low_battery_saver: bool,
     /// Screens off this soon once locked, on battery and plugged in, as
@@ -179,6 +181,7 @@ impl Default for Prefs {
             dim_after: 4,
             blank_after: 5,
             lid_suspends: true,
+            rotation_lock: false,
             low_battery_saver: true,
             locked_off: SuspendAfter {
                 battery: 5,
@@ -258,6 +261,9 @@ impl Prefs {
         }
         if let Some(on) = value(&doc, "appearance", "reduce-motion").and_then(KdlValue::as_bool) {
             prefs.reduce_motion = on;
+        }
+        if let Some(on) = value(&doc, "displays", "rotation-lock").and_then(KdlValue::as_bool) {
+            prefs.rotation_lock = on;
         }
         match text("bar", "mode") {
             Some("autohide") => prefs.bar_mode = BarMode::Autohide,
@@ -419,7 +425,7 @@ impl Prefs {
     }
 
     /// Each choice as the file spells it.
-    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 46] {
+    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 47] {
         let mode = match self.variant {
             Variant::Dark => "dark",
             Variant::Light => "light",
@@ -455,6 +461,7 @@ impl Prefs {
             ("appearance", "mode", mode.into()),
             ("appearance", "accent", accent_text(self.accent).into()),
             ("appearance", "reduce-motion", self.reduce_motion.into()),
+            ("displays", "rotation-lock", self.rotation_lock.into()),
             ("appearance", "schedule", schedule.into()),
             ("appearance", "light-at", minutes(u32::from(from))),
             ("appearance", "dark-at", minutes(u32::from(to))),
@@ -588,6 +595,7 @@ mod tests {
             dim_after: 2,
             blank_after: 10,
             lid_suspends: false,
+            rotation_lock: true,
             theme_schedule: Schedule::Times {
                 from: 360,
                 to: 1200,

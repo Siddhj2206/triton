@@ -77,6 +77,8 @@ pub enum QsMessage {
     ToggleNightLight,
     ToggleDarkMode,
     ToggleAirplane,
+    /// Follow the accelerometer, or keep the screen as it is.
+    ToggleAutoRotate,
     /// Off if one is on, else the first.
     ToggleVpn,
     SelectVpn(String),
@@ -148,6 +150,7 @@ impl State {
             | QsMessage::ToggleKeepAwake
             | QsMessage::KeepAwakeFor(_)
             | QsMessage::KeepAwakeLid(_)
+            | QsMessage::ToggleAutoRotate
             | QsMessage::ToggleDarkMode => Vec::new(),
             QsMessage::ToggleWifi => {
                 self.join = None;
@@ -742,6 +745,18 @@ fn tile_list(state: &ShellState) -> Vec<Tile> {
         toggle: QsMessage::ToggleKeepAwake,
         page: Some(Page::Caffeinate),
     });
+    if system.orientation.is_some() {
+        let on = !state.rotation_lock;
+        tiles.push(Tile {
+            key: "qs-rotate",
+            glyph: Icon::ScreenRotation,
+            title: "Auto rotate",
+            subtitle: on_off(on),
+            on,
+            toggle: QsMessage::ToggleAutoRotate,
+            page: None,
+        });
+    }
     if let Some(on) = system.airplane {
         tiles.push(Tile {
             key: "qs-airplane",

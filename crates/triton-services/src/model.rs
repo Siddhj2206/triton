@@ -422,6 +422,17 @@ pub struct AudioCard {
     pub jack: Option<ComboJack>,
 }
 
+/// Which way up the machine is held, as `iio-sensor-proxy` names it: the
+/// edge of the screen that is up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Orientation {
+    #[default]
+    Normal,
+    BottomUp,
+    LeftUp,
+    RightUp,
+}
+
 /// A jack shared by headphones and a microphone that cannot tell which is
 /// plugged in, so the user is asked (gvc's audio device selection).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -907,6 +918,8 @@ pub struct SystemState {
     /// The passphrase an encrypted drive wants.
     pub drive_auth: Option<AuthRequest>,
     pub keyring_auth: Option<AuthRequest>,
+    /// Which way up the machine is; `None` without an accelerometer.
+    pub orientation: Option<Orientation>,
     /// What blocks shutdown, as of the last [`Command::Refresh`].
     pub blockers: Vec<Inhibitor>,
     /// What keeps the machine from sleeping or going idle, as of then.
@@ -1035,6 +1048,7 @@ pub enum Update {
     BluetoothAuth(Option<AuthRequest>),
     DriveAuth(Option<AuthRequest>),
     KeyringAuth(Option<AuthRequest>),
+    Orientation(Option<Orientation>),
     Blockers(Vec<Inhibitor>),
     KeptAwake(Vec<Inhibitor>),
     Others(Vec<String>),
@@ -1096,6 +1110,7 @@ impl SystemState {
             Update::BluetoothAuth(v) => set(&mut self.bluetooth_auth, v),
             Update::DriveAuth(v) => set(&mut self.drive_auth, v),
             Update::KeyringAuth(v) => set(&mut self.keyring_auth, v),
+            Update::Orientation(v) => set(&mut self.orientation, v),
             Update::Blockers(v) => set(&mut self.blockers, v),
             Update::KeptAwake(v) => set(&mut self.kept_awake, v),
             Update::Others(v) => set(&mut self.others, v),

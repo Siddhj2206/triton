@@ -166,6 +166,11 @@ impl TritonShell {
         if let Some(open) = &mut self.state.settings {
             open.displays.sync(&self.state.displays);
         }
+        // New screens are turned the way the machine is held; a turn chosen
+        // in Settings afterwards is left alone until the machine moves.
+        if arrived {
+            self.follow_orientation();
+        }
         // A set of screens arranged before is put back as it was.
         if arrived
             && self.state.display_trial.is_none()

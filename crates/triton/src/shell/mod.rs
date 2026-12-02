@@ -24,6 +24,7 @@ mod policy;
 mod prefs;
 mod preview;
 mod region;
+mod rotation;
 mod screenshot;
 mod settings;
 mod shortcuts;

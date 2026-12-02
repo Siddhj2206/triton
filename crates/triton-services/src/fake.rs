@@ -15,10 +15,10 @@ use crate::model::{
     AuthRequest, Battery, Bluetooth, BluetoothDevice, Calendar, CalendarEvent, CalendarState,
     CardProfile, ComboJack, Command, DayWeather, DeviceKind, EventTime, FoundPrinter, Host,
     HourWeather, Inhibitor, KeyboardLight, Link, LinkSettings, LinkState, Locks, MediaAction,
-    MediaPlayer, Network, Notification, NotificationImage, NotificationTimeout, Place, Places,
-    Power, PowerProfile, PrintJob, Printer, PrinterState, Printers, PromptId, PromptKind, Proxy,
-    Repeat, SessionCaps, SystemState, TimeState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update,
-    Urgency, Vpn, Weather, WeatherNow, WifiSecurity,
+    MediaPlayer, Network, Notification, NotificationImage, NotificationTimeout, Orientation, Place,
+    Places, Power, PowerProfile, PrintJob, Printer, PrinterState, Printers, PromptId, PromptKind,
+    Proxy, Repeat, SessionCaps, SystemState, TimeState, TrayEntry, TrayIcon, TrayItem, TrayMenu,
+    Update, Urgency, Vpn, Weather, WeatherNow, WifiSecurity,
 };
 use crate::web::link_host;
 
@@ -162,6 +162,7 @@ pub fn state() -> SystemState {
         bluetooth_auth: None,
         drive_auth: None,
         keyring_auth: None,
+        orientation: Some(Orientation::Normal),
         blockers: Vec::new(),
         others: Vec::new(),
         restart_targets: Vec::new(),
@@ -1253,6 +1254,9 @@ fn diff(old: &SystemState, new: SystemState) -> Vec<Update> {
     }
     if old.drive_auth != new.drive_auth {
         updates.push(Update::DriveAuth(new.drive_auth.clone()));
+    }
+    if old.orientation != new.orientation {
+        updates.push(Update::Orientation(new.orientation));
     }
     if old.keyring_auth != new.keyring_auth {
         updates.push(Update::KeyringAuth(new.keyring_auth.clone()));

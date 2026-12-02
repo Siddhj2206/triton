@@ -548,6 +548,9 @@ impl TritonShell {
         if before.tray != self.state.system.tray {
             cmds.extend(self.tray_changed(now));
         }
+        if before.orientation != self.state.system.orientation {
+            self.follow_orientation();
+        }
         if before.audio.cards != self.state.system.audio.cards {
             cmds.extend(self.follow_jacks(&before, now));
         }

@@ -388,7 +388,12 @@ session will find bugs no nested session can.
   gnome-keyring) asks for a keyring's password in Triton's prompt; the answer
   goes back sealed with gcr's `sx-aes-1` exchange. A new password is typed
   twice. gnome-keyring's "unlock automatically" choice is not offered.
-- [ ] Rotation lock tile on devices that rotate (`status/autoRotate.js`).
+- [x] Rotation lock tile on devices that rotate (`status/autoRotate.js`):
+  niri does not rotate by itself, so Triton claims `iio-sensor-proxy`'s
+  accelerometer and turns the built-in screen through niri's IPC as mutter
+  does (the running setup only, never the config). The Auto rotate tile shows
+  only with an accelerometer; the lock is kept in `[displays] rotation-lock`.
+  This laptop has no accelerometer, so it has not been seen turning.
 - [x] CI running `mise run check`; a LICENSE. The workflow runs the same steps
   (`dev/ci.sh`) in a Fedora container; it passes there under podman and has not
   yet run on GitHub.

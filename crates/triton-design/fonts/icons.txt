@@ -161,6 +161,7 @@ restart_alt arrow-counter-clockwise
 rocket_launch rocket-launch
 schedule clock
 screen_record monitor-play
+screen_rotation device-rotate
 screenshot_region selection
 search magnifying-glass
 select_window frame-corners

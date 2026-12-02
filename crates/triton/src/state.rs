@@ -342,6 +342,8 @@ pub struct ShellState {
     pub pictures: Pictures,
     pub wallpaper: WallpaperState,
     pub theme: Theme,
+    /// The built-in screen does not follow the accelerometer.
+    pub rotation_lock: bool,
     pub reduce_motion: bool,
     /// Show what the keys of a keyboard surface do.
     pub key_hints: bool,
@@ -492,6 +494,7 @@ impl ShellState {
             pictures: Pictures::default(),
             wallpaper: WallpaperState::default(),
             theme: Theme::dark(),
+            rotation_lock: false,
             reduce_motion: false,
             key_hints: true,
             bar_stats: BarStats::default(),

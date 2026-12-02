@@ -494,6 +494,7 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
                     sink.clone(),
                 ));
             }
+            tokio::spawn(crate::orientation::run(conn.clone(), sink.clone()));
             tokio::spawn(timedate::run(
                 conn.clone(),
                 route(Domain::Time),
