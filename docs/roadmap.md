@@ -120,8 +120,11 @@ dux-shell's `dms/*.kdl`.
   `BuiltinPlugins/CupsWidget.qml`. Read with `lpstat`, changed through
   cups-pk-helper; network printers are added driverless. Still to try with a
   printer (none is set up here).
-- [ ] **Colour profiles** (ICC through colord): GNOME `panels/color/`, dux
-  `Services/ICCService.qml`.
+- [x] **Colour profiles** (ICC through colord): GNOME `panels/color/`, dux
+  `Services/ICCService.qml`. A profile per screen on the Displays page, from
+  the folders colord reads; its `vcgt` calibration goes into the gamma ramp
+  under night light, as dux-shell does (niri does no colour management).
+  Still to try on the real session.
 - [ ] **Global shortcuts portal**, so apps (Discord, OBS) can register
   push-to-talk keys; niri has no backend for it (dux `GlobalShortcutsTab.qml`,
   `core/internal/server/globalshortcuts/`).

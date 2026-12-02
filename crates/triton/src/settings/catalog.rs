@@ -399,6 +399,11 @@ const ENTRIES: &[Entry] = &[
     entry("Name", "account user full real", Page::Users),
     entry("Printers", "printing cups queue jobs", Page::Printers),
     entry(
+        "Color profile",
+        "icc calibration colour colord vcgt",
+        Page::Displays,
+    ),
+    entry(
         "Add a printer",
         "printer network find driverless ipp",
         Page::Printers,

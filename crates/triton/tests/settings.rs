@@ -468,3 +468,24 @@ fn printers_are_watched_while_their_page_is_up_and_can_be_added() {
         "{sent:?}"
     );
 }
+
+#[test]
+fn a_screen_takes_a_color_profile_and_lets_it_go() {
+    let mut rig = Rig::new();
+    rig.open(Some("displays"));
+    assert!(rig.shows("settings-pick-Color profile", (920, 1400)));
+    let screen = rig.shell.state().displays[0].name.clone();
+    let path = std::path::PathBuf::from("/usr/share/color/icc/colord/Bluish.icc");
+    rig.msg(SettingsMsg::ColorProfile(
+        screen.clone(),
+        Some(path.clone()),
+    ));
+    assert_eq!(rig.shell.state().color_profiles.get(&screen), Some(&path));
+    let told = Command::SetColorProfiles(vec![(screen.clone(), path)]);
+    assert!(rig.shell.sent_commands().contains(&told));
+
+    rig.msg(SettingsMsg::ColorProfile(screen, None));
+    assert!(rig.shell.state().color_profiles.is_empty());
+    let cleared = Command::SetColorProfiles(Vec::new());
+    assert_eq!(rig.shell.sent_commands().last(), Some(&cleared));
+}

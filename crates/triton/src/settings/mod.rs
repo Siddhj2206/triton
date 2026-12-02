@@ -129,6 +129,8 @@ pub enum SettingsMsg {
     Apps(AppChoice),
     /// Open one of a page's pickers, or close it.
     Pick(Picking),
+    /// A screen's colour profile, or none.
+    ColorProfile(String, Option<std::path::PathBuf>),
     /// Users, Date & Time and Region.
     System(SystemMsg),
     /// A request a page makes of the system as it is.
@@ -157,6 +159,8 @@ pub enum Picking {
     EditRule(usize),
     Default(Kind),
     Autostart,
+    /// A screen's colour profile.
+    ColorProfile,
 }
 
 /// The open window.

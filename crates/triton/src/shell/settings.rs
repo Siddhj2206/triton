@@ -109,7 +109,10 @@ impl TritonShell {
     /// Read what `page` shows from niri and the system, as it opens.
     fn read_page(&mut self, page: Page) {
         match page {
-            Page::Displays => self.read_displays(),
+            Page::Displays => {
+                self.read_displays();
+                self.read_color_profiles();
+            }
             Page::Keyboard | Page::Pointer => self.read_input(),
             Page::Power => {
                 self.read_input();
@@ -273,6 +276,9 @@ impl TritonShell {
             SettingsMsg::ForgetArrangement(at) => self.forget_arrangement(at, now),
             SettingsMsg::Calendar(msg) => self.update_calendar_links(msg, now),
             SettingsMsg::Weather(msg) => self.update_weather(msg, now),
+            SettingsMsg::ColorProfile(screen, profile) => {
+                self.set_color_profile(screen, profile, now)
+            }
             SettingsMsg::Pick(picking) => {
                 if let Some(open) = &mut self.state.settings {
                     open.picking = (open.picking != Some(picking)).then_some(picking);

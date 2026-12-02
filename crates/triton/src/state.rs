@@ -329,6 +329,11 @@ pub struct ShellState {
     pub lock_notifications: bool,
     /// Old trash and temporary files deleted by themselves.
     pub purge: crate::housekeeping::Purge,
+    /// Each screen's colour profile, by connector.
+    pub color_profiles: std::collections::BTreeMap<String, std::path::PathBuf>,
+    /// The display profiles installed: where, what each is called, and
+    /// whether it carries a calibration.
+    pub icc_profiles: Vec<(std::path::PathBuf, String, bool)>,
     /// The volume may go past 100 %.
     pub over_amplify: bool,
     /// The middle button pastes what is selected, as GNOME's setting says.
@@ -448,6 +453,8 @@ impl ShellState {
             lock_on_suspend: true,
             lock_notifications: true,
             purge: crate::housekeeping::Purge::default(),
+            color_profiles: std::collections::BTreeMap::new(),
+            icc_profiles: Vec::new(),
             over_amplify: false,
             middle_paste: true,
             low_battery_saver: true,

@@ -1181,6 +1181,8 @@ pub enum Command {
     EjectDrive(String),
     /// How warm night light is, in kelvin.
     SetNightLightTemperature(u32),
+    /// Each screen's colour profile, by connector; the others have none.
+    SetColorProfiles(Vec<(String, std::path::PathBuf)>),
     /// Let logind sleep without waiting for a lock.
     ReleaseSleep,
     /// Put a history entry back on the clipboard.

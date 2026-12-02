@@ -173,6 +173,7 @@ fn run_daemon(args: &DaemonArgs) -> Result<()> {
     {
         let dir = config_home.join("triton");
         app.set_prefs_file(dir.join("config.kdl"));
+        app.set_color_profiles_file(dir.join("color-profiles"));
         watch_prefs(&dir, event_tx.clone());
     }
 
@@ -194,6 +195,7 @@ fn run_daemon(args: &DaemonArgs) -> Result<()> {
             connect_services(&mut app, event_tx.clone());
         }
         app.follow_calendars();
+        app.follow_color_profiles();
         app.follow_weather();
         // Simulated services must not check the real password either.
         match LockerCommand::this_binary(app.simulates_services()) {

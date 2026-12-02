@@ -1,9 +1,11 @@
-//! Night light: warmer gamma ramps on every output, through
-//! `zwlr_gamma_control_manager_v1`.
+//! Night light, and each screen's colour profile calibration: gamma ramps
+//! through `zwlr_gamma_control_manager_v1`. A screen's ramp is its profile's
+//! curves, warmed while night light is on.
 //!
 //! The ramps last as long as the controls do, so dropping them (or the shell
 //! dying) puts the screen back.
 
+use std::collections::HashMap;
 use std::io::{self, Seek, SeekFrom, Write};
 use std::os::fd::AsFd;
 use std::path::{Path, PathBuf};
@@ -17,6 +19,7 @@ use wayland_protocols_wlr::gamma_control::v1::client::{
     zwlr_gamma_control_v1::{self, ZwlrGammaControlV1},
 };
 
+use crate::icc::Curves;
 use crate::model::{Command, Update};
 use crate::runtime::{Sink, drain_latest};
 use crate::wire::{Failure, Wire};
@@ -48,23 +51,25 @@ pub fn wayland_socket_from_env() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join(display))
 }
 
-/// A gamma table of `size` steps a channel: red, then green, then blue.
-fn ramp(size: u32, white: [f64; 3]) -> Vec<u8> {
+/// A gamma table of `size` steps a channel: red, then green, then blue,
+/// through `curves` when the screen has them.
+fn ramp(size: u32, white: [f64; 3], curves: Option<&Curves>) -> Vec<u8> {
     let last = f64::from(size.saturating_sub(1).max(1));
-    white
-        .iter()
-        .flat_map(|share| {
+    (0..3)
+        .flat_map(|ch| {
             (0..size).flat_map(move |step| {
-                let value = f64::from(step) / last * share * f64::from(u16::MAX);
+                let x = f64::from(step) / last;
+                let level = curves.map_or(x, |c| c.sample(ch, x));
+                let value = (level * white[ch]).clamp(0.0, 1.0) * f64::from(u16::MAX);
                 (value.round() as u16).to_ne_bytes()
             })
         })
         .collect()
 }
 
-fn table(size: u32, kelvin: u32) -> io::Result<std::fs::File> {
+fn table(size: u32, white: [f64; 3], curves: Option<&Curves>) -> io::Result<std::fs::File> {
     let mut file = tempfile::tempfile()?;
-    file.write_all(&ramp(size, white(kelvin)))?;
+    file.write_all(&ramp(size, white, curves))?;
     // The compositor reads from where the file stands.
     file.seek(SeekFrom::Start(0))?;
     Ok(file)
@@ -77,6 +82,8 @@ struct Output {
     control: Option<ZwlrGammaControlV1>,
     /// The table size the control asked for.
     size: u32,
+    /// The connector, such as `eDP-1`, once the output says.
+    connector: Option<String>,
 }
 
 impl Output {
@@ -88,11 +95,11 @@ impl Output {
 }
 
 impl Output {
-    fn apply(&self, kelvin: u32) {
+    fn apply(&self, white: [f64; 3], curves: Option<&Curves>) {
         let (Some(control), true) = (&self.control, self.size > 0) else {
             return;
         };
-        match table(self.size, kelvin) {
+        match table(self.size, white, curves) {
             Ok(file) => control.set_gamma(file.as_fd()),
             Err(err) => warn!(%err, "no room for a gamma table"),
         }
@@ -104,6 +111,8 @@ struct State {
     outputs: Vec<Output>,
     on: bool,
     kelvin: u32,
+    /// Calibration by connector.
+    profiles: HashMap<String, Curves>,
 }
 
 impl Default for State {
@@ -113,34 +122,73 @@ impl Default for State {
             outputs: Vec::new(),
             on: false,
             kelvin: DEFAULT_KELVIN,
+            profiles: HashMap::new(),
         }
     }
 }
 
 impl State {
-    fn set_temperature(&mut self, kelvin: u32) {
-        self.kelvin = kelvin;
-        self.outputs.iter().for_each(|o| o.apply(kelvin));
+    fn white(&self) -> [f64; 3] {
+        if self.on {
+            white(self.kelvin)
+        } else {
+            [1.0; 3]
+        }
     }
 
-    /// Take a control for every output that lacks one.
-    fn warm(&mut self, queue: &QueueHandle<Self>) {
-        let (true, Some(manager)) = (self.on, &self.manager) else {
+    fn curves(&self, output: &Output) -> Option<&Curves> {
+        output.connector.as_ref().and_then(|c| self.profiles.get(c))
+    }
+
+    fn apply(&self, output: &Output) {
+        output.apply(self.white(), self.curves(output));
+    }
+
+    fn set_temperature(&mut self, kelvin: u32) {
+        self.kelvin = kelvin;
+        self.outputs.iter().for_each(|o| self.apply(o));
+    }
+
+    /// Hold a control on each output with something to show, warmth or
+    /// calibration, let the others go, and draw the ramps again.
+    fn sync(&mut self, queue: &QueueHandle<Self>) {
+        let Some(manager) = self.manager.clone() else {
             return;
         };
-        for output in self.outputs.iter_mut().filter(|o| o.control.is_none()) {
-            let control = manager.get_gamma_control(&output.proxy, queue, output.name);
-            output.control = Some(control);
+        for i in 0..self.outputs.len() {
+            let wanted = self.on || self.curves(&self.outputs[i]).is_some();
+            let output = &mut self.outputs[i];
+            match (wanted, output.control.is_some()) {
+                (true, false) => {
+                    let control = manager.get_gamma_control(&output.proxy, queue, output.name);
+                    output.control = Some(control);
+                    output.size = 0;
+                }
+                (false, true) => output.release(),
+                (true, true) => self.apply(&self.outputs[i]),
+                (false, false) => {}
+            }
         }
     }
 
     fn set(&mut self, on: bool, queue: &QueueHandle<Self>) {
         self.on = on;
-        if on {
-            self.warm(queue);
-        } else {
-            self.outputs.iter_mut().for_each(Output::release);
-        }
+        self.sync(queue);
+    }
+
+    /// Each screen's profile, by connector; screens left out have none.
+    fn set_profiles(&mut self, profiles: Vec<(String, PathBuf)>, queue: &QueueHandle<Self>) {
+        self.profiles = profiles
+            .into_iter()
+            .filter_map(|(connector, path)| {
+                let curves = crate::icc::read(&path).and_then(|p| p.curves);
+                if curves.is_none() {
+                    debug!(path = %path.display(), "a profile without calibration");
+                }
+                Some((connector, curves?))
+            })
+            .collect();
+        self.sync(queue);
     }
 
     fn report(&self) -> Option<bool> {
@@ -159,20 +207,24 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
     ) {
         match event {
             wl_registry::Event::Global {
-                name, interface, ..
+                name,
+                interface,
+                version,
             } => {
                 if interface == wl_output::WlOutput::interface().name {
-                    let proxy = registry.bind(name, 1, queue, ());
+                    // Four says the connector's name.
+                    let proxy = registry.bind(name, version.min(4), queue, name);
                     state.outputs.push(Output {
                         name,
                         proxy,
                         control: None,
                         size: 0,
+                        connector: None,
                     });
                 } else if interface == ZwlrGammaControlManagerV1::interface().name {
                     state.manager = Some(registry.bind(name, 1, queue, ()));
                 }
-                state.warm(queue);
+                state.sync(queue);
             }
             wl_registry::Event::GlobalRemove { name } => {
                 for output in state.outputs.iter_mut().filter(|o| o.name == name) {
@@ -196,11 +248,12 @@ impl Dispatch<ZwlrGammaControlV1, u32> for State {
     ) {
         match event {
             zwlr_gamma_control_v1::Event::GammaSize { size } => {
-                let kelvin = state.kelvin;
                 let mine = state.outputs.iter_mut().find(|o| o.name == *name);
                 if let Some(output) = mine.filter(|o| o.control.as_ref() == Some(control)) {
                     output.size = size;
-                    output.apply(kelvin);
+                }
+                if let Some(output) = state.outputs.iter().find(|o| o.name == *name) {
+                    state.apply(output);
                 }
             }
             // Another client holds it, or the output cannot do it.
@@ -219,7 +272,24 @@ impl Dispatch<ZwlrGammaControlV1, u32> for State {
     }
 }
 
-wayland_client::delegate_noop!(State: ignore wl_output::WlOutput);
+impl Dispatch<wl_output::WlOutput, u32> for State {
+    fn event(
+        state: &mut Self,
+        _: &wl_output::WlOutput,
+        event: wl_output::Event,
+        name: &u32,
+        _: &Connection,
+        queue: &QueueHandle<Self>,
+    ) {
+        if let wl_output::Event::Name { name: connector } = event
+            && let Some(output) = state.outputs.iter_mut().find(|o| o.name == *name)
+        {
+            output.connector = Some(connector);
+            state.sync(queue);
+        }
+    }
+}
+
 wayland_client::delegate_noop!(State: ZwlrGammaControlManagerV1);
 
 pub(crate) async fn run(socket: PathBuf, commands: mpsc::Receiver<Command>, sink: Sink) {
@@ -253,6 +323,7 @@ async fn serve(
                     match command {
                         Command::SetNightLight(on) => state.set(on, &handle),
                         Command::SetNightLightTemperature(kelvin) => state.set_temperature(kelvin),
+                        Command::SetColorProfiles(profiles) => state.set_profiles(profiles, &handle),
                         _ => {}
                     }
                 }
@@ -267,7 +338,7 @@ mod tests {
 
     #[test]
     fn the_ramp_runs_from_black_to_the_warm_white() {
-        let bytes = ramp(4, white(DEFAULT_KELVIN));
+        let bytes = ramp(4, white(DEFAULT_KELVIN), None);
         let steps: Vec<u16> = bytes
             .as_chunks::<2>()
             .0
@@ -277,5 +348,25 @@ mod tests {
         assert_eq!(steps.len(), 12);
         assert_eq!([steps[0], steps[4], steps[8]], [0, 0, 0]);
         assert_eq!([steps[3], steps[7], steps[11]], [65535, 52895, 42683]);
+    }
+
+    #[test]
+    fn a_calibrated_screen_takes_its_curves_under_the_warmth() {
+        let profile = crate::icc::parse(&crate::icc::tests::profile()).expect("profile");
+        let curves = profile.curves.expect("curves");
+        let steps = |bytes: Vec<u8>| -> Vec<u16> {
+            bytes
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|b| u16::from_ne_bytes(*b))
+                .collect()
+        };
+        // Day: blue is halved at the top, the rest untouched.
+        let day = steps(ramp(3, [1.0; 3], Some(&curves)));
+        assert_eq!([day[2], day[5], day[8]], [65535, 65535, 32768]);
+        // Night warms on top of it.
+        let night = steps(ramp(3, white(DEFAULT_KELVIN), Some(&curves)));
+        assert!(night[8] < day[8] && night[5] < day[5]);
     }
 }

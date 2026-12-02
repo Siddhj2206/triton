@@ -14,10 +14,10 @@ use triton_kit::{
 use triton_services::{AudioStream, Command, PowerProfile};
 
 use super::pages::{
-    Elements, Setting, choice, group, host, level, options, picker, placeholder, send, time_of_day,
-    toggle,
+    Elements, Setting, choice, group, host, level, options, picker, picker_or, placeholder, send,
+    time_of_day, toggle,
 };
-use super::{DisplayMsg, Draft, Fit, Picker, SettingsMsg, State};
+use super::{DisplayMsg, Draft, Fit, Picker, Picking, SettingsMsg, State};
 use crate::displays::{Display, Transform, refresh_label, resolution_label, scale_label};
 use crate::niri_input::PowerKey;
 use crate::panel::quick_settings::{QsMessage, sound_content};
@@ -45,6 +45,7 @@ pub(super) fn displays(
             groups.push(arrangement(draft, shown, display, width, state));
         }
         groups.push(screen(draft, shown, display, state, ctx));
+        groups.push(color_profile(settings, display, state, ctx));
     }
 
     let mut rows = Elements::new();
@@ -79,6 +80,54 @@ pub(super) fn displays(
         return placeholder(Icon::Monitor, "Nothing to adjust on this display", state);
     }
     groups
+}
+
+/// GNOME's Color page, for the screen chosen: which profile it uses. Only a
+/// profile's calibration reaches the screen; niri does no more.
+fn color_profile(
+    settings: &State,
+    display: &Display,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
+    let screen = display.name.clone();
+    let held = state.color_profiles.get(&screen);
+    let mut options = vec![(
+        "None".to_owned(),
+        held.is_none(),
+        SettingsMsg::ColorProfile(screen.clone(), None),
+    )];
+    for (path, name, _) in &state.icc_profiles {
+        let pick = SettingsMsg::ColorProfile(screen.clone(), Some(path.clone()));
+        options.push((name.clone(), held == Some(path), pick));
+    }
+    let which = Picking::ColorProfile;
+    let control = picker_or(
+        "Not installed",
+        "Color profile",
+        settings.picking == Some(which),
+        SettingsMsg::Pick(which),
+        options,
+        state,
+        ctx,
+    );
+    let calibrated = held.map(|path| {
+        state
+            .icc_profiles
+            .iter()
+            .any(|(p, _, curves)| p == path && *curves)
+    });
+    let subtitle = match calibrated {
+        None => "Profiles are kept in ~/.local/share/icc",
+        Some(true) => "Its calibration is applied to this screen",
+        Some(false) => "This profile has no calibration to apply",
+    };
+    let row = Setting::new("Color profile")
+        .glyph(Icon::Palette)
+        .subtitle(subtitle)
+        .below(control)
+        .build(state);
+    group("", [row], state)
 }
 
 /// Each set of screens arranged before, which comes back when it connects.

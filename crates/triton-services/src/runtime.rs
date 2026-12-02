@@ -304,7 +304,9 @@ fn domain(command: &Command) -> Domain {
         | Command::SetShuffle(..)
         | Command::SetRepeat(..)
         | Command::SetMediaVolume(..) => Domain::Media,
-        Command::SetNightLight(_) | Command::SetNightLightTemperature(_) => Domain::NightLight,
+        Command::SetNightLight(_)
+        | Command::SetNightLightTemperature(_)
+        | Command::SetColorProfiles(_) => Domain::NightLight,
         Command::SetAirplane(_) => Domain::Airplane,
         Command::DetectMonitors | Command::SetMonitorBrightness(..) => Domain::Monitors,
         Command::CopyClip(_)

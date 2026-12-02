@@ -789,6 +789,7 @@ pub fn apply(current: &SystemState, command: &Command, now: SystemTime) -> Vec<U
             next.bluetooth.powered = !on;
         }
         Command::SetNightLightTemperature(_)
+        | Command::SetColorProfiles(_)
         | Command::ReleaseSleep
         | Command::ChangePassword { .. }
         | Command::EnrollFinger(_)

@@ -7,6 +7,7 @@
 
 mod appearance;
 mod calendar;
+mod color;
 mod displays;
 mod events;
 mod input;
@@ -202,6 +203,7 @@ pub struct TritonShell {
     /// Where Do Not Disturb is remembered, and what it last held.
     dnd_file: Option<(PathBuf, bool)>,
     calendars_file: Option<PathBuf>,
+    color_profiles_file: Option<PathBuf>,
     calendar_links: Vec<String>,
     weather_file: Option<PathBuf>,
     /// Where the user's choices are kept, and what it last held.
@@ -257,6 +259,7 @@ impl TritonShell {
             toasts_output: None,
             dnd_file: None,
             calendars_file: None,
+            color_profiles_file: None,
             calendar_links: Vec::new(),
             weather_file: None,
             prefs_file: None,

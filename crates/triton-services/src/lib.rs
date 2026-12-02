@@ -28,6 +28,7 @@ pub mod files;
 pub mod greetd;
 mod history;
 mod host;
+pub mod icc;
 pub mod icons;
 mod idle;
 mod keys;
