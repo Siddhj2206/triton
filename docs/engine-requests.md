@@ -4,4 +4,6 @@ Gaps in `triton-engine` found while building the shell. Add an entry when shell 
 
 The shell has moved to everything from the 2026-11-29 engine pass that it has a use for so far. `KeyUp`, `on_modifiers`, window surfaces, `on_drag_gesture` and `scroll_x` are there and not used yet. The window role has not been run against niri; the lock role has (niri 26.04: lock, unlock, and taking over from a locker that was killed).
 
-Nothing is open.
+## Hover and press that ease
+
+`hover_bg`, `press_bg` and `press_scale` are applied in paint the moment the pointer state changes (`ui/paint.rs`), so a hover fill blinks on and a pressed control jumps to its smaller size and back. The motion rules want both eased: state layers in and out over about `80 ms` on `OUT_STRONG`, the press scale down on a fast spatial spring and back on the same, interruptible. Paint has no animator, so this needs the interaction state to carry a progress per key (or the build pass to resolve it through `Animator`). Meanwhile kit controls that matter (toggle tiles, switches, segmented buttons) drive their fills through `Animator::color` themselves, and plain rows and buttons snap.
