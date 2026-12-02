@@ -125,8 +125,8 @@ pub enum SettingsMsg {
     /// When night light is warm; `Off` is around the clock.
     NightSchedule(Schedule),
     NightTemperature(u32),
-    /// An application's name, whether it may notify, and pop up.
-    NoticeApp(String, bool, bool),
+    /// What an application's notifications may do.
+    NoticeApp(crate::notice_apps::NoticeApp),
     Privacy(Privacy),
     /// The layout and window rules as they should now be.
     Layout(Box<Layout>),

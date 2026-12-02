@@ -18,9 +18,11 @@ use super::pages::{Elements, Setting, choice, group, picker, send, time_of_day, 
 use super::{SettingsMsg, State, ThemeList};
 use crate::pictures::PictureKey;
 use crate::prefs::{ACCENTS, Accent, REVEAL_DELAYS, seed_color};
+use crate::notice_apps::NoticeApp;
 use crate::schedule::Schedule;
 use crate::shell::{Privacy, ShellMessage};
 use crate::state::{BarMode, ShellState};
+use triton_services::Urgency;
 use crate::themes::CURSOR_SIZES;
 
 pub(super) fn appearance(
@@ -469,7 +471,7 @@ pub(super) fn notifications(state: &ShellState, ctx: &mut ViewContext<'_>) -> El
 
     // Applications appear here once they have sent something.
     for app in &state.notice_apps.apps {
-        let mut line = |what: &str, on: bool, msg| {
+        let mut line = |what: &str, subtitle: Option<&str>, on: bool, msg| {
             let control = switch(
                 NodeKey::named(&format!("settings-notice-{what}-{}", app.name)),
                 on,
@@ -479,20 +481,59 @@ pub(super) fn notifications(state: &ShellState, ctx: &mut ViewContext<'_>) -> El
                 ctx.anim,
                 send(msg),
             );
-            Setting::new(what).control(control).build(state)
+            let row = Setting::new(what).control(control);
+            match subtitle {
+                Some(s) => row.subtitle(s),
+                None => row,
+            }
+            .build(state)
         };
-        let name = app.name.clone();
+        let with = |change: fn(&mut NoticeApp)| {
+            let mut next = app.clone();
+            change(&mut next);
+            SettingsMsg::NoticeApp(next)
+        };
         let mut rows = vec![line(
             "Notifications",
+            None,
             app.enabled,
-            SettingsMsg::NoticeApp(name.clone(), !app.enabled, app.banners),
+            with(|a| a.enabled = !a.enabled),
         )];
         if app.enabled {
             rows.push(line(
                 "Banners",
+                None,
                 app.banners,
-                SettingsMsg::NoticeApp(name, true, !app.banners),
+                with(|a| a.banners = !a.banners),
             ));
+            rows.push(line(
+                "Keep in the list",
+                Some("Off, each goes once its banner has"),
+                app.history,
+                with(|a| a.history = !a.history),
+            ));
+            let urgencies = [
+                ("As sent", None),
+                ("Low", Some(Urgency::Low)),
+                ("Normal", Some(Urgency::Normal)),
+                ("Urgent", Some(Urgency::Critical)),
+            ]
+            .map(|(label, urgency)| {
+                let mut next = app.clone();
+                next.urgency = urgency;
+                let msg = SettingsMsg::NoticeApp(next);
+                (label.to_owned(), app.urgency == urgency, msg)
+            });
+            rows.push(
+                Setting::new("Urgency")
+                    .subtitle("Urgent ones come through do not disturb and stay up")
+                    .below(choice(
+                        &format!("settings-notice-urgency-{}", app.name),
+                        urgencies,
+                        state,
+                    ))
+                    .build(state),
+            );
         }
         page.push(group(&app.name, rows, state));
     }

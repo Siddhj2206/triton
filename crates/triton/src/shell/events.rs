@@ -13,7 +13,7 @@ use crate::osd::{OsdPayload, OsdState};
 use crate::state::{BarMode, OutputKey, ShellEvent};
 use crate::timer::TimerTag;
 
-type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
+pub(super) type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
 impl TritonShell {
     /// Handle an external [`ShellEvent`] and return resulting [`AppCommand`]s.
@@ -119,8 +119,9 @@ impl TritonShell {
                 redraw()
             }
             ShellEvent::WindowsUpdated(windows) => {
+                let mut cmds = self.follow_attention(&windows, now);
                 self.state.windows = windows;
-                let mut cmds = self.prune_preview(now);
+                cmds.extend(self.prune_preview(now));
                 cmds.extend(self.prune_switcher(now));
                 self.refresh_pictures();
                 cmds.extend(redraw());

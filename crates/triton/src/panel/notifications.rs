@@ -29,6 +29,8 @@ pub struct State {
     pub selected: Option<u32>,
     /// The times Do Not Disturb can be on for are shown.
     pub dnd_menu: bool,
+    /// The application whose choices are shown.
+    pub menu: Option<String>,
 }
 
 /// The cards of a group that are listed.
@@ -71,8 +73,16 @@ impl State {
         self.opened.insert(app);
     }
 
+    pub(crate) fn app_menu(&mut self, app: String) {
+        self.menu = if self.menu.as_ref() == Some(&app) {
+            None
+        } else {
+            Some(app)
+        };
+    }
+
     /// Arrows move, Enter opens, Delete dismisses, Left and Right fold, `c`
-    /// clears the group.
+    /// clears the group, `m` shows what can be done about its application.
     pub(crate) fn key(&mut self, press: &KeyPress, inbox: &Inbox) -> Vec<Effect> {
         let cards = listed(self, inbox);
         let at = cards.iter().position(|(id, _)| Some(*id) == self.selected);
@@ -101,6 +111,7 @@ impl State {
             (Key::Char('c'), Some((_, app))) => {
                 return vec![Effect::Notify(NotifyMsg::Clear(app))];
             }
+            (Key::Char('m'), Some((_, app))) if app != "System" => self.app_menu(app),
             _ => {}
         }
         Vec::new()
@@ -293,6 +304,23 @@ fn group_header(
             },
         ));
     }
+    // The shell's own notes are not an application's to switch off.
+    if app != "System" {
+        header = header.child(icon_button(
+            theme,
+            ctx.interaction,
+            ctx.anim,
+            IconButton {
+                key: NodeKey::named(&format!("notes-menu-{app}")),
+                icon: Icon::MoreHoriz,
+                toggled: false,
+                tone: ButtonTone::Text,
+                size: ButtonSize::S,
+                disabled: false,
+                on_click: Some(send(NotifyMsg::AppMenu(app.to_owned()))),
+            },
+        ));
+    }
     header.child(text_button(
         &format!("notes-clear-{app}"),
         "Clear".to_owned(),
@@ -300,6 +328,56 @@ fn group_header(
         state,
         ctx,
     ))
+}
+
+/// What can be done about an application's notifications, under its name.
+fn app_menu(app: &str, state: &ShellState) -> Element<ShellMessage> {
+    let theme = &state.theme;
+    let held = state
+        .notice_apps
+        .get(app)
+        .cloned()
+        .unwrap_or_else(|| crate::notice_apps::NoticeApp {
+            name: app.to_owned(),
+            enabled: true,
+            banners: true,
+            history: true,
+            urgency: None,
+        });
+    let option = |what: &str, label: String, change: fn(&mut crate::notice_apps::NoticeApp)| {
+        let mut next = held.clone();
+        change(&mut next);
+        chip(
+            theme,
+            Chip {
+                key: NodeKey::named(&format!("notes-menu-{what}-{app}")),
+                label,
+                kind: ChipKind::Filter,
+                selected: false,
+                on_click: Some(send(NotifyMsg::AppChoice(next))),
+                ..Chip::default()
+            },
+        )
+    };
+    let banners = if held.banners {
+        "Hide banners"
+    } else {
+        "Show banners"
+    };
+    let history = if held.history {
+        "Don't keep"
+    } else {
+        "Keep in the list"
+    };
+    row()
+        .gap(m::GAP / 2.0)
+        .child(option("off", "Turn off".to_owned(), |a| a.enabled = false))
+        .child(option("banners", banners.to_owned(), |a| {
+            a.banners = !a.banners;
+        }))
+        .child(option("history", history.to_owned(), |a| {
+            a.history = !a.history;
+        }))
 }
 
 fn text_button(
@@ -340,7 +418,8 @@ fn group(
     let mut column = col()
         .flex_shrink(0.0)
         .gap(metric::toast::GAP_STACK)
-        .child(group_header(app, items.len(), folded, state, ctx));
+        .child(group_header(app, items.len(), folded, state, ctx))
+        .child_opt((view.menu.as_deref() == Some(app)).then(|| app_menu(app, state)));
     for entry in visible {
         let place = Place {
             width,

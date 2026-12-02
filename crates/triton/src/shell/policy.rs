@@ -17,6 +17,7 @@ use crate::TimerTag;
 use crate::fs_util;
 use crate::housekeeping::Purge;
 use crate::locker::LockState;
+use crate::notice_apps::NoticeApp;
 use crate::niri_config;
 use crate::niri_layout::Layout;
 use crate::schedule::Schedule;
@@ -100,11 +101,19 @@ impl TritonShell {
 
     // ── Notifications and locking ────────────────────────────────────────────
 
-    pub(super) fn set_notice_app(&mut self, name: &str, enabled: bool, banners: bool) -> Commands {
-        if !self.state.notice_apps.set(name, enabled, banners) {
+    /// Turned off, what the application has waiting goes too, as GNOME's
+    /// switch does.
+    pub(super) fn set_notice_app(&mut self, choice: NoticeApp, now: Instant) -> Commands {
+        let off = !choice.enabled;
+        let name = choice.name.clone();
+        if !self.state.notice_apps.set(choice) {
             self.unsaid.push("Could not save the notification choice");
         }
-        Vec::new()
+        if off {
+            let commands = self.state.inbox.clear(&name, now);
+            return self.after_inbox(commands, now);
+        }
+        vec![AppCommand::RedrawAll]
     }
 
     /// What is deleted by itself, passed on to the thread that deletes it.

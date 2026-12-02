@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use kdl::{KdlDocument, KdlEntry, KdlNode, KdlValue};
 use tracing::warn;
+use triton_services::Urgency;
 
 use crate::fs_util;
 
@@ -13,6 +14,37 @@ pub struct NoticeApp {
     pub name: String,
     pub enabled: bool,
     pub banners: bool,
+    /// Kept in the list once its banner has gone (dux-shell's "No History"
+    /// rule off).
+    pub history: bool,
+    /// How urgent its notifications are taken to be, whatever they say.
+    pub urgency: Option<Urgency>,
+}
+
+impl NoticeApp {
+    fn new(name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            enabled: true,
+            banners: true,
+            history: true,
+            urgency: None,
+        }
+    }
+}
+
+const fn urgency_word(urgency: Urgency) -> &'static str {
+    match urgency {
+        Urgency::Low => "low",
+        Urgency::Normal => "normal",
+        Urgency::Critical => "critical",
+    }
+}
+
+fn urgency_from(word: &str) -> Option<Urgency> {
+    [Urgency::Low, Urgency::Normal, Urgency::Critical]
+        .into_iter()
+        .find(|u| urgency_word(*u) == word)
 }
 
 /// Every application that has notified.
@@ -35,27 +67,27 @@ impl NoticeApps {
     }
 
     /// The choices for `name`, noting it if it is new.
-    pub fn seen(&mut self, name: &str) -> (bool, bool) {
-        if let Some(app) = self.apps.iter().find(|a| a.name == name) {
-            return (app.enabled, app.banners);
+    pub fn seen(&mut self, name: &str) -> NoticeApp {
+        if let Some(app) = self.get(name) {
+            return app.clone();
         }
-        self.apps.push(NoticeApp {
-            name: name.to_owned(),
-            enabled: true,
-            banners: true,
-        });
+        let app = NoticeApp::new(name);
+        self.apps.push(app.clone());
         self.apps.sort_by_key(|a| a.name.to_lowercase());
         self.save();
-        (true, true)
+        app
+    }
+
+    pub fn get(&self, name: &str) -> Option<&NoticeApp> {
+        self.apps.iter().find(|a| a.name == name)
     }
 
     /// `false` when the choice could not be written down.
-    pub fn set(&mut self, name: &str, enabled: bool, banners: bool) -> bool {
-        let Some(app) = self.apps.iter_mut().find(|a| a.name == name) else {
+    pub fn set(&mut self, choice: NoticeApp) -> bool {
+        let Some(app) = self.apps.iter_mut().find(|a| a.name == choice.name) else {
             return true;
         };
-        app.enabled = enabled;
-        app.banners = banners;
+        *app = choice;
         self.save()
     }
 
@@ -78,6 +110,10 @@ fn render(apps: &[NoticeApp]) -> String {
         node.push(KdlEntry::new(app.name.clone()));
         node.push(KdlEntry::new_prop("enabled", app.enabled));
         node.push(KdlEntry::new_prop("banners", app.banners));
+        node.push(KdlEntry::new_prop("history", app.history));
+        if let Some(urgency) = app.urgency {
+            node.push(KdlEntry::new_prop("urgency", urgency_word(urgency)));
+        }
         doc.nodes_mut().push(node);
     }
     doc.autoformat();
@@ -94,6 +130,11 @@ fn read(doc: &KdlDocument) -> Vec<NoticeApp> {
                 name: node.get(0)?.as_string()?.to_owned(),
                 enabled: flag("enabled"),
                 banners: flag("banners"),
+                history: flag("history"),
+                urgency: node
+                    .get("urgency")
+                    .and_then(KdlValue::as_string)
+                    .and_then(urgency_from),
             })
         })
         .collect()
@@ -114,8 +155,13 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let file = dir.path().join("notifications.kdl");
         let mut apps = NoticeApps::load(file.clone());
-        assert_eq!(apps.seen("Mail \"Pro\""), (true, true));
-        apps.set("Mail \"Pro\"", true, false);
-        assert_eq!(NoticeApps::load(file).seen("Mail \"Pro\""), (true, false));
+        let name = "Mail \"Pro\"";
+        let mut app = apps.seen(name);
+        assert!(app.enabled && app.banners && app.history && app.urgency.is_none());
+        app.banners = false;
+        app.history = false;
+        app.urgency = Some(Urgency::Critical);
+        apps.set(app.clone());
+        assert_eq!(NoticeApps::load(file).seen(name), app);
     }
 }

@@ -321,10 +321,12 @@ session will find bugs no nested session can.
   Lock keys are read from `/sys/class/leds`; the rest show when they change
   outside Quick Settings. `triton msg caffeinate` and `triton msg touchpad`
   (niri's `off`, also a switch on the Mouse & Touchpad page) say so too.
-- [ ] **Notifications, more:** per-app rules (mute, urgency, hide from
+- [x] **Notifications, more:** per-app rules (mute, urgency, hide from
   history; dux `NotificationRulesTab.qml`); keyboard navigation in the centre
   and a context menu with "turn off for this app"; "X is ready" when a window
   asks for attention (`windowAttentionHandler.js`).
+  Per app (Settings and the centre's `⋯`, or `m`): off, banners, kept in the
+  list, urgency. Arrow keys, Enter, Delete and `c` were already there.
 - [x] **Event sounds:** notification, charger plugged in, volume change, low
   battery (dux `SoundsTab.qml`, `Services/AudioSoundPlayers.qml`).
   From GNOME's sound theme (inheriting down to freedesktop), played with

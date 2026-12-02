@@ -6,6 +6,7 @@
 //! services seam and `wallpaper`.
 
 mod appearance;
+mod attention;
 mod caffeinate;
 mod calendar;
 mod color;
@@ -211,6 +212,8 @@ pub struct TritonShell {
     unsaid: Vec<&'static str>,
     /// The drive each of the shell's notes offers to open or eject.
     drive_notes: HashMap<u32, String>,
+    /// The note each window asking for attention has, by window.
+    attention: HashMap<u64, u32>,
     /// Answers to a notification, held until there is a token to send first
     /// with which its application may come to the front.
     awaiting_token: HashMap<u64, (u32, Vec<Command>)>,
@@ -277,6 +280,7 @@ impl TritonShell {
             notify_socket: None,
             unsaid: Vec::new(),
             drive_notes: HashMap::new(),
+            attention: HashMap::new(),
             awaiting_token: HashMap::new(),
             toasts_output: None,
             dnd_file: None,

@@ -245,9 +245,7 @@ impl TritonShell {
             }
             SettingsMsg::NightSchedule(schedule) => self.set_night_schedule(schedule),
             SettingsMsg::NightTemperature(kelvin) => self.set_night_temperature(kelvin),
-            SettingsMsg::NoticeApp(name, enabled, banners) => {
-                self.set_notice_app(&name, enabled, banners)
-            }
+            SettingsMsg::NoticeApp(choice) => self.set_notice_app(choice, now),
             SettingsMsg::Privacy(choice) => self.set_privacy(choice),
             SettingsMsg::Layout(layout) => {
                 let before = self.state.window_layout.rules.len();

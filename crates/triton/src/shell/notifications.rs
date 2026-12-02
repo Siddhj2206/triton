@@ -29,7 +29,7 @@ impl TritonShell {
             .is_some_and(|p| p.is_open() && p.kind() == PanelKind::Notifications)
     }
 
-    pub(super) fn notified(&mut self, note: Notification, now: Instant) -> Commands {
+    pub(super) fn notified(&mut self, mut note: Notification, now: Instant) -> Commands {
         // niri announces its own screenshots; the card already does.
         if note.app_name == "niri" && note.summary == "Screenshot captured" {
             let close = Command::CloseNotification(note.id, CloseReason::Dismissed);
@@ -42,15 +42,22 @@ impl TritonShell {
             } else {
                 &note.app_name
             };
-            let (enabled, banners) = self.state.notice_apps.seen(name);
-            if !enabled {
+            let app = self.state.notice_apps.seen(name);
+            if !app.enabled {
                 let close = Command::CloseNotification(note.id, CloseReason::Dismissed);
                 return self.send(close, now);
             }
-            if banners {
+            if app.banners {
                 self.state.inbox.quiet.remove(name);
             } else {
                 self.state.inbox.quiet.insert(name.to_owned());
+            }
+            if let Some(urgency) = app.urgency {
+                note.urgency = urgency;
+            }
+            // Gone with its banner, as a passing note is.
+            if !app.history {
+                note.transient = true;
             }
         }
         let watched = self.center_open();
@@ -155,7 +162,7 @@ impl TritonShell {
     }
 
     /// Answer the services, place the toasts and re-arm their timer.
-    fn after_inbox(&mut self, commands: Vec<Command>, now: Instant) -> Commands {
+    pub(super) fn after_inbox(&mut self, commands: Vec<Command>, now: Instant) -> Commands {
         self.remember_dnd();
         self.tell_lock_screen();
         let mut cmds = Vec::new();
@@ -220,6 +227,14 @@ impl TritonShell {
                 Vec::new()
             }
             NotifyMsg::Key(press) => return self.center_key(&press, now),
+            NotifyMsg::AppMenu(app) => {
+                self.with_center(|view| view.app_menu(app));
+                return vec![AppCommand::RedrawAll];
+            }
+            NotifyMsg::AppChoice(choice) => {
+                self.with_center(|view| view.menu = None);
+                return self.set_notice_app(choice, now);
+            }
             NotifyMsg::Hold(id, held) => {
                 inbox.hold(id, held, now);
                 Vec::new()
@@ -235,6 +250,14 @@ impl TritonShell {
     /// A click on a card: its default action, or else its application is
     /// brought up, as GNOME does.
     fn activate_notification(&mut self, id: u32, now: Instant) -> Commands {
+        if self.attend(id) {
+            let commands = self.state.inbox.dismiss(id, now);
+            let mut cmds = self.after_inbox(commands, now);
+            if self.center_open() {
+                cmds.extend(self.close_panel(now));
+            }
+            return cmds;
+        }
         // Only an application that named its desktop entry is guessed at.
         let sender = self
             .state

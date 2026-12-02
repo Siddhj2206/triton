@@ -220,3 +220,113 @@ fn a_new_notification_sounds_unless_do_not_disturb_keeps_it_quiet() {
     rig.notify(5);
     assert_eq!(rig.shell.sounds_played().last(), Some(&Sound::Urgent));
 }
+
+fn window(id: u64, urgent: bool, focused: bool) -> triton::state::WindowInfo {
+    triton::state::WindowInfo {
+        id,
+        title: "Build log".to_owned(),
+        app_id: Some("org.gnome.Ptyxis".to_owned()),
+        workspace_id: Some(1),
+        is_focused: focused,
+        is_urgent: urgent,
+        is_floating: false,
+        covers_bar: true,
+        focused_at: 0,
+    }
+}
+
+#[test]
+fn a_window_asking_for_attention_is_ready_until_looked_at() {
+    let mut rig = Rig::notified(1);
+    let now = rig.session.now();
+    let windows = |w| ShellEvent::WindowsUpdated(vec![w]);
+    let _ = rig.shell.handle_event(windows(window(9, true, false)), now);
+    let note = rig
+        .shell
+        .state()
+        .inbox
+        .history()
+        .find(|e| e.note.body.contains("is ready"))
+        .map(|e| (e.note.id, e.note.body.clone()))
+        .expect("a note");
+    assert_eq!(note.1, "“Build log” is ready");
+    // Still asking: no second note.
+    let _ = rig.shell.handle_event(windows(window(9, true, false)), now);
+    let asking = |rig: &Rig| {
+        rig.shell
+            .state()
+            .inbox
+            .history()
+            .filter(|e| e.note.body.contains("is ready"))
+            .count()
+    };
+    assert_eq!(asking(&rig), 1);
+    // Clicked, it brings the window up, and the service never hears of it.
+    let _ = rig.shell.update(
+        rig.surface(SurfaceRole::Toasts).expect("toasts"),
+        ShellMessage::Notify(triton::NotifyMsg::Activate(note.0)),
+        now,
+    );
+    assert_eq!(
+        rig.shell.sent_actions().last(),
+        Some(&triton::NiriAction::FocusWindow(9))
+    );
+    assert!(
+        !rig.shell
+            .sent_commands()
+            .iter()
+            .any(|c| matches!(c, Command::CloseNotification(id, _) if *id == note.0))
+    );
+    // Asking again after being looked at, and then focused: gone.
+    let _ = rig.shell.handle_event(windows(window(9, false, true)), now);
+    let _ = rig.shell.handle_event(windows(window(9, true, false)), now);
+    assert_eq!(asking(&rig), 1);
+    let _ = rig.shell.handle_event(windows(window(9, false, true)), now);
+    assert_eq!(asking(&rig), 0);
+}
+
+#[test]
+fn an_app_turned_off_from_the_centre_goes_and_stays_quiet() {
+    let mut rig = Rig::notified(1);
+    let mut geary = rig
+        .shell
+        .state()
+        .notice_apps
+        .get("Geary")
+        .cloned()
+        .expect("seen");
+    geary.enabled = false;
+    let id = rig.surface(SurfaceRole::Toasts).expect("toasts");
+    let _ = rig.shell.update(
+        id,
+        ShellMessage::Notify(triton::NotifyMsg::AppChoice(geary)),
+        rig.session.now(),
+    );
+    assert_eq!(rig.shell.state().inbox.history().count(), 0);
+    rig.notify(2);
+    assert_eq!(rig.shell.state().inbox.history().count(), 0);
+}
+
+#[test]
+fn an_app_can_be_made_urgent_or_left_out_of_the_list() {
+    let mut rig = Rig::notified(1);
+    let mut geary = rig
+        .shell
+        .state()
+        .notice_apps
+        .get("Geary")
+        .cloned()
+        .expect("seen");
+    geary.urgency = Some(triton_services::Urgency::Critical);
+    geary.history = false;
+    let id = rig.surface(SurfaceRole::Toasts).expect("toasts");
+    let _ = rig.shell.update(
+        id,
+        ShellMessage::Notify(triton::NotifyMsg::AppChoice(geary)),
+        rig.session.now(),
+    );
+    rig.notify(2);
+    let entry = rig.shell.state().inbox.get(2).expect("shown");
+    assert_eq!(entry.note.urgency, triton_services::Urgency::Critical);
+    assert!(entry.note.transient);
+}

@@ -194,7 +194,7 @@ fn joined(system: &SystemState) -> Option<Option<&str>> {
 impl TritonShell {
     /// Ask the system to do something.
     pub(super) fn send(&mut self, command: Command, now: Instant) -> Commands {
-        if self.answered_drive(&command) {
+        if self.answered_drive(&command) || self.answered_attention(&command) {
             return Vec::new();
         }
         // Night light has hours; the switch is only part of it.

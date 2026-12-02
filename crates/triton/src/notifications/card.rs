@@ -45,6 +45,10 @@ pub enum NotifyMsg {
     Hold(u32, bool),
     /// The count of waiting toasts was clicked.
     OpenCenter,
+    /// Show or hide what can be done about an application's notifications.
+    AppMenu(String),
+    /// One of those, chosen.
+    AppChoice(crate::notice_apps::NoticeApp),
 }
 
 /// How long Do Not Disturb stays on (dux-shell's `DndPresets.qml`).
