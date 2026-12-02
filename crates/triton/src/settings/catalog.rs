@@ -345,6 +345,11 @@ const ENTRIES: &[Entry] = &[
         Page::Bar,
     ),
     entry(
+        "Quick Settings tiles",
+        "toggles order add remove processor memory graphics disk network readings",
+        Page::Bar,
+    ),
+    entry(
         "Show key hints",
         "keyboard shortcuts launcher switcher strip",
         Page::Bar,

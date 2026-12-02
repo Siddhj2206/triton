@@ -606,3 +606,30 @@ fn a_login_page_is_offered_when_the_network_asks_for_one() {
     rig.tap("qs-wifi-portal");
     assert!(!rig.is_open(), "the panel steps aside for the browser");
 }
+
+#[test]
+fn a_reading_tile_turns_the_popout_into_its_graph() {
+    let mut rig = Rig::new();
+    rig.shell.state_mut().qs_tiles =
+        triton::panel::quick_settings::Tiles::parse("memory processor dark-mode");
+    // Nothing else shows the readings, so the tiles start the watch.
+    rig.shell.state_mut().bar_stats = triton::state::BarStats {
+        cpu: false,
+        cpu_temp: false,
+        memory: false,
+        gpu: false,
+        network: false,
+        disk: false,
+    };
+    rig.command(PanelCommand::Show);
+    rig.command(PanelCommand::Hide);
+    assert!(rig.sent().contains(&Command::WatchStats(false)));
+    rig.command(PanelCommand::Show);
+    rig.render();
+    assert_eq!(rig.sent().last(), Some(&Command::WatchStats(true)));
+    assert!(rig.session.hit_rect("qs-wifi").is_none());
+    rig.tap("qs-reading-cpu");
+    let panel = rig.shell.state().panel.as_ref().expect("open");
+    assert_eq!(panel.kind(), PanelKind::Stats);
+    assert_eq!(rig.shell.state().stats_device, triton::monitor::Device::Cpu);
+}

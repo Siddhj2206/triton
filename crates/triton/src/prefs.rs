@@ -101,6 +101,8 @@ pub struct Prefs {
     pub bar_stats: BarStats,
     /// What the bar holds, and where.
     pub bar_layout: crate::bar_layout::BarLayout,
+    /// The tiles Quick Settings shows, and their order.
+    pub qs_tiles: crate::panel::quick_settings::Tiles,
     pub suspend: SuspendAfter,
     /// Minutes idle before dimming, and before locking with the screens off.
     pub dim_after: u32,
@@ -180,6 +182,7 @@ impl Default for Prefs {
             key_hints: true,
             bar_stats: BarStats::default(),
             bar_layout: crate::bar_layout::BarLayout::default(),
+            qs_tiles: crate::panel::quick_settings::Tiles::default(),
             suspend: SuspendAfter::default(),
             dim_after: 4,
             blank_after: 5,
@@ -295,6 +298,9 @@ impl Prefs {
         }
         if let Some(layout) = text("bar", "layout").and_then(crate::bar_layout::BarLayout::parse) {
             prefs.bar_layout = layout;
+        }
+        if let Some(tiles) = text("quick-settings", "tiles") {
+            prefs.qs_tiles = crate::panel::quick_settings::Tiles::parse(tiles);
         }
         if let Some(on) = value(&doc, "bar", "key-hints").and_then(KdlValue::as_bool) {
             prefs.key_hints = on;
@@ -431,7 +437,7 @@ impl Prefs {
     }
 
     /// Each choice as the file spells it.
-    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 48] {
+    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 49] {
         let mode = match self.variant {
             Variant::Dark => "dark",
             Variant::Light => "light",
@@ -475,6 +481,7 @@ impl Prefs {
             ("bar", "reveal-delay", delay.into()),
             ("bar", "key-hints", self.key_hints.into()),
             ("bar", "layout", self.bar_layout.text().into()),
+            ("quick-settings", "tiles", self.qs_tiles.text().into()),
             ("bar", "show-cpu", self.bar_stats.cpu.into()),
             (
                 "bar",
@@ -622,6 +629,7 @@ mod tests {
             bar_mode: BarMode::Pinned,
             bar_layout: crate::bar_layout::BarLayout::parse("clock | status | workspaces")
                 .expect("a layout"),
+            qs_tiles: crate::panel::quick_settings::Tiles::parse("processor dark-mode"),
             reveal_delay: Duration::from_millis(250),
             night_light: true,
             night_schedule: Schedule::Times {

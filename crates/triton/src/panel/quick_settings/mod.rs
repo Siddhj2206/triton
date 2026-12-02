@@ -4,7 +4,10 @@
 //! Only controls that do something are shown (`docs/design-spec.md`): a tile or
 //! row exists only when the matching hardware or service does.
 
+mod layout;
 mod pages;
+
+pub use layout::{TileId, Tiles};
 
 pub(crate) use pages::{Host, bluetooth_content, signal_icon, sound_content, wifi_content};
 
@@ -21,8 +24,9 @@ use triton_services::{Command, LinkState, PowerProfile, Secret, SystemState, Wif
 
 use super::{Card, Effect, Placement};
 use crate::keys::KeyPress;
+use crate::monitor::Device;
 use crate::shell::ShellMessage;
-use crate::state::ShellState;
+use crate::state::{BarStats, ShellState};
 use triton_design::color::Variant;
 
 /// Which page of the panel is showing.
@@ -602,7 +606,8 @@ struct Tile {
     title: &'static str,
     subtitle: String,
     on: bool,
-    toggle: QsMessage,
+    /// What a tap on the tile sends.
+    toggle: ShellMessage,
     page: Option<Page>,
 }
 
@@ -628,146 +633,228 @@ fn on_off(on: bool) -> String {
 }
 
 fn tile_list(state: &ShellState) -> Vec<Tile> {
+    state
+        .qs_tiles
+        .shown()
+        .into_iter()
+        .filter_map(|id| tile(id, state))
+        .collect()
+}
+
+/// `id`'s tile, or nothing when the machine has none to show.
+fn tile(id: TileId, state: &ShellState) -> Option<Tile> {
     let system = &state.system;
-    let mut tiles = Vec::new();
     let net = &system.network;
-    if net.wifi_present {
-        let on = net.wifi_enabled;
-        tiles.push(Tile {
-            key: "qs-wifi",
-            glyph: if on { Icon::Wifi } else { Icon::WifiOff },
-            title: "Wi-Fi",
-            subtitle: net
-                .active_wifi()
-                .filter(|_| on)
-                .map_or_else(|| on_off(on), |ap| ap.ssid.clone()),
-            on,
-            toggle: QsMessage::ToggleWifi,
-            page: Some(Page::Wifi),
-        });
-    }
-    let bt = &system.bluetooth;
-    if bt.present {
-        let on = bt.powered;
-        tiles.push(Tile {
-            key: "qs-bluetooth",
-            glyph: if on {
-                Icon::Bluetooth
-            } else {
-                Icon::BluetoothDisabled
-            },
-            title: "Bluetooth",
-            subtitle: bt
-                .connected()
-                .next()
-                .filter(|_| on)
-                .map_or_else(|| on_off(on), |d| d.name.clone()),
-            on,
-            toggle: QsMessage::ToggleBluetooth,
-            page: Some(Page::Bluetooth),
-        });
-    }
-    let audio = &system.audio;
-    if audio.available {
-        let on = !audio.muted;
-        tiles.push(Tile {
-            key: "qs-sound",
-            glyph: if on { Icon::VolumeUp } else { Icon::VolumeOff },
-            title: "Sound",
-            subtitle: if on {
-                audio
-                    .default_output()
-                    .map_or_else(|| on_off(true), |d| d.label.clone())
-            } else {
-                "Muted".to_owned()
-            },
-            on,
-            toggle: QsMessage::ToggleMute,
-            page: Some(Page::Sound),
-        });
-    }
-    let vpns = &net.vpns;
-    if !vpns.is_empty() {
-        let active = vpns.iter().find(|vpn| vpn.state != LinkState::Idle);
-        tiles.push(Tile {
-            key: "qs-vpn",
-            glyph: Icon::VpnKey,
-            title: "VPN",
-            subtitle: match active {
-                Some(vpn) if vpn.state == LinkState::Connecting => "Connecting…".to_owned(),
-                Some(vpn) => vpn.name.clone(),
-                None => on_off(false),
-            },
-            on: active.is_some(),
-            toggle: QsMessage::ToggleVpn,
-            page: (vpns.len() > 1).then_some(Page::Vpn),
-        });
-    }
-    if let Some(on) = system.night_light {
-        tiles.push(Tile {
-            key: "qs-night",
-            glyph: Icon::Nightlight,
-            title: "Night light",
-            subtitle: on_off(on),
-            on,
-            toggle: QsMessage::ToggleNightLight,
-            page: None,
-        });
-    }
-    let dark = state.theme.variant == Variant::Dark;
-    tiles.push(Tile {
-        key: "qs-dark",
-        glyph: Icon::DarkMode,
-        title: "Dark mode",
-        subtitle: on_off(dark),
-        on: dark,
-        toggle: QsMessage::ToggleDarkMode,
+    Some(match id {
+        TileId::Wifi => {
+            if !net.wifi_present {
+                return None;
+            }
+            let on = net.wifi_enabled;
+            Tile {
+                key: "qs-wifi",
+                glyph: if on { Icon::Wifi } else { Icon::WifiOff },
+                title: "Wi-Fi",
+                subtitle: net
+                    .active_wifi()
+                    .filter(|_| on)
+                    .map_or_else(|| on_off(on), |ap| ap.ssid.clone()),
+                on,
+                toggle: qs(QsMessage::ToggleWifi),
+                page: Some(Page::Wifi),
+            }
+        }
+        TileId::Bluetooth => {
+            let bt = &system.bluetooth;
+            if !bt.present {
+                return None;
+            }
+            let on = bt.powered;
+            Tile {
+                key: "qs-bluetooth",
+                glyph: if on {
+                    Icon::Bluetooth
+                } else {
+                    Icon::BluetoothDisabled
+                },
+                title: "Bluetooth",
+                subtitle: bt
+                    .connected()
+                    .next()
+                    .filter(|_| on)
+                    .map_or_else(|| on_off(on), |d| d.name.clone()),
+                on,
+                toggle: qs(QsMessage::ToggleBluetooth),
+                page: Some(Page::Bluetooth),
+            }
+        }
+        TileId::Sound => {
+            let audio = &system.audio;
+            if !audio.available {
+                return None;
+            }
+            let on = !audio.muted;
+            Tile {
+                key: "qs-sound",
+                glyph: if on { Icon::VolumeUp } else { Icon::VolumeOff },
+                title: "Sound",
+                subtitle: if on {
+                    audio
+                        .default_output()
+                        .map_or_else(|| on_off(true), |d| d.label.clone())
+                } else {
+                    "Muted".to_owned()
+                },
+                on,
+                toggle: qs(QsMessage::ToggleMute),
+                page: Some(Page::Sound),
+            }
+        }
+        TileId::Vpn => {
+            let vpns = &net.vpns;
+            if vpns.is_empty() {
+                return None;
+            }
+            let active = vpns.iter().find(|vpn| vpn.state != LinkState::Idle);
+            Tile {
+                key: "qs-vpn",
+                glyph: Icon::VpnKey,
+                title: "VPN",
+                subtitle: match active {
+                    Some(vpn) if vpn.state == LinkState::Connecting => "Connecting…".to_owned(),
+                    Some(vpn) => vpn.name.clone(),
+                    None => on_off(false),
+                },
+                on: active.is_some(),
+                toggle: qs(QsMessage::ToggleVpn),
+                page: (vpns.len() > 1).then_some(Page::Vpn),
+            }
+        }
+        TileId::NightLight => {
+            let on = system.night_light?;
+            Tile {
+                key: "qs-night",
+                glyph: Icon::Nightlight,
+                title: "Night light",
+                subtitle: on_off(on),
+                on,
+                toggle: qs(QsMessage::ToggleNightLight),
+                page: None,
+            }
+        }
+        TileId::DarkMode => {
+            let dark = state.theme.variant == Variant::Dark;
+            Tile {
+                key: "qs-dark",
+                glyph: Icon::DarkMode,
+                title: "Dark mode",
+                subtitle: on_off(dark),
+                on: dark,
+                toggle: qs(QsMessage::ToggleDarkMode),
+                page: None,
+            }
+        }
+        TileId::Power => {
+            let profile = system.power.active_profile?;
+            Tile {
+                key: "qs-power-mode",
+                glyph: profile_icon(profile),
+                title: "Power",
+                subtitle: profile.label().to_owned(),
+                on: profile != PowerProfile::Balanced,
+                toggle: qs(QsMessage::TogglePowerMode),
+                page: Some(Page::Power),
+            }
+        }
+        TileId::Caffeinate => Tile {
+            key: "qs-caffeinate",
+            glyph: Icon::Coffee,
+            title: "Caffeinate",
+            subtitle: awake_until(state).unwrap_or_else(|| on_off(state.keep_awake.on())),
+            on: state.keep_awake.on(),
+            toggle: qs(QsMessage::ToggleKeepAwake),
+            page: Some(Page::Caffeinate),
+        },
+        TileId::AutoRotate => {
+            system.orientation?;
+            let on = !state.rotation_lock;
+            Tile {
+                key: "qs-rotate",
+                glyph: Icon::ScreenRotation,
+                title: "Auto rotate",
+                subtitle: on_off(on),
+                on,
+                toggle: qs(QsMessage::ToggleAutoRotate),
+                page: None,
+            }
+        }
+        TileId::Airplane => {
+            let on = system.airplane?;
+            Tile {
+                key: "qs-airplane",
+                glyph: Icon::AirplanemodeActive,
+                title: "Airplane mode",
+                subtitle: on_off(on),
+                on,
+                toggle: qs(QsMessage::ToggleAirplane),
+                page: None,
+            }
+        }
+        TileId::Reading(device) => reading_tile(device, state)?,
+    })
+}
+
+/// One of the machine's readings: its figures, lit while one is high, and
+/// its graph a tap away in the same popout.
+fn reading_tile(device: Device, state: &ShellState) -> Option<Tile> {
+    let shown = BarStats {
+        cpu: device == Device::Cpu,
+        cpu_temp: device == Device::Cpu,
+        memory: device == Device::Memory,
+        gpu: device == Device::Gpu,
+        network: device == Device::Network,
+        disk: device == Device::Disk,
+    };
+    let (_, figures) = crate::monitor::bar_readings(shown, state.system.stats.as_deref())
+        .into_iter()
+        .next()?;
+    // Figures not read yet say nothing, unless none is read.
+    let subtitle = figures
+        .iter()
+        .filter(|f| f.text != "—")
+        .map(|f| match f.arrow {
+            Some(crate::monitor::Arrow::Down) => format!("↓ {}", f.text),
+            Some(crate::monitor::Arrow::Up) => format!("↑ {}", f.text),
+            None => f.text.clone(),
+        })
+        .collect::<Vec<_>>()
+        .join(" · ");
+    let subtitle = if subtitle.is_empty() {
+        "—".to_owned()
+    } else {
+        subtitle
+    };
+    Some(Tile {
+        key: match device {
+            Device::Cpu => "qs-reading-cpu",
+            Device::Memory => "qs-reading-memory",
+            Device::Gpu => "qs-reading-gpu",
+            Device::Network => "qs-reading-network",
+            Device::Disk => "qs-reading-disk",
+        },
+        glyph: device.icon(),
+        title: device.name(),
+        subtitle,
+        on: figures
+            .iter()
+            .any(|f| f.level != crate::monitor::Level::Calm),
+        toggle: ShellMessage::StatsClicked(device),
         page: None,
-    });
-    if let Some(profile) = system.power.active_profile {
-        tiles.push(Tile {
-            key: "qs-power-mode",
-            glyph: profile_icon(profile),
-            title: "Power",
-            subtitle: profile.label().to_owned(),
-            on: profile != PowerProfile::Balanced,
-            toggle: QsMessage::TogglePowerMode,
-            page: Some(Page::Power),
-        });
-    }
-    tiles.push(Tile {
-        key: "qs-caffeinate",
-        glyph: Icon::Coffee,
-        title: "Caffeinate",
-        subtitle: awake_until(state).unwrap_or_else(|| on_off(state.keep_awake.on())),
-        on: state.keep_awake.on(),
-        toggle: QsMessage::ToggleKeepAwake,
-        page: Some(Page::Caffeinate),
-    });
-    if system.orientation.is_some() {
-        let on = !state.rotation_lock;
-        tiles.push(Tile {
-            key: "qs-rotate",
-            glyph: Icon::ScreenRotation,
-            title: "Auto rotate",
-            subtitle: on_off(on),
-            on,
-            toggle: QsMessage::ToggleAutoRotate,
-            page: None,
-        });
-    }
-    if let Some(on) = system.airplane {
-        tiles.push(Tile {
-            key: "qs-airplane",
-            glyph: Icon::AirplanemodeActive,
-            title: "Airplane mode",
-            subtitle: on_off(on),
-            on,
-            toggle: QsMessage::ToggleAirplane,
-            page: None,
-        });
-    }
-    tiles
+    })
+}
+
+fn qs(message: QsMessage) -> ShellMessage {
+    ShellMessage::QuickSettings(message)
 }
 
 pub(super) fn profile_icon(profile: PowerProfile) -> Icon {
@@ -790,7 +877,7 @@ fn tiles(state: &ShellState, ctx: &mut ViewContext<'_>) -> Option<Element<ShellM
                 title: tile.title.to_owned(),
                 subtitle: Some(tile.subtitle),
                 on: tile.on,
-                on_click: Some(Box::new(message(tile.toggle))),
+                on_click: Some(Box::new(move || tile.toggle.clone())),
                 on_sub_page: tile.page.map(|page| {
                     Box::new(message(QsMessage::Show(page))) as Box<dyn Fn() -> ShellMessage>
                 }),

@@ -110,6 +110,10 @@ pub enum SettingsMsg {
     ),
     /// Move an item one place towards the start of its section.
     BarRaise(crate::bar_layout::BarItem),
+    /// Show a Quick Settings tile, last, or hide it.
+    QsTile(crate::panel::quick_settings::TileId, bool),
+    /// Move a Quick Settings tile one place towards the start.
+    QsTileRaise(crate::panel::quick_settings::TileId),
     SuspendAfter(SuspendAfter),
     DoNotDisturb(bool),
     PowerProfile(PowerProfile),

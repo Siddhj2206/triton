@@ -299,6 +299,7 @@ pub(super) fn bar(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_
     page.push(group("", [hints], state));
     page.push(bar_items(state, ctx));
     page.push(readings(state, ctx));
+    page.push(qs_tiles(state, ctx));
     page.push(super::weather_page::section(&settings.weather, state, ctx));
     page.push(super::calendar_links::links(&settings.calendar, state, ctx));
     page
@@ -366,6 +367,53 @@ fn bar_items(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMess
         Setting::new(item.title()).control(control).build(state)
     });
     group("Items", items, state)
+}
+
+/// Which tiles Quick Settings shows, in order, then the ones it does not.
+fn qs_tiles(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
+    use crate::panel::quick_settings::TileId;
+    let tiles = &state.qs_tiles;
+    let shown = tiles.shown();
+    let hidden = TileId::ALL.into_iter().filter(|t| !tiles.is_shown(*t));
+    let rows: Vec<(usize, TileId, bool)> = shown
+        .iter()
+        .copied()
+        .enumerate()
+        .map(|(at, t)| (at, t, true))
+        .chain(hidden.map(|t| (0, t, false)))
+        .collect();
+    let items = rows.into_iter().map(|(at, tile, on)| {
+        let raise = (on && at > 0).then(|| {
+            triton_kit::icon_button(
+                &state.theme,
+                ctx.interaction,
+                ctx.anim,
+                triton_kit::IconButton {
+                    key: NodeKey::named(&format!("settings-qs-raise-{}", tile.name())),
+                    icon: Icon::ExpandLess,
+                    toggled: false,
+                    tone: ButtonTone::Text,
+                    size: ButtonSize::S,
+                    disabled: false,
+                    on_click: Some(Box::new(send(SettingsMsg::QsTileRaise(tile)))),
+                },
+            )
+        });
+        let flip = toggle(
+            &format!("settings-qs-tile-{}", tile.name()),
+            on,
+            send(SettingsMsg::QsTile(tile, !on)),
+            state,
+            ctx,
+        );
+        let control = row()
+            .gap(m::HEADING_GAP)
+            .items_center()
+            .child_opt(raise)
+            .child(flip);
+        Setting::new(tile.title()).control(control).build(state)
+    });
+    group("Quick Settings tiles", items, state)
 }
 
 /// Which of the machine's readings the bar shows, each its own pill.

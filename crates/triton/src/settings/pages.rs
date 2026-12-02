@@ -150,7 +150,7 @@ pub(super) fn placeholder(glyph: Icon, title: &str, state: &ShellState) -> Eleme
 }
 
 pub(super) fn toggle(
-    key: &'static str,
+    key: &str,
     on: bool,
     msg: impl Fn() -> ShellMessage + 'static,
     state: &ShellState,

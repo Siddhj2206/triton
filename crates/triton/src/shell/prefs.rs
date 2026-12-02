@@ -29,6 +29,7 @@ impl TritonShell {
             key_hints: self.state.key_hints,
             bar_stats: self.state.bar_stats,
             bar_layout: self.state.bar_layout,
+            qs_tiles: self.state.qs_tiles,
             suspend: self.state.suspend,
             dim_after: self.state.dim_after,
             blank_after: self.state.blank_after,
@@ -118,6 +119,7 @@ impl TritonShell {
         self.state.key_hints = prefs.key_hints;
         self.state.bar_stats = prefs.bar_stats;
         self.state.bar_layout = prefs.bar_layout;
+        self.state.qs_tiles = prefs.qs_tiles;
         self.state.suspend = prefs.suspend;
         self.state.dim_after = prefs.dim_after;
         self.state.blank_after = prefs.blank_after;

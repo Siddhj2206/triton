@@ -359,6 +359,8 @@ pub struct ShellState {
     pub bar_stats: BarStats,
     /// What the bar holds, and where.
     pub bar_layout: crate::bar_layout::BarLayout,
+    /// The tiles Quick Settings shows, and their order.
+    pub qs_tiles: crate::panel::quick_settings::Tiles,
     /// The last two minutes of them, for the graphs.
     pub monitor: crate::monitor::History,
     /// Where the theme's colours come from.
@@ -508,6 +510,7 @@ impl ShellState {
             key_hints: true,
             bar_stats: BarStats::default(),
             bar_layout: crate::bar_layout::BarLayout::default(),
+            qs_tiles: crate::panel::quick_settings::Tiles::default(),
             monitor: crate::monitor::History::default(),
             accent: Accent::Wallpaper,
             reveal_delay: Prefs::default().reveal_delay,

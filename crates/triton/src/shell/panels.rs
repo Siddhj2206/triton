@@ -296,7 +296,7 @@ impl TritonShell {
     }
 
     /// Read the machine only while something shows it: the bar's readings,
-    /// their graphs, or the system monitor. The programs only while one of
+    /// Quick Settings tiles for them, their graphs, or the system monitor. The programs only while one of
     /// the last two is open.
     pub(super) fn follow_monitor(&mut self, now: Instant) -> Commands {
         let open = self
@@ -306,15 +306,17 @@ impl TritonShell {
             .filter(|p| p.is_open())
             .map(Panel::kind);
         let monitor = matches!(open, Some(PanelKind::Stats)) || self.state.system_monitor.is_some();
+        let tiles = open == Some(PanelKind::QuickSettings) && self.state.qs_tiles.any_reading();
         let bar = self.state.bar_stats.any()
             && self.state.bar_mode != BarMode::Hidden
             && (self.state.bar_layout)
                 .section_of(crate::bar_layout::BarItem::Readings)
                 .is_some();
         let mut cmds = Vec::new();
-        if (bar || monitor) != self.watching.0 {
-            self.watching.0 = bar || monitor;
-            cmds.extend(self.send(Command::WatchStats(bar || monitor), now));
+        let stats = bar || tiles || monitor;
+        if stats != self.watching.0 {
+            self.watching.0 = stats;
+            cmds.extend(self.send(Command::WatchStats(stats), now));
         }
         if monitor != self.watching.1 {
             self.watching.1 = monitor;

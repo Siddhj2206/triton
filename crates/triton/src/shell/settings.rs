@@ -202,6 +202,18 @@ impl TritonShell {
                 cmds.push(AppCommand::RedrawAll);
                 cmds
             }
+            SettingsMsg::QsTile(tile, on) => {
+                self.state.qs_tiles.show(tile, on);
+                self.remember_prefs();
+                let mut cmds = self.follow_monitor(now);
+                cmds.push(AppCommand::RedrawAll);
+                cmds
+            }
+            SettingsMsg::QsTileRaise(tile) => {
+                self.state.qs_tiles.raise(tile);
+                self.remember_prefs();
+                vec![AppCommand::RedrawAll]
+            }
             SettingsMsg::BarRaise(item) => {
                 self.state.bar_layout.raise(item);
                 self.remember_prefs();
