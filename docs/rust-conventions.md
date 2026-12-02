@@ -63,6 +63,7 @@ The real manifest is the root `Cargo.toml`; read it rather than a copy here.
 - **Library crates use `thiserror` enums** where a caller can act on the difference.
 - **Binaries use `anyhow` with `.context(..)`** at `main` and task roots.
 - **No `unwrap()` outside tests** (`clippy::unwrap_used`, made an error by `-D warnings`). Use `expect("why this cannot fail")` for real invariants. Why: a panic in a daemon is a visible outage. `#[test]` code is exempt via `clippy.toml`.
+- **A panic off the main thread ends the process** (`crates/triton/src/crash.rs`), so systemd or the shell restarts it whole instead of leaving it half-alive. Code that decodes what other programs made (images, SVGs) runs inside `crash::contained`, where a panic is a failed decode. Why: a dead worker thread used to leave a shell that drew but whose keys did nothing.
 
 ## 6. Logging
 
