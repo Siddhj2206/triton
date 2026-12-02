@@ -115,6 +115,10 @@ impl Bus {
                 elevate: self.dir.path().join("no-pkexec"),
                 session: "niri-session".to_owned(),
             },
+            cups: triton_services::printers::CupsTools {
+                lpstat: self.dir.path().join("no-lpstat"),
+                lp: self.dir.path().join("no-lp"),
+            },
             has_locker: false,
             serve_notifications: true,
             wayland_socket: None,

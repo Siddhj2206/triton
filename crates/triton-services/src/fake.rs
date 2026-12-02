@@ -13,11 +13,11 @@ use crate::history::{ClipContent, ClipEntry, History};
 use crate::model::{
     AccessPoint, Account, Asker, Audio, AudioDevice, AudioStream, AuthRequest, Battery, Bluetooth,
     BluetoothDevice, Calendar, CalendarEvent, CalendarState, Command, DayWeather, DeviceKind,
-    EventTime, Host, HourWeather, Inhibitor, KeyboardLight, Link, LinkSettings, LinkState,
-    MediaAction, MediaPlayer, Network, Notification, NotificationImage, NotificationTimeout, Place,
-    Places, Power, PowerProfile, PromptId, PromptKind, Proxy, Repeat, SessionCaps, SystemState,
-    TimeState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency, Vpn, Weather, WeatherNow,
-    WifiSecurity,
+    EventTime, FoundPrinter, Host, HourWeather, Inhibitor, KeyboardLight, Link, LinkSettings,
+    LinkState, MediaAction, MediaPlayer, Network, Notification, NotificationImage,
+    NotificationTimeout, Place, Places, Power, PowerProfile, PrintJob, Printer, PrinterState,
+    Printers, PromptId, PromptKind, Proxy, Repeat, SessionCaps, SystemState, TimeState, TrayEntry,
+    TrayIcon, TrayItem, TrayMenu, Update, Urgency, Vpn, Weather, WeatherNow, WifiSecurity,
 };
 use crate::web::link_host;
 
@@ -175,6 +175,24 @@ pub fn state() -> SystemState {
             zone: "Europe/London".to_owned(),
             ntp: true,
             can_ntp: true,
+        }),
+        printers: Some(Printers {
+            list: vec![Printer {
+                name: "Office".to_owned(),
+                description: "HP LaserJet Pro".to_owned(),
+                location: "Upstairs".to_owned(),
+                state: PrinterState::Printing,
+                reason: None,
+                default: true,
+                accepting: true,
+                jobs: vec![PrintJob {
+                    id: 12,
+                    owner: "ada".to_owned(),
+                    size: 102_400,
+                }],
+            }],
+            found: None,
+            searching: false,
         }),
         host: Some(Host {
             name: "Triton Test Machine".to_owned(),
@@ -616,10 +634,67 @@ fn initial_players() -> Vec<MediaPlayer> {
     vec![playing, paused]
 }
 
+fn printers_apply(printers: &mut Printers, command: &Command) {
+    match command {
+        Command::WatchPrinters(false) => printers.found = None,
+        Command::FindPrinters => {
+            printers.found = Some(vec![FoundPrinter {
+                uri: "ipp://brother.local:631/ipp/print".to_owned(),
+                info: "Brother HL-L2350DW".to_owned(),
+                model: Some("Brother HL-L2350DW series".to_owned()),
+            }]);
+        }
+        Command::AddPrinter { uri: _, info } => {
+            let name = crate::printers::queue_name(info, &printers.list);
+            printers.list.push(Printer {
+                name,
+                description: info.clone(),
+                accepting: true,
+                ..Printer::default()
+            });
+            printers.found = None;
+        }
+        Command::RemovePrinter(name) => printers.list.retain(|p| p.name != *name),
+        Command::SetDefaultPrinter(name) => {
+            for printer in &mut printers.list {
+                printer.default = printer.name == *name;
+            }
+        }
+        Command::PausePrinter(name, paused) => {
+            if let Some(printer) = printers.list.iter_mut().find(|p| p.name == *name) {
+                printer.state = if *paused {
+                    PrinterState::Stopped
+                } else {
+                    PrinterState::Idle
+                };
+                printer.reason = paused.then(|| "Paused".to_owned());
+            }
+        }
+        Command::CancelPrintJob(id) => {
+            for printer in &mut printers.list {
+                printer.jobs.retain(|j| j.id != *id);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// The updates a real backend would report after `command`, at `now`.
 pub fn apply(current: &SystemState, command: &Command, now: SystemTime) -> Vec<Update> {
     let mut next = current.clone();
     match command {
+        Command::WatchPrinters(_)
+        | Command::FindPrinters
+        | Command::AddPrinter { .. }
+        | Command::RemovePrinter(_)
+        | Command::SetDefaultPrinter(_)
+        | Command::PausePrinter(..)
+        | Command::CancelPrintJob(_)
+        | Command::PrintTestPage(_) => {
+            if let Some(printers) = &mut next.printers {
+                printers_apply(printers, command);
+            }
+        }
         Command::SetWeather(place) => {
             next.weather = place.as_ref().map(|place| Weather {
                 place: place.clone(),
@@ -872,6 +947,9 @@ fn diff(old: &SystemState, new: SystemState) -> Vec<Update> {
     }
     if old.host != new.host {
         updates.push(Update::Host(new.host));
+    }
+    if old.printers != new.printers {
+        updates.push(Update::Printers(new.printers));
     }
     if old.tray != new.tray {
         updates.push(Update::Tray(new.tray));

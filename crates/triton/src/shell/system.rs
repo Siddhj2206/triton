@@ -288,6 +288,7 @@ impl TritonShell {
             Failure::Fingerprint => "Could not use the fingerprint reader".to_owned(),
             Failure::Time => "Could not change the time settings".to_owned(),
             Failure::DeviceName => "Could not rename the device".to_owned(),
+            Failure::Printer => "Could not change the printer".to_owned(),
             Failure::Location => "Could not find the location".to_owned(),
             Failure::Drive => "Could not use the drive".to_owned(),
             Failure::Network => "Could not change the network".to_owned(),

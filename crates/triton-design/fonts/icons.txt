@@ -138,6 +138,7 @@ photo_camera camera
 photo_library images
 play_arrow play
 power_settings_new power
+print printer
 progress_activity spinner-gap
 public globe-hemisphere-west
 push_pin push-pin

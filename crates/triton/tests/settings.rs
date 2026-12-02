@@ -137,9 +137,9 @@ fn keys_walk_the_pages_and_a_narrow_window_takes_turns() {
     assert!(rig.shows("settings-nav-bar", (920, 640)));
     assert!(!rig.shows("settings-back", (920, 640)));
     assert!(rig.shows("settings-back", (600, 500)));
-    assert!(!rig.shows("settings-nav-bar", (600, 500)));
+    assert!(!rig.shows("settings-nav-network", (600, 500)));
     rig.msg(SettingsMsg::Browse);
-    assert!(rig.shows("settings-nav-bar", (600, 500)));
+    assert!(rig.shows("settings-nav-network", (600, 500)));
 }
 
 #[test]
@@ -434,4 +434,37 @@ fn automatic_login_is_switched_from_users() {
     rig.msg(SettingsMsg::Service(Command::SetAutoLogin(true)));
     let account = rig.shell.state().system.account.clone().expect("account");
     assert_eq!(account.auto_login, Some(true));
+}
+
+#[test]
+fn printers_are_watched_while_their_page_is_up_and_can_be_added() {
+    let mut rig = Rig::new();
+    rig.open(Some("printers"));
+    assert_eq!(rig.page(), Page::Printers);
+    assert!(
+        rig.shell
+            .sent_commands()
+            .contains(&Command::WatchPrinters(true))
+    );
+    assert!(rig.shows("settings-printer-pause-Office", (920, 640)));
+    assert!(rig.shows("settings-job-cancel-12", (920, 640)));
+
+    rig.msg(SettingsMsg::Service(Command::FindPrinters));
+    let uri = "ipp://brother.local:631/ipp/print";
+    assert!(rig.shows(&format!("settings-printer-add-{uri}"), (920, 640)));
+    rig.msg(SettingsMsg::Service(Command::AddPrinter {
+        uri: uri.to_owned(),
+        info: "Brother HL-L2350DW".to_owned(),
+    }));
+    let printers = rig.shell.state().system.printers.clone().expect("cups");
+    let names: Vec<_> = printers.list.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["Office", "Brother_HL-L2350DW"]);
+
+    rig.open(Some("about"));
+    let sent = rig.shell.sent_commands();
+    assert_eq!(
+        sent.last(),
+        Some(&Command::WatchPrinters(false)),
+        "{sent:?}"
+    );
 }

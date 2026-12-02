@@ -31,6 +31,7 @@ pub(super) fn body(
         Page::Power => super::devices_pages::power(state, ctx),
         Page::Keyboard => super::keyboard_page::body(settings, state, width, ctx),
         Page::Pointer => super::pointer_page::body(state, width, ctx),
+        Page::Printers => super::printers_page::body(state, ctx),
         Page::Shortcuts => super::keys_page::body(settings, state, width, ctx),
         Page::Appearance => super::triton_pages::appearance(settings, state, width, ctx),
         Page::Bar => super::triton_pages::bar(settings, state, ctx),

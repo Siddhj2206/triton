@@ -13,6 +13,7 @@ pub enum Page {
     Power,
     Keyboard,
     Pointer,
+    Printers,
     Shortcuts,
     Appearance,
     Bar,
@@ -27,7 +28,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Network,
         Self::Bluetooth,
         Self::Displays,
@@ -35,6 +36,7 @@ impl Page {
         Self::Power,
         Self::Keyboard,
         Self::Pointer,
+        Self::Printers,
         Self::Shortcuts,
         Self::Appearance,
         Self::Bar,
@@ -58,6 +60,7 @@ impl Page {
             Self::Power => "power",
             Self::Keyboard => "keyboard",
             Self::Pointer => "mouse",
+            Self::Printers => "printers",
             Self::Shortcuts => "shortcuts",
             Self::Appearance => "appearance",
             Self::Bar => "bar",
@@ -85,6 +88,7 @@ impl Page {
             Self::Power => "Power",
             Self::Keyboard => "Keyboard",
             Self::Pointer => "Mouse & Touchpad",
+            Self::Printers => "Printers",
             Self::Shortcuts => "Shortcuts",
             Self::Appearance => "Appearance",
             Self::Bar => "Bar & Shell",
@@ -108,6 +112,7 @@ impl Page {
             | Self::Power
             | Self::Keyboard
             | Self::Pointer
+            | Self::Printers
             | Self::Shortcuts => "DEVICES",
             Self::Appearance | Self::Bar | Self::Windows | Self::Notifications => "TRITON",
             Self::Apps
@@ -128,6 +133,7 @@ impl Page {
             Self::Power => Icon::Bolt,
             Self::Keyboard => Icon::Keyboard,
             Self::Pointer => Icon::Mouse,
+            Self::Printers => Icon::Print,
             Self::Shortcuts => Icon::Keyboard,
             Self::Appearance => Icon::Palette,
             Self::Bar => Icon::Toolbar,
@@ -391,6 +397,12 @@ const ENTRIES: &[Entry] = &[
     ),
     entry("Cursor size", "pointer large", Page::Appearance),
     entry("Name", "account user full real", Page::Users),
+    entry("Printers", "printing cups queue jobs", Page::Printers),
+    entry(
+        "Add a printer",
+        "printer network find driverless ipp",
+        Page::Printers,
+    ),
     entry(
         "Automatic login",
         "autologin greetd startup password",

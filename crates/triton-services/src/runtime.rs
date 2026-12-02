@@ -15,10 +15,12 @@ use crate::charge::ChargeControl;
 use crate::idle::{self, Idle, IdleTimes};
 use crate::model::Asker;
 use crate::model::{Command, Notification, SessionAction, Update};
+use crate::printers::CupsTools;
 use crate::weather::WeatherSource;
 use crate::{
     accounts, airplane, audio, bluetooth, calendar, clipboard, ddc, drives, host, media, network,
-    network_agent, night_light, notifications, polkit, power, session, timedate, tray, weather,
+    network_agent, night_light, notifications, polkit, power, printers, session, timedate, tray,
+    weather,
 };
 
 /// Commands queued per domain before new ones are dropped.
@@ -37,6 +39,8 @@ pub enum Failure {
     Time,
     /// Renaming the device.
     DeviceName,
+    /// Changing a printer or a print job.
+    Printer,
     Location,
     Drive,
     /// Switching Wi-Fi or a VPN, or changing a saved network.
@@ -148,6 +152,7 @@ pub struct Config {
     pub backlight_root: PathBuf,
     pub charge: ChargeControl,
     pub auto_login: AutoLogin,
+    pub cups: CupsTools,
     /// A screen locker is installed to answer logind's lock signal.
     pub has_locker: bool,
     /// Claim `org.freedesktop.Notifications`.
@@ -181,6 +186,7 @@ impl Default for Config {
             backlight_root: PathBuf::from("/sys/class/backlight"),
             charge: ChargeControl::default(),
             auto_login: AutoLogin::default(),
+            cups: CupsTools::default(),
             has_locker: false,
             serve_notifications: true,
             wayland_socket: None,
@@ -226,6 +232,7 @@ enum Domain {
     Accounts,
     Time,
     Host,
+    Printers,
     Drives,
     Calendar,
     Weather,
@@ -257,6 +264,14 @@ fn domain(command: &Command) -> Domain {
         | Command::DeleteFingers => Domain::Accounts,
         Command::SetTimezone(_) | Command::SetNtp(_) | Command::Locate => Domain::Time,
         Command::SetDeviceName(_) => Domain::Host,
+        Command::WatchPrinters(_)
+        | Command::FindPrinters
+        | Command::AddPrinter { .. }
+        | Command::RemovePrinter(_)
+        | Command::SetDefaultPrinter(_)
+        | Command::PausePrinter(..)
+        | Command::CancelPrintJob(_)
+        | Command::PrintTestPage(_) => Domain::Printers,
         Command::OpenDrive(_) | Command::EjectDrive(_) => Domain::Drives,
         Command::SetCalendars(_) | Command::RefreshCalendars => Domain::Calendar,
         Command::SetWeather(_) | Command::RefreshWeather | Command::SearchPlaces(_) => {
@@ -447,6 +462,12 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
                 sink.clone(),
             ));
             tokio::spawn(host::run(conn.clone(), route(Domain::Host), sink.clone()));
+            tokio::spawn(printers::run(
+                conn.clone(),
+                config.cups.clone(),
+                route(Domain::Printers),
+                sink.clone(),
+            ));
             tokio::spawn(drives::run(
                 conn.clone(),
                 route(Domain::Drives),

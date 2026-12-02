@@ -52,6 +52,9 @@ impl TritonShell {
         if open.mic_level.is_some() {
             self.tell(Command::WatchMicLevel(false));
         }
+        if open.page == Page::Printers {
+            self.tell(Command::WatchPrinters(false));
+        }
         let mut cmds = self.run_effects(effects, now);
         cmds.extend(stop);
         // Where to open next time.
@@ -63,6 +66,14 @@ impl TritonShell {
 
     fn show_page(&mut self, page: Page, now: Instant) -> Commands {
         let stop = self.stop_recording();
+        // Printers are read again and again only while their page is up.
+        let left = self.state.settings.as_ref().map(|open| open.page);
+        if left == Some(Page::Printers) && page != Page::Printers {
+            self.tell(Command::WatchPrinters(false));
+        }
+        if page == Page::Printers && left != Some(Page::Printers) {
+            self.tell(Command::WatchPrinters(true));
+        }
         self.read_page(page);
         let system = &self.state.system;
         let Some(open) = self.state.settings.as_mut() else {
@@ -117,6 +128,7 @@ impl TritonShell {
             | Page::Bar
             | Page::Notifications
             | Page::Privacy
+            | Page::Printers
             | Page::About => {}
         }
     }

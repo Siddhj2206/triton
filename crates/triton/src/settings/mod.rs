@@ -15,6 +15,7 @@ mod network;
 mod network_page;
 mod pages;
 mod pointer_page;
+mod printers_page;
 mod shortcuts;
 mod system_draft;
 mod system_pages;

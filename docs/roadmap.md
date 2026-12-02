@@ -116,8 +116,10 @@ dux-shell's `dms/*.kdl`.
   versions. Renaming asks polkit; still to try on the real session.
 - [x] **Users, more:** automatic login (greetd `initial_session`, written
   through `pkexec`). Still to try on the real session.
-- [ ] **Printers** (CUPS): GNOME `panels/printers/`, dux `PrinterTab.qml`,
-  `BuiltinPlugins/CupsWidget.qml`.
+- [x] **Printers** (CUPS): GNOME `panels/printers/`, dux `PrinterTab.qml`,
+  `BuiltinPlugins/CupsWidget.qml`. Read with `lpstat`, changed through
+  cups-pk-helper; network printers are added driverless. Still to try with a
+  printer (none is set up here).
 - [ ] **Colour profiles** (ICC through colord): GNOME `panels/color/`, dux
   `Services/ICCService.qml`.
 - [ ] **Global shortcuts portal**, so apps (Discord, OBS) can register

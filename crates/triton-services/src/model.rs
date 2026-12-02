@@ -393,6 +393,55 @@ pub struct Enroll {
     pub done: bool,
 }
 
+/// What a printer is doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PrinterState {
+    #[default]
+    Idle,
+    Printing,
+    /// Paused, or stopped by an error.
+    Stopped,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PrintJob {
+    pub id: u32,
+    pub owner: String,
+    /// Bytes.
+    pub size: u64,
+}
+
+/// A CUPS queue.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Printer {
+    pub name: String,
+    /// What it calls itself; may be empty.
+    pub description: String,
+    pub location: String,
+    pub state: PrinterState,
+    /// Why it stopped.
+    pub reason: Option<String>,
+    pub default: bool,
+    pub accepting: bool,
+    pub jobs: Vec<PrintJob>,
+}
+
+/// A printer on the network that can be added without a driver.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FoundPrinter {
+    pub uri: String,
+    pub info: String,
+    pub model: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Printers {
+    pub list: Vec<Printer>,
+    /// What the last search found, while the page is up.
+    pub found: Option<Vec<FoundPrinter>>,
+    pub searching: bool,
+}
+
 /// The machine, as `hostnamed` describes it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Host {
@@ -710,6 +759,8 @@ pub struct SystemState {
     pub enroll: Option<Enroll>,
     pub time: Option<TimeState>,
     pub host: Option<Host>,
+    /// `None` while CUPS is not running.
+    pub printers: Option<Printers>,
     /// In the order of the links last given.
     pub calendars: Vec<Calendar>,
     /// `None` until a place is given and answered for.
@@ -803,6 +854,7 @@ pub enum Update {
     Enroll(Option<Enroll>),
     Time(Option<TimeState>),
     Host(Option<Host>),
+    Printers(Option<Printers>),
     Calendars(Vec<Calendar>),
     Weather(Option<Weather>),
     Places(Option<Places>),
@@ -821,6 +873,7 @@ impl SystemState {
             Update::Enroll(v) => set(&mut self.enroll, v),
             Update::Time(v) => set(&mut self.time, v),
             Update::Host(v) => set(&mut self.host, v),
+            Update::Printers(v) => set(&mut self.printers, v),
             Update::Calendars(v) => set(&mut self.calendars, v),
             Update::Weather(v) => set(&mut self.weather, v),
             Update::Places(v) => set(&mut self.places, v),
@@ -1107,6 +1160,19 @@ pub enum Command {
     SetTimezone(String),
     /// The pretty name, and the host name made from it.
     SetDeviceName(String),
+    /// Read the printers again and again while their page is up.
+    WatchPrinters(bool),
+    /// Look on the network for printers to add.
+    FindPrinters,
+    AddPrinter {
+        uri: String,
+        info: String,
+    },
+    RemovePrinter(String),
+    SetDefaultPrinter(String),
+    PausePrinter(String, bool),
+    CancelPrintJob(u32),
+    PrintTestPage(String),
     SetNtp(bool),
     /// Find where the machine is; the answer is [`crate::Event::Located`].
     Locate,
