@@ -92,10 +92,10 @@ pub(crate) fn shake(key: &str, failures: u64, ctx: &mut ViewContext<'_>) -> f32 
     let a = PASSWORD_SHAKE_AMPLITUDE;
     let ms = triton_design::metric::shake::MS as u64;
     let frames = Keyframes::new(Duration::from_millis(ms), 0.0_f32)
-        .at(0.2, -a, Easing::Linear)
-        .at(0.45, a, Easing::Linear)
-        .at(0.7, -a * 0.5, Easing::Linear)
-        .at(1.0, 0.0, Easing::Linear);
+        .at(0.2, -a, Easing::OUT_STRONG)
+        .at(0.45, a, Easing::OUT_STRONG)
+        .at(0.7, -a * 0.5, Easing::OUT_STRONG)
+        .at(1.0, 0.0, Easing::OUT_STRONG);
     ctx.anim
         .keyframes_with_trigger(NodeKey::named(key), &frames, failures)
 }

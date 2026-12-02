@@ -1,5 +1,5 @@
-//! Springs, not durations. Spatial springs may overshoot a little; effects springs
-//! never do. Reduce motion swaps both for 120 ms fades.
+//! Springs, not durations. Every spring is critically damped, so nothing
+//! overshoots. Reduce motion swaps them for 120 ms fades.
 //!
 //! Interactive state changes are springs. [`Easing`] curves and
 //! [`Motion::Tween`] exist for clock-driven motion that has a natural length:

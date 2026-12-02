@@ -36,10 +36,11 @@ pub const COUNTDOWN: Duration = Duration::from_secs(5);
 /// sooner starts the countdown (dux-shell's `powerActionHoldDuration`).
 pub const HOLD: Duration = Duration::from_millis(500);
 
-/// The screen dimming as the menu arrives, and its parts coming in over it.
+/// The screen dimming as the menu arrives, and its parts coming in over it:
+/// the clock each part eases along on its own slice, so it runs linearly.
 pub(super) const DIM_IN: Transition = Transition::tween(
     Duration::from_millis(metric::power::DIM_MS as u64),
-    Easing::EASE,
+    Easing::OUT_STRONG,
 );
 const PARTS_IN: Transition = Transition::tween(
     Duration::from_millis(metric::power::PARTS_MS as u64),
@@ -567,8 +568,8 @@ fn menu(
     col()
         .items_center()
         .gap(m::SECTION)
-        .child(arrive(heading, clock, (0.1, 0.75), -40.0, 1.0))
-        .child(arrive(group, clock, (0.2, 0.9), 56.0, 0.82))
+        .child(arrive(heading, clock, (0.1, 0.7), -24.0, 1.0))
+        .child(arrive(group, clock, (0.15, 0.85), 32.0, 0.92))
         .child_opt(
             restarting
                 .then(|| targets(view.restart_into, &system.restart_targets, theme))

@@ -256,9 +256,9 @@ pub fn view(
     );
 
     let progress = presence::surface(ctx, "osd", state.visible).clamp(0.0, 1.0);
-    // reduce_motion: 120 ms opacity fade only. Otherwise scale up and rise
-    // while fading in.
-    let tf = if reduce_motion {
+    // It scales up and rises while fading in; it only fades out, and under
+    // reduce_motion only fades.
+    let tf = if reduce_motion || !state.visible {
         SubtreeTransform {
             opacity: progress,
             ..SubtreeTransform::IDENTITY

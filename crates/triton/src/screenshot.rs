@@ -340,7 +340,8 @@ pub fn view(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessa
     card = card.child(countdown(shot.left(ctx.now), state));
 
     let progress = presence::surface(ctx, "screenshot", shot.open);
-    let rise = if state.reduce_motion {
+    // It rises in, and only fades out.
+    let rise = if state.reduce_motion || !shot.open {
         0.0
     } else {
         (1.0 - progress) * RISE

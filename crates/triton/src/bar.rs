@@ -4,8 +4,8 @@
 //! Supports all three display modes from `docs/design-spec.md`:
 //! - **Autohide:** 2 px top reveal edge per output triggering floating
 //!   Glass islands (inset from the top and side edges, dropping in on
-//!   `Spring::SPATIAL`) after a 120 ms normal delay (configurable), a 300 ms
-//!   delay when the output has a fullscreen window, and a 600 ms hide delay.
+//!   `Motion::ENTER`) after a 120 ms normal delay (configurable), a 300 ms
+//!   delay when the output has a fullscreen window, and a 250 ms hide delay.
 //! - **Pinned:** Full-width Mica strip reserving its own height, with
 //!   adaptive bright-wallpaper alpha (`Material::fill_adaptive`).
 //! - **Hidden:** Cleanly unmounts bar surfaces.
