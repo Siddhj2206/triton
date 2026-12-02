@@ -59,6 +59,8 @@ pub struct State {
     pub join: Option<Join>,
     /// The Bluetooth device shown at length.
     pub device: Option<String>,
+    /// A network's QR code was asked for and is shown when it arrives.
+    pub sharing: bool,
 }
 
 /// Interaction messages from the panel.
@@ -103,6 +105,12 @@ pub enum QsMessage {
     JoinCancel,
     Disconnect,
     Forget(String),
+    /// Show a saved network (or the hotspot) as a QR code; `None` puts it away.
+    ShareWifi(Option<String>),
+    SetAutoconnect(String, bool),
+    SetHotspot(bool),
+    /// Open the network's login page.
+    OpenPortal,
     ToggleDevice(String),
     /// Show a Bluetooth device at length, or go back to the list.
     DeviceDetails(Option<String>),
@@ -229,6 +237,29 @@ impl State {
             }
             QsMessage::Disconnect => vec![service(Command::DisconnectWifi)],
             QsMessage::Forget(ssid) => vec![service(Command::ForgetWifi { ssid })],
+            QsMessage::ShareWifi(ssid) => {
+                self.sharing = ssid.is_some();
+                vec![service(Command::ShareWifi(ssid))]
+            }
+            QsMessage::SetAutoconnect(ssid, on) => {
+                vec![service(Command::SetAutoconnect { ssid, on })]
+            }
+            QsMessage::SetHotspot(on) => vec![service(Command::SetHotspot(on))],
+            // GNOME opens the connectivity check, which the portal redirects.
+            QsMessage::OpenPortal => {
+                let uri = system
+                    .network
+                    .portal_uri
+                    .clone()
+                    .unwrap_or_else(|| "http://nmcheck.gnome.org/".to_owned());
+                vec![
+                    Effect::Niri(crate::niri_ipc::NiriAction::Spawn(vec![
+                        "xdg-open".to_owned(),
+                        uri,
+                    ])),
+                    Effect::Close,
+                ]
+            }
             QsMessage::ToggleDevice(id) => Self::toggle_device(id, system),
             QsMessage::DeviceDetails(id) => {
                 self.device = id;
@@ -271,11 +302,15 @@ impl State {
     pub(crate) fn leave(&mut self) -> Vec<Effect> {
         self.join = None;
         self.device = None;
-        if self.page == Page::Bluetooth {
-            vec![service(Command::SetDiscovery(false))]
-        } else {
-            Vec::new()
+        let mut effects = Vec::new();
+        // The key is not kept about once it is out of sight.
+        if std::mem::take(&mut self.sharing) {
+            effects.push(service(Command::ShareWifi(None)));
         }
+        if self.page == Page::Bluetooth {
+            effects.push(service(Command::SetDiscovery(false)));
+        }
+        effects
     }
 
     fn select_network(&mut self, ssid: String, system: &SystemState) -> Vec<Effect> {

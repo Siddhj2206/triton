@@ -40,7 +40,7 @@ pub enum LinkState {
 }
 
 /// One Wi-Fi network, merged across all access points sharing its SSID.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct AccessPoint {
     pub ssid: String,
     /// Signal strength, `0..=100`.
@@ -51,6 +51,47 @@ pub struct AccessPoint {
     /// Joined with a name and password of one's own (802.1X).
     pub enterprise: bool,
     pub state: LinkState,
+    /// Saved, and joined by itself when in range.
+    pub autoconnect: bool,
+}
+
+/// The Wi-Fi network in use, at length.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WifiDetails {
+    pub frequency_mhz: u32,
+    /// The rate the link runs at now.
+    pub bitrate_mbps: u32,
+    /// `WPA3`, `WPA2`, `WPA`, `802.1X` or `Open`.
+    pub security: String,
+}
+
+/// A Wi-Fi network's name and key, to share as a QR code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WifiShare {
+    pub ssid: String,
+    /// `WPA`, `SAE` or `nopass`, as the QR code's `T:` field.
+    pub kind: String,
+    pub password: Option<Secret>,
+}
+
+impl WifiShare {
+    /// The `WIFI:` text phones read from a QR code.
+    pub fn qr_text(&self) -> String {
+        let escape = |text: &str| {
+            text.chars().fold(String::new(), |mut out, c| {
+                if matches!(c, '\\' | ';' | ',' | ':' | '"') {
+                    out.push('\\');
+                }
+                out.push(c);
+                out
+            })
+        };
+        let password = self
+            .password
+            .as_ref()
+            .map_or_else(String::new, |p| format!("P:{};", escape(p.expose())));
+        format!("WIFI:T:{};S:{};{password};", self.kind, escape(&self.ssid))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -72,6 +113,13 @@ pub struct Network {
     /// The Wi-Fi and wired connections in use, and how each is set up.
     pub links: Vec<Link>,
     pub proxy: Proxy,
+    /// A login page stands between here and the internet.
+    pub portal: bool,
+    /// Where to open to log in: `NetworkManager`'s connectivity check.
+    pub portal_uri: Option<String>,
+    /// The name of the hotspot this machine is sharing its connection on.
+    pub hotspot: Option<String>,
+    pub wifi_details: Option<WifiDetails>,
 }
 
 /// A Wi-Fi or wired connection in use.
@@ -836,6 +884,8 @@ pub struct SystemState {
     /// Where a restart can go besides the usual system, as of the last
     /// [`Command::ReadRestartTargets`].
     pub restart_targets: Vec<RestartTarget>,
+    /// The network asked for with [`Command::ShareWifi`].
+    pub wifi_share: Option<WifiShare>,
     pub account: Option<Account>,
     pub enroll: Option<Enroll>,
     pub time: Option<TimeState>,
@@ -940,6 +990,7 @@ pub enum Update {
     Blockers(Vec<Inhibitor>),
     KeptAwake(Vec<Inhibitor>),
     Others(Vec<String>),
+    WifiShare(Option<WifiShare>),
     RestartTargets(Vec<RestartTarget>),
     Account(Option<Account>),
     Enroll(Option<Enroll>),
@@ -995,6 +1046,7 @@ impl SystemState {
             Update::Blockers(v) => set(&mut self.blockers, v),
             Update::KeptAwake(v) => set(&mut self.kept_awake, v),
             Update::Others(v) => set(&mut self.others, v),
+            Update::WifiShare(v) => set(&mut self.wifi_share, v),
             Update::RestartTargets(v) => set(&mut self.restart_targets, v),
         }
     }
@@ -1186,6 +1238,15 @@ pub enum Command {
         password: Option<Secret>,
     },
     DisconnectWifi,
+    /// Join a saved network by itself when in range, or not.
+    SetAutoconnect {
+        ssid: String,
+        on: bool,
+    },
+    /// Read a saved network's key to share it; `None` lets it go.
+    ShareWifi(Option<String>),
+    /// Share this machine's connection as a Wi-Fi hotspot.
+    SetHotspot(bool),
     ForgetWifi {
         ssid: String,
     },
@@ -1354,4 +1415,25 @@ pub enum Command {
     AuthRespond(PromptId, Secret),
     /// Dismiss it.
     AuthCancel(PromptId),
+}
+
+#[cfg(test)]
+mod wifi_share_tests {
+    use super::*;
+
+    #[test]
+    fn shared_networks_read_as_phones_expect() {
+        let share = WifiShare {
+            ssid: "Cafe;Bar".to_owned(),
+            kind: "WPA".to_owned(),
+            password: Some(Secret::new("a:b")),
+        };
+        assert_eq!(share.qr_text(), r"WIFI:T:WPA;S:Cafe\;Bar;P:a\:b;;");
+        let open = WifiShare {
+            password: None,
+            kind: "nopass".to_owned(),
+            ..share
+        };
+        assert_eq!(open.qr_text(), r"WIFI:T:nopass;S:Cafe\;Bar;;");
+    }
 }

@@ -162,6 +162,7 @@ pub fn state() -> SystemState {
         blockers: Vec::new(),
         others: Vec::new(),
         restart_targets: Vec::new(),
+        wifi_share: None,
         kept_awake: vec![Inhibitor {
             who: "Videos".to_owned(),
             why: "Playing a film".to_owned(),
@@ -498,6 +499,7 @@ fn initial_network() -> Network {
         saved,
         enterprise: false,
         state,
+        autoconnect: saved,
     };
     let mut network = Network {
         available: true,
@@ -525,6 +527,11 @@ fn initial_network() -> Network {
             ],
             settings: LinkSettings::default(),
         }],
+        wifi_details: Some(crate::WifiDetails {
+            frequency_mhz: 5180,
+            bitrate_mbps: 866,
+            security: "WPA2".to_owned(),
+        }),
         proxy: Proxy {
             ignore: vec![
                 "localhost".to_owned(),
@@ -873,6 +880,13 @@ pub fn apply(current: &SystemState, command: &Command, now: SystemTime) -> Vec<U
                 printers_apply(printers, command);
             }
         }
+        Command::ShareWifi(ssid) => {
+            next.wifi_share = ssid.as_ref().map(|ssid| crate::WifiShare {
+                ssid: ssid.clone(),
+                kind: "WPA".to_owned(),
+                password: Some(crate::Secret::new("correct horse")),
+            });
+        }
         Command::ReadRestartTargets => {
             next.restart_targets = vec![
                 crate::RestartTarget {
@@ -959,6 +973,8 @@ pub fn apply(current: &SystemState, command: &Command, now: SystemTime) -> Vec<U
         | Command::ScanWifi
         | Command::ConnectWifi { .. }
         | Command::DisconnectWifi
+        | Command::SetAutoconnect { .. }
+        | Command::SetHotspot(_)
         | Command::ForgetWifi { .. }
         | Command::JoinWifi { .. }
         | Command::SetVpn(..)
@@ -1196,6 +1212,9 @@ fn diff(old: &SystemState, new: SystemState) -> Vec<Update> {
     if old.process_detail != new.process_detail {
         updates.push(Update::ProcessDetail(new.process_detail));
     }
+    if old.wifi_share != new.wifi_share {
+        updates.push(Update::WifiShare(new.wifi_share));
+    }
     if old.restart_targets != new.restart_targets {
         updates.push(Update::RestartTargets(new.restart_targets));
     }
@@ -1287,6 +1306,7 @@ fn network(net: &mut Network, command: &Command) {
                 saved: true,
                 enterprise: matches!(security, WifiSecurity::Enterprise { .. }),
                 state: LinkState::Connected,
+                autoconnect: true,
             });
         }
         Command::SetLink(id, settings) => {
@@ -1313,9 +1333,16 @@ fn network(net: &mut Network, command: &Command) {
         Command::ForgetWifi { ssid } => {
             for ap in net.access_points.iter_mut().filter(|ap| ap.ssid == *ssid) {
                 ap.saved = false;
+                ap.autoconnect = false;
                 ap.state = LinkState::Idle;
             }
         }
+        Command::SetAutoconnect { ssid, on } => {
+            for ap in net.access_points.iter_mut().filter(|ap| ap.ssid == *ssid) {
+                ap.autoconnect = *on && ap.saved;
+            }
+        }
+        Command::SetHotspot(on) => net.hotspot = on.then(|| "triton".to_owned()),
         _ => {}
     }
     net.sort();

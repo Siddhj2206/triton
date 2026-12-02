@@ -12,7 +12,8 @@ use crate::dbus::{self, Changes, Objects};
 use crate::link::{self, SettingsMap};
 use crate::model::Proxy;
 use crate::model::{
-    AccessPoint, Command, Link, LinkSettings, LinkState, Network, Secret, Update, Vpn, WifiSecurity,
+    AccessPoint, Command, Link, LinkSettings, LinkState, Network, Secret, Update, Vpn, WifiDetails,
+    WifiSecurity, WifiShare,
 };
 use crate::proxy;
 use crate::runtime::{Event, Failure, Sink};
@@ -34,6 +35,11 @@ const STATE_ACTIVATED: u32 = 100;
 const ACTIVE_ACTIVATING: u32 = 1;
 const ACTIVE_ACTIVATED: u32 = 2;
 const ACTIVE_DEACTIVATED: u32 = 4;
+/// `NM_CONNECTIVITY_PORTAL`.
+const CONNECTIVITY_PORTAL: u32 = 2;
+/// `NM_802_11_AP_SEC_KEY_MGMT_802_1X` and `_SAE`.
+const KEY_MGMT_8021X: u32 = 0x200;
+const KEY_MGMT_SAE: u32 = 0x400;
 
 /// Longest a join may take before it counts as failed.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(45);
@@ -45,6 +51,9 @@ const SCAN_TIMEOUT: Duration = Duration::from_secs(15);
 struct Profile {
     path: String,
     ssid: String,
+    autoconnect: bool,
+    /// A hotspot this machine offers, not a network to join.
+    hotspot: bool,
 }
 
 /// What was read from `NetworkManager`, plus the paths commands need.
@@ -192,9 +201,17 @@ fn parse(manager: &dbus::Props, objects: &Objects, found: Saved) -> Snapshot {
     };
     snapshot.network.vpns = vpns(objects, &found.vpns);
     (snapshot.network.links, snapshot.link_paths) = links(objects, &found.links);
-    let saved: HashSet<&str> = profiles.iter().map(|p| p.ssid.as_str()).collect();
+    let saved: HashSet<&str> = profiles
+        .iter()
+        .filter(|p| !p.hotspot)
+        .map(|p| p.ssid.as_str())
+        .collect();
+    snapshot.network.portal = dbus::unsigned(manager, "Connectivity") == Some(CONNECTIVITY_PORTAL);
+    snapshot.network.portal_uri =
+        dbus::string(manager, "ConnectivityCheckUri").filter(|uri| !uri.is_empty());
 
     let mut active_ap = None;
+    let mut bitrate = 0;
     let mut device_state = 0;
     for (path, interfaces) in objects {
         let Some(device) = interfaces.get(DEVICE) else {
@@ -218,7 +235,17 @@ fn parse(manager: &dbus::Props, objects: &Objects, found: Saved) -> Snapshot {
                 if let Some(wireless) = interfaces.get(WIRELESS) {
                     active_ap = dbus::object_path(wireless, "ActiveAccessPoint");
                     snapshot.last_scan = dbus::int64(wireless, "LastScan").unwrap_or(0);
+                    bitrate = dbus::unsigned(wireless, "Bitrate").unwrap_or(0);
                 }
+                // Sharing: the connection in force is a hotspot profile.
+                let profile = dbus::object_path(device, "ActiveConnection")
+                    .and_then(|active| objects.iter().find(|(p, _)| p.as_str() == active))
+                    .and_then(|(_, ifaces)| ifaces.get(ACTIVE))
+                    .and_then(|active| dbus::object_path(active, "Connection"));
+                snapshot.network.hotspot = profiles
+                    .iter()
+                    .find(|p| p.hotspot && Some(&p.path) == profile.as_ref())
+                    .map(|p| p.ssid.clone());
             }
             _ => {}
         }
@@ -237,6 +264,13 @@ fn parse(manager: &dbus::Props, objects: &Objects, found: Saved) -> Snapshot {
         };
         let strength = dbus::byte(props, "Strength").unwrap_or(0);
         let active = active_ap.as_deref() == Some(path.as_str());
+        if active && device_state == STATE_ACTIVATED {
+            snapshot.network.wifi_details = Some(WifiDetails {
+                frequency_mhz: dbus::unsigned(props, "Frequency").unwrap_or(0),
+                bitrate_mbps: bitrate / 1000,
+                security: security_label(props).to_owned(),
+            });
+        }
         let state = match (active, device_state) {
             (true, STATE_ACTIVATED) => LinkState::Connected,
             (true, STATE_PREPARE..STATE_ACTIVATED) => LinkState::Connecting,
@@ -251,6 +285,9 @@ fn parse(manager: &dbus::Props, objects: &Objects, found: Saved) -> Snapshot {
                     saved: saved.contains(ssid.as_str()),
                     enterprise: is_enterprise(props),
                     state: LinkState::Idle,
+                    autoconnect: profiles
+                        .iter()
+                        .any(|p| p.ssid == ssid && !p.hotspot && p.autoconnect),
                 },
                 0,
             )
@@ -275,6 +312,25 @@ fn parse(manager: &dbus::Props, objects: &Objects, found: Saved) -> Snapshot {
     }
     snapshot.profiles = profiles;
     snapshot
+}
+
+/// How an access point is secured, as people know it.
+fn security_label(props: &dbus::Props) -> &'static str {
+    let rsn = dbus::unsigned(props, "RsnFlags").unwrap_or(0);
+    let wpa = dbus::unsigned(props, "WpaFlags").unwrap_or(0);
+    if (rsn | wpa) & KEY_MGMT_8021X != 0 {
+        "802.1X"
+    } else if rsn & KEY_MGMT_SAE != 0 {
+        "WPA3"
+    } else if rsn != 0 {
+        "WPA2"
+    } else if wpa != 0 {
+        "WPA"
+    } else if is_secure(props) {
+        "WEP"
+    } else {
+        "Open"
+    }
 }
 
 fn profile_ssid(settings: &SettingsMap) -> Option<String> {
@@ -319,7 +375,19 @@ async fn profiles(conn: &Connection) -> Saved {
                 .insert(path.clone(), (id, name, link::read(&settings)));
         }
         if let Some(ssid) = profile_ssid(&settings) {
-            saved.wifi.push(Profile { path, ssid });
+            let held = |setting: &str, key: &str| settings.get(setting)?.get(key);
+            let autoconnect = held("connection", "autoconnect")
+                .and_then(|v| v.downcast_ref::<bool>().ok())
+                .unwrap_or(true);
+            let hotspot = held("802-11-wireless", "mode")
+                .and_then(|v| v.downcast_ref::<&str>().ok())
+                == Some("ap");
+            saved.wifi.push(Profile {
+                path,
+                ssid,
+                autoconnect,
+                hotspot,
+            });
         } else if matches!(text("type").as_deref(), Some("vpn" | "wireguard")) {
             let name = text("id").unwrap_or_else(|| "VPN".to_owned());
             saved.vpns.push((path, name));
@@ -438,6 +506,132 @@ async fn wait_active(conn: &Connection, path: &str) -> bool {
     })
     .await;
     outcome.unwrap_or(false)
+}
+
+/// A saved network's name and key, for a QR code.
+async fn share(conn: &Connection, profile: &Profile) -> zbus::Result<WifiShare> {
+    let settings: SettingsMap = dbus::call(
+        conn,
+        SERVICE,
+        &profile.path,
+        SETTINGS_CONNECTION,
+        "GetSettings",
+        &(),
+    )
+    .await?;
+    let key_mgmt = settings
+        .get("802-11-wireless-security")
+        .and_then(|s| s.get("key-mgmt"))
+        .and_then(|v| v.downcast_ref::<&str>().ok().map(str::to_owned));
+    let kind = match key_mgmt.as_deref() {
+        None | Some("none") => "nopass",
+        Some("sae") => "SAE",
+        Some(_) => "WPA",
+    };
+    let password = if kind == "nopass" {
+        None
+    } else {
+        let secrets: SettingsMap = dbus::call(
+            conn,
+            SERVICE,
+            &profile.path,
+            SETTINGS_CONNECTION,
+            "GetSecrets",
+            &("802-11-wireless-security",),
+        )
+        .await?;
+        secrets
+            .get("802-11-wireless-security")
+            .and_then(|s| s.get("psk"))
+            .and_then(|v| v.downcast_ref::<&str>().ok().map(Secret::new))
+    };
+    Ok(WifiShare {
+        ssid: profile.ssid.clone(),
+        kind: kind.to_owned(),
+        password,
+    })
+}
+
+/// Eight letters and digits from the kernel's randomness, as GNOME's
+/// hotspot key is.
+fn hotspot_key() -> String {
+    const CHARS: &[u8] = b"abcdefghijkmnpqrstuvwxyz23456789";
+    let mut bytes = [0_u8; 8];
+    if let Ok(mut random) = std::fs::File::open("/dev/urandom") {
+        let _ = std::io::Read::read_exact(&mut random, &mut bytes);
+    }
+    bytes
+        .iter()
+        .map(|b| char::from(CHARS[usize::from(*b) % CHARS.len()]))
+        .collect()
+}
+
+/// Share the connection on Wi-Fi, reusing the hotspot made before, named
+/// after the machine (GNOME's `cc-wifi-hotspot-dialog.c`).
+async fn start_hotspot(conn: &Connection, snapshot: &Snapshot) -> zbus::Result<()> {
+    let Some(device) = snapshot.wifi_device.as_deref() else {
+        return Ok(());
+    };
+    let device = ObjectPath::try_from(device)?;
+    let any = ObjectPath::try_from("/")?;
+    if let Some(profile) = snapshot.profiles.iter().find(|p| p.hotspot) {
+        let profile = ObjectPath::try_from(profile.path.as_str())?;
+        return conn
+            .call_method(
+                Some(SERVICE),
+                PATH,
+                Some(SERVICE),
+                "ActivateConnection",
+                &(&profile, &device, &any),
+            )
+            .await
+            .map(drop);
+    }
+    let name = std::fs::read_to_string("/etc/hostname")
+        .ok()
+        .map(|h| h.trim().to_owned())
+        .filter(|h| !h.is_empty())
+        .unwrap_or_else(|| "Triton".to_owned());
+    let key = hotspot_key();
+    let settings: HashMap<&str, HashMap<&str, Variant<'_>>> = HashMap::from([
+        (
+            "connection",
+            HashMap::from([
+                ("id", Variant::from("Hotspot")),
+                ("type", Variant::from(WIFI_TYPE)),
+                ("autoconnect", Variant::from(false)),
+            ]),
+        ),
+        (
+            "802-11-wireless",
+            HashMap::from([
+                ("ssid", Variant::from(name.as_bytes().to_vec())),
+                ("mode", Variant::from("ap")),
+                ("band", Variant::from("bg")),
+            ]),
+        ),
+        (
+            "802-11-wireless-security",
+            HashMap::from([
+                ("key-mgmt", Variant::from("wpa-psk")),
+                ("psk", Variant::from(key.as_str())),
+                ("proto", Variant::from(vec!["rsn".to_owned()])),
+                ("pairwise", Variant::from(vec!["ccmp".to_owned()])),
+                ("group", Variant::from(vec!["ccmp".to_owned()])),
+            ]),
+        ),
+        ("ipv4", HashMap::from([("method", Variant::from("shared"))])),
+        ("ipv6", HashMap::from([("method", Variant::from("ignore"))])),
+    ]);
+    conn.call_method(
+        Some(SERVICE),
+        PATH,
+        Some(SERVICE),
+        "AddAndActivateConnection",
+        &(settings, &device, &any),
+    )
+    .await
+    .map(drop)
 }
 
 async fn delete(conn: &Connection, profile: &str) -> zbus::Result<()> {
@@ -648,6 +842,21 @@ async fn run_command(
             }
             Ok(())
         }
+        Command::SetAutoconnect { ssid, on } => {
+            for profile in snapshot.profiles.iter().filter(|p| p.ssid == *ssid) {
+                link::edit(conn, &profile.path, |s| link::set_autoconnect(s, *on)).await?;
+            }
+            Ok(())
+        }
+        Command::SetHotspot(true) => start_hotspot(conn, snapshot).await,
+        Command::SetHotspot(false) => {
+            let Some(device) = snapshot.wifi_device.as_deref() else {
+                return Ok(());
+            };
+            conn.call_method(Some(SERVICE), device, Some(DEVICE), "Disconnect", &())
+                .await
+                .map(drop)
+        }
         Command::SetVpn(id, on) => set_vpn(conn, id, *on).await,
         Command::SetLink(id, settings) => {
             let Some((profile, device)) = snapshot.link_paths.get(id) else {
@@ -765,6 +974,19 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
                         if let Ok(held) = proxy::read().await {
                             publisher.proxy = held;
                         }
+                    }
+                    Command::ShareWifi(ssid) => {
+                        let profile = ssid.and_then(|ssid| {
+                            snapshot.profiles.iter().find(|p| p.ssid == ssid).cloned()
+                        });
+                        let shared = match profile {
+                            Some(profile) => share(&conn, &profile)
+                                .await
+                                .inspect_err(|err| warn!(%err, "cannot read the Wi-Fi key"))
+                                .ok(),
+                            None => None,
+                        };
+                        sink.update(Update::WifiShare(shared));
                     }
                     Command::ImportVpn(path) => {
                         if let Err(err) = import_vpn(&path).await {

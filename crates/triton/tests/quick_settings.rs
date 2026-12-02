@@ -566,3 +566,43 @@ fn the_output_port_and_card_profile_can_be_chosen() {
         profile: "pro-audio".to_owned(),
     }));
 }
+
+#[test]
+fn the_network_in_use_can_be_shared_kept_from_joining_and_tethered() {
+    let mut rig = Rig::open();
+    rig.drill("qs-wifi");
+    assert!(
+        rig.tree()
+            .contains("5 GHz · 866 Mb/s · WPA2 · 192.168.1.20")
+    );
+    rig.tap("qs-wifi-auto");
+    rig.tap("qs-wifi-share");
+    assert!(rig.tree().contains("Password: correct horse"));
+    rig.tap("qs-share-done");
+    assert!(rig.shell.state().system.wifi_share.is_none(), "not kept");
+    rig.tap("qs-hotspot");
+    for expected in [
+        Command::SetAutoconnect {
+            ssid: "Neptune".to_owned(),
+            on: false,
+        },
+        Command::ShareWifi(Some("Neptune".to_owned())),
+        Command::ShareWifi(None),
+        Command::SetHotspot(true),
+    ] {
+        assert!(rig.sent().contains(&expected), "{expected:?}");
+    }
+    assert!(rig.tree().contains("Sharing this connection"));
+}
+
+#[test]
+fn a_login_page_is_offered_when_the_network_asks_for_one() {
+    let mut rig = Rig::open();
+    let mut network = rig.shell.state().system.network.clone();
+    network.portal = true;
+    network.portal_uri = Some("http://check.example/".to_owned());
+    rig.update(Update::Network(Box::new(network)));
+    rig.drill("qs-wifi");
+    rig.tap("qs-wifi-portal");
+    assert!(!rig.is_open(), "the panel steps aside for the browser");
+}

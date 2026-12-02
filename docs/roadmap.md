@@ -303,10 +303,13 @@ session will find bugs no nested session can.
   profiles (`pactl set-card-profile`), not dux's `wpexec` script.
 - [x] **Quick Settings, Sound:** port picker (speakers, headphones, HDMI) and
   card profile (dux `Details/AudioPortSelector.qml`); mic level slider.
-- [ ] **Quick Settings, Wi-Fi:** share as a QR code, hotspot, "Log in to
+- [x] **Quick Settings, Wi-Fi:** share as a QR code, hotspot, "Log in to
   network" for captive portals (NetworkManager connectivity `PORTAL`),
   autoconnect, connection details (dux `Details/NetworkDetail.qml`,
   `Modules/Network/WifiQRCodeDialog.qml`).
+  The network in use shows its band, rate, security and address, an
+  autoconnect switch and Share; the hotspot is GNOME's (named after the
+  machine, a random 8-letter key, reused once made).
 - [ ] **Privacy indicators:** camera and location (`status/camera.js`,
   `status/location.js`); stop sharing from the screencast chip
   (`status/remoteAccess.js`).

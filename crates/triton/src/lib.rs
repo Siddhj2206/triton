@@ -36,6 +36,7 @@ mod passwd;
 mod pictures;
 mod presence;
 mod preview;
+mod qr;
 mod ready;
 mod run;
 mod screenshot;

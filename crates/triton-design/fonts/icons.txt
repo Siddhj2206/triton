@@ -148,6 +148,7 @@ print printer
 progress_activity spinner-gap
 public globe-hemisphere-west
 push_pin push-pin
+qr_code qr-code
 radio_button_checked radio-button
 rainy cloud-rain
 rectangle rectangle

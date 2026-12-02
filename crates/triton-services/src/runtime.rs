@@ -247,6 +247,9 @@ fn domain(command: &Command) -> Domain {
         | Command::ScanWifi
         | Command::ConnectWifi { .. }
         | Command::DisconnectWifi
+        | Command::SetAutoconnect { .. }
+        | Command::ShareWifi(_)
+        | Command::SetHotspot(_)
         | Command::ForgetWifi { .. }
         | Command::JoinWifi { .. }
         | Command::SetVpn(..)

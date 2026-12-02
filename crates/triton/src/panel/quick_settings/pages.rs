@@ -3,7 +3,7 @@
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric::quick_settings as m;
 use triton_design::motion::Motion;
-use triton_design::shape::SIZE;
+use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{
     Element, NodeKey, Rgba, SubtreeTransform, Theme, ViewContext, col, icon, row, text,
@@ -84,13 +84,23 @@ pub(crate) fn wifi_content(
         message(QsMessage::ToggleWifi),
     ));
 
-    let body = if !net.wifi_enabled {
+    let shared = state.system.wifi_share.as_ref().filter(|_| view.sharing);
+    let body = if let Some(shared) = shared {
+        share_card(shared, host, theme, ctx)
+    } else if !net.wifi_enabled {
         placeholder(
             Icon::WifiOff,
             "Wi-Fi is off",
             "Turn it on to see networks",
             theme,
         )
+    } else if let Some(name) = &net.hotspot {
+        col().gap(m::GAP).child(placeholder(
+            Icon::Wifi,
+            "Sharing this connection",
+            &format!("Others can join “{name}”"),
+            theme,
+        ))
     } else if net.access_points.is_empty() {
         let title = if net.scanning {
             "Searching…"
@@ -100,11 +110,24 @@ pub(crate) fn wifi_content(
         placeholder(Icon::Wifi, title, "Networks in range appear here", theme)
     } else {
         let mut rows = Rows::new();
+        if net.portal {
+            rows.push(entry(
+                NodeKey::named("qs-wifi-portal"),
+                Icon::Info,
+                "Log in to network",
+                Some("This network asks you to sign in first"),
+                Some(Icon::ChevronRight),
+                false,
+                QsMessage::OpenPortal,
+                theme,
+                host.fill,
+            ));
+        }
         for ap in &net.access_points {
             let join = view.join.as_ref().filter(|j| j.ssid == ap.ssid);
             rows.push(network_row(ap, state, host.fill));
             if ap.state == LinkState::Connected {
-                rows.push(connected_actions(ap, theme, ctx));
+                rows.push(connected_actions(ap, state, ctx));
             }
             if let Some(join) = join {
                 let failed = net.failed_ssid.as_ref() == Some(&ap.ssid) && !join.submitted;
@@ -112,6 +135,15 @@ pub(crate) fn wifi_content(
             }
         }
         list("qs-wifi-list", rows, host, theme, ctx)
+    };
+    // Sharing the connection, beneath whatever the page shows.
+    let body = if net.wifi_enabled && shared.is_none() {
+        col()
+            .gap(m::GAP)
+            .child(body)
+            .child(hotspot_row(net.hotspot.as_deref(), host, theme, ctx))
+    } else {
+        body
     };
 
     (trailing, body)
@@ -805,7 +837,189 @@ fn network_row(ap: &AccessPoint, state: &ShellState, fill: ListFill) -> Element<
     )
 }
 
+/// The hotspot switch, and its code while it is on.
+fn hotspot_row(
+    name: Option<&str>,
+    host: Host,
+    theme: &Theme,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
+    let on = name.is_some();
+    let note = name.map_or_else(
+        || "Share this connection with others".to_owned(),
+        |name| format!("Sharing as “{name}”"),
+    );
+    let mut children = vec![
+        icon(
+            Icon::Wifi,
+            IconStyle::Outlined,
+            SIZE.icon_m,
+            Rgba::from_color(theme.scheme.on_surface_variant),
+        ),
+        row()
+            .flex_1()
+            .min_w(0.0)
+            .child(list_row_text("Hotspot", Some(&note), false, theme)),
+    ];
+    if let Some(name) = name {
+        children.push(icon_button(
+            theme,
+            ctx.interaction,
+            ctx.anim,
+            IconButton {
+                key: NodeKey::named("qs-hotspot-share"),
+                icon: Icon::QrCode,
+                toggled: false,
+                tone: ButtonTone::Text,
+                size: ButtonSize::S,
+                disabled: false,
+                on_click: Some(Box::new(message(QsMessage::ShareWifi(Some(
+                    name.to_owned(),
+                ))))),
+            },
+        ));
+    }
+    children.push(switch(
+        NodeKey::named("qs-hotspot-switch"),
+        on,
+        false,
+        theme,
+        ctx.interaction,
+        ctx.anim,
+        message(QsMessage::SetHotspot(!on)),
+    ));
+    list_group(
+        host.fill,
+        theme,
+        vec![list_row(
+            NodeKey::named("qs-hotspot"),
+            host.fill,
+            false,
+            theme,
+            Some(Box::new(message(QsMessage::SetHotspot(!on)))),
+            children,
+        )],
+    )
+}
+
+/// A network as a QR code phones can join from, with its key spelled out.
+fn share_card(
+    shared: &triton_services::WifiShare,
+    host: Host,
+    theme: &Theme,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
+    let size = (host.width * 0.6).min(240.0);
+    let code = crate::qr::qr(&shared.qr_text(), size, RADII.md);
+    let key = shared.password.as_ref().map_or_else(
+        || "No password".to_owned(),
+        |p| format!("Password: {}", p.expose()),
+    );
+    let done = button(
+        theme,
+        ctx.interaction,
+        ctx.anim,
+        Button {
+            key: NodeKey::named("qs-share-done"),
+            label: "Done".to_owned(),
+            tone: ButtonTone::Tonal,
+            size: ButtonSize::S,
+            on_click: Some(Box::new(message(QsMessage::ShareWifi(None)))),
+            ..Button::default()
+        },
+    );
+    col()
+        .id(NodeKey::named("qs-share"))
+        .items_center()
+        .gap(m::GAP)
+        .py(m::GAP)
+        .child_opt(code)
+        .child(text(
+            shared.ssid.clone(),
+            TypeStyle::TITLE_M,
+            theme.scheme.on_surface,
+        ))
+        .child(text(
+            key,
+            TypeStyle::BODY_M,
+            theme.scheme.on_surface_variant,
+        ))
+        .child(text(
+            "Point a phone's camera at the code to join",
+            TypeStyle::BODY_S,
+            theme.scheme.on_surface_variant,
+        ))
+        .child(done)
+}
+
+/// The network in use at length, and what can be done with it.
 fn connected_actions(
+    ap: &AccessPoint,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
+    let theme = &state.theme;
+    let net = &state.system.network;
+    let address = net
+        .links
+        .iter()
+        .find(|l| !l.wired)
+        .and_then(|l| l.addresses.iter().find(|a| !a.contains(':')))
+        .map(|a| a.split('/').next().unwrap_or(a).to_owned());
+    let facts: Vec<String> = net
+        .wifi_details
+        .iter()
+        .flat_map(|d| {
+            let band = if d.frequency_mhz >= 5900 {
+                "6 GHz"
+            } else if d.frequency_mhz >= 4900 {
+                "5 GHz"
+            } else {
+                "2.4 GHz"
+            };
+            [
+                band.to_owned(),
+                format!("{} Mb/s", d.bitrate_mbps),
+                d.security.clone(),
+            ]
+        })
+        .chain(address)
+        .collect();
+    let auto = ap.autoconnect;
+    let toggle = QsMessage::SetAutoconnect(ap.ssid.clone(), !auto);
+    let autoconnect = row()
+        .gap(m::GAP)
+        .items_center()
+        .child(row().flex_1().min_w(0.0).child(text(
+            "Connect automatically",
+            TypeStyle::BODY_M,
+            theme.scheme.on_surface,
+        )))
+        .child(switch(
+            NodeKey::named("qs-wifi-auto"),
+            auto,
+            false,
+            theme,
+            ctx.interaction,
+            ctx.anim,
+            message(toggle),
+        ));
+    let buttons = connected_buttons(ap, theme, ctx);
+    col()
+        .gap(m::GAP * 0.5)
+        .p(triton_engine::Edges::xy(m::PAD, m::GAP * 0.5))
+        .child_opt((!facts.is_empty()).then(|| {
+            text(
+                facts.join(" · "),
+                TypeStyle::BODY_S,
+                theme.scheme.on_surface_variant,
+            )
+        }))
+        .child(autoconnect)
+        .child(buttons)
+}
+
+fn connected_buttons(
     ap: &AccessPoint,
     theme: &Theme,
     ctx: &mut ViewContext<'_>,
@@ -829,6 +1043,11 @@ fn connected_actions(
         .justify_end()
         .p(triton_engine::Edges::xy(m::GAP, m::GAP * 0.5))
         .gap(m::GAP)
+        .child(action(
+            "qs-wifi-share",
+            "Share",
+            QsMessage::ShareWifi(Some(ap.ssid.clone())),
+        ))
         .child(action(
             "qs-forget",
             "Forget",

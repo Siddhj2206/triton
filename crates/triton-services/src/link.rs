@@ -156,13 +156,11 @@ pub(crate) fn write(settings: &mut SettingsMap, wanted: &LinkSettings) {
     );
 }
 
-/// Save `wanted` into the connection at `profile` and put it in force on
-/// `device`.
-pub(crate) async fn apply(
+/// Change the saved connection at `profile`, keeping its secrets.
+pub(crate) async fn edit(
     conn: &Connection,
     profile: &str,
-    device: Option<&str>,
-    wanted: &LinkSettings,
+    change: impl FnOnce(&mut SettingsMap),
 ) -> zbus::Result<()> {
     let mut settings: SettingsMap = dbus::call(
         conn,
@@ -191,7 +189,7 @@ pub(crate) async fn apply(
             settings.entry(setting).or_default().extend(values);
         }
     }
-    write(&mut settings, wanted);
+    change(&mut settings);
     conn.call_method(
         Some(SERVICE),
         profile,
@@ -199,7 +197,27 @@ pub(crate) async fn apply(
         "Update",
         &(&settings,),
     )
-    .await?;
+    .await
+    .map(drop)
+}
+
+/// Whether a saved connection joins by itself.
+pub(crate) fn set_autoconnect(settings: &mut SettingsMap, on: bool) {
+    settings
+        .entry("connection".to_owned())
+        .or_default()
+        .insert("autoconnect".to_owned(), owned(on));
+}
+
+/// Save `wanted` into the connection at `profile` and put it in force on
+/// `device`.
+pub(crate) async fn apply(
+    conn: &Connection,
+    profile: &str,
+    device: Option<&str>,
+    wanted: &LinkSettings,
+) -> zbus::Result<()> {
+    edit(conn, profile, |settings| write(settings, wanted)).await?;
     let Some(device) = device else {
         return Ok(());
     };
