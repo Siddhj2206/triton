@@ -115,6 +115,7 @@ pub fn shipped_binds() -> Vec<Bind> {
             };
             // Hardware keys work behind a lock screen too, and so does asking
             // for the lock again, the way back if the lock screen has died.
+            // `triton msg lock` locks by itself when no shell answers.
             let locked = bind.key.starts_with("XF86") || bind.key == "Super+Alt+L";
             Bind {
                 title: bind.overlay_title.map(|title| Some(title.to_owned())),

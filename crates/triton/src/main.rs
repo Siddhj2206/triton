@@ -13,8 +13,9 @@ use triton::crash::install_panic_hook;
 use triton::lock::LockError;
 use triton::locker::{LockerCommand, REFUSED_EXIT};
 use triton::{
-    BackendMode, CliCommand, DaemonArgs, HeadlessArgs, IpcResponse, IpcServer, MsgArgs, NiriIpc,
-    ShellEvent, ThemeSyncConfig, TritonShell, parse_args, resolve_socket_path, send_command,
+    BackendMode, CliCommand, DaemonArgs, HeadlessArgs, IpcCommand, IpcError, IpcResponse,
+    IpcServer, MsgArgs, NiriIpc, ShellEvent, ThemeSyncConfig, TritonShell, parse_args,
+    resolve_socket_path, send_command,
 };
 use triton::{doctor, headless, niri_config, theme_pipeline};
 use triton_engine::{EventSender, event_channel, run_with_events};
@@ -95,8 +96,14 @@ fn run_headless(args: &HeadlessArgs) -> Result<()> {
 fn run_msg(args: &MsgArgs) -> Result<()> {
     let socket_path =
         resolve_socket_path(args.socket.as_deref()).context("resolve triton IPC socket path")?;
-    let response = send_command(&socket_path, &args.command)
-        .with_context(|| format!("send command to {}", socket_path.display()))?;
+    let response = match send_command(&socket_path, &args.command) {
+        // The lock key must work while the shell is down or restarting: lock
+        // without it. A shell that starts finds this lock and watches it.
+        Err(err) if matches!(args.command, IpcCommand::Lock) && err.no_shell() => {
+            return lock_without_shell(&err);
+        }
+        sent => sent.with_context(|| format!("send command to {}", socket_path.display()))?,
+    };
 
     if args.json {
         println!(
@@ -131,6 +138,18 @@ fn run_msg(args: &MsgArgs) -> Result<()> {
         anyhow::bail!("{message}");
     }
     Ok(())
+}
+
+/// Become the lock screen, as `triton lock` (with pretend checks in the
+/// nested dev session, like the shell's own).
+fn lock_without_shell(why: &IpcError) -> Result<()> {
+    eprintln!("triton: no shell answered ({why}); locking without it");
+    let mut lock = std::process::Command::new(std::env::current_exe()?);
+    lock.arg("lock");
+    if std::env::var_os(FAKE_SERVICES_ENV).is_some_and(|v| v == "1") {
+        lock.arg("--fake-auth");
+    }
+    Err(std::os::unix::process::CommandExt::exec(&mut lock)).context("start the lock screen")
 }
 
 fn run_daemon(args: &DaemonArgs) -> Result<()> {

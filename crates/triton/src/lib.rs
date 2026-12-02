@@ -77,7 +77,7 @@ mod wallpaper_library;
 pub use cli::{CliCommand, DaemonArgs, MsgArgs, parse_args};
 pub use headless::HeadlessArgs;
 pub use ipc::{
-    BarCommand, IpcCommand, IpcResponse, IpcServer, LevelKey, MediaKey, PanelCommand,
+    BarCommand, IpcCommand, IpcError, IpcResponse, IpcServer, LevelKey, MediaKey, PanelCommand,
     SwitchCommand, ThemeCommand, resolve_socket_path, send_command,
 };
 pub use keys::KeyPress;

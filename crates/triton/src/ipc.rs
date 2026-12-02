@@ -51,6 +51,24 @@ pub enum IpcError {
     ChannelClosed,
 }
 
+impl IpcError {
+    /// No shell is there to answer: none listens, or it no longer replies.
+    pub fn no_shell(&self) -> bool {
+        use std::io::ErrorKind;
+        match self {
+            Self::Io(err) => matches!(
+                err.kind(),
+                ErrorKind::NotFound
+                    | ErrorKind::ConnectionRefused
+                    | ErrorKind::WouldBlock
+                    | ErrorKind::TimedOut
+            ),
+            Self::ChannelClosed | Self::Timeout => true,
+            Self::NoRuntimeDir | Self::AlreadyRunning(_) | Self::Json(_) => false,
+        }
+    }
+}
+
 /// `triton msg bar`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
 #[serde(rename_all = "kebab-case")]
