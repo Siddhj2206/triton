@@ -19,7 +19,6 @@ use triton_services::{
 
 use super::events::redraw;
 use super::{SurfaceId, TritonShell};
-use crate::locker::LockState;
 use crate::media;
 use crate::niri_ipc::NiriAction;
 use crate::notifications::card;
@@ -426,7 +425,7 @@ impl TritonShell {
         match step {
             // Once locked, the screens go off sooner, whatever holds idling off.
             Idle::Waited(minutes)
-                if self.lock_state() == LockState::Locked && minutes == self.locked_off() =>
+                if self.lock_state().is_locked() && minutes == self.locked_off() =>
             {
                 self.niri_action(NiriAction::PowerOffMonitors);
             }

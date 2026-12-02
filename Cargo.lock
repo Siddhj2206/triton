@@ -1958,6 +1958,7 @@ dependencies = [
  "pam-client2",
  "qrcode",
  "resvg",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",

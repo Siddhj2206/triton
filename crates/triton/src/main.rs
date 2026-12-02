@@ -203,6 +203,9 @@ fn run_daemon(args: &DaemonArgs) -> Result<()> {
             Ok(locker) => app.set_locker(locker),
             Err(err) => error!(%err, "no lock screen: cannot find this binary"),
         }
+        if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR") {
+            app.resume_lock(triton::locker::pid_file(runtime.as_ref()));
+        }
     }
 
     // Live niri IPC only under --real-services; default fake dev mode never

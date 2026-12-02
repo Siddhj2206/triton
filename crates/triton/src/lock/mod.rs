@@ -651,8 +651,16 @@ pub fn run(fake_auth: bool) -> Result<(), LockError> {
         }));
         app.stop_finger(Box::new(move || wait.borrow().stop()));
     }
+    // A shell that restarts while the session is locked finds this lock by
+    // the claim; one left behind by a crash says the session is still locked.
+    let claim = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(|runtime| crate::locker::pid_file(runtime.as_ref()));
+    let claimed = claim.clone();
     // Whoever started the lock is waiting to hear that it holds.
-    app.on_locked(Box::new(|| {
+    app.on_locked(Box::new(move || {
+        if let Some(file) = &claimed {
+            crate::locker::claim(file);
+        }
         // Nobody listening is fine.
         let _ = writeln!(std::io::stdout(), "{LOCKED_LINE}");
     }));
@@ -661,6 +669,9 @@ pub fn run(fake_auth: bool) -> Result<(), LockError> {
     run_with_events(app, received, LockApp::handle_event)?;
     if refused.load(Ordering::Relaxed) {
         return Err(LockError::Refused);
+    }
+    if let Some(file) = &claim {
+        crate::locker::release(file);
     }
     Ok(())
 }

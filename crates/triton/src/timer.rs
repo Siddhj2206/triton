@@ -37,6 +37,8 @@ pub enum TimerTag {
     DisplayCheck,
     /// The screen has been off long enough to lock.
     AutoLock,
+    /// Try the lock screen again after it kept crashing.
+    LockerRetry,
     /// See whether Caffeinate's time is up.
     KeepAwake,
     /// See whether Do Not Disturb's time is up.

@@ -181,6 +181,8 @@ pub struct TritonShell {
     /// How to start the lock screen, if this shell may.
     locker: Option<LockerCommand>,
     lock: locker::Watch,
+    /// Where a lock screen that holds the session says so.
+    lock_pid_file: Option<PathBuf>,
     /// What the light and dark schedule last said.
     was_day: Option<bool>,
     /// What the fake backend was asked to do, for tests and scripts.
@@ -269,6 +271,7 @@ impl TritonShell {
             simulated_services: backend == BackendMode::Fake,
             locker: None,
             lock: locker::Watch::default(),
+            lock_pid_file: None,
             was_day: None,
             sent_commands: Vec::new(),
             sent_actions: Vec::new(),
@@ -775,6 +778,7 @@ impl TritonShell {
                 self.lock_screen();
                 Vec::new()
             }
+            TimerTag::LockerRetry => self.retry_locker(now),
             TimerTag::KeepAwake => self.follow_keep_awake(now),
             TimerTag::DndEnds => self.follow_dnd(now),
             TimerTag::Watchdog => self.feed_watchdog(),

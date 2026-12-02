@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use triton::locker::{LockState, LockerCommand, LockerEvent};
 use triton::prefs::SuspendAfter;
 use triton::settings::{Privacy, SettingsMsg};
-use triton::{BackendMode, ShellEvent, ShellMessage, TritonShell};
+use triton::{BackendMode, ShellEvent, ShellMessage, TimerTag, TritonShell};
 use triton_engine::ShellApp as _;
 use triton_engine::{EventReceiver, event_channel};
 use triton_services::{Command, Event, Idle, Notification, SessionAction};
@@ -86,14 +86,99 @@ fn logind_asking_runs_the_locker_until_it_unlocks() {
 }
 
 #[test]
-fn a_locker_that_keeps_dying_is_given_up_on() {
+fn a_locker_that_keeps_dying_is_tried_again_after_a_pause() {
     let (mut shell, received) = shell("echo locked; exit 1");
     service(&mut shell, Event::LockRequested);
     let seen = pump(&mut shell, &received, |s| ended(s) == 4);
-    assert_eq!(shell.lock_state(), LockState::Unlocked);
     assert_eq!(seen.len(), 8);
-    // Nothing ever unlocked.
+    // Still locked as far as the shell goes, with nothing on the screen.
+    assert_eq!(shell.lock_state(), LockState::Orphaned);
     assert!(told(&shell).iter().all(|&locked| locked));
+    service(&mut shell, Event::LockRequested);
+    assert_eq!(shell.lock_state(), LockState::Orphaned);
+
+    // The pause is over: another goes.
+    let _ = shell.on_timer(TimerTag::LockerRetry, Instant::now());
+    assert_eq!(shell.lock_state(), LockState::Locking);
+    pump(&mut shell, &received, |s| ended(s) == 1);
+    assert_eq!(shell.lock_state(), LockState::Orphaned);
+}
+
+/// A process the test controls, standing in for a lock screen started before
+/// the shell was: it ends when its input closes.
+fn earlier_locker() -> std::process::Child {
+    let child = std::process::Command::new("/bin/sh")
+        .args(["-c", "read line; true", "lock"])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn");
+    // `spawn` can return while the new program's arguments are still being
+    // set up: wait until they show.
+    let deadline = Instant::now() + WAIT;
+    let cmdline = format!("/proc/{}/cmdline", child.id());
+    while !std::fs::read(&cmdline).is_ok_and(|args| args.ends_with(b"lock\0")) {
+        assert!(Instant::now() < deadline, "the stand-in did not start");
+        std::thread::yield_now();
+    }
+    child
+}
+
+#[test]
+fn a_restarted_shell_watches_the_lock_screen_that_holds_the_session() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let claim = triton::locker::pid_file(dir.path());
+    let notes = dir.path().join("notes");
+    let (mut shell, received) = shell("echo locked; sleep 2");
+    shell.set_lock_notes(notes.clone());
+    let mut earlier = earlier_locker();
+    std::fs::write(&claim, earlier.id().to_string()).expect("claim");
+
+    shell.resume_lock(claim.clone());
+    assert_eq!(shell.lock_state(), LockState::Locked);
+    assert_eq!(told(&shell), [true]);
+    // The lock screen is told what waits, not cleared.
+    let note = Notification {
+        id: 1,
+        app_name: "Mail".to_owned(),
+        ..Notification::default()
+    };
+    service(&mut shell, Event::Notified(Box::new(note)));
+    assert_eq!(std::fs::read_to_string(&notes).expect("notes"), "1\tMail\n");
+    // Asked again (logind's hint, on start), nothing new is started.
+    service(&mut shell, Event::LockRequested);
+
+    // It unlocks: takes its claim back and ends.
+    std::fs::remove_file(&claim).expect("unclaim");
+    drop(earlier.stdin.take());
+    earlier.wait().expect("wait");
+    let seen = pump(&mut shell, &received, |s| ended(s) == 1);
+    assert_eq!(seen, [LockerEvent::Exited(Some(0))]);
+    assert_eq!(shell.lock_state(), LockState::Unlocked);
+    assert_eq!(told(&shell), [true, false]);
+    assert!(!notes.exists());
+}
+
+#[test]
+fn a_lock_screen_that_crashed_before_or_after_the_restart_is_put_back() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let claim = triton::locker::pid_file(dir.path());
+
+    // It crashes while watched: its claim stays, and the shell starts one.
+    let (mut shell, received) = shell("echo locked; sleep 2");
+    let mut earlier = earlier_locker();
+    std::fs::write(&claim, earlier.id().to_string()).expect("claim");
+    shell.resume_lock(claim.clone());
+    drop(earlier.stdin.take());
+    earlier.wait().expect("wait");
+    let seen = pump(&mut shell, &received, |s| s.contains(&LockerEvent::Locked));
+    assert_eq!(seen, [LockerEvent::Exited(None), LockerEvent::Locked]);
+    assert_eq!(shell.lock_state(), LockState::Locked);
+
+    // It was gone before the shell started: a stale claim.
+    let (mut fresh, _received) = crate::shell("echo locked; sleep 2");
+    assert_eq!(fresh.lock_state(), LockState::Unlocked);
+    fresh.resume_lock(claim);
+    assert_eq!(fresh.lock_state(), LockState::Locking);
 }
 
 #[test]

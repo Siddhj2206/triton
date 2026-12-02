@@ -445,6 +445,7 @@ impl BarController {
             | TimerTag::MediaFade
             | TimerTag::MediaTick
             | TimerTag::AutoLock
+            | TimerTag::LockerRetry
             | TimerTag::KeepAwake
             | TimerTag::DndEnds
             | TimerTag::Watchdog

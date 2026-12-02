@@ -1,14 +1,20 @@
-//! Locking the session: starting the lock screen and telling logind how it
-//! went.
+//! Locking the session: starting the lock screen, keeping one running for as
+//! long as the session is locked, and telling logind how it went.
 
+use std::path::PathBuf;
 use std::time::Instant;
 
-use tracing::{info, warn};
+use tracing::{error, info, warn};
+use triton_engine::AppCommand;
 use triton_services::Command;
 
 use super::TritonShell;
-use crate::locker::{self, After, LockState, LockerCommand, LockerEvent};
+use crate::SurfaceId;
+use crate::locker::{self, Adopted, After, Found, LockState, LockerCommand, LockerEvent};
 use crate::state::ShellEvent;
+use crate::timer::TimerTag;
+
+type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
 impl TritonShell {
     /// Lock with `command` when asked to. Without one the request goes to the
@@ -21,6 +27,41 @@ impl TritonShell {
         self.lock.state()
     }
 
+    /// Take up the lock screen named in `pid_file` that held the session
+    /// before this shell started (the shell crashed or was restarted): watch
+    /// one that runs, and put one back if it died without unlocking. Call
+    /// after [`Self::set_locker`].
+    pub fn resume_lock(&mut self, pid_file: PathBuf) {
+        let found = locker::find(&pid_file);
+        self.lock_pid_file = Some(pid_file);
+        match found {
+            Found::Nothing => {}
+            Found::Running(adopted) => self.adopt_locker(adopted),
+            Found::Dead => {
+                warn!("the lock screen ended without unlocking; starting it again");
+                self.lock_screen();
+            }
+        }
+    }
+
+    fn adopt_locker(&mut self, adopted: Adopted) {
+        let (Some(file), Some(events)) = (self.lock_pid_file.clone(), self.event_sender.clone())
+        else {
+            return;
+        };
+        let report = move |event| {
+            let _ = events.send(ShellEvent::Locker(event));
+        };
+        match locker::watch(adopted, file, report) {
+            Ok(()) => {
+                info!("the session is locked; watching its lock screen");
+                self.lock.adopt();
+                self.tell(Command::Locked(true));
+            }
+            Err(err) => warn!(%err, "cannot watch the lock screen that holds the session"),
+        }
+    }
+
     /// Start the lock screen, unless one is already up. `false` when this
     /// shell has none to start.
     pub(super) fn lock_screen(&mut self) -> bool {
@@ -28,27 +69,47 @@ impl TritonShell {
             return false;
         }
         if self.lock.request() {
-            self.start_locker();
+            // A first start that fails leaves the session unlocked: nothing
+            // to try again.
+            let _ = self.start_locker();
         }
         true
     }
 
-    fn start_locker(&mut self) {
-        let (Some(command), Some(events)) = (self.locker.clone(), self.event_sender.clone()) else {
-            warn!("nothing to run the lock screen with");
-            self.lock.failed();
-            return;
+    fn start_locker(&mut self) -> Commands {
+        let started = match (self.locker.clone(), self.event_sender.clone()) {
+            (Some(command), Some(events)) => {
+                let report = move |event| {
+                    let _ = events.send(ShellEvent::Locker(event));
+                };
+                locker::spawn(command, report)
+            }
+            _ => Err(std::io::Error::other("nothing to run the lock screen with")),
         };
-        let report = move |event| {
-            let _ = events.send(ShellEvent::Locker(event));
+        let Err(err) = started else {
+            return Vec::new();
         };
-        if let Err(err) = locker::spawn(command, report) {
-            warn!(%err, "failed to start the lock screen");
-            self.lock.failed();
-        }
+        warn!(%err, "failed to start the lock screen");
+        self.lock
+            .failed()
+            .map(|delay| AppCommand::ScheduleTimer {
+                tag: TimerTag::LockerRetry,
+                delay,
+            })
+            .into_iter()
+            .collect()
     }
 
-    pub(super) fn locker_event(&mut self, event: LockerEvent, now: Instant) {
+    /// The pause after a crashing lock screen is over.
+    pub(super) fn retry_locker(&mut self, _now: Instant) -> Commands {
+        if self.lock.retry() {
+            info!("trying the lock screen again");
+            return self.start_locker();
+        }
+        Vec::new()
+    }
+
+    pub(super) fn locker_event(&mut self, event: LockerEvent, now: Instant) -> Commands {
         match event {
             LockerEvent::Locked => {
                 self.lock.locked();
@@ -56,18 +117,40 @@ impl TritonShell {
                 self.close_switcher(now);
                 self.tell(Command::Locked(true));
                 self.tell_lock_screen();
+                Vec::new()
             }
             LockerEvent::Exited(code) => match self.lock.exited(code, now) {
                 After::Unlocked => {
                     info!("unlocked");
                     self.tell(Command::Locked(false));
                     self.tell_lock_screen();
+                    Vec::new()
                 }
                 After::Restart => {
                     warn!(?code, "the lock screen died; starting it again");
-                    self.start_locker();
+                    self.start_locker()
                 }
-                After::Stop => warn!(?code, "the lock screen ended without unlocking"),
+                After::Refused => {
+                    // Perhaps one started by a key while this shell ran.
+                    warn!("the compositor would not lock: another lock screen holds the session");
+                    if let Some(file) = &self.lock_pid_file
+                        && let Found::Running(adopted) = locker::find(file)
+                    {
+                        self.adopt_locker(adopted);
+                    }
+                    Vec::new()
+                }
+                After::RetryIn(delay) => {
+                    error!(
+                        ?code,
+                        ?delay,
+                        "the lock screen keeps crashing; the session stays locked until it starts"
+                    );
+                    vec![AppCommand::ScheduleTimer {
+                        tag: TimerTag::LockerRetry,
+                        delay,
+                    }]
+                }
             },
         }
     }
@@ -76,7 +159,7 @@ impl TritonShell {
     pub(super) fn sleep_pending(&mut self) {
         if !self.state.lock_on_suspend && self.lock.state() == LockState::Unlocked {
             self.tell(Command::ReleaseSleep);
-        } else if self.lock.state() == LockState::Locked {
+        } else if self.lock.state().is_locked() {
             self.tell(Command::Locked(true));
         } else {
             self.lock_screen();
