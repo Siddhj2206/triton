@@ -7,7 +7,7 @@ use triton::{
 use triton_engine::{HeadlessSession, InputEvent, Key, PointerButton, ShellApp};
 use triton_services::Command;
 
-const TRAY: SurfaceRole = SurfaceRole::Panel(PanelKind::Tray);
+const TRAY: SurfaceRole = SurfaceRole::Popout;
 
 struct Rig {
     shell: TritonShell,

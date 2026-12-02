@@ -782,6 +782,20 @@ fn view_right_cluster(
         .child(bell_el)
 }
 
+/// `element` opens `kind`: it says where it is as it is released, just before
+/// its click, so the popout hangs under it wherever it sits on the bar.
+pub(crate) fn anchors(
+    element: Element<ShellMessage>,
+    kind: PanelKind,
+    output_name: &str,
+) -> Element<ShellMessage> {
+    let output = output_name.to_owned();
+    element.on_drag_gesture(move |drag| {
+        (drag.phase == DragPhase::End)
+            .then(|| ShellMessage::Anchor(kind, output.clone(), drag.rect.x + drag.rect.w * 0.5))
+    })
+}
+
 /// Whether this output's bar has `kind` hanging from it.
 fn is_open(state: &ShellState, output_name: &str, kind: PanelKind) -> bool {
     state
@@ -1029,7 +1043,7 @@ fn view_weather(
     } else {
         theme.veil()
     };
-    let item = row()
+    let item = anchors(row(), PanelKind::Centre, output_name)
         .id(NodeKey::named(&format!("bar-weather-{output_name}")))
         .pill(metric::bar::ITEM)
         .bg(fill)
@@ -1109,7 +1123,7 @@ fn view_clock(
     } else {
         theme.veil()
     };
-    row()
+    anchors(row(), PanelKind::Centre, output_name)
         .id(NodeKey::named(&format!("bar-clock-{output_name}")))
         .pill(metric::bar::ITEM)
         .bg(fill)
@@ -1253,7 +1267,7 @@ fn view_status_pill(
     } else {
         pill_status_for(status)
     };
-    status_pill(
+    let pill = status_pill(
         NodeKey::named(&format!("bar-status-{output_name}")),
         tone,
         theme,
@@ -1267,7 +1281,8 @@ fn view_status_pill(
         ),
     )
     .on_scroll(|delta| Some(ShellMessage::ScrollVolume(delta.dy)))
-    .on_middle_click(|| ShellMessage::ToggleMute)
+    .on_middle_click(|| ShellMessage::ToggleMute);
+    anchors(pill, PanelKind::QuickSettings, output_name)
 }
 
 /// Which application has the microphone open.
@@ -1439,21 +1454,15 @@ fn view_stats_pills(
                             .child(text(f.text, font.clone(), fg)),
                     )
             });
-            let output = output_name.to_owned();
-            status_pill(
+            let pill = status_pill(
                 NodeKey::named(&format!("bar-stats-{output_name}-{device:?}")),
                 tone,
                 theme,
                 ctx.anim,
                 Some(Box::new(move || ShellMessage::StatsClicked(device))),
                 items,
-            )
-            // The release says where the pill is, just before the click itself.
-            .on_drag_gesture(move |drag| {
-                (drag.phase == DragPhase::End).then(|| {
-                    ShellMessage::StatsButton(output.clone(), drag.rect.x + drag.rect.w * 0.5)
-                })
-            })
+            );
+            anchors(pill, PanelKind::Stats, output_name)
         })
         .collect()
 }
@@ -1485,12 +1494,7 @@ fn view_tray_button(
             on_click: Some(Box::new(|| ShellMessage::TrayClicked)),
         },
     );
-    let output = output_name.to_owned();
-    // The release says where the button is, just before the click itself.
-    Some(button.on_drag_gesture(move |drag| {
-        (drag.phase == DragPhase::End)
-            .then(|| ShellMessage::TrayButton(output.clone(), drag.rect.x + drag.rect.w * 0.5))
-    }))
+    Some(anchors(button, PanelKind::Tray, output_name))
 }
 
 /// Which keyboard layout is in use, while there is more than one.
@@ -1549,6 +1553,7 @@ fn view_notification_bell(
             on_click: Some(Box::new(|| ShellMessage::NotificationBellClicked)),
         },
     );
+    let bell = anchors(bell, PanelKind::Notifications, output_name);
     if status.unread_notifications > 0 && !quiet {
         let ring = theme.material_fill(Material::Glass);
         badged(bell, Badge::Dot(ring), theme)

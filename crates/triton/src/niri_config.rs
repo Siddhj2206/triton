@@ -243,12 +243,16 @@ pub fn render_layer_rules(variant: Variant, bar_mode: BarMode) -> String {
         BarMode::Pinned => Material::Mica,
         BarMode::Autohide | BarMode::Hidden => Material::Glass,
     };
-    let panels = PanelKind::ALL.map(|kind| (kind.namespace(), kind.material()));
+    let panels = PanelKind::ALL
+        .into_iter()
+        .filter(|kind| !kind.hangs())
+        .map(|kind| (kind.namespace(), kind.material()));
     let surfaces = [
         (SurfaceRole::Bar.namespace(), bar_material),
         (SurfaceRole::Osd.namespace(), Material::Glass),
         (SurfaceRole::Preview.namespace(), Material::Glass),
         (SurfaceRole::Switcher.namespace(), Material::Thick),
+        (SurfaceRole::Popout.namespace(), Material::Glass),
     ]
     .into_iter()
     .chain(panels);

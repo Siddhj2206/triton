@@ -14,7 +14,7 @@ use triton_services::{Command, Event, Idle, LinkState, PowerProfile, Secret, Upd
 
 type Session = HeadlessSession<ShellMessage>;
 
-const ROLE: SurfaceRole = SurfaceRole::Panel(PanelKind::QuickSettings);
+const ROLE: SurfaceRole = SurfaceRole::Popout;
 
 struct Rig {
     shell: TritonShell,
@@ -176,7 +176,7 @@ fn open_panel_takes_the_whole_output_and_the_keyboard() {
         "all but the bar's strip reaches the panel"
     );
     assert_eq!(spec.exclusive_zone, -1, "placed from the true screen edge");
-    assert_eq!(spec.namespace, "triton-quick-settings");
+    assert_eq!(spec.namespace, "triton-popout");
 }
 
 #[test]

@@ -65,3 +65,25 @@ fn opening_quick_settings_over_the_centre_panel() {
         frames(&mut shell, &mut sessions, 60);
     }
 }
+
+/// Quick Settings, then the notifications: one glass turns into the other,
+/// on the one surface they share, with nothing torn down between.
+#[test]
+fn one_popout_turns_into_another_on_the_same_surface() {
+    let mut shell = TritonShell::new(BackendMode::Fake);
+    let mut sessions = HashMap::new();
+    frames(&mut shell, &mut sessions, 3);
+    send(&mut shell, "triton-bar", ShellMessage::StatusPillClicked);
+    frames(&mut shell, &mut sessions, 10);
+    send(&mut shell, "triton-bar", ShellMessage::NotificationBellClicked);
+    let popouts: Vec<_> = shell
+        .surfaces()
+        .into_iter()
+        .filter(|(id, _)| id.role == triton::SurfaceRole::Popout)
+        .collect();
+    assert_eq!(popouts.len(), 1);
+    let panel = shell.state().panel.as_ref().expect("open");
+    assert!(panel.is_open());
+    assert_eq!(panel.kind(), triton::PanelKind::Notifications);
+    frames(&mut shell, &mut sessions, 30);
+}

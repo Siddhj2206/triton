@@ -160,7 +160,7 @@ fn quick_settings_leads_to_it() {
         .surfaces()
         .into_iter()
         .map(|(id, _)| id)
-        .find(|id| matches!(id.role, SurfaceRole::Panel(_)))
+        .find(|id| matches!(id.role, SurfaceRole::Panel(_) | SurfaceRole::Popout))
         .expect("panel open");
     let msg = ShellMessage::QuickSettings(QsMessage::Settings);
     let _ = rig.shell.update(panel, msg, now);

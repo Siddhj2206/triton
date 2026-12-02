@@ -113,12 +113,10 @@ pub enum ShellMessage {
     /// The pointer is at the very top of an output.
     BarEdge(OutputKey),
     TrayClicked,
-    /// Where the background apps button of an output is.
-    TrayButton(String, f32),
+    /// What opens a popout was pressed here: its output and its middle.
+    Anchor(PanelKind, String, f32),
     /// The bar's readings, clicked.
     StatsClicked(crate::monitor::Device),
-    /// Where the bar's readings are on an output.
-    StatsButton(String, f32),
     /// The stop button of the screen sharing chip.
     StopSharing,
     /// The bar's keyboard layout, clicked.
@@ -534,10 +532,10 @@ impl TritonShell {
             SurfaceRole::Osd => {
                 self.state.osd.take_if(|o| !o.visible && o.output == output);
             }
-            SurfaceRole::Panel(kind) => {
+            SurfaceRole::Panel(_) | SurfaceRole::Popout => {
                 self.state
                     .panel
-                    .take_if(|p| !p.is_open() && p.kind() == kind && p.output == output);
+                    .take_if(|p| !p.is_open() && p.kind().role() == id.role && p.output == output);
             }
             SurfaceRole::Screenshot => {
                 if self
@@ -640,18 +638,14 @@ impl TritonShell {
                 }
                 Vec::new()
             }
-            ShellMessage::TrayButton(output, center) => {
-                self.state.tray_button = Some((output, center));
+            ShellMessage::Anchor(kind, output, center) => {
+                self.state.anchors.insert(kind, (output, center));
                 Vec::new()
             }
             ShellMessage::BarEdge(output) => match self.output_name(output).map(str::to_owned) {
                 Some(name) => self.bar.on_edge(output, &self.state, &name),
                 None => Vec::new(),
             },
-            ShellMessage::StatsButton(output, center) => {
-                self.state.stats_button = Some((output, center));
-                Vec::new()
-            }
             ShellMessage::StatsClicked(device) => {
                 let output = self.output_name(id.output).map(str::to_owned);
                 let open = self
@@ -814,7 +808,7 @@ impl ShellApp for TritonShell {
         }
 
         if let Some(open) = self.state.panel.as_ref().filter(|p| p.is_open())
-            && let Some(id) = self.surface_id(SurfaceRole::Panel(open.kind()), &open.output)
+            && let Some(id) = self.surface_id(open.kind().role(), &open.output)
         {
             specs.push((id, panel::surface_spec(open, self.state.bar_mode)));
         }
@@ -888,8 +882,8 @@ impl ShellApp for TritonShell {
                 }
                 None => box_(),
             },
-            SurfaceRole::Panel(kind) => match &self.state.panel {
-                Some(open) if open.kind() == kind && here(&open.output) => {
+            SurfaceRole::Panel(_) | SurfaceRole::Popout => match &self.state.panel {
+                Some(open) if open.kind().role() == id.role && here(&open.output) => {
                     panel::view(open, &self.state, ctx)
                 }
                 _ => box_(),
@@ -953,7 +947,8 @@ impl ShellApp for TritonShell {
             | SurfaceRole::Settings
             | SurfaceRole::Monitor
             | SurfaceRole::DisplayLabel
-            | SurfaceRole::Panel(_) => false,
+            | SurfaceRole::Panel(_)
+            | SurfaceRole::Popout => false,
             SurfaceRole::Toasts => self.state.inbox.is_animating(now),
             SurfaceRole::Screenshot => self
                 .state

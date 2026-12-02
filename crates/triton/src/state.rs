@@ -98,11 +98,18 @@ pub enum SurfaceRole {
     Settings,
     /// The System Monitor window, another.
     Monitor,
-    /// A popover or modal panel (`Layer::Overlay`).
+    /// A modal panel (`Layer::Overlay`).
     Panel(PanelKind),
+    /// What hangs from the bar (Quick Settings, notifications, background
+    /// apps, readings, the centre panel): one surface they share, so one
+    /// can turn into another.
+    Popout,
     /// A screen's number and name while the Displays page is up.
     DisplayLabel,
 }
+
+/// The namespace of [`SurfaceRole::Popout`].
+pub const POPOUT_NAMESPACE: &str = "triton-popout";
 
 impl SurfaceRole {
     /// Wayland layer-shell namespace matching `layer-rules.kdl` conventions.
@@ -120,6 +127,7 @@ impl SurfaceRole {
             Self::Settings => crate::settings::APP_ID,
             Self::Monitor => crate::system_monitor::APP_ID,
             Self::Panel(kind) => kind.namespace(),
+            Self::Popout => POPOUT_NAMESPACE,
             Self::DisplayLabel => "triton-display-label",
         }
     }
@@ -139,6 +147,7 @@ impl SurfaceRole {
             Self::Settings => "settings",
             Self::Monitor => "monitor",
             Self::Panel(kind) => kind.as_str(),
+            Self::Popout => "popout",
             Self::DisplayLabel => "display-label",
         }
     }
@@ -297,10 +306,9 @@ pub struct DisplayCheck {
 /// Complete domain state owned by [`crate::TritonShell`].
 #[derive(Debug, Clone)]
 pub struct ShellState {
-    /// The background apps button last pressed: its output and middle.
-    pub tray_button: Option<(String, f32)>,
-    /// Where the bar's readings are, on the output clicked last.
-    pub stats_button: Option<(String, f32)>,
+    /// Where on the bar each popout was last opened from: the output and
+    /// the middle of what was pressed. A popout hangs under it.
+    pub anchors: std::collections::HashMap<PanelKind, (String, f32)>,
     /// The reading the stats popout shows and sorts by.
     pub stats_device: crate::monitor::Device,
     /// The program picked in the stats popout's list.
@@ -461,8 +469,7 @@ impl ShellState {
 
     fn empty(backend: BackendMode) -> Self {
         Self {
-            tray_button: None,
-            stats_button: None,
+            anchors: std::collections::HashMap::new(),
             stats_device: crate::monitor::Device::Cpu,
             stats_selected: None,
             backend,

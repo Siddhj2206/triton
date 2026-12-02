@@ -43,7 +43,7 @@ fn an_open_panel_leaves_the_bar_its_clicks() {
     let (id, spec) = shell
         .surfaces()
         .into_iter()
-        .find(|(_, spec)| spec.namespace == "triton-centre")
+        .find(|(_, spec)| spec.namespace == "triton-popout")
         .expect("the panel");
     assert!(spec.shaped_input);
     session.render_surface(&mut shell, id, spec.sizing);
@@ -100,7 +100,7 @@ fn the_glass_springs_from_one_views_shape_to_the_next() {
     let (id, spec) = shell
         .surfaces()
         .into_iter()
-        .find(|(_, spec)| spec.namespace == "triton-centre")
+        .find(|(_, spec)| spec.namespace == "triton-popout")
         .expect("the panel");
     let mut width = |shell: &mut TritonShell, ms| {
         session.advance(Duration::from_millis(ms));

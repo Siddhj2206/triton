@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use triton::{
-    BackendMode, NiriAction, PREVIEW_DWELL, PREVIEW_LINGER, PanelKind, PreviewMsg, ShellEvent,
-    ShellMessage, SurfaceId, SurfaceRole, TimerTag, TritonShell,
+    BackendMode, NiriAction, PREVIEW_DWELL, PREVIEW_LINGER, PreviewMsg, ShellEvent, ShellMessage,
+    SurfaceId, SurfaceRole, TimerTag, TritonShell,
 };
 use triton_engine::{AppCommand, HeadlessSession, ShellApp};
 
@@ -127,7 +127,7 @@ fn a_panel_or_an_emptied_workspace_closes_it() {
         rig.shell
             .surfaces()
             .iter()
-            .any(|(id, _)| id.role == SurfaceRole::Panel(PanelKind::QuickSettings))
+            .any(|(id, _)| id.role == SurfaceRole::Popout)
     );
 
     let mut rig = Rig::new();

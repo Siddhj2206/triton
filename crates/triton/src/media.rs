@@ -264,7 +264,7 @@ pub(crate) fn pill(
             Rgba::from_color(theme.scheme.on_surface_variant),
         )
     };
-    let mut info = row()
+    let mut info = bar::anchors(row(), crate::panel::PanelKind::Centre, output)
         .id(NodeKey::named(&format!("bar-media-open-{output}")))
         .bg(fill)
         .h(SIZE.control_s)

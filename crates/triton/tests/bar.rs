@@ -465,13 +465,15 @@ fn clock_status_pill_and_notification_bell_align_to_minutes_and_update_live() {
     assert!(session.hit_rect("bar-status-eDP-1").is_some());
 
     // Clicking status pill and notification bell emits their typed messages.
+    // Each first says where it is, for its popout to hang under it.
+    let clicked = |messages: Vec<ShellMessage>| messages.last().cloned();
     assert_eq!(
-        session.tap_key("bar-status-eDP-1").expect("click status"),
-        vec![ShellMessage::StatusPillClicked]
+        clicked(session.tap_key("bar-status-eDP-1").expect("click status")),
+        Some(ShellMessage::StatusPillClicked)
     );
     assert_eq!(
-        session.tap_key("bar-bell-eDP-1").expect("click bell"),
-        vec![ShellMessage::NotificationBellClicked]
+        clicked(session.tap_key("bar-bell-eDP-1").expect("click bell")),
+        Some(ShellMessage::NotificationBellClicked)
     );
 
     // Advance virtual clock to the minute boundary and fire TimerTag::BarClock.

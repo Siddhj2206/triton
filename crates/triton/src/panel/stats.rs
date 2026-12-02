@@ -9,14 +9,13 @@ use std::collections::VecDeque;
 
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
-use triton_design::material::Material;
 use triton_design::metric::stats as m;
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{
     Edges, Element, FontSpec, NodeKey, Rgba, Theme, ViewContext, box_, col, icon, row, text,
 };
-use triton_kit::{Button, ButtonTone, area_chart, button, chart_card, panel};
+use triton_kit::{Button, ButtonTone, area_chart, button, chart_card};
 use triton_services::{Process, Stats};
 
 use super::{Card, Placement};
@@ -617,7 +616,7 @@ fn programs(stats: &Stats, state: &ShellState) -> Option<Element<ShellMessage>> 
 pub(crate) fn card(state: &ShellState, ctx: &mut ViewContext<'_>) -> Card {
     let theme = &state.theme;
     let muted = Rgba::from_color(theme.scheme.on_surface_variant);
-    let mut body = panel(Material::Glass, RADII.panel, theme)
+    let mut body = col()
         .id(NodeKey::named("stats-panel"))
         .w(m::WIDTH)
         .p(Edges::all(m::PAD))
@@ -706,19 +705,10 @@ pub(crate) fn card(state: &ShellState, ctx: &mut ViewContext<'_>) -> Card {
         },
     );
     let element = body.child(footer.child(open));
-    let placement = match &state.stats_button {
-        Some((output, center)) if Some(output.as_str()) == state.target_output_name() => {
-            Placement::Under {
-                center: *center,
-                width: m::WIDTH,
-            }
-        }
-        _ => Placement::TopRight,
-    };
     Card {
         element,
         hints: Vec::new(),
-        placement,
+        placement: Placement::Hang,
         backdrop: ShellMessage::DismissPanel,
         on_key: Box::new(|_: &KeyPress| None),
     }

@@ -8,7 +8,7 @@ use triton::{
 use triton_engine::{HeadlessSession, InputEvent, Key, ShellApp};
 use triton_services::{CloseReason, Command, Event, fake};
 
-const CENTER: SurfaceRole = SurfaceRole::Panel(PanelKind::Notifications);
+const CENTER: SurfaceRole = SurfaceRole::Popout;
 
 struct Rig {
     shell: TritonShell,

@@ -5,16 +5,13 @@
 
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
-use triton_design::material::Material;
 use triton_design::metric::tray as m;
-use triton_design::shape::{RADII, SIZE};
+use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
 use triton_engine::{
     Edges, Element, ImageStyle, Key, NodeKey, Rgba, ViewContext, box_, col, icon, image, row, text,
 };
-use triton_kit::{
-    ButtonSize, ButtonTone, IconButton, ScrollAreaOptions, icon_button, panel, scroll_area,
-};
+use triton_kit::{ButtonSize, ButtonTone, IconButton, ScrollAreaOptions, icon_button, scroll_area};
 use triton_services::{Command, TrayEntry, TrayItem};
 
 use super::{Card, Effect, Placement};
@@ -444,7 +441,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         grid(view, state)
     };
     let width = card_width(view, state);
-    let element = panel(Material::Glass, RADII.panel, &state.theme)
+    let element = col()
         .id(NodeKey::named("tray-panel"))
         .w(width)
         .p(Edges::all(m::PAD))
@@ -464,20 +461,10 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
             // A scrolled child keeps its height.
             [body.flex_shrink(0.0)],
         ));
-    // Under its button, if that is how it was opened.
-    let placement = match &state.tray_button {
-        Some((output, center)) if Some(output.as_str()) == state.target_output_name() => {
-            Placement::Under {
-                center: *center,
-                width,
-            }
-        }
-        _ => Placement::TopRight,
-    };
     Card {
         element,
         hints: Vec::new(),
-        placement,
+        placement: Placement::Hang,
         backdrop: ShellMessage::DismissPanel,
         on_key: Box::new(|press: &KeyPress| Some(send(TrayMsg::Key(press.clone())))),
     }

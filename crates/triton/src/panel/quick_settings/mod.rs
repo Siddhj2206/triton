@@ -9,14 +9,13 @@ mod pages;
 pub(crate) use pages::{Host, bluetooth_content, signal_icon, sound_content, wifi_content};
 
 use triton_design::icon::{Icon, IconStyle};
-use triton_design::material::Material;
 use triton_design::metric::quick_settings as m;
-use triton_design::shape::{RADII, SIZE};
+use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
 use triton_engine::{Edges, Element, NodeKey, Theme, ViewContext, box_, col, icon, row, text};
 use triton_kit::{
     ButtonSize, ButtonTone, IconButton, SliderOptions, SliderSurface, TextInputAction,
-    TextInputState, ToggleTile, icon_button, panel, slider, toggle_tile,
+    TextInputState, ToggleTile, icon_button, slider, toggle_tile,
 };
 use triton_services::{Command, LinkState, PowerProfile, Secret, SystemState, WifiSecurity};
 
@@ -475,7 +474,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         Page::Caffeinate => pages::caffeinate(state, ctx),
         Page::Vpn => pages::vpn(state, ctx),
     };
-    let element = panel(Material::Glass, RADII.panel, &state.theme)
+    let element = col()
         .id(NodeKey::named("qs-panel"))
         .w(m::WIDTH)
         .p(Edges::all(m::PAD))
@@ -485,7 +484,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
     Card {
         element,
         hints: Vec::new(),
-        placement: Placement::TopRight,
+        placement: Placement::Hang,
         backdrop: ShellMessage::DismissPanel,
         on_key: Box::new(|_: &KeyPress| None),
     }

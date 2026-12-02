@@ -3,15 +3,14 @@
 use std::collections::HashSet;
 
 use triton_design::icon::{Icon, IconStyle};
-use triton_design::material::Material;
 use triton_design::metric;
 use triton_design::metric::notification_center as m;
-use triton_design::shape::{RADII, SIZE};
+use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
 use triton_engine::{Edges, Element, Key, NodeKey, Rgba, ViewContext, box_, col, icon, row, text};
 use triton_kit::{
     Button, ButtonSize, ButtonTone, Chip, ChipKind, IconButton, ScrollAreaOptions, button, chip,
-    icon_button, panel, scroll_area,
+    icon_button, scroll_area,
 };
 
 use super::{Card, Effect, Placement};
@@ -233,7 +232,8 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
             [col().gap(m::GAP).children(rendered)],
         )
     };
-    let element = panel(Material::Glass, RADII.lg, theme)
+    let element = col()
+        .id(NodeKey::named("notes-panel"))
         .w(width)
         .h(height)
         .p(Edges::all(m::PAD))
@@ -244,7 +244,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
     Card {
         element,
         hints: Vec::new(),
-        placement: Placement::TopRight,
+        placement: Placement::Hang,
         backdrop: ShellMessage::DismissPanel,
         on_key: Box::new(|press: &KeyPress| {
             Some(ShellMessage::Notify(NotifyMsg::Key(press.clone())))

@@ -20,7 +20,7 @@ use crate::panel::tray::TrayMsg;
 use crate::panel::wallpapers::WallpaperMsg;
 use crate::panel::{Effect, Panel, PanelKind, PanelView, tray};
 use crate::settings::Page;
-use crate::state::{BackendMode, BarMode, ShellEvent, ShellState, SurfaceRole};
+use crate::state::{BackendMode, BarMode, ShellEvent, ShellState};
 use crate::timer::TimerTag;
 
 /// Time for the compositor to hand the keyboard back before pasting.
@@ -105,6 +105,19 @@ impl TritonShell {
                 panel.view = PanelView::new(kind);
                 panel.open = true;
                 panel.by_key = false;
+            }
+            // One popout from the bar turns into another on the same glass.
+            Some(panel) if panel.kind().hangs() && kind.hangs() && panel.output == output => {
+                let effects = if panel.is_open() {
+                    panel.on_close()
+                } else {
+                    Vec::new()
+                };
+                panel.view = PanelView::new(kind);
+                panel.open = true;
+                panel.by_key = false;
+                panel.swaps += 1;
+                cmds.extend(self.run_effects(effects, now));
             }
             _ => {
                 cmds.extend(self.drop_panel(now));
@@ -231,7 +244,7 @@ impl TritonShell {
         let PanelView::Wallpapers(view) = &panel.view else {
             return None;
         };
-        let id = self.surface_id(SurfaceRole::Panel(PanelKind::Wallpapers), &panel.output)?;
+        let id = self.surface_id(PanelKind::Wallpapers.role(), &panel.output)?;
         let key = view.selected_key();
         Some(AppCommand::ScrollIntoViewAligned(
             id,
@@ -334,7 +347,7 @@ impl TritonShell {
         panel: &Panel,
         key: Option<NodeKey>,
     ) -> Option<AppCommand<SurfaceId, TimerTag>> {
-        let id = self.surface_id(SurfaceRole::Panel(panel.kind()), &panel.output)?;
+        let id = self.surface_id(panel.kind().role(), &panel.output)?;
         Some(AppCommand::ScrollIntoView(id, key?))
     }
 
@@ -392,7 +405,7 @@ impl TritonShell {
                         .state
                         .panel
                         .as_ref()
-                        .and_then(|p| self.surface_id(SurfaceRole::Panel(p.kind()), &p.output));
+                        .and_then(|p| self.surface_id(p.kind().role(), &p.output));
                     cmds.extend(id.map(|id| AppCommand::Focus(id, key)));
                 }
             }

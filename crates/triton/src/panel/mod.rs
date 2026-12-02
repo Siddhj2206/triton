@@ -28,7 +28,8 @@ use serde::{Deserialize, Serialize};
 use triton_design::material::Material;
 use triton_design::metric;
 use triton_design::motion::Motion;
-use triton_design::shape::SIZE;
+use triton_design::motion::Spring;
+use triton_design::shape::{RADII, SIZE};
 use triton_engine::{
     Edges, Element, InputEvent, NodeKey, Rgba, SubtreeTransform, SurfaceAnchor, SurfaceKeyboard,
     SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, box_, col, row,
@@ -41,7 +42,7 @@ use crate::niri_ipc::NiriAction;
 use crate::notifications::card::NotifyMsg;
 use crate::presence;
 use crate::shell::ShellMessage;
-use crate::state::{BarMode, ShellState};
+use crate::state::{BarMode, ShellState, SurfaceRole};
 use crate::wallpaper_library::Choice;
 
 /// Which panel; also names its layer surface.
@@ -117,18 +118,25 @@ impl PanelKind {
 
     pub const fn namespace(self) -> &'static str {
         match self {
-            Self::QuickSettings => "triton-quick-settings",
+            Self::QuickSettings | Self::Notifications | Self::Centre | Self::Tray | Self::Stats => {
+                crate::state::POPOUT_NAMESPACE
+            }
             Self::Launcher => "triton-launcher",
             Self::PowerMenu => "triton-power-menu",
-            Self::Notifications => "triton-notifications",
-            Self::Centre => "triton-centre",
             Self::Clipboard => "triton-clipboard",
-            Self::Tray => "triton-tray",
             Self::Wallpapers => "triton-wallpapers",
             Self::Auth => "triton-auth",
             Self::KeepDisplay => "triton-keep-display",
             Self::Rename => "triton-rename",
-            Self::Stats => "triton-stats",
+        }
+    }
+
+    /// The surface the panel is drawn on.
+    pub const fn role(self) -> SurfaceRole {
+        if self.hangs() {
+            SurfaceRole::Popout
+        } else {
+            SurfaceRole::Panel(self)
         }
     }
 
@@ -183,6 +191,9 @@ pub struct Panel {
     pub(crate) open: bool,
     /// A shortcut or `triton msg` did this: quicker motion.
     pub(crate) by_key: bool,
+    /// How many times one popout has turned into another in place, so each
+    /// new one fades in.
+    pub(crate) swaps: usize,
 }
 
 /// What a panel asks the shell to do.
@@ -242,6 +253,7 @@ impl Panel {
             view: PanelView::new(kind),
             open: true,
             by_key: false,
+            swaps: 0,
         }
     }
 
@@ -359,10 +371,10 @@ pub(crate) fn surface_spec(panel: &Panel, bar: BarMode) -> SurfaceSpec {
 /// Where a card sits on its overlay.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Placement {
-    /// Hanging under the right bar island.
-    TopRight,
-    /// Hanging under the middle of the bar.
-    TopCenter,
+    /// Hanging from the bar under what opened it, on the glass the host
+    /// draws: the card gives only what goes inside. One such card turns into
+    /// another in place.
+    Hang,
     /// A modal centred across, this fraction of the output down.
     Upper(f32),
     /// A modal in the middle of the output.
@@ -371,9 +383,6 @@ pub(crate) enum Placement {
     Fill,
     /// The whole output, left as it is; the card places its own parts.
     Screen,
-    /// Hung under a button of the bar, centred on it as far as the screen
-    /// allows.
-    Under { center: f32, width: f32 },
 }
 
 pub(crate) type CardKeys = Box<dyn Fn(&KeyPress) -> Option<ShellMessage>>;
@@ -453,42 +462,28 @@ fn frame(
             .input_opaque()
             .transform(SubtreeTransform::IDENTITY.with_opacity(shown))
     });
+    // What hangs from the bar is wrapped in its glass here, under what
+    // opened it; the scale then grows from there.
+    let (element, origin) = if placement == Placement::Hang {
+        hang(panel, element, state, ctx)
+    } else {
+        (element, (0.5, 0.5))
+    };
     // Enter grows from what opened it; exit and reduced motion only fade.
     // The power menu moves its parts itself.
     let transform = if state.reduce_motion || !panel.is_open() || full {
         SubtreeTransform::IDENTITY.with_opacity(opacity)
     } else {
         let from = metric::popover::ENTER_SCALE;
-        let (x, y) = match placement {
-            // Under the status area and the clock; dialogs grow in place.
-            Placement::TopRight => (0.8, 0.0),
-            Placement::TopCenter | Placement::Under { .. } => (0.5, 0.0),
-            _ => (0.5, 0.5),
-        };
         SubtreeTransform::scaling(from + (1.0 - from) * progress)
-            .from_origin(x, y)
+            .from_origin(origin.0, origin.1)
             .with_opacity(opacity)
     };
 
     let root = col().id(NodeKey::named("panel-backdrop")).w_full().h_full();
     let root = match placement {
-        Placement::TopRight => root.items_end().p(Edges::new(
-            metric::popover::TOP,
-            metric::bar::SIDE,
-            0.0,
-            0.0,
-        )),
-        Placement::Under { center, width } => {
-            let side = metric::bar::SIDE;
-            let most = (ctx.logical_size.0 as f32 - width - side).max(side);
-            let left = (center - width * 0.5).round().clamp(side, most);
-            root.items_start()
-                .p(Edges::new(metric::popover::TOP, 0.0, 0.0, left))
-        }
-        Placement::TopCenter => {
-            root.items_center()
-                .p(Edges::new(metric::popover::TOP, 0.0, 0.0, 0.0))
-        }
+        // The glass places itself.
+        Placement::Hang => root,
         Placement::Upper(fraction) => {
             let down = (ctx.logical_size.1 as f32 * fraction).round();
             root.items_center().p(Edges::new(down, 0.0, 0.0, 0.0))
@@ -564,6 +559,75 @@ fn frame(
                 .child(strip),
         )
     }
+}
+
+/// Where on the bar `kind` hangs from on `output`: the middle of what last
+/// opened it there, else the end of the bar its trigger sits at.
+fn anchor(kind: PanelKind, output: &str, state: &ShellState, screen: f32) -> f32 {
+    match state.anchors.get(&kind) {
+        Some((at, center)) if at == output => *center,
+        // Opened by a key: the centre panel under the clock, the rest at the
+        // right end, where their buttons are.
+        _ if kind == PanelKind::Centre => screen * 0.5,
+        _ => screen,
+    }
+}
+
+/// The glass a hanging card sits in: under its trigger, as far as the screen
+/// allows, `popover::TOP` down. Turning from one card to another springs the
+/// glass to the new shape and place and fades the new card in. Returns it
+/// with the point it grows from, as fractions of its size.
+fn hang(
+    panel: &Panel,
+    card: Element<ShellMessage>,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> (Element<ShellMessage>, (f32, f32)) {
+    let screen = ctx.logical_size.0 as f32;
+    let side = metric::bar::SIDE;
+    let room = (
+        Some(screen - 2.0 * side),
+        Some(ctx.logical_size.1 as f32 - metric::popover::TOP - side),
+    );
+    let (width, height) = triton_engine::measure_tree(&card, room, ctx.text);
+    let width = width.min(screen - 2.0 * side);
+    let center = anchor(panel.kind(), &panel.output, state, screen);
+    let left = (center - width * 0.5)
+        .round()
+        .clamp(side, (screen - width - side).max(side));
+    let spring = Spring::SPATIAL_FAST;
+    let shown_w = ctx
+        .anim
+        .spring_px(NodeKey::named("popout-w"), width, spring);
+    let shown_h = ctx
+        .anim
+        .spring_px(NodeKey::named("popout-h"), height, spring);
+    let shown_x = ctx.anim.spring_px(NodeKey::named("popout-x"), left, spring);
+    let fade = if panel.swaps == 0 {
+        1.0
+    } else {
+        ctx.anim.animate_from(
+            ("popout-swap", panel.swaps),
+            0.0_f32,
+            1.0,
+            triton_engine::Transition::from(Motion::ENTER),
+        )
+    };
+    let glass = triton_kit::panel(Material::Glass, RADII.panel, &state.theme)
+        .id(NodeKey::named("popout"))
+        .absolute()
+        .inset_xy(shown_x, metric::popover::TOP)
+        .size(shown_w, shown_h)
+        .clip()
+        .child(
+            col()
+                .size(width, height)
+                .flex_shrink(0.0)
+                .opacity(fade)
+                .child(card),
+        );
+    let origin = ((center - left) / width.max(1.0)).clamp(0.0, 1.0);
+    (glass, (origin, 0.0))
 }
 
 /// When something on for a while ends, as the clock reads: `Until 14:30`.

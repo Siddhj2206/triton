@@ -675,6 +675,11 @@ fn artifact_path(
 }
 
 fn find_surface(app: &TritonShell, role: SurfaceRole) -> Option<(SurfaceId, SurfaceSpec)> {
+    // A panel that hangs from the bar is on the surface they share.
+    let role = match role {
+        SurfaceRole::Panel(kind) => kind.role(),
+        other => other,
+    };
     app.surfaces().into_iter().find(|(id, _)| id.role == role)
 }
 

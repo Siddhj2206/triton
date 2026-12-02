@@ -9,16 +9,14 @@ use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan};
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::Icon;
-use triton_design::material::Material;
 use triton_design::metric::agenda::{DOT, DOT_GAP, DOT_INSET, DOTS, PLUS, PLUS_LINE};
 use triton_design::metric::centre as m;
-use triton_design::motion::Spring;
 use triton_design::typography::TypeStyle;
 use triton_engine::{
     Easing, Edges, Element, FontSpec, Key, NodeKey, Rgba, Transition, ViewContext, box_, col, row,
     text,
 };
-use triton_kit::{Button, ButtonSize, ButtonTone, IconButton, button, icon_button, panel};
+use triton_kit::{Button, ButtonSize, ButtonTone, IconButton, button, icon_button};
 
 use super::{Card, Placement, agenda, media, weather};
 use crate::keys::KeyPress;
@@ -152,7 +150,6 @@ fn shape(view: CentreView, state: &ShellState) -> (f32, f32, f32) {
 }
 
 pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Card {
-    let theme = &state.theme;
     let (width, height, left_width) = shape(view.view, state);
     let width = width.min(ctx.logical_size.0 as f32 - 2.0 * m::PAD);
     let right = width - 2.0 * m::PAD - left_width - m::GAP;
@@ -171,9 +168,10 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
             Transition::tween(FADE, Easing::OUT_STRONG),
         )
     };
-    // The glass morphs from one view's shape to the next, like the OSD pill,
-    // while the view is laid out at its own size and clipped.
-    let columns = row()
+    // The host's glass morphs from one view's shape to the next, while the
+    // view is laid out at its own size.
+    let element = row()
+        .id(NodeKey::named("centre-panel"))
         .size(width, height)
         .flex_shrink(0.0)
         .p(Edges::all(m::PAD))
@@ -181,23 +179,10 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         .opacity(fade)
         .child(left.w(left_width).flex_shrink(0.0))
         .child(right_column.flex_1().min_w(0.0));
-    let element = panel(Material::Glass, m::RADIUS, theme)
-        .id(NodeKey::named("centre-panel"))
-        .w(ctx
-            .anim
-            .spring_px(NodeKey::named("centre-width"), width, Spring::SPATIAL_FAST))
-        .h(ctx.anim.spring_px(
-            NodeKey::named("centre-height"),
-            height,
-            Spring::SPATIAL_FAST,
-        ))
-        .items_center()
-        .clip()
-        .child(columns);
     Card {
         element,
         hints: Vec::new(),
-        placement: Placement::TopCenter,
+        placement: Placement::Hang,
         backdrop: ShellMessage::DismissPanel,
         on_key: Box::new(|press: &KeyPress| Some(send(CentreMsg::Key(press.clone())))),
     }

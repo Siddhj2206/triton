@@ -69,7 +69,7 @@ fn simulated_services_answer_on_the_live_backend() {
     let (panel, _) = shell
         .surfaces()
         .into_iter()
-        .find(|(id, _)| id.role == SurfaceRole::Panel(PanelKind::QuickSettings))
+        .find(|(id, _)| id.role == SurfaceRole::Popout)
         .expect("panel");
     let toggle = ShellMessage::QuickSettings(QsMessage::ToggleWifi);
     let _ = shell.update(panel, toggle, Instant::now());
