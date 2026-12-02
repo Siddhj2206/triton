@@ -190,15 +190,17 @@ fn line(node: &KdlNode, implied: Option<bool>, on: &mut Option<bool>, width: &mu
     }
 }
 
-fn read_layout(node: &KdlNode, values: &mut Values) {
+/// `main`: the node is in `config.kdl` itself, where a bare `border {}` turns
+/// the border on; in an included file it does nothing (niri's
+/// `Configuration:-Include.md`, "Border special case").
+fn read_layout(node: &KdlNode, values: &mut Values, main: bool) {
     for child in children(node) {
         match child.name().value() {
             "gaps" => values.gaps = pixels(child),
             "focus-ring" => line(child, None, &mut values.ring, &mut values.ring_width),
-            // Writing the block at all turns the border on.
             "border" => line(
                 child,
-                Some(true),
+                main.then_some(true),
                 &mut values.border,
                 &mut values.border_width,
             ),
@@ -230,9 +232,9 @@ fn read_rule_radius(node: &KdlNode) -> Option<u16> {
         .and_then(pixels)
 }
 
-fn read_node(node: &KdlNode, values: &mut Values) {
+fn read_node(node: &KdlNode, values: &mut Values, main: bool) {
     match node.name().value() {
-        "layout" => read_layout(node, values),
+        "layout" => read_layout(node, values, main),
         "window-rule" => values.radius = read_rule_radius(node).or(values.radius),
         _ => {}
     }
@@ -345,7 +347,9 @@ impl Layout {
         let mut past = false;
         files::walk(dir, &ours_path, &mut |found| match found {
             Found::Ours => past = true,
-            Found::Node(_, node) if !past => read_node(node, &mut layout.theirs),
+            Found::Node(file, node) if !past => {
+                read_node(node, &mut layout.theirs, file == "config.kdl");
+            }
             Found::Node(..) => {}
         });
         if let Ok(text) = std::fs::read_to_string(&ours_path) {
@@ -361,7 +365,7 @@ impl Layout {
         self.ours = Values::default();
         self.rules.clear();
         for node in doc.nodes() {
-            read_node(node, &mut self.ours);
+            read_node(node, &mut self.ours, false);
             if node.name().value() == "window-rule" {
                 self.rules.extend(read_app_rule(node));
             }
@@ -436,6 +440,25 @@ impl Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bare_border_block_turns_it_on_only_in_config_kdl() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let config = dir.path().join("config.kdl");
+        std::fs::write(&config, "include \"look.kdl\"\n").expect("write");
+        std::fs::write(
+            dir.path().join("look.kdl"),
+            "layout {\n    border {\n        width 2\n    }\n}\n",
+        )
+        .expect("write");
+        assert_eq!(Layout::read(dir.path()).effective().border, Some(false));
+        std::fs::write(
+            &config,
+            "layout {\n    border {\n        width 2\n    }\n}\n",
+        )
+        .expect("write");
+        assert_eq!(Layout::read(dir.path()).effective().border, Some(true));
+    }
 
     #[test]
     fn ours_goes_over_theirs_and_comes_back_from_the_file() {
