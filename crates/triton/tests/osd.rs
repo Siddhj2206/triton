@@ -339,3 +339,49 @@ fn show_osd_without_connected_outputs_is_a_noop() {
     assert_eq!(cmds, Vec::<AppCommand<triton::SurfaceId, TimerTag>>::new());
     assert!(shell.state().osd.is_none());
 }
+
+#[test]
+fn switches_flipped_by_key_say_so() {
+    let mut shell = fake_shell();
+    let now = std::time::Instant::now();
+    let (reply, _) = std::sync::mpsc::channel();
+    let msg = |shell: &mut TritonShell, command| {
+        let event = ShellEvent::Ipc {
+            command,
+            reply: reply.clone(),
+        };
+        let _ = shell.handle_event(event, now);
+        shell.state().osd.as_ref().map(|o| o.payload.clone())
+    };
+    let caffeinate = triton::IpcCommand::Caffeinate {
+        action: triton::SwitchCommand::Toggle,
+    };
+    assert_eq!(
+        msg(&mut shell, caffeinate),
+        Some(OsdPayload::Toggle {
+            what: triton::Switch::Caffeinate,
+            on: true
+        })
+    );
+    let touchpad = triton::IpcCommand::Touchpad {
+        action: triton::SwitchCommand::Toggle,
+    };
+    assert_eq!(
+        msg(&mut shell, touchpad),
+        Some(OsdPayload::Toggle {
+            what: triton::Switch::Touchpad,
+            on: false
+        })
+    );
+    // Toggled again, it reads its own state back.
+    let touchpad = triton::IpcCommand::Touchpad {
+        action: triton::SwitchCommand::Toggle,
+    };
+    assert_eq!(
+        msg(&mut shell, touchpad),
+        Some(OsdPayload::Toggle {
+            what: triton::Switch::Touchpad,
+            on: true
+        })
+    );
+}

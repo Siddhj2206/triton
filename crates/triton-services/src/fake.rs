@@ -14,11 +14,11 @@ use crate::model::{
     AccessPoint, Account, Asker, Audio, AudioCard, AudioDevice, AudioPort, AudioStream,
     AuthRequest, Battery, Bluetooth, BluetoothDevice, Calendar, CalendarEvent, CalendarState,
     CardProfile, Command, DayWeather, DeviceKind, EventTime, FoundPrinter, Host, HourWeather,
-    Inhibitor, KeyboardLight, Link, LinkSettings, LinkState, MediaAction, MediaPlayer, Network,
-    Notification, NotificationImage, NotificationTimeout, Place, Places, Power, PowerProfile,
-    PrintJob, Printer, PrinterState, Printers, PromptId, PromptKind, Proxy, Repeat, SessionCaps,
-    SystemState, TimeState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency, Vpn, Weather,
-    WeatherNow, WifiSecurity,
+    Inhibitor, KeyboardLight, Link, LinkSettings, LinkState, Locks, MediaAction, MediaPlayer,
+    Network, Notification, NotificationImage, NotificationTimeout, Place, Places, Power,
+    PowerProfile, PrintJob, Printer, PrinterState, Printers, PromptId, PromptKind, Proxy, Repeat,
+    SessionCaps, SystemState, TimeState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency,
+    Vpn, Weather, WeatherNow, WifiSecurity,
 };
 use crate::web::link_host;
 
@@ -165,6 +165,7 @@ pub fn state() -> SystemState {
         wifi_share: None,
         camera_in_use: false,
         location_in_use: false,
+        locks: Locks::default(),
         kept_awake: vec![Inhibitor {
             who: "Videos".to_owned(),
             why: "Playing a film".to_owned(),

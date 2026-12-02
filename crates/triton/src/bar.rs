@@ -1192,7 +1192,12 @@ pub(crate) fn battery_icon(percent: u8) -> Icon {
 }
 
 /// Only what the machine has: link, sound and battery.
-fn status_items(status: &StatusSummary, fg: Rgba, figure: bool) -> Vec<Element<ShellMessage>> {
+fn status_items(
+    status: &StatusSummary,
+    fg: Rgba,
+    figure: bool,
+    backlight: bool,
+) -> Vec<Element<ShellMessage>> {
     let glyph = |g| icon(g, IconStyle::Filled, SIZE.icon_m, fg);
     let mut items = Vec::new();
     if let Some(network) = status.network {
@@ -1213,16 +1218,20 @@ fn status_items(status: &StatusSummary, fg: Rgba, figure: bool) -> Vec<Element<S
         } else {
             glyph(battery_icon(percent))
         };
-        items.push(
-            row()
-                .gap(SPACE[0])
-                .items_center()
-                .child(battery)
-                .child_opt(figure.then(|| {
-                    let font = FontSpec::from(TypeStyle::LABEL_L).tabular();
-                    text(format!("{percent}%"), font, fg)
-                })),
-        );
+        let battery = row()
+            .gap(SPACE[0])
+            .items_center()
+            .child(battery)
+            .child_opt(figure.then(|| {
+                let font = FontSpec::from(TypeStyle::LABEL_L).tabular();
+                text(format!("{percent}%"), font, fg)
+            }));
+        // The screen's brightness, over the battery that it costs.
+        items.push(if backlight {
+            battery.on_scroll(|delta| Some(ShellMessage::ScrollBrightness(delta.dy)))
+        } else {
+            battery
+        });
     }
     // The pill is also the way into Quick Settings, so it never vanishes.
     if items.is_empty() {
@@ -1250,9 +1259,15 @@ fn view_status_pill(
         theme,
         ctx.anim,
         Some(Box::new(|| ShellMessage::StatusPillClicked)),
-        status_items(status, status_fg(tone, theme), figure),
+        status_items(
+            status,
+            status_fg(tone, theme),
+            figure,
+            state.system.brightness.is_some(),
+        ),
     )
     .on_scroll(|delta| Some(ShellMessage::ScrollVolume(delta.dy)))
+    .on_middle_click(|| ShellMessage::ToggleMute)
 }
 
 /// Which application has the microphone open.

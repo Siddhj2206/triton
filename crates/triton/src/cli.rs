@@ -169,6 +169,23 @@ pub(crate) fn osd_sample(raw: &str) -> Result<OsdPayload, String> {
             artist: "The Moons".to_owned(),
             playing: true,
         },
+        "caps-lock" => OsdPayload::Toggle {
+            what: crate::osd::Switch::CapsLock,
+            on: true,
+        },
+        "touchpad" => OsdPayload::Toggle {
+            what: crate::osd::Switch::Touchpad,
+            on: false,
+        },
+        "power-mode" => OsdPayload::PowerMode {
+            mode: crate::osd::PowerMode::Performance,
+        },
+        "output" => OsdPayload::Output {
+            name: "WH-1000XM4".to_owned(),
+            headphones: true,
+        },
+        "mic-level" => OsdPayload::MicLevel { level: 0.45 },
+        "media-volume" => OsdPayload::MediaVolume { level: 0.8 },
         other => return Err(format!("no OSD sample called {other}")),
     })
 }

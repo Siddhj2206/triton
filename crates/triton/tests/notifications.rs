@@ -196,7 +196,7 @@ fn the_center_takes_over_from_the_toasts_and_dismisses_by_key() {
 fn do_not_disturb_keeps_all_but_critical_off_screen() {
     let mut rig = Rig::notified(1);
     rig.msg(IpcCommand::Dnd {
-        action: triton::DndCommand::On,
+        action: triton::SwitchCommand::On,
     });
     rig.wait(TOAST_TIMEOUT);
     assert!(!rig.toasts_up());

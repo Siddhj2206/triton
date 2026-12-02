@@ -27,6 +27,8 @@ impl Device {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Pointer {
+    /// niri's `off` is not set.
+    pub enabled: bool,
     /// libinput's speed in tenths, -10 to 10.
     pub speed: i8,
     pub acceleration: bool,
@@ -75,6 +77,7 @@ pub const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(4
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Change {
+    Enabled(bool),
     Speed(i8),
     Acceleration(bool),
     NaturalScroll(bool),
@@ -103,6 +106,7 @@ impl Pointer {
                     .clamp(f32::from(SCROLL_MIN), f32::from(SCROLL_MAX)) as u8
             });
         Self {
+            enabled: !section.flag("off"),
             speed: (speed.clamp(-1.0, 1.0) * 10.0).round() as i8,
             acceleration: section.value("accel-profile").as_deref() != Some("flat"),
             natural_scroll: section.flag("natural-scroll"),
@@ -120,6 +124,7 @@ impl Pointer {
 
 pub fn change(input: &mut Input, device: Device, change: Change) {
     input.edit(device.part(), |section| match change {
+        Change::Enabled(on) => section.set_flag("off", !on),
         Change::Speed(tenths) => {
             let speed = f32::from(tenths.clamp(-10, 10)) / 10.0;
             section.set("accel-speed", Some(format!("{speed:.1}")));
@@ -181,5 +186,17 @@ mod tests {
         );
         assert!(!input.render("").contains("scroll-factor"), "niri's own");
         assert!(!Pointer::of(&input, Device::Touchpad).left_handed);
+    }
+
+    #[test]
+    fn the_touchpad_turns_off_with_niris_off() {
+        let mut input = Input::default();
+        assert!(Pointer::of(&input, Device::Touchpad).enabled);
+        change(&mut input, Device::Touchpad, Change::Enabled(false));
+        assert!(!Pointer::of(&input, Device::Touchpad).enabled);
+        assert!(input.render("").contains("off"));
+        assert!(Pointer::of(&input, Device::Mouse).enabled);
+        change(&mut input, Device::Touchpad, Change::Enabled(true));
+        assert!(Pointer::of(&input, Device::Touchpad).enabled);
     }
 }

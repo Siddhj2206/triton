@@ -100,6 +100,9 @@ pub enum MediaKey {
     PlayPause,
     Next,
     Previous,
+    /// The player's own volume, not the system's.
+    VolumeUp,
+    VolumeDown,
 }
 
 /// `triton msg volume` and `brightness`: what a hardware key does.
@@ -130,10 +133,10 @@ fn level_key(raw: &str) -> Result<LevelKey, String> {
     }
 }
 
-/// `triton msg dnd`.
+/// `triton msg dnd`, `caffeinate` and `touchpad`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
 #[serde(rename_all = "kebab-case")]
-pub enum DndCommand {
+pub enum SwitchCommand {
     On,
     Off,
     Toggle,
@@ -197,7 +200,17 @@ pub enum IpcCommand {
     /// Do not disturb.
     Dnd {
         #[arg(value_enum, default_value = "toggle")]
-        action: DndCommand,
+        action: SwitchCommand,
+    },
+    /// Keep the machine awake.
+    Caffeinate {
+        #[arg(value_enum, default_value = "toggle")]
+        action: SwitchCommand,
+    },
+    /// Turn the touchpad on or off.
+    Touchpad {
+        #[arg(value_enum, default_value = "toggle")]
+        action: SwitchCommand,
     },
     /// Set the wallpaper.
     Wallpaper {

@@ -33,6 +33,7 @@ pub mod icons;
 mod idle;
 mod keys;
 mod link;
+mod locks;
 mod media;
 mod model;
 mod network;
@@ -64,12 +65,12 @@ pub use model::{
     AuthRequest, Battery, Bluetooth, BluetoothDevice, Calendar, CalendarEvent, CalendarState,
     CardProfile, CloseReason, Command, DayWeather, DeviceKind, Enroll, EventTime, Family,
     FoundPrinter, Host, HourWeather, Inhibitor, IpConfig, IpMethod, KeyboardLight, Link,
-    LinkSettings, LinkState, MediaAction, MediaPlayer, Metered, Monitor, Network, Notification,
-    NotificationImage, NotificationTimeout, Place, Places, Power, PowerProfile, PrintJob, Printer,
-    PrinterState, Printers, PromptId, PromptKind, Proxy, ProxyMode, Repeat, RestartInto,
-    RestartTarget, Secret, SessionAction, SessionCaps, SystemState, TimeState, TrayEntry, TrayIcon,
-    TrayItem, TrayMenu, Update, Urgency, Vpn, Weather, WeatherNow, WifiDetails, WifiSecurity,
-    WifiShare,
+    LinkSettings, LinkState, Locks, MediaAction, MediaPlayer, Metered, Monitor, Network,
+    Notification, NotificationImage, NotificationTimeout, Place, Places, Power, PowerProfile,
+    PrintJob, Printer, PrinterState, Printers, PromptId, PromptKind, Proxy, ProxyMode, Repeat,
+    RestartInto, RestartTarget, Secret, SessionAction, SessionCaps, SystemState, TimeState,
+    TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency, Vpn, Weather, WeatherNow,
+    WifiDetails, WifiSecurity, WifiShare,
 };
 pub use night_light::wayland_socket_from_env;
 pub use polkit::Helper as PolkitHelper;

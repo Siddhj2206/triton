@@ -78,6 +78,91 @@ pub enum OsdPayload {
         artist: String,
         playing: bool,
     },
+    /// A switch turned on or off away from Quick Settings.
+    Toggle {
+        what: Switch,
+        on: bool,
+    },
+    /// The power mode, picked away from Quick Settings.
+    PowerMode {
+        mode: PowerMode,
+    },
+    /// Where sound plays now.
+    Output {
+        name: String,
+        headphones: bool,
+    },
+    MicLevel {
+        level: f32,
+    },
+    /// The playing application's own volume.
+    MediaVolume {
+        level: f32,
+    },
+}
+
+/// What a [`OsdPayload::Toggle`] is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Switch {
+    CapsLock,
+    NumLock,
+    Airplane,
+    DoNotDisturb,
+    Caffeinate,
+    Touchpad,
+}
+
+impl Switch {
+    const fn glyph(self, on: bool) -> Icon {
+        match (self, on) {
+            (Self::CapsLock, _) => Icon::KeyboardCapslock,
+            (Self::NumLock, _) => Icon::Dialpad,
+            (Self::Airplane, _) => Icon::AirplanemodeActive,
+            (Self::DoNotDisturb, true) => Icon::NotificationsOff,
+            (Self::DoNotDisturb, false) => Icon::Notifications,
+            (Self::Caffeinate, _) => Icon::Coffee,
+            (Self::Touchpad, _) => Icon::PanToolAlt,
+        }
+    }
+
+    const fn name(self) -> &'static str {
+        match self {
+            Self::CapsLock => "Caps Lock",
+            Self::NumLock => "Num Lock",
+            Self::Airplane => "Airplane mode",
+            Self::DoNotDisturb => "Do not disturb",
+            Self::Caffeinate => "Caffeinate",
+            Self::Touchpad => "Touchpad",
+        }
+    }
+
+    /// Whether `on` is the state that wants noticing, drawn warm.
+    const fn notable(self, on: bool) -> bool {
+        match self {
+            Self::Touchpad => !on,
+            _ => on,
+        }
+    }
+}
+
+/// [`triton_services::PowerProfile`], as the OSD carries it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PowerMode {
+    Saver,
+    Balanced,
+    Performance,
+}
+
+impl From<triton_services::PowerProfile> for PowerMode {
+    fn from(profile: triton_services::PowerProfile) -> Self {
+        match profile {
+            triton_services::PowerProfile::PowerSaver => Self::Saver,
+            triton_services::PowerProfile::Balanced => Self::Balanced,
+            triton_services::PowerProfile::Performance => Self::Performance,
+        }
+    }
 }
 
 /// The last battery level warned about stays until the charger is in.
@@ -538,6 +623,39 @@ fn payload_content(
             artist,
             playing,
         } => track_content(title, artist, *playing, art, theme, ctx),
+        OsdPayload::Toggle { what, on } => {
+            let state = if *on { "on" } else { "off" };
+            let tone = if what.notable(*on) {
+                Disc::Off
+            } else {
+                Disc::Quiet
+            };
+            let title = format!("{} {state}", what.name());
+            let (body, width) = lines(title, TypeStyle::LABEL_L, None, theme, ctx);
+            beside(disc(what.glyph(*on), tone, theme), body, width)
+        }
+        OsdPayload::PowerMode { mode } => {
+            let (glyph, title, tone) = match mode {
+                PowerMode::Saver => (Icon::BatterySaver, "Power saver", Disc::Off),
+                PowerMode::Balanced => (Icon::Balance, "Balanced", Disc::Quiet),
+                PowerMode::Performance => (Icon::Bolt, "Performance", Disc::Quiet),
+            };
+            let detail = Some("Power mode".to_owned());
+            let (body, width) = lines(title.to_owned(), TypeStyle::LABEL_L, detail, theme, ctx);
+            beside(disc(glyph, tone, theme), body, width)
+        }
+        OsdPayload::Output { name, headphones } => {
+            let glyph = if *headphones {
+                Icon::Headphones
+            } else {
+                Icon::Speaker
+            };
+            let detail = Some("Sound output".to_owned());
+            let (body, width) = lines(name.clone(), TypeStyle::LABEL_L, detail, theme, ctx);
+            beside(disc(glyph, Disc::Quiet, theme), body, width)
+        }
+        OsdPayload::MicLevel { level } => level_content(Icon::Mic, *level, theme, ctx),
+        OsdPayload::MediaVolume { level } => level_content(Icon::MusicNote, *level, theme, ctx),
     }
 }
 

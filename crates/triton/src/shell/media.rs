@@ -25,7 +25,7 @@ impl TritonShell {
         self.centre_view() == Some(CentreView::Music)
     }
 
-    fn current_player(&self) -> Option<&MediaPlayer> {
+    pub(super) fn current_player(&self) -> Option<&MediaPlayer> {
         self.state.media.current(&self.state.system.media)
     }
 

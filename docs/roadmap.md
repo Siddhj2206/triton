@@ -315,9 +315,12 @@ session will find bugs no nested session can.
   (`status/remoteAccess.js`).
   The camera is read from `pw-dump --monitor` (a camera node running),
   location from GeoClue's `InUse`; the screencast chip's stop was there.
-- [ ] **More OSDs:** Caps Lock, Num Lock, audio output changed, airplane mode,
+- [x] **More OSDs:** Caps Lock, Num Lock, audio output changed, airplane mode,
   Do Not Disturb, Caffeinate, touchpad toggled, power profile (Sid uses it),
   mic level (dux `Modules/OSD/`).
+  Lock keys are read from `/sys/class/leds`; the rest show when they change
+  outside Quick Settings. `triton msg caffeinate` and `triton msg touchpad`
+  (niri's `off`, also a switch on the Mouse & Touchpad page) say so too.
 - [ ] **Notifications, more:** per-app rules (mute, urgency, hide from
   history; dux `NotificationRulesTab.qml`); keyboard navigation in the centre
   and a context menu with "turn off for this app"; "X is ready" when a window
@@ -331,10 +334,12 @@ session will find bugs no nested session can.
   (look at fff, the fast fuzzy file finder, for the search, as Sid asked);
   unit and currency conversion; web search fallback; QR code from text (Sid's
   `qrg`) (dux `Modals/DLauncherV2/`).
-- [ ] **Media volume keys** reach the player's own volume (Sid binds dux
+- [x] **Media volume keys** reach the player's own volume (Sid binds dux
   `mpris increment/decrement`).
-- [ ] **Bar:** scroll on the volume or brightness icon to change it,
+  `triton msg media volume-up` / `volume-down`, with a music-note level OSD.
+- [x] **Bar:** scroll on the volume or brightness icon to change it,
   middle-click to mute.
+  The pill scrolls the volume, its battery the brightness.
 
 **Engine follow-ups** (`docs/engine-requests.md` says what to change)
 

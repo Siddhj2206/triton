@@ -12,8 +12,9 @@ use std::time::{Instant, SystemTime};
 use tracing::warn;
 use triton_engine::AppCommand;
 use triton_services::{
-    Battery, ClipContent, ClipEntry, Command, Event, Failure, Idle, LinkState, Notification,
-    NotificationImage, PowerProfile, SessionAction, SystemState, TrayIcon, Update, apps, fake, xdg,
+    Audio, AudioDevice, Battery, ClipContent, ClipEntry, Command, Event, Failure, Idle, LinkState,
+    Notification, NotificationImage, PowerProfile, SessionAction, SystemState, TrayIcon, Update,
+    apps, fake, xdg,
 };
 
 use super::events::redraw;
@@ -22,7 +23,7 @@ use crate::locker::LockState;
 use crate::media;
 use crate::niri_ipc::NiriAction;
 use crate::notifications::card;
-use crate::osd::OsdPayload;
+use crate::osd::{OsdPayload, Switch};
 use crate::panel::{PanelKind, PanelView};
 use crate::pictures::{self, PictureKey};
 use crate::settings::{self, Page};
@@ -67,12 +68,41 @@ fn announcement(old: &SystemState, new: &SystemState) -> Option<OsdPayload> {
                 muted: is.mic_muted,
             });
         }
+        if let (Some(was), Some(is)) = (default_output(was), default_output(is))
+            && was.id != is.id
+        {
+            return Some(OsdPayload::Output {
+                name: is.label.clone(),
+                headphones: headphones(is),
+            });
+        }
         if (was.volume, was.muted) != (is.volume, is.muted) {
             return Some(OsdPayload::Volume {
                 level: f32::from(is.volume) / 100.0,
                 muted: is.muted,
             });
         }
+        if was.mic_volume != is.mic_volume && !is.mic_muted {
+            return Some(OsdPayload::MicLevel {
+                level: f32::from(is.mic_volume) / 100.0,
+            });
+        }
+    }
+    if let (Some(was), Some(is)) = (old.airplane, new.airplane)
+        && was != is
+    {
+        return Some(OsdPayload::Toggle {
+            what: Switch::Airplane,
+            on: is,
+        });
+    }
+    // Power saver held for a low battery has its own warning.
+    let (was, is) = (&old.power, &new.power);
+    if let (Some(from), Some(to)) = (was.active_profile, is.active_profile)
+        && from != to
+        && was.saver_held == is.saver_held
+    {
+        return Some(OsdPayload::PowerMode { mode: to.into() });
     }
     if let (Some(was), Some(is)) = (old.power.keyboard_light, new.power.keyboard_light)
         && was != is
@@ -89,6 +119,44 @@ fn announcement(old: &SystemState, new: &SystemState) -> Option<OsdPayload> {
         });
     }
     None
+}
+
+/// A lock key pressed: shown even over Quick Settings, which has no say in
+/// them.
+fn lock_news(old: &SystemState, new: &SystemState) -> Option<OsdPayload> {
+    let (was, is) = (old.locks, new.locks);
+    let changed = |was: Option<bool>, is: Option<bool>| match (was, is) {
+        (Some(was), Some(is)) if was != is => Some(is),
+        _ => None,
+    };
+    if let Some(on) = changed(was.caps, is.caps) {
+        return Some(OsdPayload::Toggle {
+            what: Switch::CapsLock,
+            on,
+        });
+    }
+    changed(was.num, is.num).map(|on| OsdPayload::Toggle {
+        what: Switch::NumLock,
+        on,
+    })
+}
+
+fn default_output(audio: &Audio) -> Option<&AudioDevice> {
+    audio.outputs.iter().find(|d| d.is_default)
+}
+
+/// Headphones or a headset, by what it or the port in use is called.
+fn headphones(device: &AudioDevice) -> bool {
+    let named = |s: &str| {
+        let s = s.to_ascii_lowercase();
+        s.contains("headphone") || s.contains("headset") || s.contains("earbud")
+    };
+    named(&device.label)
+        || device
+            .port
+            .as_ref()
+            .and_then(|p| device.ports.iter().find(|q| &q.name == p))
+            .is_some_and(|p| named(&p.name) || named(&p.label))
 }
 
 /// The warning this reading calls for. `warned` is the lowest level already
@@ -490,7 +558,8 @@ impl TritonShell {
             .panel
             .as_ref()
             .is_some_and(|p| p.is_open() && p.kind() == PanelKind::QuickSettings);
-        let news = announcement(&before, &self.state.system).filter(|_| !watching);
+        let news = lock_news(&before, &self.state.system)
+            .or_else(|| announcement(&before, &self.state.system).filter(|_| !watching));
         cmds.extend(news.map_or_else(Vec::new, |p| self.announce(p)));
         cmds.extend(self.watch_battery());
         cmds.extend(redraw());
@@ -814,6 +883,88 @@ mod tests {
         assert_eq!(
             announcement(&old, &new),
             Some(OsdPayload::Brightness { level: 0.1 })
+        );
+    }
+
+    #[test]
+    fn modes_radios_and_the_output_are_announced() {
+        let old = fake::state();
+        let mut new = old.clone();
+        new.airplane = old.airplane.map(|on| !on);
+        if new.airplane.is_some() {
+            assert!(matches!(
+                announcement(&old, &new),
+                Some(OsdPayload::Toggle {
+                    what: Switch::Airplane,
+                    ..
+                })
+            ));
+        }
+
+        let mut old = fake::state();
+        old.power.active_profile = Some(PowerProfile::Balanced);
+        let mut new = old.clone();
+        new.power.active_profile = Some(PowerProfile::Performance);
+        assert_eq!(
+            announcement(&old, &new),
+            Some(OsdPayload::PowerMode {
+                mode: crate::osd::PowerMode::Performance
+            })
+        );
+        // Held for a low battery: the battery warning says so.
+        new.power.active_profile = Some(PowerProfile::PowerSaver);
+        new.power.saver_held = true;
+        assert_eq!(announcement(&old, &new), None);
+
+        let mut old = fake::state();
+        old.audio.outputs = vec![
+            AudioDevice {
+                id: "speakers".into(),
+                label: "Speakers".into(),
+                is_default: true,
+                ..AudioDevice::default()
+            },
+            AudioDevice {
+                id: "phones".into(),
+                label: "Headphones".into(),
+                ..AudioDevice::default()
+            },
+        ];
+        let mut new = old.clone();
+        new.audio.outputs[0].is_default = false;
+        new.audio.outputs[1].is_default = true;
+        assert_eq!(
+            announcement(&old, &new),
+            Some(OsdPayload::Output {
+                name: "Headphones".into(),
+                headphones: true
+            })
+        );
+
+        let mut new = old.clone();
+        new.audio.mic_volume = 30;
+        new.audio.mic_muted = false;
+        assert_eq!(
+            announcement(&old, &new),
+            Some(OsdPayload::MicLevel { level: 0.3 })
+        );
+    }
+
+    #[test]
+    fn lock_keys_are_announced_once_their_lights_are_known() {
+        let old = fake::state();
+        let mut new = old.clone();
+        new.locks.caps = Some(true);
+        assert_eq!(lock_news(&old, &new), None, "first reading");
+        let old = new.clone();
+        new.locks.caps = Some(false);
+        new.locks.num = Some(true);
+        assert_eq!(
+            lock_news(&old, &new),
+            Some(OsdPayload::Toggle {
+                what: Switch::CapsLock,
+                on: false
+            })
         );
     }
 

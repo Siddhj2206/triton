@@ -73,8 +73,8 @@ mod wallpaper_library;
 pub use cli::{CliCommand, DaemonArgs, MsgArgs, parse_args};
 pub use headless::HeadlessArgs;
 pub use ipc::{
-    BarCommand, DndCommand, IpcCommand, IpcResponse, IpcServer, LevelKey, MediaKey, PanelCommand,
-    ThemeCommand, resolve_socket_path, send_command,
+    BarCommand, IpcCommand, IpcResponse, IpcServer, LevelKey, MediaKey, PanelCommand,
+    SwitchCommand, ThemeCommand, resolve_socket_path, send_command,
 };
 pub use keys::KeyPress;
 pub use locale::Measure;
@@ -82,7 +82,7 @@ pub use media::{Media, MediaMsg, PAUSE_FADE};
 pub use niri_ipc::{NiriAction, NiriIpc, NiriIpcError};
 pub use notifications::card::NotifyMsg;
 pub use notifications::{Inbox, TOAST_TIMEOUT, VISIBLE_TOASTS};
-pub use osd::OsdPayload;
+pub use osd::{OsdPayload, PowerMode, Switch};
 pub use panel::auth::AuthMsg;
 pub use panel::centre::{CentreMsg, CentreView};
 pub use panel::clipboard::{ClipFilter, ClipMsg};

@@ -585,6 +585,13 @@ pub struct Battery {
     pub seconds_left: Option<u64>,
 }
 
+/// The keyboard's lock keys, `None` where no keyboard has the light.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Locks {
+    pub caps: Option<bool>,
+    pub num: Option<bool>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PowerProfile {
     PowerSaver,
@@ -888,6 +895,8 @@ pub struct SystemState {
     pub camera_in_use: bool,
     /// An application is being told where this machine is.
     pub location_in_use: bool,
+    /// Caps Lock and Num Lock.
+    pub locks: Locks,
     /// The network asked for with [`Command::ShareWifi`].
     pub wifi_share: Option<WifiShare>,
     pub account: Option<Account>,
@@ -997,6 +1006,7 @@ pub enum Update {
     WifiShare(Option<WifiShare>),
     Camera(bool),
     Location(bool),
+    Locks(Locks),
     RestartTargets(Vec<RestartTarget>),
     Account(Option<Account>),
     Enroll(Option<Enroll>),
@@ -1055,6 +1065,7 @@ impl SystemState {
             Update::WifiShare(v) => set(&mut self.wifi_share, v),
             Update::Camera(v) => set(&mut self.camera_in_use, v),
             Update::Location(v) => set(&mut self.location_in_use, v),
+            Update::Locks(v) => set(&mut self.locks, v),
             Update::RestartTargets(v) => set(&mut self.restart_targets, v),
         }
     }

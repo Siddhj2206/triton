@@ -70,6 +70,7 @@ delete_sweep broom
 description file-text
 desktop_windows desktop
 developer_board cpu
+dialpad numpad
 done check line
 download download-simple
 draw scribble

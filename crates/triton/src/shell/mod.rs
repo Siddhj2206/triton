@@ -97,6 +97,9 @@ pub enum ShellMessage {
     ScrollWorkspaces(f32),
     /// The wheel over the Bar status pill, down being positive.
     ScrollVolume(f32),
+    ScrollBrightness(f32),
+    /// The middle button on the status pill.
+    ToggleMute,
     /// User clicked the Bar status pill.
     StatusPillClicked,
     /// User clicked the Bar notification bell.
@@ -183,6 +186,7 @@ pub struct TritonShell {
     /// Scroll left over from the Bar's wheel targets.
     workspace_wheel: wheel::Wheel,
     volume_wheel: wheel::Wheel,
+    brightness_wheel: wheel::Wheel,
     /// What of the workspace preview is under the pointer.
     preview_hover: preview::Hover,
     /// The brightness to go back to after idle dimming.
@@ -257,6 +261,7 @@ impl TritonShell {
             sent_actions: Vec::new(),
             workspace_wheel: wheel::Wheel::default(),
             volume_wheel: wheel::Wheel::default(),
+            brightness_wheel: wheel::Wheel::default(),
             preview_hover: preview::Hover::default(),
             dimmed_from: None,
             night_applied: false,
@@ -557,6 +562,11 @@ impl TritonShell {
                 let steps = self.volume_wheel.notches(dy);
                 self.wheel_volume(steps, now)
             }
+            ShellMessage::ScrollBrightness(dy) => {
+                let steps = self.brightness_wheel.notches(dy);
+                self.wheel_brightness(steps, now)
+            }
+            ShellMessage::ToggleMute => self.ipc_volume(crate::ipc::LevelKey::Mute, now).1,
             ShellMessage::StatusPillClicked => {
                 let output = self.output_name(id.output).map(str::to_owned);
                 self.toggle_panel(PanelKind::QuickSettings, output, now)

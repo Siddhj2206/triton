@@ -88,4 +88,22 @@ impl TritonShell {
             .flat_map(|_| self.ipc_volume(key, now).1)
             .collect()
     }
+
+    /// Step the brightness like its keys do, stopping at the dimmest rather
+    /// than turning the screens off.
+    pub(super) fn wheel_brightness(&mut self, notches: i32, now: Instant) -> Commands {
+        let key = if notches < 0 {
+            LevelKey::Up
+        } else {
+            LevelKey::Down
+        };
+        let mut cmds = Vec::new();
+        for _ in 0..notches.unsigned_abs() {
+            if key == LevelKey::Down && self.state.system.brightness.is_none_or(|b| b <= 1) {
+                break;
+            }
+            cmds.extend(self.ipc_brightness(key, now).1);
+        }
+        cmds
+    }
 }

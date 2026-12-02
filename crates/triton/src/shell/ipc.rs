@@ -9,15 +9,19 @@ use triton_services::{Command, MediaAction, SessionAction};
 use super::{SurfaceId, TritonShell};
 use crate::TimerTag;
 use crate::ipc::{
-    BarCommand, DndCommand, IpcCommand, IpcResponse, LevelKey, MediaKey, PanelCommand, ThemeCommand,
+    BarCommand, IpcCommand, IpcResponse, LevelKey, MediaKey, PanelCommand, SwitchCommand,
+    ThemeCommand,
 };
 use crate::niri_ipc::NiriAction;
-use crate::osd::OsdPayload;
+use crate::osd::{OsdPayload, Switch};
 use crate::panel::PanelKind;
+use crate::pointer::{Change, Device, Pointer};
+use crate::prefs::Timed;
 use crate::settings::Page;
 use crate::state::{BarMode, ShellEvent, variant_as_str};
 
-type Reply = (IpcResponse, Vec<AppCommand<SurfaceId, TimerTag>>);
+type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
+type Reply = (IpcResponse, Commands);
 
 /// What one press of a volume or brightness key changes, in percent.
 const KEY_STEP: u8 = 5;
@@ -46,6 +50,8 @@ impl TritonShell {
             }
             IpcCommand::Theme { action } => self.ipc_theme(action, now),
             IpcCommand::Dnd { action } => self.ipc_dnd(action, now),
+            IpcCommand::Caffeinate { action } => self.ipc_caffeinate(action, now),
+            IpcCommand::Touchpad { action } => self.ipc_touchpad(action, now),
             IpcCommand::Media { action } => self.ipc_media(action, now),
             IpcCommand::Volume { action } => self.ipc_volume(action, now),
             IpcCommand::Brightness { action } => self.ipc_brightness(action, now),
@@ -151,11 +157,33 @@ impl TritonShell {
             MediaKey::PlayPause => MediaAction::PlayPause,
             MediaKey::Next => MediaAction::Next,
             MediaKey::Previous => MediaAction::Previous,
+            MediaKey::VolumeUp | MediaKey::VolumeDown => {
+                return self.ipc_media_volume(key == MediaKey::VolumeUp, now);
+            }
         };
         match self.media_key(action, now) {
             Some(cmds) => (IpcResponse::ok("sent to the player"), cmds),
             None => (IpcResponse::error("no media player"), Vec::new()),
         }
+    }
+
+    /// The player's own volume, a step at a time, for those that have one.
+    fn ipc_media_volume(&mut self, up: bool, now: Instant) -> Reply {
+        let Some(player) = self.current_player() else {
+            return (IpcResponse::error("no media player"), Vec::new());
+        };
+        let Some(level) = player.volume else {
+            return (IpcResponse::error("the player has no volume"), Vec::new());
+        };
+        let id = player.id.clone();
+        let key = if up { LevelKey::Up } else { LevelKey::Down };
+        let level = stepped(level, key, 100);
+        let mut cmds = self.send(Command::SetMediaVolume(id, level), now);
+        let osd = OsdPayload::MediaVolume {
+            level: f32::from(level) / 100.0,
+        };
+        cmds.extend(self.show_osd(osd, None));
+        (IpcResponse::ok(format!("player volume {level}%")), cmds)
     }
 
     pub(super) fn ipc_volume(&mut self, key: LevelKey, now: Instant) -> Reply {
@@ -188,7 +216,7 @@ impl TritonShell {
         (IpcResponse::ok(format!("volume {level}%{word}")), cmds)
     }
 
-    fn ipc_brightness(&mut self, key: LevelKey, now: Instant) -> Reply {
+    pub(super) fn ipc_brightness(&mut self, key: LevelKey, now: Instant) -> Reply {
         if key == LevelKey::Mute {
             return (IpcResponse::error("brightness has no mute"), Vec::new());
         }
@@ -225,15 +253,46 @@ impl TritonShell {
         (IpcResponse::ok(format!("microphone {word}")), cmds)
     }
 
-    fn ipc_dnd(&mut self, action: DndCommand, now: Instant) -> Reply {
+    fn ipc_dnd(&mut self, action: SwitchCommand, now: Instant) -> Reply {
         let dnd = match action {
-            DndCommand::On => true,
-            DndCommand::Off => false,
-            DndCommand::Toggle => !self.state.inbox.dnd,
+            SwitchCommand::On => true,
+            SwitchCommand::Off => false,
+            SwitchCommand::Toggle => !self.state.inbox.dnd,
         };
-        let cmds = self.set_dnd(dnd, now);
+        let mut cmds = self.set_dnd(dnd, now);
+        cmds.extend(self.show_switch(Switch::DoNotDisturb, dnd));
         let word = if dnd { "on" } else { "off" };
         (IpcResponse::ok(format!("do not disturb {word}")), cmds)
+    }
+
+    fn ipc_caffeinate(&mut self, action: SwitchCommand, now: Instant) -> Reply {
+        let on = match action {
+            SwitchCommand::On => true,
+            SwitchCommand::Off => false,
+            SwitchCommand::Toggle => !self.state.keep_awake.on(),
+        };
+        let wanted = if on { Timed::On } else { Timed::Off };
+        let mut cmds = self.set_keep_awake(wanted, now);
+        cmds.extend(self.show_switch(Switch::Caffeinate, on));
+        let word = if on { "on" } else { "off" };
+        (IpcResponse::ok(format!("caffeinate {word}")), cmds)
+    }
+
+    fn ipc_touchpad(&mut self, action: SwitchCommand, now: Instant) -> Reply {
+        let was = Pointer::of(&self.state.input, Device::Touchpad).enabled;
+        let on = match action {
+            SwitchCommand::On => true,
+            SwitchCommand::Off => false,
+            SwitchCommand::Toggle => !was,
+        };
+        let mut cmds = self.change_pointer(Device::Touchpad, Change::Enabled(on), now);
+        cmds.extend(self.show_switch(Switch::Touchpad, on));
+        let word = if on { "on" } else { "off" };
+        (IpcResponse::ok(format!("touchpad {word}")), cmds)
+    }
+
+    fn show_switch(&mut self, what: Switch, on: bool) -> Commands {
+        self.show_osd(OsdPayload::Toggle { what, on }, None)
     }
 
     fn ipc_panel(

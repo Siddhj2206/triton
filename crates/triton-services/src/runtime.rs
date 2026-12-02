@@ -391,6 +391,7 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
     tokio::spawn(audio::run(config.pactl, route(Domain::Audio), sink.clone()));
     if all {
         tokio::spawn(privacy::watch_camera(sink.clone()));
+        tokio::spawn(crate::locks::watch(sink.clone()));
     }
     if all {
         tokio::spawn(ddc::run(

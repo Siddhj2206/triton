@@ -176,6 +176,15 @@ pub(super) fn body(state: &ShellState, width: f32, ctx: &mut ViewContext<'_>) ->
     ];
 
     let mut touch_rows = vec![
+        switch_row(
+            "settings-touchpad-enabled",
+            "Touchpad",
+            Device::Touchpad,
+            touchpad.enabled,
+            Change::Enabled,
+            state,
+            ctx,
+        ),
         speed(
             "settings-touchpad-speed",
             Device::Touchpad,
