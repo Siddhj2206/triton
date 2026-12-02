@@ -57,6 +57,8 @@ pub enum Failure {
     PowerProfile,
     ChargeLimit,
     Brightness,
+    /// Enrolling a Thunderbolt device.
+    Thunderbolt,
 }
 
 /// A place on Earth, in degrees.
@@ -114,6 +116,13 @@ pub enum Event {
     DriveBusy {
         path: String,
         apps: Vec<String>,
+    },
+    /// A Thunderbolt device arrived waiting for authorisation; `allowed`
+    /// when polkit lets the user enroll it without a password.
+    ThunderboltAdded {
+        uid: String,
+        name: String,
+        allowed: bool,
     },
     /// The microphone's level, from 0 to 100, while
     /// [`Command::WatchMicLevel`] is on.
@@ -244,6 +253,7 @@ enum Domain {
     Monitor,
     Drives,
     Keyring,
+    Thunderbolt,
     Calendar,
     Weather,
 }
@@ -295,6 +305,7 @@ fn domain(command: &Command) -> Domain {
         Command::OpenDrive(_) | Command::EjectDrive(_) | Command::ForceEjectDrive(_) => {
             Domain::Drives
         }
+        Command::EnrollThunderbolt(_) => Domain::Thunderbolt,
         Command::SetCalendars(_) | Command::RefreshCalendars => Domain::Calendar,
         Command::SetWeather(_) | Command::RefreshWeather | Command::SearchPlaces(_) => {
             Domain::Weather
@@ -495,6 +506,11 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
                 ));
             }
             tokio::spawn(crate::orientation::run(conn.clone(), sink.clone()));
+            tokio::spawn(crate::thunderbolt::run(
+                conn.clone(),
+                route(Domain::Thunderbolt),
+                sink.clone(),
+            ));
             tokio::spawn(timedate::run(
                 conn.clone(),
                 route(Domain::Time),

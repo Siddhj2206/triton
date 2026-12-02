@@ -50,6 +50,7 @@ mod proxy;
 mod runtime;
 mod session;
 pub mod sysmon;
+mod thunderbolt;
 mod timedate;
 mod tray;
 mod watch;

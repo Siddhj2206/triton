@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use tracing::warn;
 use triton_engine::AppCommand;
-use triton_services::{Command, Notification, xdg};
+use triton_services::{Command, Notification, Urgency, xdg};
 
 use super::events::redraw;
 use super::{SurfaceId, TritonShell};
@@ -238,6 +238,46 @@ impl TritonShell {
         self.notified(note, now)
     }
 
+    /// GNOME's Thunderbolt authorisation: a new device is enrolled while the
+    /// session is unlocked and polkit lets the user; otherwise a note says
+    /// why it does not work yet.
+    pub(super) fn thunderbolt_added(
+        &mut self,
+        uid: String,
+        name: &str,
+        allowed: bool,
+        now: Instant,
+    ) -> Commands {
+        let unlocked = self.lock_state() == crate::locker::LockState::Unlocked;
+        if unlocked && allowed {
+            self.tell(Command::EnrollThunderbolt(uid));
+            return Vec::new();
+        }
+        let (summary, body) = if unlocked {
+            (
+                "Unauthorized Thunderbolt device",
+                format!("{name} was connected and needs to be authorized by an administrator."),
+            )
+        } else {
+            (
+                "Unknown Thunderbolt device",
+                format!(
+                    "{name} was connected while you were away. Disconnect and reconnect it to start using it."
+                ),
+            )
+        };
+        self.own_notes = self.own_notes.wrapping_sub(1);
+        let note = Notification {
+            id: self.own_notes,
+            app_name: "System".to_owned(),
+            summary: summary.to_owned(),
+            body,
+            urgency: Urgency::Critical,
+            ..Notification::default()
+        };
+        self.notified(note, now)
+    }
+
     pub(super) fn drive_removed(&mut self, path: &str, now: Instant) -> Commands {
         self.drive_names.remove(path);
         let gone: Vec<u32> = self
@@ -335,5 +375,22 @@ mod tests {
         assert_eq!(note.body, "eog and nautilus still have files open on it.");
         shell.send(Command::InvokeAction(id, "eject-anyway".to_owned()), now);
         assert_eq!(shell.sent_commands(), [Command::ForceEjectDrive(path)]);
+    }
+
+    #[test]
+    fn a_thunderbolt_device_is_enrolled_when_allowed_and_explained_when_not() {
+        let now = Instant::now();
+        let mut shell = TritonShell::new(BackendMode::Fake);
+        let added = |allowed| Event::ThunderboltAdded {
+            uid: "u1".to_owned(),
+            name: "Dock".to_owned(),
+            allowed,
+        };
+        shell.service_event(added(true), now);
+        assert!(shell.state.inbox.history().next().is_none());
+        shell.service_event(added(false), now);
+        let note = shell.state.inbox.history().next().expect("a note");
+        assert_eq!(note.note.summary, "Unauthorized Thunderbolt device");
+        assert!(note.note.body.contains("Dock"));
     }
 }

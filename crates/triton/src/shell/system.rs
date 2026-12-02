@@ -338,6 +338,9 @@ impl TritonShell {
             Event::DriveAdded { path, label } => self.drive_added(path, label, now),
             Event::DriveRemoved(path) => self.drive_removed(&path, now),
             Event::DriveBusy { path, apps } => self.drive_busy(path, &apps, now),
+            Event::ThunderboltAdded { uid, name, allowed } => {
+                self.thunderbolt_added(uid, &name, allowed, now)
+            }
             Event::DriveMounted(mountpoint) => {
                 self.open_folder(mountpoint);
                 Vec::new()
@@ -377,6 +380,7 @@ impl TritonShell {
             Failure::PowerProfile => "Could not change the power mode".to_owned(),
             Failure::ChargeLimit => "Could not set the charge limit".to_owned(),
             Failure::Brightness => "Could not change the brightness".to_owned(),
+            Failure::Thunderbolt => "Could not authorize the Thunderbolt device".to_owned(),
         };
         self.system_note(summary, now)
     }

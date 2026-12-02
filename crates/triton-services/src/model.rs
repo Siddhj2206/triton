@@ -1450,6 +1450,8 @@ pub enum Command {
     EjectDrive(String),
     /// Unmount even with files open on it, as GNOME's "Unmount Anyway".
     ForceEjectDrive(String),
+    /// Authorise a Thunderbolt device, by uid, and keep it authorised.
+    EnrollThunderbolt(String),
     /// How warm night light is, in kelvin.
     SetNightLightTemperature(u32),
     /// Each screen's colour profile, by connector; the others have none.

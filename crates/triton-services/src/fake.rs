@@ -1066,7 +1066,8 @@ pub fn apply(current: &SystemState, command: &Command, now: SystemTime) -> Vec<U
         | Command::RefreshWeather
         | Command::OpenDrive(_)
         | Command::EjectDrive(_)
-        | Command::ForceEjectDrive(_) => {}
+        | Command::ForceEjectDrive(_)
+        | Command::EnrollThunderbolt(_) => {}
         Command::SetStreamVolume(index, volume) => {
             if let Some(s) = next.audio.streams.iter_mut().find(|s| s.index == *index) {
                 s.volume = *volume;

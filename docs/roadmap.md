@@ -382,7 +382,11 @@ session will find bugs no nested session can.
   with a note offering each, and answered by switching ports and defaults as
   gvc does. The note goes when the plug comes out. This laptop's jack tells
   headphones apart, so it has not been seen asking here.
-- [ ] Thunderbolt device authorisation through boltd (`status/thunderbolt.js`).
+- [x] Thunderbolt device authorisation through boltd (`status/thunderbolt.js`):
+  a device that arrives unauthorised is enrolled when the session is unlocked
+  and polkit allows `org.freedesktop.bolt.enroll` without a password;
+  otherwise GNOME's note says why. GNOME's "probing" bar icon is left out.
+  boltd is not installed here, so this is tested against a stand-in only.
 - [x] Keyring password prompt (gcr system prompter, `components/keyring.js`):
   Triton owns `org.gnome.keyring.SystemPrompter`, so oo7-daemon (or
   gnome-keyring) asks for a keyring's password in Triton's prompt; the answer
