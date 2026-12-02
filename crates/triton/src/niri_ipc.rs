@@ -14,14 +14,14 @@
 //! short-lived separate connections so they never interleave with the stream.
 //!
 //! Note: niri's IPC does not expose a window `is_fullscreen` flag or a
-//! focused-output-changed event (checked niri-ipc 26.4.0 and `main`). Fullscreen
-//! is approximated by "the focused window's tile covers its output's whole
-//! logical size" (fullscreen tiles ignore the work-area struts, so a real
-//! fullscreen window always covers the output; a maximized column only does
-//! when nothing reserves an exclusive zone). Focused output is derived from
-//! the focused workspace / focused window's workspace.
+//! focused-output-changed event (checked niri-ipc 26.4.0 and `main`). The
+//! focused window carries its tile size, and the shell judges fullscreen
+//! against the output's logical size as Wayland reports it now (see
+//! [`FocusedWindow::fills`]), so a scale, mode or rotation change is never
+//! judged against an old size. Focused output is derived from the focused
+//! workspace / focused window's workspace.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -53,10 +53,6 @@ const IO_TIMEOUT: Duration = Duration::from_secs(5);
 /// Maximum accepted size of a single niri reply/event line (4 MiB is far above
 /// any realistic `WindowsChanged` snapshot).
 const MAX_LINE_BYTES: u64 = 4 * 1024 * 1024;
-
-/// Output name → logical size in logical pixels, used for the fullscreen
-/// approximation (see [`tile_covers_output`]).
-type OutputSizes = HashMap<String, (f64, f64)>;
 
 /// Errors returned when establishing or using the niri IPC connection.
 #[derive(Debug, Error)]
@@ -259,7 +255,7 @@ impl NiriIpc {
         events: EventSender<ShellEvent>,
     ) -> Result<Self, NiriIpcError> {
         let socket_path = socket_path.into();
-        let (stream, outputs) = handshake(&socket_path)?;
+        let stream = handshake(&socket_path)?;
         let event_socket = stream.get_ref().try_clone().map_err(NiriIpcError::Io)?;
 
         let shutdown = Arc::new(AtomicBool::new(false));
@@ -267,11 +263,10 @@ impl NiriIpc {
 
         let event_shutdown = Arc::clone(&shutdown);
         let action_events = events.clone();
-        let event_path = socket_path.clone();
         let event_thread = thread::Builder::new()
             .name("triton-niri-events".to_owned())
             .spawn(move || {
-                event_loop(stream, &event_path, outputs, &events, &event_shutdown);
+                event_loop(stream, &events, &event_shutdown);
             })
             .map_err(NiriIpcError::Io)?;
 
@@ -323,33 +318,16 @@ impl Drop for NiriIpc {
     }
 }
 
-/// Perform the startup handshake on a fresh connection: fetch the output
-/// inventory (for fullscreen inference), then switch the socket into
-/// `EventStream` mode.
-fn handshake(socket_path: &Path) -> Result<(BufReader<UnixStream>, OutputSizes), NiriIpcError> {
+/// Switch a fresh connection into `EventStream` mode.
+fn handshake(socket_path: &Path) -> Result<BufReader<UnixStream>, NiriIpcError> {
     let stream = connect_stream(socket_path)?;
     let mut stream = BufReader::new(stream);
-
-    let mut outputs = HashMap::new();
-    match send_request(&mut stream, &wire::Request::Outputs)? {
-        Ok(value) => {
-            if let Some(map) = value.get("Outputs")
-                && let Err(err) = parse_outputs(map, &mut outputs)
-            {
-                warn!(error = %err, "could not parse niri outputs; fullscreen detection disabled");
-            }
-        }
-        Err(msg) => {
-            warn!(error = %msg, "niri rejected the Outputs request; fullscreen detection disabled");
-        }
-    }
-
     match send_request(&mut stream, &wire::Request::EventStream)? {
         Ok(_) => {
             // Clear the handshake timeout so idle stretches on the event stream
             // never kill the connection; `Drop` unblocks `read_line` via shutdown.
             stream.get_ref().set_read_timeout(None)?;
-            Ok((stream, outputs))
+            Ok(stream)
         }
         Err(msg) => Err(NiriIpcError::RequestRejected(format!("EventStream: {msg}"))),
     }
@@ -388,30 +366,6 @@ fn send_request(
     serde_json::from_str(&line).map_err(|e| NiriIpcError::Protocol(e.to_string()))
 }
 
-fn parse_outputs(map: &serde_json::Value, outputs: &mut OutputSizes) -> Result<(), NiriIpcError> {
-    let parsed: HashMap<String, wire::Output> =
-        serde_json::from_value(map.clone()).map_err(|e| NiriIpcError::Protocol(e.to_string()))?;
-    for (name, output) in parsed {
-        if let Some(logical) = output.logical {
-            outputs.insert(name, (f64::from(logical.width), f64::from(logical.height)));
-        }
-    }
-    Ok(())
-}
-
-/// Refresh the output logical-size inventory over a short-lived connection.
-fn query_outputs(socket_path: &Path) -> Result<OutputSizes, NiriIpcError> {
-    let stream = connect_stream(socket_path)?;
-    let mut stream = BufReader::new(stream);
-    let mut outputs = HashMap::new();
-    if let Ok(value) = send_request(&mut stream, &wire::Request::Outputs)?
-        && let Some(map) = value.get("Outputs")
-    {
-        parse_outputs(map, &mut outputs)?;
-    }
-    Ok(outputs)
-}
-
 /// Tell `changed` the keyboard layouts niri holds and the one in use, first as
 /// they are and then each time they change, from niri's event stream on a
 /// thread of its own. It stops when `changed` returns `false` or niri goes.
@@ -419,7 +373,7 @@ pub(crate) fn follow_layouts(
     socket_path: PathBuf,
     mut changed: impl FnMut(Vec<String>, usize) -> bool + Send + 'static,
 ) -> Result<(), NiriIpcError> {
-    let (mut stream, _) = handshake(&socket_path)?;
+    let mut stream = handshake(&socket_path)?;
     thread::Builder::new()
         .name("triton-niri-layouts".to_owned())
         .spawn(move || {
@@ -475,12 +429,10 @@ fn parse_displays(reply: &serde_json::Value) -> Result<Vec<Display>, NiriIpcErro
 /// read error, or shutdown.
 fn event_loop(
     mut stream: BufReader<UnixStream>,
-    socket_path: &Path,
-    outputs: OutputSizes,
     events: &EventSender<ShellEvent>,
     shutdown: &AtomicBool,
 ) {
-    let mut state = StreamState::new(socket_path, outputs);
+    let mut state = StreamState::new();
     let mut line = String::new();
     loop {
         line.clear();
@@ -554,11 +506,8 @@ fn dispatch_action(socket_path: &Path, action: &NiriAction) -> Result<(), NiriIp
 /// Per-connection niri state translated into `TritonShell`'s domain events,
 /// with latest-wins dedupe so the shell only wakes for real changes.
 struct StreamState {
-    socket_path: PathBuf,
     workspaces: BTreeMap<u64, wire::Workspace>,
     windows: BTreeMap<u64, wire::Window>,
-    /// Output name → logical size, for fullscreen inference.
-    outputs: OutputSizes,
     last_workspaces: Vec<WorkspaceInfo>,
     last_focused: Option<FocusedWindow>,
     last_focused_output: Option<String>,
@@ -570,12 +519,10 @@ struct StreamState {
 }
 
 impl StreamState {
-    fn new(socket_path: &Path, outputs: OutputSizes) -> Self {
+    fn new() -> Self {
         Self {
-            socket_path: socket_path.to_path_buf(),
             workspaces: BTreeMap::new(),
             windows: BTreeMap::new(),
-            outputs,
             last_workspaces: Vec::new(),
             last_focused: None,
             last_focused_output: None,
@@ -592,7 +539,6 @@ impl StreamState {
         match event {
             wire::Event::WorkspacesChanged { workspaces } => {
                 self.workspaces = workspaces.into_iter().map(|w| (w.id, w)).collect();
-                self.refresh_outputs_if_needed();
                 self.emit_focused_output(events)
                     && self.emit_workspaces(events)
                     && self.emit_focused(events)
@@ -697,7 +643,6 @@ impl StreamState {
         match event {
             wire::Event::WindowsChanged { windows } => {
                 self.windows = windows.into_iter().map(|w| (w.id, w)).collect();
-                self.refresh_outputs_if_needed();
                 self.emit_windows(events)
                     && self.emit_focused(events)
                     && self.emit_focused_output(events)
@@ -709,7 +654,6 @@ impl StreamState {
                     }
                 }
                 self.windows.insert(window.id, window);
-                self.refresh_outputs_if_needed();
                 self.emit_windows(events)
                     && self.emit_focused(events)
                     && self.emit_focused_output(events)
@@ -751,27 +695,6 @@ impl StreamState {
                 self.emit_windows(events) && self.emit_focused(events)
             }
             _ => true,
-        }
-    }
-
-    /// Lazily refresh the output inventory when a workspace references an
-    /// output we have no logical size for (monitor hotplug).
-    fn refresh_outputs_if_needed(&mut self) {
-        let missing = self
-            .workspaces
-            .values()
-            .filter_map(|w| w.output.as_deref())
-            .any(|o| !self.outputs.contains_key(o));
-        if !missing {
-            return;
-        }
-        match query_outputs(&self.socket_path) {
-            Ok(fresh) => {
-                if !fresh.is_empty() {
-                    self.outputs = fresh;
-                }
-            }
-            Err(err) => debug!(error = %err, "niri outputs refresh failed"),
         }
     }
 
@@ -840,15 +763,14 @@ impl StreamState {
             .workspace_id
             .and_then(|id| self.workspaces.get(&id))
             .and_then(|ws| ws.output.clone());
-        let is_fullscreen = output
-            .as_deref()
-            .and_then(|name| self.outputs.get(name))
-            .is_some_and(|(w, h)| tile_covers_output(&win.layout, *w, *h));
+        let (w, h) = win.layout.tile_size;
+        // Logical pixels, rounded up; whole pixels keep the event comparable.
+        let tile = (w.ceil() as u32, h.ceil() as u32);
         Some(FocusedWindow {
             id: win.id,
             title: win.title.clone().unwrap_or_default(),
             app_id: win.app_id.clone(),
-            is_fullscreen,
+            tile,
             output,
         })
     }
@@ -898,15 +820,6 @@ impl StreamState {
             }
         }
     }
-}
-
-/// Fullscreen approximation: niri IPC exposes no fullscreen flag, so we treat a
-/// focused window as fullscreen when its tile covers the whole logical output
-/// (fullscreen tiles ignore work-area struts). A maximized single column also
-/// qualifies when no exclusive zones are reserved — visually equivalent.
-fn tile_covers_output(layout: &wire::WindowLayout, out_w: f64, out_h: f64) -> bool {
-    const EPSILON: f64 = 1.0;
-    layout.tile_size.0 + EPSILON >= out_w && layout.tile_size.1 + EPSILON >= out_h
 }
 
 /// niri IPC wire-protocol subset (niri-ipc is GPL-3.0, so the few types we
@@ -1063,8 +976,6 @@ mod wire {
         pub x: i32,
         #[serde(default)]
         pub y: i32,
-        pub width: u32,
-        pub height: u32,
         #[serde(default)]
         pub scale: Option<f64>,
         #[serde(default)]
@@ -1282,16 +1193,7 @@ mod tests {
             let mut reader = BufReader::new(stream.try_clone().expect("clone stream"));
             let mut line = String::new();
 
-            // 1. Outputs handshake
-            reader.read_line(&mut line).expect("read Outputs");
-            stream
-                .write_all(
-                    b"{\"Ok\":{\"Outputs\":{\"eDP-1\":{\"logical\":{\"width\":1920,\"height\":1080}}}}}\n",
-                )
-                .expect("write Outputs reply");
-            line.clear();
-
-            // 2. EventStream handshake
+            // EventStream handshake
             reader.read_line(&mut line).expect("read EventStream");
             stream
                 .write_all(b"{\"Ok\":\"Handled\"}\n")

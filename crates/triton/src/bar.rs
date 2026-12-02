@@ -944,7 +944,7 @@ fn output_has_fullscreen(state: &ShellState, output_name: &str) -> bool {
     let Some(ref win) = state.focused_window else {
         return false;
     };
-    if !win.is_fullscreen {
+    if !win.fills(&state.outputs) {
         return false;
     }
     match win.output.as_deref() {
@@ -969,7 +969,7 @@ fn titled_window(state: &ShellState, output_name: &str) -> Option<crate::state::
         id: win.id,
         title: win.title.clone(),
         app_id: win.app_id.clone(),
-        is_fullscreen: false,
+        tile: (0, 0),
         output: Some(output_name.to_owned()),
     })
 }

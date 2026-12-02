@@ -112,7 +112,25 @@ impl TritonShell {
                 cmds
             }
             ShellEvent::FocusedWindowChanged(window) => {
+                // A resize changes only the tile: nothing to redraw unless it
+                // came to fill its screen or stopped.
+                let outputs = &self.state.outputs;
+                let shown = |w: &Option<crate::state::FocusedWindow>| {
+                    w.as_ref().map(|w| {
+                        (
+                            w.id,
+                            w.title.clone(),
+                            w.app_id.clone(),
+                            w.output.clone(),
+                            w.fills(outputs),
+                        )
+                    })
+                };
+                let same = shown(&self.state.focused_window) == shown(&window);
                 self.state.focused_window = window;
+                if same {
+                    return Vec::new();
+                }
                 self.refresh_pictures();
                 redraw()
             }

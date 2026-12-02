@@ -168,7 +168,7 @@ fn autohide_uses_300ms_delay_for_fullscreen_and_honors_configurable_normal_delay
         id: 42,
         title: "Full Screen Game".to_owned(),
         app_id: Some("game".to_owned()),
-        is_fullscreen: true,
+        tile: (1920, 1080),
         output: Some("eDP-1".to_owned()),
     })))
     .unwrap();
@@ -351,7 +351,7 @@ fn workspaces_and_edge_faded_title_compose_kit_and_update_live() {
         title: "A Very Long Focused Window Title That Exceeds The Bar Width Budget And Edge Fades"
             .to_owned(),
         app_id: Some("editor".to_owned()),
-        is_fullscreen: false,
+        tile: (956, 1029),
         output: Some("eDP-1".to_owned()),
     })))
     .unwrap();

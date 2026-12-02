@@ -264,14 +264,12 @@ fn streams_workspaces_focused_window_and_focused_output() {
     assert_eq!(editor.title, "Editor");
     assert_eq!(editor.app_id.as_deref(), Some("dev.editor"));
     assert_eq!(editor.output.as_deref(), Some("eDP-1"));
-    // tile_size 956x1029 does not cover the 1920x1080 output.
-    assert!(!editor.is_fullscreen);
+    assert_eq!(editor.tile, (956, 1029));
     let video = focused.last().and_then(Clone::clone).expect("video focus");
     assert_eq!(video.id, 20);
     assert_eq!(video.title, "Video");
     assert_eq!(video.output.as_deref(), Some("HDMI-A-1"));
-    // tile_size covers the full 2560x1440 output → fullscreen.
-    assert!(video.is_fullscreen);
+    assert_eq!(video.tile, (2560, 1440));
 
     let outputs: Vec<Option<String>> = events
         .iter()
@@ -289,7 +287,6 @@ fn streams_workspaces_focused_window_and_focused_output() {
         Some("HDMI-A-1")
     );
 
-    assert_eq!(mock.next_request(), "\"Outputs\"");
     assert_eq!(mock.next_request(), "\"EventStream\"");
 }
 
@@ -364,12 +361,8 @@ fn fullscreen_state_tracks_window_layout_covering_the_output() {
         3,
         "each layout flip re-emits the focused window"
     );
-    assert!(!focused[0].is_fullscreen);
-    assert!(
-        focused[1].is_fullscreen,
-        "tile covering output == fullscreen"
-    );
-    assert!(!focused[2].is_fullscreen);
+    let tiles: Vec<(u32, u32)> = focused.iter().map(|w| w.tile).collect();
+    assert_eq!(tiles, [(956, 1029), (1920, 1080), (956, 1029)]);
 }
 
 #[test]
@@ -404,7 +397,6 @@ fn action_sink_sends_niri_action_requests_on_a_separate_connection() {
     let mock = MockNiri::start("actions", MockConfig::events(Vec::new()));
     let (tx, rx) = event_channel::<ShellEvent>();
     let ipc = NiriIpc::connect_to(mock.socket_path(), tx).expect("connect to mock niri");
-    assert_eq!(mock.next_request(), "\"Outputs\"");
     assert_eq!(mock.next_request(), "\"EventStream\"");
 
     let sink = ipc.action_sink();
@@ -446,10 +438,9 @@ fn workspace_pill_click_dispatches_niri_focus_action() {
 
     assert_eq!(
         mock.next_request(),
-        "\"Outputs\"",
+        "\"EventStream\"",
         "event-stream handshake happens first"
     );
-    assert_eq!(mock.next_request(), "\"EventStream\"");
     assert_eq!(
         mock.next_request(),
         r#"{"Action":{"FocusWorkspace":{"reference":{"Id":9}}}}"#
@@ -595,7 +586,6 @@ fn session_and_window_actions_use_niri_wire_names() {
     let mock = MockNiri::start("session-actions", MockConfig::events(Vec::new()));
     let (tx, rx) = event_channel::<ShellEvent>();
     let ipc = NiriIpc::connect_to(mock.socket_path(), tx).expect("connect");
-    assert_eq!(mock.next_request(), "\"Outputs\"");
     assert_eq!(mock.next_request(), "\"EventStream\"");
 
     let sink = ipc.action_sink();
@@ -659,7 +649,6 @@ fn screencasts_are_followed_and_can_be_stopped() {
         .collect();
     assert_eq!(counts, [1, 2, 1]);
 
-    assert_eq!(mock.next_request(), "\"Outputs\"");
     assert_eq!(mock.next_request(), "\"EventStream\"");
     ipc.action_sink().send(NiriAction::StopCast(7));
     assert_eq!(

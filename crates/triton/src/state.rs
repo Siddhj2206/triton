@@ -208,8 +208,56 @@ pub struct FocusedWindow {
     pub id: u64,
     pub title: String,
     pub app_id: Option<String>,
-    pub is_fullscreen: bool,
+    /// Its tile, in logical pixels rounded up.
+    pub tile: (u32, u32),
     pub output: Option<String>,
+}
+
+impl FocusedWindow {
+    /// Whether it is fullscreen: niri says nothing of that, so its tile
+    /// covering the whole of its output stands in (a fullscreen tile ignores
+    /// the struts; a maximised column only covers it when nothing reserves
+    /// room). The output's size is the one Wayland reports now.
+    pub fn fills(&self, outputs: &[OutputInfo]) -> bool {
+        let Some(size) = self
+            .output
+            .as_deref()
+            .and_then(|name| outputs.iter().find(|o| o.name == name))
+            .and_then(|o| o.logical_size)
+        else {
+            return false;
+        };
+        self.tile.0 + 1 >= size.0 && self.tile.1 + 1 >= size.1
+    }
+}
+
+#[cfg(test)]
+mod fills_tests {
+    use super::*;
+
+    #[test]
+    fn fullscreen_is_judged_against_the_output_as_it_is_now() {
+        let video = FocusedWindow {
+            id: 1,
+            title: String::new(),
+            app_id: None,
+            tile: (960, 540),
+            output: Some("eDP-1".to_owned()),
+        };
+        // At 100% a 960x540 tile is a window; at 200% it is the whole screen.
+        assert!(!video.fills(&[OutputInfo::new("eDP-1", (1920, 1080))]));
+        assert!(video.fills(&[OutputInfo::new("eDP-1", (960, 540))]));
+        assert!(
+            !video.fills(&[OutputInfo::new("DP-1", (960, 540))]),
+            "another screen"
+        );
+        // Turned: the logical size swaps.
+        let turned = FocusedWindow {
+            tile: (540, 960),
+            ..video
+        };
+        assert!(turned.fills(&[OutputInfo::new("eDP-1", (540, 960))]));
+    }
 }
 
 /// An open window, for the launcher and switcher.
@@ -607,7 +655,7 @@ impl ShellState {
             id: 10,
             title: "Triton — Dev Session".to_owned(),
             app_id: Some("triton.dev".to_owned()),
-            is_fullscreen: false,
+            tile: (0, 0),
             output: Some(output_name.clone()),
         });
         let window = |id: u64, title: &str, app_id: &str, workspace| WindowInfo {
