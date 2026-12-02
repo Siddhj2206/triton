@@ -156,46 +156,66 @@ impl NiriAction {
             Self::NameWorkspace { id, name: None } => wire::Action::UnsetWorkspaceName {
                 reference: Some(wire::WorkspaceRef::Id(*id)),
             },
-            Self::ConfigureOutput { output, setup } => return configure(output, *setup),
+            // Both ask first; see `action_loop`.
+            Self::ConfigureOutput { output, setup } => return configure(output, *setup, None),
             Self::ReadDisplays => return vec![wire::Request::Outputs],
         };
         vec![wire::Request::Action(action)]
     }
 }
 
-fn configure(output: &str, setup: Setup) -> Vec<wire::Request> {
-    let actions = if setup.on {
-        vec![
-            wire::OutputAction::On,
-            wire::OutputAction::Mode {
+/// The requests that set `output` up as `setup`, leaving out what `live`
+/// (what niri has now, when known) already says: each one makes niri set the
+/// screen up again, and a new mode can flash.
+fn configure(output: &str, setup: Setup, live: Option<Setup>) -> Vec<wire::Request> {
+    let already_off = live.is_some_and(|l| !l.on);
+    let live = live.filter(|l| l.on);
+    let differs = |same: fn(&Setup, &Setup) -> bool| live.is_none_or(|l| !same(&l, &setup));
+    let mut actions = Vec::new();
+    if !setup.on {
+        if !already_off {
+            actions.push(wire::OutputAction::Off);
+        }
+    } else {
+        if live.is_none() {
+            actions.push(wire::OutputAction::On);
+        }
+        if differs(|a, b| a.mode == b.mode) {
+            actions.push(wire::OutputAction::Mode {
                 mode: wire::ModeToSet::Specific(wire::ConfiguredMode {
                     width: setup.mode.width as u16,
                     height: setup.mode.height as u16,
                     refresh: Some(f64::from(setup.mode.refresh) / 1000.0),
                 }),
-            },
-            wire::OutputAction::Scale {
+            });
+        }
+        if differs(|a, b| a.scale == b.scale) {
+            actions.push(wire::OutputAction::Scale {
                 scale: wire::ScaleToSet::Specific(f64::from(setup.scale) / f64::from(SCALE_UNIT)),
-            },
-            wire::OutputAction::Transform {
+            });
+        }
+        if differs(|a, b| a.transform == b.transform) {
+            actions.push(wire::OutputAction::Transform {
                 transform: setup.transform.ipc(),
-            },
-            wire::OutputAction::Position {
+            });
+        }
+        if differs(|a, b| (a.x, a.y) == (b.x, b.y)) {
+            actions.push(wire::OutputAction::Position {
                 position: wire::PositionToSet::Specific(wire::ConfiguredPosition {
                     x: setup.x,
                     y: setup.y,
                 }),
-            },
-            wire::OutputAction::Vrr {
+            });
+        }
+        if differs(|a, b| a.vrr == b.vrr) {
+            actions.push(wire::OutputAction::Vrr {
                 vrr: wire::VrrToSet {
                     vrr: setup.vrr,
                     on_demand: false,
                 },
-            },
-        ]
-    } else {
-        vec![wire::OutputAction::Off]
-    };
+            });
+        }
+    }
     actions
         .into_iter()
         .map(|action| wire::Request::Output {
@@ -203,6 +223,29 @@ fn configure(output: &str, setup: Setup) -> Vec<wire::Request> {
             action,
         })
         .collect()
+}
+
+/// Set `output` up as `setup`, sending only what differs from what niri has
+/// now. A part niri refuses does not keep the rest from being sent; the
+/// error names each refusal.
+fn configure_output(socket_path: &Path, output: &str, setup: Setup) -> Result<(), NiriIpcError> {
+    let mut stream = BufReader::new(connect_stream(socket_path)?);
+    let live = send_request(&mut stream, &wire::Request::Outputs)?
+        .ok()
+        .and_then(|reply| parse_displays(&reply).ok())
+        .and_then(|displays| displays.into_iter().find(|d| d.name == output))
+        .map(|d| d.setup);
+    let mut refused = Vec::new();
+    for request in configure(output, setup, live) {
+        if let Err(msg) = send_request(&mut stream, &request)? {
+            refused.push(format!("{request:?}: {msg}"));
+        }
+    }
+    if refused.is_empty() {
+        Ok(())
+    } else {
+        Err(NiriIpcError::RequestRejected(refused.join("; ")))
+    }
 }
 
 /// Internal queue payload for the action worker (the `Stop` sentinel stays
@@ -603,6 +646,11 @@ fn action_loop(
                 }
                 Err(err) => warn!(error = %err, "could not read niri outputs"),
             },
+            Ok(ActionMsg::Run(NiriAction::ConfigureOutput { output, setup })) => {
+                if let Err(err) = configure_output(socket_path, &output, setup) {
+                    warn!(%output, error = %err, "niri did not set the screen up as asked");
+                }
+            }
             Ok(ActionMsg::Run(action)) => {
                 if let Err(err) = dispatch_action(socket_path, &action) {
                     warn!(action = ?action, error = %err, "niri action dispatch failed");
@@ -1381,6 +1429,34 @@ mod tests {
 
         drop(ipc);
         server.join().expect("server thread exits cleanly");
+    }
+
+    #[test]
+    fn a_screen_is_only_told_what_differs() {
+        let live = crate::displays::fake()[0].setup;
+        let names = |requests: Vec<wire::Request>| -> Vec<String> {
+            requests
+                .iter()
+                .map(|r| match r {
+                    wire::Request::Output { action, .. } => format!("{action:?}")
+                        .split([' ', '{', '('])
+                        .next()
+                        .unwrap_or("")
+                        .to_owned(),
+                    other => format!("{other:?}"),
+                })
+                .collect()
+        };
+        assert!(configure("eDP-1", live, Some(live)).is_empty());
+        let mut scaled = live;
+        scaled.scale = 240;
+        assert_eq!(names(configure("eDP-1", scaled, Some(live))), ["Scale"]);
+        // Not known, or off before: everything.
+        assert_eq!(configure("eDP-1", scaled, None).len(), 6);
+        let off = Setup { on: false, ..live };
+        assert_eq!(configure("eDP-1", scaled, Some(off)).len(), 6);
+        assert_eq!(names(configure("eDP-1", off, Some(live))), ["Off"]);
+        assert!(configure("eDP-1", off, Some(off)).is_empty());
     }
 
     #[test]
