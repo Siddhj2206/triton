@@ -96,6 +96,8 @@ pub enum SettingsMsg {
     BarMode(BarMode),
     RevealDelay(Duration),
     KeyHints(bool),
+    /// Which of the machine's readings the bar shows.
+    BarStats(crate::state::BarStats),
     SuspendAfter(SuspendAfter),
     DoNotDisturb(bool),
     PowerProfile(PowerProfile),

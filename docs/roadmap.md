@@ -266,8 +266,16 @@ session will find bugs no nested session can.
 - [x] **Rename workspace** (Sid binds dux `workspace-rename`): a prompt that
   calls niri's `set-workspace-name` (`Alt+Shift+R`); an empty name unsets it.
   niri keeps the name until it restarts, as with dux.
+- [x] **System readings in the bar** (dux `DBar/Widgets/SystemMonitor.qml`):
+  processor (and its temperature), memory, graphics, network and disk space,
+  each its own pill, warning past dux's limits; chosen in Settings → Bar.
+  They share one popout: a tile per device picks its graph, its figures and
+  the order of the programs under it, and a picked program can be ended.
+  Read from `/proc` and `/sys` only while shown.
 - [ ] **Process list** (Sid binds dux `processlist`): CPU, memory, end a
-  process (dux `Modules/ProcessList/`, kept small).
+  process (dux `Modules/ProcessList/`). `Ctrl+Alt+Delete` opens a basic list;
+  still to do: columns, sort, tree and filters, pause, priority and end tree,
+  a detail strip, and Performance, Disks and System pages.
 - [ ] **Caffeinate for a set time:** for N minutes, until turned off, and
   stay awake with the lid closed (dux `Details/IdleInhibitorDetail.qml`).
 - [ ] **Do Not Disturb for a set time:** for 1 hour, until 8 AM, until turned

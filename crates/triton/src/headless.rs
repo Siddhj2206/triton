@@ -140,7 +140,7 @@ impl Default for HeadlessArgs {
 }
 
 /// Everything `--all` renders.
-const EVERY_SURFACE: [SurfaceRole; 21] = [
+const EVERY_SURFACE: [SurfaceRole; 23] = [
     SurfaceRole::Background,
     SurfaceRole::Bar,
     SurfaceRole::Osd,
@@ -157,6 +157,8 @@ const EVERY_SURFACE: [SurfaceRole; 21] = [
     SurfaceRole::Panel(PanelKind::Auth),
     SurfaceRole::Panel(PanelKind::KeepDisplay),
     SurfaceRole::Panel(PanelKind::Rename),
+    SurfaceRole::Panel(PanelKind::Monitor),
+    SurfaceRole::Panel(PanelKind::Stats),
     SurfaceRole::Preview,
     SurfaceRole::Switcher,
     SurfaceRole::Lock,
@@ -257,6 +259,12 @@ pub fn run(args: &HeadlessArgs) -> Result<HeadlessReport, HeadlessError> {
             if role == SurfaceRole::Panel(PanelKind::KeepDisplay) {
                 try_displays(&mut app, session.now());
             }
+            if matches!(
+                role,
+                SurfaceRole::Bar | SurfaceRole::Panel(PanelKind::Stats | PanelKind::Monitor)
+            ) {
+                read_machine(&mut app, session.now());
+            }
             // One panel at a time: open each as its turn comes.
             if let SurfaceRole::Panel(kind) = role {
                 let until = session.now() + Duration::from_millis(args.settle_ms);
@@ -348,6 +356,43 @@ fn own_app(role: SurfaceRole) -> Option<SnapApp> {
 }
 
 /// The password prompt appears only when something asks.
+/// Two minutes of made-up readings, so the graphs have lines.
+fn read_machine(app: &mut TritonShell, now: Instant) {
+    let mut stats = triton_services::fake::stats();
+    let base = stats.clone();
+    for i in 0..crate::monitor::HISTORY {
+        let wave = |amp: f32, period: f32, phase: f32| {
+            (amp * ((i as f32 / period + phase) * std::f32::consts::TAU).sin()) as i64
+        };
+        let tenths = |v: i64| u16::try_from(v.clamp(0, 1000)).unwrap_or(0);
+        stats.cpu.usage =
+            tenths(i64::from(base.cpu.usage) + wave(120.0, 17.0, 0.0) + wave(60.0, 5.0, 0.3));
+        stats.cpu.temp = base
+            .cpu
+            .temp
+            .map(|t| t + i32::try_from(wave(60.0, 23.0, 0.6)).unwrap_or(0));
+        stats.memory.used = base.memory.used + (wave(400.0, 40.0, 0.1).max(0) as u64) * 1024 * 1024;
+        for gpu in &mut stats.gpus {
+            gpu.usage = Some(tenths(140 + wave(110.0, 11.0, 0.5)));
+        }
+        for link in &mut stats.networks {
+            link.down = (1_400_000 + wave(1_200_000.0, 9.0, 0.2))
+                .max(0)
+                .unsigned_abs();
+            link.up = (96_000 + wave(80_000.0, 13.0, 0.7)).max(0).unsigned_abs();
+        }
+        for disk in &mut stats.disks {
+            disk.read = (2_000_000 + wave(1_800_000.0, 7.0, 0.0))
+                .max(0)
+                .unsigned_abs();
+            disk.write = (500_000 + wave(450_000.0, 15.0, 0.4)).max(0).unsigned_abs();
+        }
+        let update = triton_services::Update::Stats(Some(Box::new(stats.clone())));
+        let event = triton_services::Event::Update(update);
+        let _ = app.handle_event(ShellEvent::Service(event), now);
+    }
+}
+
 fn ask_password(app: &mut TritonShell, now: Instant) {
     let request = triton_services::fake::auth_request();
     let update = triton_services::Update::Auth(Some(request));

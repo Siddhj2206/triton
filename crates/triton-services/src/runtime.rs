@@ -16,11 +16,12 @@ use crate::idle::{self, Idle, IdleTimes};
 use crate::model::Asker;
 use crate::model::{Command, Notification, SessionAction, Update};
 use crate::printers::CupsTools;
+use crate::sysmon::MonitorTools;
 use crate::weather::WeatherSource;
 use crate::{
     accounts, airplane, audio, bluetooth, calendar, clipboard, ddc, drives, host, media, network,
-    network_agent, night_light, notifications, polkit, power, printers, session, timedate, tray,
-    weather,
+    network_agent, night_light, notifications, polkit, power, printers, session, sysmon, timedate,
+    tray, weather,
 };
 
 /// Commands queued per domain before new ones are dropped.
@@ -41,6 +42,7 @@ pub enum Failure {
     DeviceName,
     /// Changing a printer or a print job.
     Printer,
+    Process,
     Location,
     Drive,
     /// Switching Wi-Fi or a VPN, or changing a saved network.
@@ -233,6 +235,7 @@ enum Domain {
     Time,
     Host,
     Printers,
+    Monitor,
     Drives,
     Calendar,
     Weather,
@@ -272,6 +275,11 @@ fn domain(command: &Command) -> Domain {
         | Command::PausePrinter(..)
         | Command::CancelPrintJob(_)
         | Command::PrintTestPage(_) => Domain::Printers,
+        Command::WatchStats(_)
+        | Command::WatchProcesses(_)
+        | Command::InspectProcess(_)
+        | Command::SignalProcess { .. }
+        | Command::SetPriority { .. } => Domain::Monitor,
         Command::OpenDrive(_) | Command::EjectDrive(_) => Domain::Drives,
         Command::SetCalendars(_) | Command::RefreshCalendars => Domain::Calendar,
         Command::SetWeather(_) | Command::RefreshWeather | Command::SearchPlaces(_) => {
@@ -464,6 +472,14 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
                 sink.clone(),
             ));
             tokio::spawn(host::run(conn.clone(), route(Domain::Host), sink.clone()));
+            if let Ok(me) = std::fs::metadata("/proc/self") {
+                tokio::spawn(sysmon::run(
+                    MonitorTools::default(),
+                    std::os::unix::fs::MetadataExt::uid(&me),
+                    route(Domain::Monitor),
+                    sink.clone(),
+                ));
+            }
             tokio::spawn(printers::run(
                 conn.clone(),
                 config.cups.clone(),

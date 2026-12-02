@@ -295,9 +295,70 @@ pub(super) fn bar(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_
         .control(hints)
         .build(state);
     page.push(group("", [hints], state));
+    page.push(readings(state, ctx));
     page.push(super::weather_page::section(&settings.weather, state, ctx));
     page.push(super::calendar_links::links(&settings.calendar, state, ctx));
     page
+}
+
+/// Which of the machine's readings the bar shows, each its own pill.
+fn readings(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
+    let shown = state.bar_stats;
+    type Flip = fn(&mut crate::state::BarStats) -> &mut bool;
+    let rows: [(&'static str, &str, &str, bool, Flip); 6] = [
+        (
+            "settings-bar-stat-cpu",
+            "Processor",
+            "How busy it is",
+            shown.cpu,
+            |s| &mut s.cpu,
+        ),
+        (
+            "settings-bar-stat-cpu-temp",
+            "Processor temperature",
+            "Beside how busy it is",
+            shown.cpu_temp,
+            |s| &mut s.cpu_temp,
+        ),
+        (
+            "settings-bar-stat-memory",
+            "Memory",
+            "How much is in use",
+            shown.memory,
+            |s| &mut s.memory,
+        ),
+        (
+            "settings-bar-stat-gpu",
+            "Graphics",
+            "How busy it is, and how warm",
+            shown.gpu,
+            |s| &mut s.gpu,
+        ),
+        (
+            "settings-bar-stat-network",
+            "Network",
+            "Download and upload speed",
+            shown.network,
+            |s| &mut s.network,
+        ),
+        (
+            "settings-bar-stat-disk",
+            "Disk space",
+            "How full the system drive is",
+            shown.disk,
+            |s| &mut s.disk,
+        ),
+    ];
+    let items = rows.into_iter().map(|(key, title, caption, on, flip)| {
+        let mut next = shown;
+        *flip(&mut next) = !on;
+        let control = toggle(key, on, send(SettingsMsg::BarStats(next)), state, ctx);
+        Setting::new(title)
+            .subtitle(caption)
+            .control(control)
+            .build(state)
+    });
+    group("System readings", items, state)
 }
 
 /// A choice that is easier to see than to name.

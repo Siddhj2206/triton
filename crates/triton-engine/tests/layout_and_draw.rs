@@ -10,7 +10,8 @@ use triton_design::wave::{wavy_line, wavy_ring};
 use triton_engine::damage::DamageRect;
 use triton_engine::gpu::{
     DrawBatch, DrawList, EdgeFade, IMAGE_CLIP_ROUNDED, IMAGE_CLIP_WAVE, ImageInstance,
-    KIND_CAPSULE, KIND_FILL, KIND_SHADOW, KIND_TOP_HIGHLIGHT, KIND_WAVE, QuadInstance, ScissorRect,
+    KIND_CAPSULE, KIND_FILL, KIND_SHADOW, KIND_TOP_HIGHLIGHT, KIND_WAVE, QuadInstance, RoundClip,
+    ScissorRect,
 };
 use triton_engine::image::{ImageData, ImageFit, ImageId, ImageStore, ImageStyle};
 use triton_engine::style::{DropShadow, Edges, FontSpec, Rect, Rgba, SubtreeTransform, Theme};
@@ -746,6 +747,47 @@ fn wave_element_emits_kind_wave_quad() {
     );
 }
 
+// ── 8b. A rounded clip clips its children to its corners ─────────────────────
+
+#[test]
+fn a_rounded_clip_masks_its_children_to_the_corners() {
+    let mut text_engine = TextEngine::new();
+    let mut draw_list = DrawList::default();
+    let interaction = InteractionState::default();
+    let scale = 2.0_f32;
+    let root: Element<()> = col().w(200.0).h(100.0).p(10.0).child(
+        box_()
+            .w(120.0)
+            .h(40.0)
+            .rounded(8.0)
+            .clip()
+            .child(box_().w(120.0).h(40.0).bg(Rgba::WHITE)),
+    );
+    layout_and_paint(
+        root,
+        (Some(200.0), Some(100.0)),
+        scale,
+        &interaction,
+        &mut text_engine,
+        &ImageStore::new(),
+        &mut draw_list,
+    );
+    let round = draw_list.batches.iter().find_map(|batch| match batch {
+        DrawBatch::Quads {
+            edge_fade: Some(fade),
+            ..
+        } => Some(fade.round),
+        _ => None,
+    });
+    assert_eq!(
+        round,
+        Some(RoundClip {
+            rect: [20.0, 20.0, 240.0, 80.0],
+            radii: [16.0; 4],
+        })
+    );
+}
+
 // ── 9. EdgeFade propagates to child quads and glyphs ─────────────────────────
 
 #[test]
@@ -790,6 +832,7 @@ fn edge_fade_propagates_to_child_quads_and_glyphs() {
             fade_edges.top * scale,
             fade_edges.bottom * scale,
         ],
+        round: RoundClip::default(),
     };
 
     let mut quad_batches = Vec::new();
@@ -1143,6 +1186,7 @@ fn image_fx_opacity_transform_scissor_and_edge_fade_propagate() {
         Some(EdgeFade {
             rect: [0.0, 0.0, 400.0, 200.0],
             widths: [0.0, 0.0, 10.0, 0.0],
+            round: RoundClip::default(),
         })
     );
     // Blur/desaturate pass through; opacity composes style * subtree tf.

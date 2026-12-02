@@ -14,7 +14,7 @@ use super::{
 use crate::gpu::{
     DrawBatch, DrawList, EdgeFade, GlyphInstance, IMAGE_CLIP_ROUNDED, IMAGE_CLIP_WAVE,
     ImageInstance, KIND_CAPSULE, KIND_FILL, KIND_SHADOW, KIND_TOP_HIGHLIGHT, KIND_WAVE,
-    MASK_GRADIENT_LINEAR, MASK_SOLID, QuadInstance, ScissorRect,
+    MASK_GRADIENT_LINEAR, MASK_SOLID, QuadInstance, RoundClip, ScissorRect,
 };
 use crate::image::{ImageFit, ImageStore, compute_contain_dst, compute_uv_rect};
 use crate::style::{DropShadow, Edges, Rect, Rgba, SubtreeTransform};
@@ -488,6 +488,7 @@ pub(super) fn paint_node<M>(
                         screen_rect.h * scale,
                     ],
                     widths: [0.0, f32::from(*width) * eff_scale, 0.0, 0.0],
+                    round: RoundClip::default(),
                 };
                 edge_fade = Some(match edge_fade {
                     Some(outer) => intersect_edge_fade(outer, fade),
@@ -810,6 +811,7 @@ pub(super) fn paint_node<M>(
                     screen_rect.h * scale,
                 ],
                 widths: local_widths,
+                round: RoundClip::default(),
             };
             Some(match edge_fade {
                 Some(outer) => intersect_edge_fade(outer, local_ef),
@@ -820,6 +822,30 @@ pub(super) fn paint_node<M>(
         }
     } else {
         edge_fade
+    };
+
+    // A clipping element with rounded corners clips its children to them.
+    let child_edge_fade = if elem.visual.clip && elem.visual.radii.0.iter().any(|&r| r > 0.0) {
+        let rect = [
+            screen_rect.x * scale,
+            screen_rect.y * scale,
+            screen_rect.w * scale,
+            screen_rect.h * scale,
+        ];
+        let round = EdgeFade {
+            rect,
+            widths: [0.0; 4],
+            round: RoundClip {
+                rect,
+                radii: elem.visual.radii.0.map(|r| r * eff_scale),
+            },
+        };
+        Some(match child_edge_fade {
+            Some(outer) => intersect_edge_fade(outer, round),
+            None => round,
+        })
+    } else {
+        child_edge_fade
     };
 
     // Record semantic node info for every laid-out element (back-to-front).
@@ -1348,6 +1374,12 @@ fn intersect_edge_fade(outer: EdgeFade, inner: EdgeFade) -> EdgeFade {
     EdgeFade {
         rect: [x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0)],
         widths: [left, right, top, bottom],
+        // One rounded clip at a time: the innermost.
+        round: if inner.round.is_on() {
+            inner.round
+        } else {
+            outer.round
+        },
     }
 }
 

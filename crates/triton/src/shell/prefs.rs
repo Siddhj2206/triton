@@ -27,6 +27,7 @@ impl TritonShell {
             bar_mode: self.state.bar_mode,
             reveal_delay: self.state.reveal_delay,
             key_hints: self.state.key_hints,
+            bar_stats: self.state.bar_stats,
             suspend: self.state.suspend,
             dim_after: self.state.dim_after,
             blank_after: self.state.blank_after,
@@ -89,6 +90,7 @@ impl TritonShell {
             self.hold_keys();
         }
         self.prefs_file = Some((file, prefs));
+        cmds.extend(self.follow_monitor(now));
         cmds
     }
 
@@ -109,6 +111,7 @@ impl TritonShell {
         self.state.reveal_delay = prefs.reveal_delay;
         self.bar.set_reveal_delay(prefs.reveal_delay);
         self.state.key_hints = prefs.key_hints;
+        self.state.bar_stats = prefs.bar_stats;
         self.state.suspend = prefs.suspend;
         self.state.dim_after = prefs.dim_after;
         self.state.blank_after = prefs.blank_after;

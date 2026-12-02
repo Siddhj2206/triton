@@ -194,6 +194,9 @@ pub fn state() -> SystemState {
             found: None,
             searching: false,
         }),
+        stats: None,
+        processes: None,
+        process_detail: None,
         host: Some(Host {
             name: "Triton Test Machine".to_owned(),
             hostname: "triton-test-machine".to_owned(),
@@ -679,6 +682,115 @@ fn printers_apply(printers: &mut Printers, command: &Command) {
     }
 }
 
+/// What is running, for the process list.
+pub fn processes() -> Vec<crate::Process> {
+    let one = |pid, ppid, name: &str, user: &str, cpu, memory: u64| crate::Process {
+        pid,
+        ppid,
+        name: name.to_owned(),
+        command: format!("/usr/bin/{}", name.to_lowercase()),
+        user: user.to_owned(),
+        mine: user == "ada",
+        threads: 4,
+        cpu,
+        cpu_time: u64::from(cpu) * 3,
+        memory: memory * 1024 * 1024,
+        read: (user == "ada").then_some(0),
+        write: (user == "ada").then_some(0),
+        started: 1_796_100_000,
+        ..crate::Process::default()
+    };
+    let mut list = vec![
+        one(1, 0, "systemd", "root", 0, 12),
+        one(812, 1, "pipewire", "ada", 8, 18),
+        one(1203, 1, "niri", "ada", 34, 240),
+        one(2210, 1203, "firefox", "ada", 152, 1310),
+        one(2291, 2210, "Isolated Web Co", "ada", 41, 420),
+        one(3005, 1203, "nautilus", "ada", 0, 96),
+        one(3120, 1203, "cargo", "ada", 611, 760),
+    ];
+    list[3].gpu = Some(84);
+    list[3].vram = Some(180 * 1024 * 1024);
+    list[2].gpu = Some(120);
+    list[6].read = Some(12 * 1024 * 1024);
+    list[6].write = Some(3 * 1024 * 1024);
+    list
+}
+
+/// How busy the machine is.
+pub fn stats() -> crate::Stats {
+    use crate::sysmon::{Cpu, Disk, Filesystem, Gpu, Memory, Network, Sensor, SensorKind};
+    const GIB: u64 = 1024 * 1024 * 1024;
+    crate::Stats {
+        cpu: Cpu {
+            model: "AMD Ryzen 7 5825U with Radeon Graphics".to_owned(),
+            cores: 8,
+            threads: vec![
+                420, 180, 90, 610, 30, 220, 120, 40, 330, 80, 150, 60, 20, 90, 250, 110,
+            ],
+            usage: 186,
+            mhz: 2850,
+            max_mhz: 4546,
+            temp: Some(587),
+            governor: Some("powersave".to_owned()),
+        },
+        memory: Memory {
+            total: 16 * GIB,
+            used: 9 * GIB,
+            available: 7 * GIB,
+            cached: 4 * GIB,
+            shared: GIB / 2,
+            buffers: GIB / 8,
+            swap_total: 8 * GIB,
+            swap_used: GIB,
+        },
+        gpus: vec![Gpu {
+            card: "card1".to_owned(),
+            name: "Barcelo".to_owned(),
+            driver: "amdgpu".to_owned(),
+            usage: Some(140),
+            vram_used: Some(GIB / 4),
+            vram_total: Some(GIB / 2),
+            temp: Some(512),
+            power: Some(6_500),
+            mhz: Some(800),
+        }],
+        disks: vec![Disk {
+            name: "nvme0n1".to_owned(),
+            model: Some("Micron 2450 NVMe 512GB".to_owned()),
+            read: 2 * 1024 * 1024,
+            write: 512 * 1024,
+            read_total: 90 * GIB,
+            written_total: 120 * GIB,
+            removable: false,
+            size: 512 * GIB,
+        }],
+        filesystems: vec![Filesystem {
+            mount: "/var/home".to_owned(),
+            device: "/dev/nvme0n1p3".to_owned(),
+            kind: "btrfs".to_owned(),
+            total: 475 * GIB,
+            used: 301 * GIB,
+        }],
+        networks: vec![Network {
+            name: "wlp1s0".to_owned(),
+            down: 1_400_000,
+            up: 96_000,
+            received: 8 * GIB,
+            sent: GIB,
+        }],
+        sensors: vec![Sensor {
+            chip: "k10temp".to_owned(),
+            label: "Tctl".to_owned(),
+            kind: SensorKind::Temperature,
+            value: 587,
+        }],
+        uptime: 3 * 3600 + 25 * 60,
+        load: [182, 145, 120],
+        tasks: 412,
+    }
+}
+
 /// The updates a real backend would report after `command`, at `now`.
 pub fn apply(current: &SystemState, command: &Command, now: SystemTime) -> Vec<Update> {
     let mut next = current.clone();
@@ -693,6 +805,48 @@ pub fn apply(current: &SystemState, command: &Command, now: SystemTime) -> Vec<U
         | Command::PrintTestPage(_) => {
             if let Some(printers) = &mut next.printers {
                 printers_apply(printers, command);
+            }
+        }
+        Command::WatchStats(on) => next.stats = on.then(|| Box::new(stats())),
+        Command::WatchProcesses(on) => {
+            next.processes = on.then(processes);
+            if !on {
+                next.process_detail = None;
+            }
+        }
+        Command::InspectProcess(pid) => {
+            next.process_detail = pid.map(|pid| crate::ProcessDetail {
+                pid,
+                exe: Some("/usr/bin/firefox".to_owned()),
+                unit: Some("app-niri-firefox-2210.scope".to_owned()),
+                open_files: Some(212),
+                ..crate::ProcessDetail::default()
+            });
+        }
+        Command::SignalProcess { pid, signal, .. } => {
+            if let Some(list) = &mut next.processes {
+                match signal {
+                    crate::Signal::Term | crate::Signal::Kill => list.retain(|p| p.pid != *pid),
+                    crate::Signal::Stop | crate::Signal::Cont => {
+                        for p in list.iter_mut().filter(|p| p.pid == *pid) {
+                            p.state = if *signal == crate::Signal::Stop {
+                                crate::sysmon::ProcState::Stopped
+                            } else {
+                                crate::sysmon::ProcState::Sleeping
+                            };
+                        }
+                    }
+                }
+            }
+        }
+        Command::SetPriority { pid, nice } => {
+            for p in next
+                .processes
+                .iter_mut()
+                .flatten()
+                .filter(|p| p.pid == *pid)
+            {
+                p.nice = *nice;
             }
         }
         Command::SetWeather(place) => {
@@ -948,6 +1102,15 @@ fn diff(old: &SystemState, new: SystemState) -> Vec<Update> {
     }
     if old.host != new.host {
         updates.push(Update::Host(new.host));
+    }
+    if old.stats != new.stats {
+        updates.push(Update::Stats(new.stats));
+    }
+    if old.processes != new.processes {
+        updates.push(Update::Processes(new.processes));
+    }
+    if old.process_detail != new.process_detail {
+        updates.push(Update::ProcessDetail(new.process_detail));
     }
     if old.printers != new.printers {
         updates.push(Update::Printers(new.printers));

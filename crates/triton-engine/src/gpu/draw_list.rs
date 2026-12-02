@@ -108,11 +108,27 @@ pub struct ScissorRect {
 }
 
 /// Edge-fade mask in physical buffer pixels: `rect = [x, y, w, h]`,
-/// `widths = [left, right, top, bottom]`.
+/// `widths = [left, right, top, bottom]`. `round` adds a rounded clip, its
+/// own rect and corner radii (`tl, tr, br, bl`), for a `.clip()` on a
+/// `.rounded()` element; zero radii leave it off.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct EdgeFade {
     pub rect: [f32; 4],
     pub widths: [f32; 4],
+    pub round: RoundClip,
+}
+
+/// A rounded clip in physical buffer pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct RoundClip {
+    pub rect: [f32; 4],
+    pub radii: [f32; 4],
+}
+
+impl RoundClip {
+    pub fn is_on(&self) -> bool {
+        self.radii.iter().any(|&r| r > 0.0)
+    }
 }
 
 /// A batch of primitives sharing one scissor clip rect and edge fade, preserving z-order.

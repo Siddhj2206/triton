@@ -536,6 +536,11 @@ const BINDS: &[Shipped] = &[
         action: Action::Spawn(&["triton", "msg", "panel", "wallpapers"]),
     },
     Shipped {
+        key: "Ctrl+Alt+Delete",
+        overlay_title: Some("Triton: System Monitor"),
+        action: Action::Spawn(&["triton", "msg", "panel", "monitor"]),
+    },
+    Shipped {
         key: "Alt+Shift+R",
         overlay_title: Some("Triton: Rename Workspace"),
         action: Action::Spawn(&["triton", "msg", "panel", "rename"]),

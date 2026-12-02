@@ -18,7 +18,7 @@ pub use draw_list::{
     DrawBatch, DrawList, DrawMark, EdgeFade, GRADIENT_CONIC, GRADIENT_LINEAR, GRADIENT_RADIAL,
     GlyphInstance, IMAGE_CLIP_ROUNDED, IMAGE_CLIP_WAVE, ImageInstance, KIND_CAPSULE, KIND_FILL,
     KIND_SHADOW, KIND_TOP_HIGHLIGHT, KIND_WAVE, MASK_COLOR_BITMAP, MASK_GRADIENT_CONIC,
-    MASK_GRADIENT_LINEAR, MASK_GRADIENT_RADIAL, MASK_SOLID, QuadInstance, ScissorRect,
+    MASK_GRADIENT_LINEAR, MASK_GRADIENT_RADIAL, MASK_SOLID, QuadInstance, RoundClip, ScissorRect,
 };
 
 use glow::HasContext;
@@ -57,6 +57,8 @@ pub struct Gpu {
     corner_lut_loc: Option<glow::UniformLocation>,
     fade_rect_loc_quad: Option<glow::UniformLocation>,
     fade_widths_loc_quad: Option<glow::UniformLocation>,
+    round_rect_loc_quad: Option<glow::UniformLocation>,
+    round_radii_loc_quad: Option<glow::UniformLocation>,
     ramp_loc_quad: Option<glow::UniformLocation>,
     ramp_loc_glyph: Option<glow::UniformLocation>,
     view_loc_glyph: Option<glow::UniformLocation>,
@@ -64,6 +66,8 @@ pub struct Gpu {
     bitmap_loc: Option<glow::UniformLocation>,
     fade_rect_loc_glyph: Option<glow::UniformLocation>,
     fade_widths_loc_glyph: Option<glow::UniformLocation>,
+    round_rect_loc_glyph: Option<glow::UniformLocation>,
+    round_radii_loc_glyph: Option<glow::UniformLocation>,
     view_loc_image: Option<glow::UniformLocation>,
     tex0_loc: Option<glow::UniformLocation>,
     tex1_loc: Option<glow::UniformLocation>,
@@ -71,6 +75,8 @@ pub struct Gpu {
     image_lut_loc: Option<glow::UniformLocation>,
     fade_rect_loc_image: Option<glow::UniformLocation>,
     fade_widths_loc_image: Option<glow::UniformLocation>,
+    round_rect_loc_image: Option<glow::UniformLocation>,
+    round_radii_loc_image: Option<glow::UniformLocation>,
 }
 
 impl Gpu {
@@ -156,6 +162,8 @@ impl Gpu {
                 corner_lut_loc: gl.get_uniform_location(quad_prog, "u_corner_lut"),
                 fade_rect_loc_quad: gl.get_uniform_location(quad_prog, "u_fade_rect"),
                 fade_widths_loc_quad: gl.get_uniform_location(quad_prog, "u_fade_widths"),
+                round_rect_loc_quad: gl.get_uniform_location(quad_prog, "u_round_rect"),
+                round_radii_loc_quad: gl.get_uniform_location(quad_prog, "u_round_radii"),
                 ramp_loc_quad: gl.get_uniform_location(quad_prog, "u_ramp"),
                 ramp_loc_glyph: gl.get_uniform_location(glyph_prog, "u_ramp"),
                 view_loc_glyph: gl.get_uniform_location(glyph_prog, "u_view"),
@@ -163,6 +171,8 @@ impl Gpu {
                 bitmap_loc: gl.get_uniform_location(glyph_prog, "u_bitmap"),
                 fade_rect_loc_glyph: gl.get_uniform_location(glyph_prog, "u_fade_rect"),
                 fade_widths_loc_glyph: gl.get_uniform_location(glyph_prog, "u_fade_widths"),
+                round_rect_loc_glyph: gl.get_uniform_location(glyph_prog, "u_round_rect"),
+                round_radii_loc_glyph: gl.get_uniform_location(glyph_prog, "u_round_radii"),
                 view_loc_image: gl.get_uniform_location(image_prog, "u_view"),
                 tex0_loc: gl.get_uniform_location(image_prog, "u_tex0"),
                 tex1_loc: gl.get_uniform_location(image_prog, "u_tex1"),
@@ -170,6 +180,8 @@ impl Gpu {
                 image_lut_loc: gl.get_uniform_location(image_prog, "u_corner_lut"),
                 fade_rect_loc_image: gl.get_uniform_location(image_prog, "u_fade_rect"),
                 fade_widths_loc_image: gl.get_uniform_location(image_prog, "u_fade_widths"),
+                round_rect_loc_image: gl.get_uniform_location(image_prog, "u_round_rect"),
+                round_radii_loc_image: gl.get_uniform_location(image_prog, "u_round_radii"),
                 gl,
                 quad_prog,
                 glyph_prog,
@@ -665,6 +677,14 @@ impl Gpu {
             if let Some(loc) = &self.corner_lut_loc {
                 gl.uniform_1_i32(Some(loc), 2);
             }
+            if let Some(loc) = &self.round_rect_loc_quad {
+                let r = ef.round.rect;
+                gl.uniform_4_f32(Some(loc), r[0], r[1], r[2], r[3]);
+            }
+            if let Some(loc) = &self.round_radii_loc_quad {
+                let r = ef.round.radii;
+                gl.uniform_4_f32(Some(loc), r[0], r[1], r[2], r[3]);
+            }
             if let Some(loc) = &self.fade_rect_loc_quad {
                 gl.uniform_4_f32(Some(loc), ef.rect[0], ef.rect[1], ef.rect[2], ef.rect[3]);
             }
@@ -723,6 +743,14 @@ impl Gpu {
             }
             if let Some(loc) = &self.bitmap_loc {
                 gl.uniform_1_i32(Some(loc), 1);
+            }
+            if let Some(loc) = &self.round_rect_loc_glyph {
+                let r = ef.round.rect;
+                gl.uniform_4_f32(Some(loc), r[0], r[1], r[2], r[3]);
+            }
+            if let Some(loc) = &self.round_radii_loc_glyph {
+                let r = ef.round.radii;
+                gl.uniform_4_f32(Some(loc), r[0], r[1], r[2], r[3]);
             }
             if let Some(loc) = &self.fade_rect_loc_glyph {
                 gl.uniform_4_f32(Some(loc), ef.rect[0], ef.rect[1], ef.rect[2], ef.rect[3]);
@@ -792,6 +820,14 @@ impl Gpu {
             }
             if let Some(loc) = &self.image_lut_loc {
                 gl.uniform_1_i32(Some(loc), 2);
+            }
+            if let Some(loc) = &self.round_rect_loc_image {
+                let r = ef.round.rect;
+                gl.uniform_4_f32(Some(loc), r[0], r[1], r[2], r[3]);
+            }
+            if let Some(loc) = &self.round_radii_loc_image {
+                let r = ef.round.radii;
+                gl.uniform_4_f32(Some(loc), r[0], r[1], r[2], r[3]);
             }
             if let Some(loc) = &self.fade_rect_loc_image {
                 gl.uniform_4_f32(Some(loc), ef.rect[0], ef.rect[1], ef.rect[2], ef.rect[3]);

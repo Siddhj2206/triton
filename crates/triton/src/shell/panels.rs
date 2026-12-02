@@ -14,6 +14,7 @@ use crate::panel::centre::{CentreMsg, CentreView};
 use crate::panel::clipboard::ClipMsg;
 use crate::panel::launcher::LauncherMsg;
 use crate::panel::power::{Greeting, PowerMsg};
+use crate::panel::processes::ProcMsg;
 use crate::panel::quick_settings::QsMessage;
 use crate::panel::rename::RenameMsg;
 use crate::panel::tray::TrayMsg;
@@ -148,6 +149,7 @@ impl TritonShell {
         }
         self.refresh_pictures();
         cmds.extend(self.centre_wallpaper());
+        cmds.extend(self.follow_monitor(now));
         cmds.push(AppCommand::RedrawAll);
         cmds
     }
@@ -251,7 +253,32 @@ impl TritonShell {
         panel.open = false;
         let mut cmds = self.run_effects(effects, now);
         cmds.extend(self.hold_bar(false, now));
+        cmds.extend(self.follow_monitor(now));
         cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+
+    /// Read the machine only while something shows it: the bar's readings,
+    /// their graphs, or the system monitor. The programs only while one of
+    /// the last two is open.
+    pub(super) fn follow_monitor(&mut self, now: Instant) -> Commands {
+        let open = self
+            .state
+            .panel
+            .as_ref()
+            .filter(|p| p.is_open())
+            .map(Panel::kind);
+        let monitor = matches!(open, Some(PanelKind::Monitor | PanelKind::Stats));
+        let bar = self.state.bar_stats.any() && self.state.bar_mode != BarMode::Hidden;
+        let mut cmds = Vec::new();
+        if (bar || monitor) != self.watching.0 {
+            self.watching.0 = bar || monitor;
+            cmds.extend(self.send(Command::WatchStats(bar || monitor), now));
+        }
+        if monitor != self.watching.1 {
+            self.watching.1 = monitor;
+            cmds.extend(self.send(Command::WatchProcesses(monitor), now));
+        }
         cmds
     }
 
@@ -411,6 +438,27 @@ impl TritonShell {
             _ => Vec::new(),
         };
         let mut cmds = self.run_effects(effects, now);
+        cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+
+    pub(super) fn update_processes(&mut self, msg: ProcMsg, now: Instant) -> Commands {
+        let Some(mut panel) = self.state.panel.take() else {
+            return Vec::new();
+        };
+        let mut reveal = None;
+        let effects = match &mut panel.view {
+            PanelView::Monitor(view) if panel.open => {
+                let effects = view.update(msg, &self.state);
+                reveal = view.reveal(&self.state);
+                effects
+            }
+            _ => Vec::new(),
+        };
+        let reveal = self.reveal(&panel, reveal);
+        self.state.panel = Some(panel);
+        let mut cmds = self.run_effects(effects, now);
+        cmds.extend(reveal);
         cmds.push(AppCommand::RedrawAll);
         cmds
     }

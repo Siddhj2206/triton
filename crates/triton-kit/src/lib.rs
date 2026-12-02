@@ -20,6 +20,7 @@
 #![forbid(unsafe_code)]
 
 mod button;
+mod chart;
 mod chrome;
 mod control;
 mod input;
@@ -33,6 +34,7 @@ pub use button::{
     SegmentedItem, SegmentedStyle, ToggleTile, button, chip, icon_button, power_menu, segmented,
     toggle_tile,
 };
+pub use chart::{area_chart, chart_card};
 pub use chrome::{
     Badge, CapPart, KeyHint, KeycapStyle, PillStatus, badge, badged, hint_strip, icon_disc,
     icon_disc_styled, keycap, overflow_pill, pill, status_pill, wave_avatar, wave_avatar_image,

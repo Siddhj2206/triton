@@ -195,6 +195,13 @@ impl TritonShell {
                 self.remember_prefs();
                 vec![AppCommand::RedrawAll]
             }
+            SettingsMsg::BarStats(shown) => {
+                self.state.bar_stats = shown;
+                self.remember_prefs();
+                let mut cmds = self.follow_monitor(now);
+                cmds.push(AppCommand::RedrawAll);
+                cmds
+            }
             SettingsMsg::SuspendAfter(suspend) => self.set_suspend(suspend),
             SettingsMsg::DoNotDisturb(on) => self.set_dnd(on, now),
             SettingsMsg::Idle(dim, blank) => self.set_idle(dim, blank),

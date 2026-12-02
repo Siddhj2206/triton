@@ -14,7 +14,7 @@ use triton_design::color::{Color, Variant};
 use crate::fs_util;
 use crate::schedule::Schedule;
 use crate::settings::Page;
-use crate::state::BarMode;
+use crate::state::{BarMode, BarStats};
 
 /// Where the theme's colours come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -98,6 +98,7 @@ pub struct Prefs {
     pub reveal_delay: Duration,
     /// The strip that says what a keyboard surface's keys do.
     pub key_hints: bool,
+    pub bar_stats: BarStats,
     pub suspend: SuspendAfter,
     /// Minutes idle before dimming, and before locking with the screens off.
     pub dim_after: u32,
@@ -143,6 +144,7 @@ impl Default for Prefs {
             bar_mode: BarMode::default(),
             reveal_delay: Duration::from_millis(REVEAL_DELAYS[1]),
             key_hints: true,
+            bar_stats: BarStats::default(),
             suspend: SuspendAfter::default(),
             dim_after: 4,
             blank_after: 5,
@@ -236,6 +238,18 @@ impl Prefs {
             .filter(|ms| *ms <= 2000);
         if let Some(ms) = delay {
             prefs.reveal_delay = Duration::from_millis(ms);
+        }
+        for (key, held) in [
+            ("show-cpu", &mut prefs.bar_stats.cpu),
+            ("show-cpu-temperature", &mut prefs.bar_stats.cpu_temp),
+            ("show-memory", &mut prefs.bar_stats.memory),
+            ("show-gpu", &mut prefs.bar_stats.gpu),
+            ("show-network", &mut prefs.bar_stats.network),
+            ("show-disk", &mut prefs.bar_stats.disk),
+        ] {
+            if let Some(on) = value(&doc, "bar", key).and_then(KdlValue::as_bool) {
+                *held = on;
+            }
         }
         if let Some(on) = value(&doc, "bar", "key-hints").and_then(KdlValue::as_bool) {
             prefs.key_hints = on;
@@ -353,7 +367,7 @@ impl Prefs {
     }
 
     /// Each choice as the file spells it.
-    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 33] {
+    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 39] {
         let mode = match self.variant {
             Variant::Dark => "dark",
             Variant::Light => "light",
@@ -390,6 +404,16 @@ impl Prefs {
             ("bar", "mode", bar.into()),
             ("bar", "reveal-delay", delay.into()),
             ("bar", "key-hints", self.key_hints.into()),
+            ("bar", "show-cpu", self.bar_stats.cpu.into()),
+            (
+                "bar",
+                "show-cpu-temperature",
+                self.bar_stats.cpu_temp.into(),
+            ),
+            ("bar", "show-memory", self.bar_stats.memory.into()),
+            ("bar", "show-gpu", self.bar_stats.gpu.into()),
+            ("bar", "show-network", self.bar_stats.network.into()),
+            ("bar", "show-disk", self.bar_stats.disk.into()),
             ("power", "suspend-on-battery", minutes(self.suspend.battery)),
             ("power", "suspend-plugged-in", minutes(self.suspend.mains)),
             (
@@ -500,6 +524,14 @@ mod tests {
             accent: Accent::Seed(0xC0552A),
             reduce_motion: true,
             key_hints: false,
+            bar_stats: BarStats {
+                cpu: false,
+                cpu_temp: true,
+                memory: true,
+                gpu: true,
+                network: true,
+                disk: false,
+            },
             bar_mode: BarMode::Pinned,
             reveal_delay: Duration::from_millis(250),
             night_light: true,

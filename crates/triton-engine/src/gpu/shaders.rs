@@ -39,12 +39,28 @@ float aa_margin(float angle) {
 const FS_EDGE_FADE: &str = r"
 uniform vec4 u_fade_rect;
 uniform vec4 u_fade_widths;
+uniform vec4 u_round_rect;
+uniform vec4 u_round_radii;
 
-float edge_fade_alpha(vec2 px, vec4 rect, vec4 w) {
-    if (w.x <= 0.0 && w.y <= 0.0 && w.z <= 0.0 && w.w <= 0.0) {
+// Coverage of a rounded rect (`tl, tr, br, bl` radii), a pixel of antialiasing.
+float round_clip_alpha(vec2 px, vec4 rect, vec4 r) {
+    if (r.x <= 0.0 && r.y <= 0.0 && r.z <= 0.0 && r.w <= 0.0) {
         return 1.0;
     }
-    float a = 1.0;
+    vec2 half_size = rect.zw * 0.5;
+    vec2 p = px - (rect.xy + half_size);
+    float rad = p.x < 0.0 ? (p.y < 0.0 ? r.x : r.w) : (p.y < 0.0 ? r.y : r.z);
+    rad = min(rad, min(half_size.x, half_size.y));
+    vec2 q = abs(p) - half_size + rad;
+    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rad;
+    return clamp(0.5 - d, 0.0, 1.0);
+}
+
+float edge_fade_alpha(vec2 px, vec4 rect, vec4 w) {
+    float a = round_clip_alpha(px, u_round_rect, u_round_radii);
+    if (w.x <= 0.0 && w.y <= 0.0 && w.z <= 0.0 && w.w <= 0.0) {
+        return a;
+    }
     if (w.x > 0.0) {
         a *= smoothstep(0.0, w.x, px.x - rect.x);
     }

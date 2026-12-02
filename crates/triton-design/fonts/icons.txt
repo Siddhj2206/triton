@@ -2,6 +2,7 @@
 # The single source for the icon fonts and the `Icon` enum: add a line, run `mise run fonts`.
 # `line` marks a glyph with nothing to fill: Filled draws it bold, not in a box.
 accessibility_new person-arms-spread
+account_tree tree-structure
 add plus line
 add_photo_alternate image-square
 ads_click cursor-click
@@ -68,6 +69,7 @@ delete trash
 delete_sweep broom
 description file-text
 desktop_windows desktop
+developer_board cpu
 done check line
 download download-simple
 draw scribble
@@ -85,7 +87,9 @@ foggy cloud-fog
 folder folder
 folder_copy folders
 folder_open folder-open
+graphics_card graphics-card
 grid_view squares-four
+hard_drive hard-drive
 headphones headphones
 headset_mic headset
 history clock-counter-clockwise
@@ -110,9 +114,11 @@ location_off gps-slash
 lock lock
 logout sign-out
 mail envelope
+memory memory
 mic microphone
 mic_off microphone-slash
 monitor monitor
+monitor_heart pulse
 more_horiz dots-three line
 mouse mouse
 movie film-strip
@@ -175,6 +181,7 @@ sunny sun
 sync arrows-clockwise
 system_update arrow-circle-down
 terminal terminal-window
+thermostat thermometer-simple
 thunderstorm cloud-lightning
 timer timer
 title text-t

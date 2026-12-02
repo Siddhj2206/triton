@@ -7,6 +7,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::history::ClipEntry;
+use crate::sysmon::{Process, ProcessDetail, Signal, Stats};
 
 /// A string that must never reach a log (Wi-Fi keys, passwords).
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -761,6 +762,12 @@ pub struct SystemState {
     pub host: Option<Host>,
     /// `None` while CUPS is not running.
     pub printers: Option<Printers>,
+    /// `None` unless watched.
+    pub stats: Option<Box<Stats>>,
+    /// `None` unless watched.
+    pub processes: Option<Vec<Process>>,
+    /// The process being looked at.
+    pub process_detail: Option<ProcessDetail>,
     /// In the order of the links last given.
     pub calendars: Vec<Calendar>,
     /// `None` until a place is given and answered for.
@@ -855,6 +862,9 @@ pub enum Update {
     Time(Option<TimeState>),
     Host(Option<Host>),
     Printers(Option<Printers>),
+    Stats(Option<Box<Stats>>),
+    Processes(Option<Vec<Process>>),
+    ProcessDetail(Option<ProcessDetail>),
     Calendars(Vec<Calendar>),
     Weather(Option<Weather>),
     Places(Option<Places>),
@@ -874,6 +884,9 @@ impl SystemState {
             Update::Time(v) => set(&mut self.time, v),
             Update::Host(v) => set(&mut self.host, v),
             Update::Printers(v) => set(&mut self.printers, v),
+            Update::Stats(v) => set(&mut self.stats, v),
+            Update::Processes(v) => set(&mut self.processes, v),
+            Update::ProcessDetail(v) => set(&mut self.process_detail, v),
             Update::Calendars(v) => set(&mut self.calendars, v),
             Update::Weather(v) => set(&mut self.weather, v),
             Update::Places(v) => set(&mut self.places, v),
@@ -1173,6 +1186,23 @@ pub enum Command {
     PausePrinter(String, bool),
     CancelPrintJob(u32),
     PrintTestPage(String),
+    /// Read how busy the machine is again and again while it is shown.
+    WatchStats(bool),
+    /// Read the running programs again and again while their list is up.
+    WatchProcesses(bool),
+    /// Read more about this process while it is selected.
+    InspectProcess(Option<u32>),
+    /// With `tree`, everything it started too.
+    SignalProcess {
+        pid: u32,
+        signal: Signal,
+        tree: bool,
+    },
+    /// From -20, the most urgent, to 19.
+    SetPriority {
+        pid: u32,
+        nice: i8,
+    },
     SetNtp(bool),
     /// Find where the machine is; the answer is [`crate::Event::Located`].
     Locate,

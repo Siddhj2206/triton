@@ -465,3 +465,4 @@ assert_eq!(p.y - (b.y + b.h), 8.0); // gap between bar and panel
 - **`.stroke()` on a non-path element is a border.** Only solid colors work there; gradient borders are ignored.
 - **`.view_box()` resizes the element only if you haven't sized it yet.** It sets the element to `w × h` while the size is still the natural one; to override, call `.size()` after `.view_box()`.
 - **Clip rects are axis-aligned.** A rotated `.clip()` container clips to its bounding box. Content inside is still drawn rotated.
+- **A `.clip()` on a `.rounded()` element clips to its corners**, so a graph or image fills a rounded box edge to edge. One rounded clip applies at a time: inside two, the inner one wins.

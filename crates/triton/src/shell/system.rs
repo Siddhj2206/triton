@@ -289,6 +289,7 @@ impl TritonShell {
             Failure::Time => "Could not change the time settings".to_owned(),
             Failure::DeviceName => "Could not rename the device".to_owned(),
             Failure::Printer => "Could not change the printer".to_owned(),
+            Failure::Process => "Could not end the process".to_owned(),
             Failure::Location => "Could not find the location".to_owned(),
             Failure::Drive => "Could not use the drive".to_owned(),
             Failure::Network => "Could not change the network".to_owned(),
@@ -431,6 +432,11 @@ impl TritonShell {
         }
         if !changed {
             return Vec::new();
+        }
+        if before.stats != self.state.system.stats
+            && let Some(stats) = &self.state.system.stats
+        {
+            self.state.monitor.record(stats);
         }
         if before.clipboard != self.state.system.clipboard {
             self.note_sources(before.clipboard.as_deref().unwrap_or_default());

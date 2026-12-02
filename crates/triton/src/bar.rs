@@ -772,6 +772,7 @@ fn view_right_cluster(
         .items_center()
         .child_opt(view_cast_chip(output_name, state, ctx))
         .child_opt(view_mic_chip(output_name, &status, theme, ctx))
+        .children(view_stats_pills(output_name, state, ctx))
         .child_opt(view_tray_button(output_name, state, ctx))
         .child_opt(view_layout_button(output_name, state, ctx))
         .child(status_el)
@@ -1327,6 +1328,80 @@ fn view_mic_chip(
 }
 
 /// The background apps button, only while there are some.
+/// The machine's readings the bar was asked to show, each with its glyph,
+/// tinted once it passes a limit. A click opens their graphs under it.
+/// The machine's readings, each its own pill (dux-shell's system monitor
+/// widget): a glyph that warns past its limit, and figures that keep their
+/// width. Each opens the shared popout on itself.
+fn view_stats_pills(
+    output_name: &str,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Vec<Element<ShellMessage>> {
+    use crate::monitor::{self, Arrow, Level};
+    let theme = &state.theme;
+    let open = is_open(state, output_name, PanelKind::Stats);
+    let font = FontSpec::from(TypeStyle::LABEL_L).tabular();
+    let readings = monitor::bar_readings(state.bar_stats, state.system.stats.as_deref());
+    readings
+        .into_iter()
+        .map(|(device, figures)| {
+            let chosen = open && state.stats_device == device;
+            let tone = if chosen {
+                PillStatus::Open
+            } else {
+                PillStatus::Neutral
+            };
+            let fg = status_fg(tone, theme);
+            let items = figures.into_iter().enumerate().map(|(i, f)| {
+                let glyph_color = if chosen {
+                    fg
+                } else {
+                    match (f.level, f.arrow) {
+                        (Level::Danger, _) => Rgba::from_color(theme.scheme.error),
+                        (Level::Warn, _) => Rgba::from_color(theme.scheme.tertiary),
+                        (_, Some(Arrow::Down)) => Rgba::from_color(theme.scheme.primary),
+                        (_, Some(Arrow::Up)) => Rgba::from_color(theme.scheme.tertiary),
+                        _ if i == 0 => fg,
+                        _ => Rgba::from_color(theme.scheme.on_surface_variant),
+                    }
+                };
+                let size = if i == 0 && f.arrow.is_none() {
+                    SIZE.icon_m
+                } else {
+                    SIZE.icon_s
+                };
+                let widest = ctx.text.measure(f.widest, &font, None).width.ceil();
+                row()
+                    .gap(SPACE[0])
+                    .items_center()
+                    .child(icon(f.glyph, IconStyle::Filled, size, glyph_color))
+                    .child(
+                        row()
+                            .min_w(widest)
+                            .justify_end()
+                            .child(text(f.text, font.clone(), fg)),
+                    )
+            });
+            let output = output_name.to_owned();
+            status_pill(
+                NodeKey::named(&format!("bar-stats-{output_name}-{device:?}")),
+                tone,
+                theme,
+                ctx.anim,
+                Some(Box::new(move || ShellMessage::StatsClicked(device))),
+                items,
+            )
+            // The release says where the pill is, just before the click itself.
+            .on_drag_gesture(move |drag| {
+                (drag.phase == DragPhase::End).then(|| {
+                    ShellMessage::StatsButton(output.clone(), drag.rect.x + drag.rect.w * 0.5)
+                })
+            })
+        })
+        .collect()
+}
+
 fn view_tray_button(
     output_name: &str,
     state: &ShellState,

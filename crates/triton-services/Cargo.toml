@@ -14,7 +14,7 @@ workspace = true
 calcard.workspace = true
 jiff.workspace = true
 futures-util = { workspace = true, features = ["std"] }
-rustix = { version = "1", default-features = false, features = ["std", "event", "fs"] }
+rustix = { version = "1", default-features = false, features = ["std", "event", "fs", "param"] }
 serde = { workspace = true, features = ["derive", "std"] }
 serde_json.workspace = true
 thiserror.workspace = true
@@ -26,6 +26,7 @@ wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 wayland-protocols-misc = { version = "0.3", features = ["client"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 zbus = { workspace = true, features = ["tokio", "proxy", "service", "object-manager"] }
+procfs = { version = "0.18", default-features = false }
 
 [dev-dependencies]
 futures-util = { workspace = true, features = ["std"] }

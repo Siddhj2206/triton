@@ -57,7 +57,9 @@ use crate::notifications::toasts;
 use crate::osd;
 use crate::panel::centre::CentreMsg;
 use crate::panel::keep_display::TrialMsg;
+use crate::panel::processes::ProcMsg;
 use crate::panel::rename::RenameMsg;
+use crate::panel::stats::StatsMsg;
 use crate::panel::{
     self, PanelKind, auth::AuthMsg, clipboard::ClipMsg, launcher::LauncherMsg, power::PowerMsg,
     quick_settings::QsMessage, tray::TrayMsg, wallpapers::WallpaperMsg,
@@ -106,6 +108,10 @@ pub enum ShellMessage {
     TrayClicked,
     /// Where the background apps button of an output is.
     TrayButton(String, f32),
+    /// The bar's readings, clicked.
+    StatsClicked(crate::monitor::Device),
+    /// Where the bar's readings are on an output.
+    StatsButton(String, f32),
     /// The stop button of the screen sharing chip.
     StopSharing,
     /// The bar's keyboard layout, clicked.
@@ -114,6 +120,8 @@ pub enum ShellMessage {
     Auth(AuthMsg),
     Trial(TrialMsg),
     Rename(RenameMsg),
+    Processes(ProcMsg),
+    Stats(StatsMsg),
     /// Interaction with the screenshot card.
     Screenshot(ShotMsg),
     /// Click outside the open panel, or `Esc`.
@@ -204,6 +212,8 @@ pub struct TritonShell {
     toasts_output: Option<String>,
     /// Where Do Not Disturb is remembered, and what it last held.
     dnd_file: Option<(PathBuf, bool)>,
+    /// The machine's readings, and its programs, are being read.
+    watching: (bool, bool),
     calendars_file: Option<PathBuf>,
     color_profiles_file: Option<PathBuf>,
     calendar_links: Vec<String>,
@@ -260,6 +270,8 @@ impl TritonShell {
             awaiting_token: HashMap::new(),
             toasts_output: None,
             dnd_file: None,
+            // The bar shows readings from the start; `on_start` asks for them.
+            watching: (true, false),
             calendars_file: None,
             color_profiles_file: None,
             calendar_links: Vec::new(),
@@ -559,6 +571,11 @@ impl TritonShell {
             ShellMessage::Auth(msg) => self.update_auth(msg, now),
             ShellMessage::Trial(msg) => self.update_trial(msg, now),
             ShellMessage::Rename(msg) => self.update_rename(msg, now),
+            ShellMessage::Processes(msg) => self.update_processes(msg, now),
+            ShellMessage::Stats(StatsMsg::Monitor) => {
+                let output = self.output_name(id.output).map(str::to_owned);
+                self.open_panel(PanelKind::Monitor, output, now)
+            }
             ShellMessage::NextLayout => {
                 self.niri_action(NiriAction::NextLayout);
                 Vec::new()
@@ -586,6 +603,47 @@ impl TritonShell {
                 Some(name) => self.bar.on_edge(output, &self.state, &name),
                 None => Vec::new(),
             },
+            ShellMessage::StatsButton(output, center) => {
+                self.state.stats_button = Some((output, center));
+                Vec::new()
+            }
+            ShellMessage::StatsClicked(device) => {
+                let output = self.output_name(id.output).map(str::to_owned);
+                let open = self
+                    .state
+                    .panel
+                    .as_ref()
+                    .is_some_and(|p| p.is_open() && p.kind() == PanelKind::Stats);
+                // Another reading's pill turns the open popout to it.
+                if open && self.state.stats_device != device {
+                    self.state.stats_device = device;
+                    return vec![AppCommand::RedrawAll];
+                }
+                self.state.stats_device = device;
+                self.toggle_panel(PanelKind::Stats, output, now)
+            }
+            ShellMessage::Stats(StatsMsg::Show(device)) => {
+                self.state.stats_device = device;
+                vec![AppCommand::RedrawAll]
+            }
+            ShellMessage::Stats(StatsMsg::Select(pid)) => {
+                self.state.stats_selected = (self.state.stats_selected != Some(pid)).then_some(pid);
+                vec![AppCommand::RedrawAll]
+            }
+            ShellMessage::Stats(StatsMsg::End(pid)) => {
+                self.state.stats_selected = None;
+                let signal = triton_services::Signal::Term;
+                let mut cmds = self.send(
+                    Command::SignalProcess {
+                        pid,
+                        signal,
+                        tree: false,
+                    },
+                    now,
+                );
+                cmds.push(AppCommand::RedrawAll);
+                cmds
+            }
             ShellMessage::TrayClicked => {
                 let output = self.output_name(id.output).map(str::to_owned);
                 self.toggle_panel(PanelKind::Tray, output, now)
@@ -858,6 +916,10 @@ impl ShellApp for TritonShell {
         self.read_input();
         self.hold_keys();
         let mut cmds = self.bar.on_start(now);
+        if self.watching.0 {
+            cmds.extend(self.send(Command::WatchStats(true), now));
+        }
+        cmds.extend(self.follow_monitor(now));
         cmds.extend(self.follow_schedule(now));
         cmds
     }

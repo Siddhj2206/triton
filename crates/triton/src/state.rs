@@ -157,6 +157,38 @@ pub struct WorkspaceInfo {
     pub active_window_id: Option<u64>,
 }
 
+/// Which of the machine's readings the bar shows, as dux-shell's system
+/// monitor widget offers them. Processor and memory use at first, as Sid has
+/// them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BarStats {
+    pub cpu: bool,
+    pub cpu_temp: bool,
+    pub memory: bool,
+    pub gpu: bool,
+    pub network: bool,
+    pub disk: bool,
+}
+
+impl Default for BarStats {
+    fn default() -> Self {
+        Self {
+            cpu: true,
+            cpu_temp: false,
+            memory: true,
+            gpu: false,
+            network: false,
+            disk: false,
+        }
+    }
+}
+
+impl BarStats {
+    pub const fn any(self) -> bool {
+        self.cpu || self.cpu_temp || self.memory || self.gpu || self.network || self.disk
+    }
+}
+
 /// Focused window summary displayed by the Bar and used for fullscreen timing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FocusedWindow {
@@ -263,6 +295,12 @@ pub struct DisplayCheck {
 pub struct ShellState {
     /// The background apps button last pressed: its output and middle.
     pub tray_button: Option<(String, f32)>,
+    /// Where the bar's readings are, on the output clicked last.
+    pub stats_button: Option<(String, f32)>,
+    /// The reading the stats popout shows and sorts by.
+    pub stats_device: crate::monitor::Device,
+    /// The program picked in the stats popout's list.
+    pub stats_selected: Option<u32>,
     pub backend: BackendMode,
     pub outputs: Vec<OutputInfo>,
     pub focused_output: Option<String>,
@@ -303,6 +341,10 @@ pub struct ShellState {
     pub reduce_motion: bool,
     /// Show what the keys of a keyboard surface do.
     pub key_hints: bool,
+    /// Which of the machine's readings the bar shows.
+    pub bar_stats: BarStats,
+    /// The last two minutes of them, for the graphs.
+    pub monitor: crate::monitor::History,
     /// Where the theme's colours come from.
     pub accent: Accent,
     /// How long the pointer rests at the top edge before the Bar shows.
@@ -403,6 +445,9 @@ impl ShellState {
     fn empty(backend: BackendMode) -> Self {
         Self {
             tray_button: None,
+            stats_button: None,
+            stats_device: crate::monitor::Device::Cpu,
+            stats_selected: None,
             backend,
             outputs: Vec::new(),
             focused_output: None,
@@ -434,6 +479,8 @@ impl ShellState {
             theme: Theme::dark(),
             reduce_motion: false,
             key_hints: true,
+            bar_stats: BarStats::default(),
+            monitor: crate::monitor::History::default(),
             accent: Accent::Wallpaper,
             reveal_delay: Prefs::default().reveal_delay,
             suspend: SuspendAfter::default(),
