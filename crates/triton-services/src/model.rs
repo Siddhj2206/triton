@@ -882,6 +882,8 @@ pub struct SystemState {
     pub network_auth: Option<AuthRequest>,
     /// The one pairing a Bluetooth device wants.
     pub bluetooth_auth: Option<AuthRequest>,
+    /// The passphrase an encrypted drive wants.
+    pub drive_auth: Option<AuthRequest>,
     /// What blocks shutdown, as of the last [`Command::Refresh`].
     pub blockers: Vec<Inhibitor>,
     /// What keeps the machine from sleeping or going idle, as of then.
@@ -927,6 +929,8 @@ pub enum Asker {
     NetworkManager,
     /// Pairing a Bluetooth device.
     Bluetooth,
+    /// Unlocking an encrypted drive.
+    Drive,
 }
 
 /// Names one prompt in commands: who asks, and which of their questions.
@@ -943,6 +947,7 @@ impl SystemState {
             .as_ref()
             .or(self.network_auth.as_ref())
             .or(self.bluetooth_auth.as_ref())
+            .or(self.drive_auth.as_ref())
     }
 }
 
@@ -1000,6 +1005,7 @@ pub enum Update {
     Auth(Option<AuthRequest>),
     NetworkAuth(Option<AuthRequest>),
     BluetoothAuth(Option<AuthRequest>),
+    DriveAuth(Option<AuthRequest>),
     Blockers(Vec<Inhibitor>),
     KeptAwake(Vec<Inhibitor>),
     Others(Vec<String>),
@@ -1059,6 +1065,7 @@ impl SystemState {
             Update::Auth(v) => set(&mut self.auth, v),
             Update::NetworkAuth(v) => set(&mut self.network_auth, v),
             Update::BluetoothAuth(v) => set(&mut self.bluetooth_auth, v),
+            Update::DriveAuth(v) => set(&mut self.drive_auth, v),
             Update::Blockers(v) => set(&mut self.blockers, v),
             Update::KeptAwake(v) => set(&mut self.kept_awake, v),
             Update::Others(v) => set(&mut self.others, v),
@@ -1391,6 +1398,8 @@ pub enum Command {
     /// Mount the filesystem at this `UDisks2` path.
     OpenDrive(String),
     EjectDrive(String),
+    /// Unmount even with files open on it, as GNOME's "Unmount Anyway".
+    ForceEjectDrive(String),
     /// How warm night light is, in kelvin.
     SetNightLightTemperature(u32),
     /// Each screen's colour profile, by connector; the others have none.

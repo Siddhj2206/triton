@@ -109,6 +109,12 @@ pub enum Event {
     DriveRemoved(String),
     /// Where [`Command::OpenDrive`] mounted it.
     DriveMounted(String),
+    /// [`Command::EjectDrive`] could not unmount it: these applications have
+    /// files open on it.
+    DriveBusy {
+        path: String,
+        apps: Vec<String>,
+    },
     /// The microphone's level, from 0 to 100, while
     /// [`Command::WatchMicLevel`] is on.
     MicLevel(u8),
@@ -285,7 +291,9 @@ fn domain(command: &Command) -> Domain {
         | Command::InspectProcess(_)
         | Command::SignalProcess { .. }
         | Command::SetPriority { .. } => Domain::Monitor,
-        Command::OpenDrive(_) | Command::EjectDrive(_) => Domain::Drives,
+        Command::OpenDrive(_) | Command::EjectDrive(_) | Command::ForceEjectDrive(_) => {
+            Domain::Drives
+        }
         Command::SetCalendars(_) | Command::RefreshCalendars => Domain::Calendar,
         Command::SetWeather(_) | Command::RefreshWeather | Command::SearchPlaces(_) => {
             Domain::Weather
@@ -346,6 +354,7 @@ fn domain(command: &Command) -> Domain {
             Asker::Polkit => Domain::Polkit,
             Asker::NetworkManager => Domain::NetworkAgent,
             Asker::Bluetooth => Domain::Bluetooth,
+            Asker::Drive => Domain::Drives,
         },
     }
 }

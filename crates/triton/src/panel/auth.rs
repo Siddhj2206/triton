@@ -193,6 +193,8 @@ fn dialog(
     // Only polkit asks who you are.
     let (title, who) = if request.id.asker == Asker::Bluetooth {
         ("Pair a device", None)
+    } else if request.id.asker == Asker::Drive {
+        ("Unlock drive", None)
     } else if request.user.is_empty() {
         ("Password required", None)
     } else {

@@ -331,8 +331,11 @@ session will find bugs no nested session can.
   battery (dux `SoundsTab.qml`, `Services/AudioSoundPlayers.qml`).
   From GNOME's sound theme (inheriting down to freedesktop), played with
   `pw-play` at the alert volume; a switch each under Sound → Event sounds.
-- [ ] **Drives, more:** passphrase prompt for an encrypted (LUKS) drive, and
+- [x] **Drives, more:** passphrase prompt for an encrypted (LUKS) drive, and
   the apps still using a drive on eject (`shellMountOperation.js`).
+  The passphrase goes through the usual prompt (`Encrypted.Unlock`), and a
+  busy drive's note names what holds it, read from `/proc`, with "Eject
+  anyway". Still to try with a real encrypted stick.
 - [ ] *(deferred by Sid)* **Launcher, more:** settings search, clipboard and power actions as
   results (Sid's DMS triggers `?`, `cb`, `pw`); emoji and symbols; files
   (look at fff, the fast fuzzy file finder, for the search, as Sid asked);

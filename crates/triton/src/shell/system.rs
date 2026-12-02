@@ -24,10 +24,10 @@ use crate::media;
 use crate::niri_ipc::NiriAction;
 use crate::notifications::card;
 use crate::osd::{OsdPayload, Switch};
-use crate::sounds::Sound;
 use crate::panel::{PanelKind, PanelView};
 use crate::pictures::{self, PictureKey};
 use crate::settings::{self, Page};
+use crate::sounds::Sound;
 use crate::state::{BackendMode, ShellEvent};
 use crate::timer::TimerTag;
 use std::time::Duration;
@@ -334,6 +334,7 @@ impl TritonShell {
             }
             Event::DriveAdded { path, label } => self.drive_added(path, label, now),
             Event::DriveRemoved(path) => self.drive_removed(&path, now),
+            Event::DriveBusy { path, apps } => self.drive_busy(path, &apps, now),
             Event::DriveMounted(mountpoint) => {
                 self.open_folder(mountpoint);
                 Vec::new()

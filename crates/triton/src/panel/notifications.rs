@@ -333,17 +333,18 @@ fn group_header(
 /// What can be done about an application's notifications, under its name.
 fn app_menu(app: &str, state: &ShellState) -> Element<ShellMessage> {
     let theme = &state.theme;
-    let held = state
-        .notice_apps
-        .get(app)
-        .cloned()
-        .unwrap_or_else(|| crate::notice_apps::NoticeApp {
-            name: app.to_owned(),
-            enabled: true,
-            banners: true,
-            history: true,
-            urgency: None,
-        });
+    let held =
+        state
+            .notice_apps
+            .get(app)
+            .cloned()
+            .unwrap_or_else(|| crate::notice_apps::NoticeApp {
+                name: app.to_owned(),
+                enabled: true,
+                banners: true,
+                history: true,
+                urgency: None,
+            });
     let option = |what: &str, label: String, change: fn(&mut crate::notice_apps::NoticeApp)| {
         let mut next = held.clone();
         change(&mut next);

@@ -16,14 +16,14 @@ use triton_kit::{
 
 use super::pages::{Elements, Setting, choice, group, picker, send, time_of_day, toggle};
 use super::{SettingsMsg, State, ThemeList};
+use crate::notice_apps::NoticeApp;
 use crate::pictures::PictureKey;
 use crate::prefs::{ACCENTS, Accent, REVEAL_DELAYS, seed_color};
-use crate::notice_apps::NoticeApp;
 use crate::schedule::Schedule;
 use crate::shell::{Privacy, ShellMessage};
 use crate::state::{BarMode, ShellState};
-use triton_services::Urgency;
 use crate::themes::CURSOR_SIZES;
+use triton_services::Urgency;
 
 pub(super) fn appearance(
     settings: &State,

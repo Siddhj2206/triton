@@ -25,8 +25,8 @@ use crate::prefs::{
     BLANK_CHOICES, DIM_CHOICES, LOCKED_OFF_CHOICES, NIGHT_KELVIN, SUSPEND_CHOICES, SuspendAfter,
 };
 use crate::schedule::Schedule;
-use crate::sounds::Sounds;
 use crate::shell::ShellMessage;
+use crate::sounds::Sounds;
 use crate::state::ShellState;
 
 pub(super) fn displays(
@@ -653,12 +653,9 @@ fn event_sounds(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
             None,
             |s| &mut s.charger,
         ));
-        rows.push((
-            "settings-sound-battery",
-            "Low battery",
-            None,
-            |s| &mut s.low_battery,
-        ));
+        rows.push(("settings-sound-battery", "Low battery", None, |s| {
+            &mut s.low_battery
+        }));
     }
     rows.into_iter()
         .map(|(key, title, subtitle, flip)| {

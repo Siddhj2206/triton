@@ -212,7 +212,13 @@ fn a_silenced_application_is_dropped_and_the_lock_screen_gets_counts() {
     notify(&mut shell, 2, "Chat");
     choose(
         &mut shell,
-        SettingsMsg::NoticeApp("Chat".to_owned(), false, true),
+        SettingsMsg::NoticeApp(triton::notice_apps::NoticeApp {
+            name: "Chat".to_owned(),
+            enabled: false,
+            banners: true,
+            history: true,
+            urgency: None,
+        }),
     );
     notify(&mut shell, 3, "Chat");
     notify(&mut shell, 4, "Mail");
@@ -227,7 +233,8 @@ fn a_silenced_application_is_dropped_and_the_lock_screen_gets_counts() {
     service(&mut shell, Event::LockRequested);
     pump(&mut shell, &received, |s| s.contains(&LockerEvent::Locked));
     let told = std::fs::read_to_string(&notes).expect("notes");
-    assert_eq!(told, "1\tChat\n2\tMail\n");
+    // Turned off, Chat's waiting note went with it.
+    assert_eq!(told, "2\tMail\n");
 }
 
 #[test]

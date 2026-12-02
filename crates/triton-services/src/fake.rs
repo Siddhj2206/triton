@@ -159,6 +159,7 @@ pub fn state() -> SystemState {
         auth: None,
         network_auth: None,
         bluetooth_auth: None,
+        drive_auth: None,
         blockers: Vec::new(),
         others: Vec::new(),
         restart_targets: Vec::new(),
@@ -1054,7 +1055,8 @@ pub fn apply(current: &SystemState, command: &Command, now: SystemTime) -> Vec<U
         | Command::RefreshCalendars
         | Command::RefreshWeather
         | Command::OpenDrive(_)
-        | Command::EjectDrive(_) => {}
+        | Command::EjectDrive(_)
+        | Command::ForceEjectDrive(_) => {}
         Command::SetStreamVolume(index, volume) => {
             if let Some(s) = next.audio.streams.iter_mut().find(|s| s.index == *index) {
                 s.volume = *volume;
@@ -1110,11 +1112,13 @@ pub fn apply(current: &SystemState, command: &Command, now: SystemTime) -> Vec<U
             auth(&mut next.auth, *serial, Some(answer.expose()));
             auth(&mut next.network_auth, *serial, Some(answer.expose()));
             auth(&mut next.bluetooth_auth, *serial, Some(answer.expose()));
+            auth(&mut next.drive_auth, *serial, Some(answer.expose()));
         }
         Command::AuthCancel(serial) => {
             auth(&mut next.auth, *serial, None);
             auth(&mut next.network_auth, *serial, None);
             auth(&mut next.bluetooth_auth, *serial, None);
+            auth(&mut next.drive_auth, *serial, None);
         }
         Command::TrayOpenMenu(_) | Command::TrayCloseMenu | Command::TrayClick(..) => {
             tray(&mut next, command);
@@ -1235,6 +1239,9 @@ fn diff(old: &SystemState, new: SystemState) -> Vec<Update> {
     }
     if old.network_auth != new.network_auth {
         updates.push(Update::NetworkAuth(new.network_auth));
+    }
+    if old.drive_auth != new.drive_auth {
+        updates.push(Update::DriveAuth(new.drive_auth.clone()));
     }
     if old.bluetooth_auth != new.bluetooth_auth {
         updates.push(Update::BluetoothAuth(new.bluetooth_auth));

@@ -212,6 +212,8 @@ pub struct TritonShell {
     unsaid: Vec<&'static str>,
     /// The drive each of the shell's notes offers to open or eject.
     drive_notes: HashMap<u32, String>,
+    /// What each drive told about is called, by path.
+    drive_names: HashMap<String, String>,
     /// The note each window asking for attention has, by window.
     attention: HashMap<u64, u32>,
     /// Answers to a notification, held until there is a token to send first
@@ -280,6 +282,7 @@ impl TritonShell {
             notify_socket: None,
             unsaid: Vec::new(),
             drive_notes: HashMap::new(),
+            drive_names: HashMap::new(),
             attention: HashMap::new(),
             awaiting_token: HashMap::new(),
             toasts_output: None,

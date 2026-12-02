@@ -5,8 +5,8 @@
 
 use std::time::Instant;
 
-use triton_services::{Command, Notification};
 use triton_services::apps::find_by_app_id;
+use triton_services::{Command, Notification};
 
 use super::TritonShell;
 use super::events::Commands;

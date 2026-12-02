@@ -17,9 +17,9 @@ use crate::TimerTag;
 use crate::fs_util;
 use crate::housekeeping::Purge;
 use crate::locker::LockState;
-use crate::notice_apps::NoticeApp;
 use crate::niri_config;
 use crate::niri_layout::Layout;
+use crate::notice_apps::NoticeApp;
 use crate::schedule::Schedule;
 use crate::state::BackendMode;
 

@@ -192,6 +192,7 @@ impl TritonShell {
     }
 
     pub(super) fn drive_added(&mut self, path: String, label: String, now: Instant) -> Commands {
+        self.drive_names.insert(path.clone(), label.clone());
         // Counted with the shell's other notes.
         self.own_notes = self.own_notes.wrapping_sub(1);
         self.drive_notes.insert(self.own_notes, path);
@@ -208,7 +209,37 @@ impl TritonShell {
         self.notified(note, now)
     }
 
+    /// GNOME's "Drive in use": who has files open on it, and a way to eject
+    /// it all the same.
+    pub(super) fn drive_busy(&mut self, path: String, apps: &[String], now: Instant) -> Commands {
+        let label = self
+            .drive_names
+            .get(&path)
+            .cloned()
+            .unwrap_or_else(|| "The drive".to_owned());
+        let body = match apps {
+            [] => "Something still has files open on it.".to_owned(),
+            [one] => format!("{one} still has files open on it."),
+            [rest @ .., last] => format!(
+                "{} and {last} still have files open on it.",
+                rest.join(", ")
+            ),
+        };
+        self.own_notes = self.own_notes.wrapping_sub(1);
+        self.drive_notes.insert(self.own_notes, path);
+        let note = Notification {
+            id: self.own_notes,
+            app_name: "System".to_owned(),
+            summary: format!("{label} is in use"),
+            body,
+            actions: vec![("eject-anyway".to_owned(), "Eject anyway".to_owned())],
+            ..Notification::default()
+        };
+        self.notified(note, now)
+    }
+
     pub(super) fn drive_removed(&mut self, path: &str, now: Instant) -> Commands {
+        self.drive_names.remove(path);
         let gone: Vec<u32> = self
             .drive_notes
             .iter()
@@ -234,6 +265,7 @@ impl TritonShell {
                 match key.as_str() {
                     "open" => self.tell(Command::OpenDrive(path)),
                     "eject" => self.tell(Command::EjectDrive(path)),
+                    "eject-anyway" => self.tell(Command::ForceEjectDrive(path)),
                     _ => {}
                 }
                 true
@@ -276,5 +308,32 @@ mod tests {
             [Command::EjectDrive("/drive".to_owned())]
         );
         assert!(shell.drive_notes.is_empty());
+    }
+
+    #[test]
+    fn a_busy_drive_names_who_holds_it_and_can_go_anyway() {
+        let now = Instant::now();
+        let mut shell = TritonShell::new(BackendMode::Fake);
+        let path = "/drive".to_owned();
+        shell.service_event(
+            Event::DriveAdded {
+                path: path.clone(),
+                label: "Stick".to_owned(),
+            },
+            now,
+        );
+        shell.service_event(
+            Event::DriveBusy {
+                path: path.clone(),
+                apps: vec!["eog".to_owned(), "nautilus".to_owned()],
+            },
+            now,
+        );
+        let id = shell.own_notes;
+        let note = &shell.state.inbox.get(id).expect("shown").note;
+        assert_eq!(note.summary, "Stick is in use");
+        assert_eq!(note.body, "eog and nautilus still have files open on it.");
+        shell.send(Command::InvokeAction(id, "eject-anyway".to_owned()), now);
+        assert_eq!(shell.sent_commands(), [Command::ForceEjectDrive(path)]);
     }
 }

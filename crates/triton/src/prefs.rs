@@ -537,7 +537,11 @@ impl Prefs {
             ),
             ("event-sounds", "volume-change", self.sounds.volume.into()),
             ("event-sounds", "charger", self.sounds.charger.into()),
-            ("event-sounds", "low-battery", self.sounds.low_battery.into()),
+            (
+                "event-sounds",
+                "low-battery",
+                self.sounds.low_battery.into(),
+            ),
         ]
     }
 
