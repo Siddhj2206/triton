@@ -1,5 +1,12 @@
 //! Setting up the screens. A change is applied at once and reverts unless it
-//! is kept, as in GNOME; what is kept goes to `triton/outputs.kdl`.
+//! is kept, as in GNOME.
+//!
+//! What is kept is remembered per set of screens in `display-profiles.kdl`,
+//! the one source of truth, as mutter's `monitors.xml` is. `triton/outputs.kdl`
+//! is written from it so niri starts with the screens right before the shell
+//! is up; a hand edit there, or an `output` block elsewhere that overrides it,
+//! is put back the next time that set of screens connects (and a note says
+//! so when niri does not follow).
 
 use std::time::{Duration, Instant};
 
@@ -49,8 +56,13 @@ impl TritonShell {
 
     /// Send each screen its setup. Those that stay on go first, so that there
     /// is never a moment with none.
+    /// Screens no longer connected are left out.
     fn set_up(&mut self, displays: &[Display]) -> Commands {
-        let mut ordered: Vec<&Display> = displays.iter().collect();
+        let connected = &self.state.displays;
+        let mut ordered: Vec<&Display> = displays
+            .iter()
+            .filter(|d| connected.iter().any(|c| c.name == d.name))
+            .collect();
         ordered.sort_by_key(|d| !d.setup.on);
         for display in ordered {
             self.niri_action(NiriAction::ConfigureOutput {
@@ -91,6 +103,8 @@ impl TritonShell {
     }
 
     fn end_trial(&mut self, now: Instant) -> Commands {
+        // Screens that came or went meanwhile get their arrangement now.
+        self.read_displays();
         let mut cmds = vec![AppCommand::CancelTimer(TimerTag::DisplayRevert)];
         let asking = self
             .state
@@ -109,21 +123,29 @@ impl TritonShell {
             return Vec::new();
         };
         let mut cmds = self.end_trial(now);
-        if let Some(dir) = self.niri_dir() {
-            let kept = trial.wanted.clone();
-            let write = move || niri_config::write_outputs(&dir, &kept);
-            cmds.extend(self.write_niri("Could not save the display settings", write, now));
-        }
         // The next time these screens connect, they come back like this.
-        if !self.state.display_profiles.remember(&trial.wanted) {
+        let kept = self.unoriented(trial.wanted.clone());
+        if !self.state.display_profiles.remember(&kept) {
             cmds.extend(self.system_note("Could not remember the display arrangement", now));
         }
-        self.state.display_check = Some(DisplayCheck {
-            wanted: trial.wanted,
-            due: false,
-        });
-        cmds.push(timer(TimerTag::DisplayCheck, RELOADED));
+        cmds.extend(self.write_outputs(kept, now));
+        cmds.extend(self.check_later(trial.wanted));
         cmds
+    }
+
+    /// Write `displays` to `triton/outputs.kdl`, for niri to start with.
+    fn write_outputs(&mut self, displays: Vec<Display>, now: Instant) -> Commands {
+        let Some(dir) = self.niri_dir() else {
+            return Vec::new();
+        };
+        let write = move || niri_config::write_outputs(&dir, &displays);
+        self.write_niri("Could not save the display settings", write, now)
+    }
+
+    /// Once niri has reloaded, see whether it does as `wanted` says.
+    fn check_later(&mut self, wanted: Vec<Display>) -> Commands {
+        self.state.display_check = Some(DisplayCheck { wanted, due: false });
+        vec![timer(TimerTag::DisplayCheck, RELOADED)]
     }
 
     pub(super) fn revert_displays(&mut self, now: Instant) -> Commands {
@@ -146,9 +168,10 @@ impl TritonShell {
     pub(super) fn displays_read(&mut self, displays: Vec<Display>, now: Instant) -> Commands {
         let mut cmds = Vec::new();
         if let Some(check) = self.state.display_check.take_if(|c| c.due) {
-            let overridden = check.wanted.iter().any(|wanted| {
-                displays
-                    .iter()
+            // The sensor's turn is not part of what was kept.
+            let live = self.unoriented(displays.clone());
+            let overridden = self.unoriented(check.wanted).iter().any(|wanted| {
+                live.iter()
                     .find(|d| d.name == wanted.name)
                     .is_some_and(|live| !is_as(wanted, live))
             });
@@ -159,37 +182,53 @@ impl TritonShell {
                 ));
             }
         }
+        // While a change waits to be kept, a set that came or went is left
+        // for the end of the wait (which reads the screens again), so the
+        // trial is not undone under the question.
         let set = display_profiles::set_of(&displays);
-        let arrived = self.state.display_set.as_ref() != Some(&set);
-        self.state.display_set = Some(set);
+        let arrived =
+            self.state.display_trial.is_none() && self.state.display_set.as_ref() != Some(&set);
+        if self.state.display_trial.is_none() {
+            self.state.display_set = Some(set);
+        }
         self.state.displays = displays;
         if let Some(open) = &mut self.state.settings {
             open.displays.sync(&self.state.displays);
         }
-        // New screens are turned the way the machine is held; a turn chosen
-        // in Settings afterwards is left alone until the machine moves.
+        let reorient = std::mem::take(&mut self.reorient);
         if arrived {
+            cmds.extend(self.screens_arrived(now));
+        } else if reorient && self.state.display_trial.is_none() {
             self.follow_orientation();
         }
-        // A set of screens arranged before is put back as it was.
-        if arrived
-            && self.state.display_trial.is_none()
-            && let Some(wanted) = self
-                .state
-                .display_profiles
-                .for_screens(&self.state.displays)
-            && wanted
-                .iter()
-                .zip(&self.state.displays)
-                .any(|(w, live)| !is_as(w, live))
-        {
-            cmds.extend(self.set_up(&wanted));
-            if let Some(dir) = self.niri_dir() {
-                let write = move || niri_config::write_outputs(&dir, &wanted);
-                cmds.extend(self.write_niri("Could not save the display settings", write, now));
-            }
-        }
         cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+
+    /// A new set of screens: put it back as it was arranged, if it was, and
+    /// turn the built-in screen the way the machine is held. A turn chosen in
+    /// Settings afterwards is left alone until the machine moves.
+    fn screens_arrived(&mut self, now: Instant) -> Commands {
+        let Some(kept) = self
+            .state
+            .display_profiles
+            .for_screens(&self.state.displays)
+        else {
+            self.follow_orientation();
+            return Vec::new();
+        };
+        // The sensor's turn goes on top of the arrangement, not under it.
+        let wanted = self.oriented(kept.clone());
+        let differs = wanted
+            .iter()
+            .zip(&self.state.displays)
+            .any(|(w, live)| !is_as(w, live));
+        if !differs {
+            return Vec::new();
+        }
+        let mut cmds = self.set_up(&wanted);
+        cmds.extend(self.write_outputs(kept, now));
+        cmds.extend(self.check_later(wanted));
         cmds
     }
 

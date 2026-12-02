@@ -63,7 +63,10 @@ impl TritonShell {
                 redraw()
             }
             ShellEvent::PrefsEdited => self.reload_prefs(now),
-            ShellEvent::NiriConfigLoaded => self.reread_niri(),
+            ShellEvent::NiriConfigLoaded => {
+                self.config_reloaded();
+                self.reread_niri()
+            }
             ShellEvent::Ipc { command, reply } => {
                 let (response, cmds) = self.handle_ipc_command(command, now);
                 let _ = reply.send(response);

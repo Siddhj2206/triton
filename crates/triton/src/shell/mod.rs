@@ -231,6 +231,9 @@ pub struct TritonShell {
     battery_warned: Option<u8>,
     /// Where the toast stack is, while there is one.
     toasts_output: Option<String>,
+    /// niri reloaded its config, which drops the sensor's turn of the
+    /// built-in screen: the next read of the screens turns it again.
+    reorient: bool,
     /// Where Do Not Disturb is remembered, and what it last held.
     dnd_file: Option<(PathBuf, String)>,
     /// The machine's readings, and its programs, are being read.
@@ -297,6 +300,7 @@ impl TritonShell {
             jack_notes: HashMap::new(),
             awaiting_token: HashMap::new(),
             toasts_output: None,
+            reorient: false,
             dnd_file: None,
             // The bar shows readings from the start; `on_start` asks for them.
             watching: (true, false),

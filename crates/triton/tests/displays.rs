@@ -141,3 +141,114 @@ fn each_screen_is_labelled_while_they_are_arranged() {
     let closed = TritonShell::new(BackendMode::Fake);
     assert!(surface(&closed, SurfaceRole::DisplayLabel).is_none());
 }
+
+fn screens(shell: &mut TritonShell, displays: Vec<triton::displays::Display>) {
+    let _ = shell.handle_event(ShellEvent::Displays(displays), Instant::now());
+}
+
+/// A shell that has arranged both fake screens at scale 240 before, and now
+/// has only the first.
+fn arranged_before(dir: &std::path::Path) -> TritonShell {
+    let mut shell = on_displays_page();
+    shell.set_prefs_file(dir.join("config.kdl"));
+    choose(&mut shell, DisplayMsg::Scale(240));
+    choose(&mut shell, DisplayMsg::Apply);
+    answer(&mut shell, TrialMsg::Keep);
+    screens(&mut shell, triton::displays::fake()[..1].to_vec());
+    shell
+}
+
+#[test]
+fn a_screen_plugged_in_while_a_change_waits_gets_its_arrangement_after() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut shell = arranged_before(dir.path());
+    assert_eq!(scale(&shell), 210);
+    choose(&mut shell, DisplayMsg::Scale(120));
+    choose(&mut shell, DisplayMsg::Apply);
+
+    // The second screen comes while the question is up: left alone.
+    screens(&mut shell, triton::displays::fake());
+    assert_eq!(
+        scale(&shell),
+        210,
+        "the trial is not undone under the question"
+    );
+
+    // Reverting reads the screens again, and the set counts as arrived.
+    let reads = shell.sent_actions().len();
+    answer(&mut shell, TrialMsg::Revert);
+    assert!(
+        shell.sent_actions()[reads..].contains(&NiriAction::ReadDisplays),
+        "looked again"
+    );
+    screens(&mut shell, triton::displays::fake());
+    assert_eq!(scale(&shell), 240, "the arrangement kept for both");
+}
+
+#[test]
+fn a_revert_leaves_out_a_screen_unplugged_meanwhile() {
+    let mut shell = on_displays_page();
+    choose(&mut shell, DisplayMsg::Scale(240));
+    choose(&mut shell, DisplayMsg::Apply);
+    let second = triton::displays::fake()[1].name.clone();
+    screens(&mut shell, triton::displays::fake()[..1].to_vec());
+    let sent = shell.sent_actions().len();
+    answer(&mut shell, TrialMsg::Revert);
+    assert!(
+        !shell.sent_actions()[sent..]
+            .iter()
+            .any(|a| matches!(a, NiriAction::ConfigureOutput { output, .. } if *output == second)),
+        "nothing sent to a screen that is gone"
+    );
+}
+
+fn built_in_turn(shell: &TritonShell) -> triton::displays::Transform {
+    shell.state().displays[0].setup.transform
+}
+
+fn hold(shell: &mut TritonShell, orientation: triton_services::Orientation) {
+    use triton_services::{Event, Update};
+    let event = ShellEvent::Service(Event::Update(Update::Orientation(Some(orientation))));
+    let _ = shell.handle_event(event, Instant::now());
+}
+
+#[test]
+fn auto_rotate_wins_over_a_kept_arrangement_and_is_not_kept() {
+    use triton::displays::Transform;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut shell = on_displays_page();
+    shell.set_prefs_file(dir.path().join("config.kdl"));
+    hold(&mut shell, triton_services::Orientation::LeftUp);
+    assert_eq!(built_in_turn(&shell), Transform::Rotate90);
+
+    // Kept while turned: the turn is the sensor's, so it is kept upright.
+    choose(&mut shell, DisplayMsg::Scale(240));
+    choose(&mut shell, DisplayMsg::Apply);
+    answer(&mut shell, TrialMsg::Keep);
+    let kept = &shell.state().display_profiles.profiles[0].screens;
+    assert!(kept.iter().all(|(_, s)| s.transform == Transform::Normal));
+
+    // The set comes back while the machine is held the other way.
+    screens(&mut shell, triton::displays::fake()[..1].to_vec());
+    hold(&mut shell, triton_services::Orientation::BottomUp);
+    screens(&mut shell, triton::displays::fake());
+    assert_eq!(scale(&shell), 240, "arranged as kept");
+    assert_eq!(
+        built_in_turn(&shell),
+        Transform::Rotate180,
+        "turned as held"
+    );
+}
+
+#[test]
+fn a_config_reload_turns_the_built_in_screen_again() {
+    use triton::displays::Transform;
+    let mut shell = on_displays_page();
+    hold(&mut shell, triton_services::Orientation::RightUp);
+    // niri reloads its config, which sets the screen upright again.
+    let mut upright = shell.state().displays.clone();
+    upright[0].setup.transform = Transform::Normal;
+    let _ = shell.handle_event(ShellEvent::NiriConfigLoaded, Instant::now());
+    screens(&mut shell, upright);
+    assert_eq!(built_in_turn(&shell), Transform::Rotate270);
+}

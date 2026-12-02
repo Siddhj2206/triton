@@ -6,7 +6,7 @@ use triton_services::Orientation;
 
 use super::TritonShell;
 use super::events::{Commands, redraw};
-use crate::displays::Transform;
+use crate::displays::{Display, Transform};
 use crate::niri_ipc::NiriAction;
 
 /// mutter's `meta_monitor_transform_from_orientation`.
@@ -20,16 +20,50 @@ fn transform(orientation: Orientation) -> Transform {
 }
 
 impl TritonShell {
+    /// The turn the sensor gives the built-in screen, when it decides it:
+    /// there is a sensor and the rotation is not locked.
+    fn sensor_turn(&self) -> Option<Transform> {
+        let orientation = self.state.system.orientation?;
+        (!self.state.rotation_lock).then(|| transform(orientation))
+    }
+
+    /// `displays` with the built-in screen turned the way the machine is
+    /// held, when the sensor decides that.
+    pub(super) fn oriented(&self, mut displays: Vec<Display>) -> Vec<Display> {
+        if let Some(turn) = self.sensor_turn() {
+            for display in displays.iter_mut().filter(|d| d.is_built_in()) {
+                display.setup.transform = turn;
+            }
+        }
+        displays
+    }
+
+    /// `displays` as they are kept: while the sensor turns the built-in
+    /// screen, its turn is not a choice and is kept upright, as mutter does.
+    pub(super) fn unoriented(&self, mut displays: Vec<Display>) -> Vec<Display> {
+        if self.sensor_turn().is_some() {
+            for display in displays.iter_mut().filter(|d| d.is_built_in()) {
+                display.setup.transform = Transform::Normal;
+            }
+        }
+        displays
+    }
+
+    /// niri reloaded its config. A changed `output` section replaces the
+    /// running setup, the sensor's turn with it, so look and turn it again.
+    pub(super) fn config_reloaded(&mut self) {
+        if self.sensor_turn().is_some() {
+            self.reorient = true;
+            self.read_displays();
+        }
+    }
+
     /// Turn the built-in screen to the way the machine is held, unless
     /// locked. Only niri's running setup changes, never its config.
     pub(super) fn follow_orientation(&mut self) {
-        let Some(orientation) = self.state.system.orientation else {
+        let Some(wanted) = self.sensor_turn() else {
             return;
         };
-        if self.state.rotation_lock {
-            return;
-        }
-        let wanted = transform(orientation);
         let Some(display) = self
             .state
             .displays
