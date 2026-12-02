@@ -384,8 +384,13 @@ pub struct ShellState {
     pub keep_awake: crate::prefs::Timed,
     /// Caffeinate holds the lid's suspend off too.
     pub keep_awake_lid: bool,
+    /// The preset Caffeinate was last turned on for, in minutes, so its
+    /// picker can show it while that time runs.
+    pub keep_awake_chosen: Option<u32>,
     /// When Do Not Disturb ends by itself (Unix seconds), if it does.
     pub dnd_until: Option<i64>,
+    /// The preset Do Not Disturb was last turned on for, shown while it runs.
+    pub dnd_chosen: Option<crate::notifications::card::DndFor>,
     pub night_schedule: Schedule,
     pub night_temperature: u32,
     pub auto_lock: bool,
@@ -525,6 +530,8 @@ impl ShellState {
             night_light_wanted: false,
             keep_awake: crate::prefs::Timed::Off,
             keep_awake_lid: false,
+            keep_awake_chosen: None,
+            dnd_chosen: None,
             dnd_until: None,
             night_schedule: Schedule::Off,
             night_temperature: 2700,

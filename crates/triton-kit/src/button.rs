@@ -752,7 +752,8 @@ impl<M> std::fmt::Debug for SegmentedItem<M> {
 }
 
 /// `.t-seg` connected button group: `flex:1` cells with a small gap and
-/// [`connected_corners`] joins. The
+/// [`connected_corners`] joins. A group of six or more cells pads them less, so
+/// a row of short presets fits a narrow panel. The
 /// `selected` cell paints `primary`/`on_primary` (`.on`); unselected cells
 /// take the style fill — `surface_container_high`, or `theme.veil()` on Glass.
 pub fn segmented<M: 'static>(
@@ -767,6 +768,11 @@ pub fn segmented<M: 'static>(
     let count = items.len();
     let h = style.height();
     let end = style.end_radius();
+    let pad = if count as f32 >= metric::segmented::DENSE_FROM {
+        metric::segmented::PAD_DENSE
+    } else {
+        metric::segmented::PAD
+    };
 
     let cells = items.into_iter().enumerate().map(|(i, item)| {
         let cell_key = group_key.child(("seg cell", i));
@@ -780,7 +786,7 @@ pub fn segmented<M: 'static>(
             .id(cell_key)
             .h(h)
             .flex_1()
-            .px(metric::segmented::PAD)
+            .px(pad)
             .gap(metric::button::GAP)
             .items_center()
             .justify_center()

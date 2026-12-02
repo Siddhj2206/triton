@@ -78,6 +78,26 @@ impl DndFor {
             Self::UntilOff => "Until turned off".to_owned(),
         }
     }
+
+    /// The picker's cell: a short label, or none for the infinity glyph.
+    pub fn short(self) -> Option<String> {
+        match self {
+            Self::Minutes(m) if m % 60 == 0 => Some(format!("{}h", m / 60)),
+            Self::Minutes(m) => Some(format!("{m}m")),
+            Self::Morning => Some("Until 8 AM".to_owned()),
+            Self::UntilOff => None,
+        }
+    }
+
+    /// Which preset is running, if Do Not Disturb is on: on with no end is
+    /// until turned off, on with an end is the preset that set it.
+    pub fn running(dnd: bool, until: Option<i64>, chosen: Option<Self>) -> Option<Self> {
+        match (dnd, until) {
+            (false, _) => None,
+            (true, None) => Some(Self::UntilOff),
+            (true, Some(_)) => chosen.filter(|c| *c != Self::UntilOff),
+        }
+    }
 }
 
 pub(crate) fn send(message: NotifyMsg) -> Box<dyn Fn() -> ShellMessage> {
@@ -350,5 +370,30 @@ mod tests {
         assert_eq!(after(4 * 60), "4 min");
         assert_eq!(after(3 * 3600), "3 h");
         assert_eq!(after(50 * 3600), "2 d");
+    }
+
+    #[test]
+    fn the_running_dnd_preset() {
+        let chosen = Some(DndFor::Minutes(180));
+        assert_eq!(DndFor::running(false, Some(1), chosen), None);
+        assert_eq!(DndFor::running(true, None, chosen), Some(DndFor::UntilOff));
+        assert_eq!(DndFor::running(true, Some(1), chosen), chosen);
+        // Turned on from elsewhere with an end, no preset known.
+        assert_eq!(DndFor::running(true, Some(1), None), None);
+    }
+
+    #[test]
+    fn short_labels() {
+        let labels: Vec<_> = DndFor::ALL.iter().map(|d| d.short()).collect();
+        assert_eq!(
+            labels,
+            [
+                Some("1h".to_owned()),
+                Some("3h".to_owned()),
+                Some("8h".to_owned()),
+                Some("Until 8 AM".to_owned()),
+                None
+            ]
+        );
     }
 }

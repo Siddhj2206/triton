@@ -400,6 +400,19 @@ impl<M> HeadlessSession<M> {
     /// Move to, press, and release the center of the element addressed by `key`.
     pub fn tap_key(&mut self, key: &str) -> Result<Vec<M>, EngineError> {
         let rect = self.require_rect(key)?;
+        Ok(self.tap_rect(rect))
+    }
+
+    /// [`Self::tap_key`] for a node whose key has no name, such as a child
+    /// key (`NodeKey::child`) a component derives for its parts.
+    pub fn tap_node(&mut self, key: NodeKey) -> Result<Vec<M>, EngineError> {
+        let rect = self
+            .hit_rect_key(key)
+            .ok_or_else(|| EngineError::Script(format!("no visible node matches {key:?}")))?;
+        Ok(self.tap_rect(rect))
+    }
+
+    fn tap_rect(&mut self, rect: Rect) -> Vec<M> {
         let (x, y) = rect_center(rect);
         let mut msgs = self.dispatch(&InputEvent::PointerMove { x, y });
         msgs.extend(self.dispatch(&InputEvent::PointerDown {
@@ -412,7 +425,7 @@ impl<M> HeadlessSession<M> {
             y,
             button: BTN_LEFT,
         }));
-        Ok(msgs)
+        msgs
     }
 
     /// Click the center of the element addressed by `key` with `button`.

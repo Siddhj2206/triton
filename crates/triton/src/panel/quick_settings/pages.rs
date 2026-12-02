@@ -544,13 +544,13 @@ pub(super) fn power(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<Sh
 
 /// The times Caffeinate can be on for, in minutes; none is until turned off.
 pub(crate) const AWAKE_FOR: [(u32, &str); 7] = [
-    (15, "15 minutes"),
-    (30, "30 minutes"),
-    (60, "1 hour"),
-    (120, "2 hours"),
-    (240, "4 hours"),
-    (480, "8 hours"),
-    (0, "Until turned off"),
+    (15, "15m"),
+    (30, "30m"),
+    (60, "1h"),
+    (120, "2h"),
+    (240, "4h"),
+    (480, "8h"),
+    (0, ""),
 ];
 
 pub(super) fn caffeinate(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
@@ -565,31 +565,30 @@ pub(super) fn caffeinate(state: &ShellState, ctx: &mut ViewContext<'_>) -> Eleme
         ctx.anim,
         message(QsMessage::ToggleKeepAwake),
     )];
-    let status = super::awake_status(state).unwrap_or_else(|| {
-        "Nothing dims, locks or sleeps for being idle. Pick how long".to_owned()
-    });
-    let mut rows: Rows = AWAKE_FOR
+    let status = super::awake_status(state)
+        .unwrap_or_else(|| "Nothing dims, locks or sleeps for being idle.".to_owned());
+    // The running preset: on with no end is until turned off.
+    let running = match awake {
+        crate::prefs::Timed::Off => None,
+        crate::prefs::Timed::On => Some(0),
+        crate::prefs::Timed::Until(_) => state.keep_awake_chosen.filter(|&m| m != 0),
+    };
+    let items = AWAKE_FOR
         .iter()
-        .map(|&(minutes, label)| {
-            let current = minutes == 0 && awake == crate::prefs::Timed::On;
-            entry(
-                NodeKey::named(&format!("qs-awake-{minutes}")),
-                if minutes == 0 {
-                    Icon::Coffee
-                } else {
-                    Icon::Schedule
-                },
-                label,
-                None,
-                current.then_some(Icon::Check),
-                current,
-                QsMessage::KeepAwakeFor(minutes),
-                theme,
-                PANEL.fill,
-            )
+        .map(|&(minutes, label)| SegmentedItem {
+            icon: (minutes == 0).then_some(Icon::Infinity),
+            label: (minutes != 0).then(|| label.to_owned()),
+            on_click: Some(Box::new(message(QsMessage::KeepAwakeFor(minutes)))),
         })
         .collect();
-    rows.push(entry(
+    let presets = segmented(
+        NodeKey::named("qs-awake-for"),
+        SegmentedStyle::Veil,
+        running.and_then(|r| AWAKE_FOR.iter().position(|&(m, _)| m == r)),
+        theme,
+        items,
+    );
+    let lid = vec![entry(
         NodeKey::named("qs-awake-lid"),
         Icon::LaptopMac,
         "Stay awake with the lid closed",
@@ -599,15 +598,16 @@ pub(super) fn caffeinate(state: &ShellState, ctx: &mut ViewContext<'_>) -> Eleme
         QsMessage::KeepAwakeLid(!state.keep_awake_lid),
         theme,
         PANEL.fill,
-    ));
+    )];
     let body = col()
         .gap(m::GAP)
-        .child(text(
-            status,
-            TypeStyle::BODY_M,
-            theme.scheme.on_surface_variant,
-        ))
-        .child(list("qs-awake-list", rows, PANEL, theme, ctx));
+        .child(
+            text(status, TypeStyle::BODY_M, theme.scheme.on_surface_variant)
+                .text_wrap()
+                .w_full(),
+        )
+        .child(presets)
+        .child(list("qs-awake-list", lid, PANEL, theme, ctx));
     page(
         "qs-page-caffeinate",
         "Caffeinate",

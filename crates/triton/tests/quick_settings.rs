@@ -8,7 +8,7 @@ use triton::{
     SurfaceRole, TritonShell,
 };
 use triton_engine::{
-    HeadlessSession, InputEvent, Key, ShellApp, SurfaceKeyboard, SurfaceSize, SurfaceSpec,
+    HeadlessSession, InputEvent, Key, NodeKey, ShellApp, SurfaceKeyboard, SurfaceSize, SurfaceSpec,
 };
 use triton_services::{Command, Event, Idle, LinkState, PowerProfile, Secret, Update, fake};
 
@@ -82,6 +82,15 @@ impl Rig {
         for message in messages {
             let _ = self.shell.update(id, message, self.session.now());
         }
+    }
+
+    fn tap_node(&mut self, key: NodeKey) {
+        let messages = self
+            .session
+            .tap_node(key)
+            .unwrap_or_else(|err| panic!("{key:?}: {err}"));
+        self.deliver(messages);
+        self.render();
     }
 
     /// Tap the node keyed `key` and redraw.
@@ -263,13 +272,28 @@ fn power_mode_and_caffeinate_tiles() {
     let before = rig.sent().len();
     rig.event(ShellEvent::Service(Event::Idle(Idle::Waited(5))));
     assert_eq!(rig.sent().len(), before, "nothing dims, locks or suspends");
-    // Its page sets a time.
+    // Its page sets a time from one row of presets, and shows the one running.
     rig.drill("qs-caffeinate");
-    rig.tap("qs-awake-60");
+    let preset = |i: usize| NodeKey::named("qs-awake-for").child(("seg cell", i));
+    rig.tap_node(preset(2));
     assert!(matches!(
         rig.shell.state().keep_awake,
         triton::prefs::Timed::Until(_)
     ));
+    assert_eq!(rig.shell.state().keep_awake_chosen, Some(60));
+    // The last one is until turned off.
+    rig.tap_node(preset(6));
+    assert_eq!(rig.shell.state().keep_awake, triton::prefs::Timed::On);
+    // Every preset and the lid row fit on the card.
+    for i in 0..7 {
+        let cell = rig.session.hit_rect_key(preset(i)).expect("preset shown");
+        let card = rig
+            .session
+            .hit_rect("qs-page-caffeinate")
+            .expect("page shown");
+        assert!(cell.x + cell.w <= card.x + card.w + 0.5, "preset {i} fits");
+    }
+    assert!(rig.session.hit_rect("qs-awake-lid").is_some());
 }
 
 #[test]

@@ -96,6 +96,7 @@ headset_mic headset
 history clock-counter-clockwise
 home house
 image image
+infinity infinity line
 info info
 ink_highlighter highlighter
 key key

@@ -97,6 +97,7 @@ impl TritonShell {
 
     /// On for a while, as the centre's menu offers.
     pub(super) fn dnd_for(&mut self, choice: DndFor, now: Instant) -> Commands {
+        self.state.dnd_chosen = Some(choice);
         let clock = *self.bar.clock();
         let start = clock.timestamp(now).as_second();
         let end = match choice {

@@ -38,6 +38,7 @@ impl TritonShell {
 
     /// For `minutes`, or until turned off for none.
     pub(super) fn keep_awake_for(&mut self, minutes: u32, now: Instant) -> Commands {
+        self.state.keep_awake_chosen = Some(minutes);
         let wanted = if minutes == 0 {
             Timed::On
         } else {

@@ -9,8 +9,8 @@ use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
 use triton_engine::{Edges, Element, Key, NodeKey, Rgba, ViewContext, box_, col, icon, row, text};
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, Chip, ChipKind, IconButton, ScrollAreaOptions, button, chip,
-    icon_button, scroll_area,
+    Button, ButtonSize, ButtonTone, Chip, ChipKind, IconButton, ScrollAreaOptions, SegmentedItem,
+    SegmentedStyle, button, chip, icon_button, scroll_area, segmented,
 };
 
 use super::{Card, Effect, Placement};
@@ -178,27 +178,25 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         ));
     // How long it stays on.
     let menu = view.dnd_menu.then(|| {
-        let chips = card::DndFor::ALL.map(|choice| {
-            chip(
-                theme,
-                Chip {
-                    key: NodeKey::named(&format!("notes-dnd-{}", choice.label())),
-                    label: choice.label(),
-                    kind: ChipKind::Filter,
-                    selected: false,
-                    on_click: Some(send(NotifyMsg::DndFor(choice))),
-                    ..Chip::default()
-                },
-            )
-        });
-        let [a, b, c, d, e] = chips;
-        col()
-            .gap(m::GAP / 2.0)
-            .child(row().gap(m::GAP / 2.0).child(a).child(b).child(c))
-            .child(row().gap(m::GAP / 2.0).child(d).child(e))
+        let running = card::DndFor::running(state.inbox.dnd, state.dnd_until, state.dnd_chosen);
+        let items = card::DndFor::ALL
+            .iter()
+            .map(|&choice| SegmentedItem {
+                icon: choice.short().is_none().then_some(Icon::Infinity),
+                label: choice.short(),
+                on_click: Some(send(NotifyMsg::DndFor(choice))),
+            })
+            .collect();
+        segmented(
+            NodeKey::named("notes-dnd-for"),
+            SegmentedStyle::Veil,
+            running.and_then(|r| card::DndFor::ALL.iter().position(|c| *c == r)),
+            theme,
+            items,
+        )
     });
     let menu_height = if menu.is_some() {
-        2.0 * metric::chip::HEIGHT + m::GAP / 2.0 + m::GAP
+        metric::segmented::HEIGHT + m::GAP
     } else {
         0.0
     };
