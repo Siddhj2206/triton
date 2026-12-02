@@ -1,11 +1,11 @@
 //! `triton/outputs.kdl`: the screens' `output` blocks, written for niri to
 //! set them up when it starts.
 
-use crate::displays::{Display, Mode, SCALE_UNIT};
+use kdl::KdlDocument;
+use tracing::warn;
 
-fn quoted(text: &str) -> String {
-    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
-}
+use super::files::{node_block, quoted};
+use crate::displays::{Display, Mode, SCALE_UNIT};
 
 fn block(display: &Display) -> String {
     let setup = display.setup;
@@ -38,25 +38,24 @@ fn block(display: &Display) -> String {
     out
 }
 
-/// The blocks of a file this module wrote, each with the name it is for.
+/// The `output` blocks of `text`, each with the name it is for. A file
+/// niri could not read either keeps nothing.
 fn blocks(text: &str) -> Vec<(String, String)> {
-    let mut found = Vec::new();
-    let mut open: Option<(String, String)> = None;
-    for line in text.lines() {
-        if let Some(rest) = line.strip_prefix("output \"") {
-            let name = rest.trim_end_matches(['{', ' ']).trim_end_matches('"');
-            let name = name.replace("\\\"", "\"").replace("\\\\", "\\");
-            open = Some((name, String::new()));
+    let doc = match KdlDocument::parse_v1(text) {
+        Ok(doc) => doc,
+        Err(err) => {
+            warn!(%err, "outputs.kdl does not parse; the screens that are away are forgotten");
+            return Vec::new();
         }
-        if let Some((_, body)) = &mut open {
-            body.push_str(line);
-            body.push('\n');
-            if line == "}" {
-                found.extend(open.take());
-            }
-        }
-    }
-    found
+    };
+    doc.nodes()
+        .iter()
+        .filter(|node| node.name().value() == "output")
+        .filter_map(|node| {
+            let name = node.entries().iter().find(|e| e.name().is_none())?;
+            Some((name.value().as_string()?.to_owned(), node_block(node, 0)))
+        })
+        .collect()
 }
 
 /// `outputs.kdl` for the screens connected now, keeping what `before` held for
@@ -94,5 +93,31 @@ mod tests {
         assert!(second.contains("output \"Dell Inc. U2720Q 7XK1Y\" {"));
         assert!(second.contains("scale 2\n"));
         assert_eq!(second.matches("output \"eDP-1\"").count(), 1);
+    }
+
+    #[test]
+    fn a_block_indented_by_hand_is_kept_for_a_screen_that_is_away() {
+        let mut all = fake();
+        let before = "  output \"HDMI-A-1\" {\n\tmode \"1920x1080@60.000\"\n\
+                      \tscale 1.5 ; position x=0 y=-1080; }\n";
+        let after = render("", &all, before);
+        assert!(
+            after.contains(
+                "output \"HDMI-A-1\" {\n    mode \"1920x1080@60.000\"\n    scale 1.5\n    \
+                 position x=0 y=-1080\n}\n"
+            ),
+            "{after}"
+        );
+        // A kept block reads back as itself.
+        assert_eq!(render("", &all, &after), after);
+        // Plugged in again, the screen gets a block of its own instead.
+        all.push(Display {
+            name: "HDMI-A-1".to_owned(),
+            serial: None,
+            ..all[1].clone()
+        });
+        let again = render("", &all, &after);
+        assert_eq!(again.matches("output \"HDMI-A-1\"").count(), 1);
+        assert!(!again.contains("y=-1080"), "{again}");
     }
 }

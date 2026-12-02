@@ -103,8 +103,8 @@ pub fn literal(value: &KdlValue) -> String {
     }
 }
 
-/// A node on one line, in KDL 1.
-pub fn node_text(node: &KdlNode) -> String {
+/// A node's name and entries, in KDL 1.
+fn head(node: &KdlNode) -> String {
     let mut out = node.name().value().to_owned();
     for entry in node.entries() {
         out.push(' ');
@@ -114,6 +114,31 @@ pub fn node_text(node: &KdlNode) -> String {
         }
         out.push_str(&literal(entry.value()));
     }
+    out
+}
+
+/// A node in KDL 1, on lines of its own, its children four spaces deeper
+/// than it is at `depth`.
+pub fn node_block(node: &KdlNode, depth: usize) -> String {
+    let indent = "    ".repeat(depth);
+    let mut out = format!("{indent}{}", head(node));
+    match node.children() {
+        Some(children) => {
+            out.push_str(" {\n");
+            for child in children.nodes() {
+                out.push_str(&node_block(child, depth + 1));
+            }
+            out.push_str(&indent);
+            out.push_str("}\n");
+        }
+        None => out.push('\n'),
+    }
+    out
+}
+
+/// A node on one line, in KDL 1.
+pub fn node_text(node: &KdlNode) -> String {
+    let mut out = head(node);
     match node.children() {
         Some(children) => {
             out.push_str(" { ");
