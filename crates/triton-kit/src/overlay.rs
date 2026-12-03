@@ -5,6 +5,7 @@
 
 use crate::MaterialExt;
 use crate::Theme;
+use crate::theme::StateLayerExt;
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::{Material, ShadowToken};
@@ -472,8 +473,7 @@ fn toast_header<M: 'static>(
                 .items_center()
                 .justify_center()
                 .pill(metric::toast::DISMISS)
-                .hover_bg(Rgba::TRANSPARENT.over(content, STATE_LAYER.hover))
-                .press_bg(Rgba::TRANSPARENT.over(content, STATE_LAYER.press))
+                .state_layers(Rgba::TRANSPARENT, content)
                 .on_click(dismiss)
                 .child(icon(Icon::Close, IconStyle::Outlined, SIZE.icon_s, muted)),
         );
@@ -688,9 +688,7 @@ fn toast_action<M: 'static>(
         )
         .child(text(action.label, TypeStyle::LABEL_L, fg));
     if action.on_click.is_some() {
-        el = el
-            .hover_bg(bg.over(fg, STATE_LAYER.hover))
-            .press_bg(bg.over(fg, STATE_LAYER.press));
+        el = el.state_layers(bg, fg);
     }
     if let Some(click) = action.on_click {
         el = el.on_click(click);

@@ -1,8 +1,9 @@
 //! The Appearance, Bar and Notifications pages.
 
 use std::time::Duration;
+use triton_kit::StateLayerExt;
 
-use triton_design::color::{Color, STATE_LAYER, Variant, luminance};
+use triton_design::color::{Color, Variant, luminance};
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric::settings as m;
 use triton_design::shape::SIZE;
@@ -207,7 +208,7 @@ fn accents(state: &ShellState) -> Element<ShellMessage> {
             .gap(m::HEADING_GAP)
             .items_center()
             .rounded(m::NAV_HEIGHT * 0.5)
-            .hover_bg(Rgba::from_color(theme.scheme.on_surface).with_alpha(STATE_LAYER.hover))
+            .state_layers(Rgba::TRANSPARENT, Rgba::from_color(theme.scheme.on_surface))
             .on_click(send(SettingsMsg::Accent(accent)))
             .child(
                 box_()
@@ -498,8 +499,7 @@ fn bar_choice(
         .gap(m::HEADING_GAP)
         .rounded(m::PREVIEW_RADIUS + m::ROW_PAD * 0.5)
         .bg(fill)
-        .hover_bg(fill.over(ink, STATE_LAYER.hover))
-        .press_bg(fill.over(ink, STATE_LAYER.press))
+        .state_layers(fill, ink)
         .on_click(send(SettingsMsg::BarMode(mode)))
         .child(screen)
         .child(name)

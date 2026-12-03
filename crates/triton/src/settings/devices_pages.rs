@@ -1,12 +1,12 @@
 //! The Displays, Sound and Power pages.
 
-use triton_design::color::STATE_LAYER;
 use triton_design::icon::Icon;
 use triton_design::metric::settings as m;
 use triton_design::typography::TypeStyle;
 use triton_engine::{
     DragEvent, DragPhase, Element, NodeKey, Rgba, Spring, ViewContext, box_, col, row, text,
 };
+use triton_kit::StateLayerExt;
 use triton_kit::{
     Button, ButtonSize, ButtonTone, SegmentedItem, SegmentedStyle, SliderOptions, button,
     segmented, slider, switch,
@@ -1006,8 +1006,7 @@ fn profile_row(profile: PowerProfile, active: bool, state: &ShellState) -> Eleme
         .build(state)
         .id(NodeKey::named(&format!("settings-profile-{title}")))
         .bg(fill)
-        .hover_bg(fill.over(ink, STATE_LAYER.hover))
-        .press_bg(fill.over(ink, STATE_LAYER.press))
+        .state_layers(fill, ink)
         .on_click(send(SettingsMsg::PowerProfile(profile)));
     row.visual.fill = Some(fill);
     row

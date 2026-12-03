@@ -4,8 +4,9 @@
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
-
 use triton_design::color::STATE_LAYER;
+use triton_kit::StateLayerExt;
+
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric::system_monitor as m;
 use triton_design::shape::{RADII, SIZE};
@@ -189,7 +190,7 @@ fn header(view: &State, state: &ShellState) -> Element<ShellMessage> {
             .h_full()
             .items_center()
             .rounded(RADII.sm)
-            .hover_bg(strong.with_alpha(STATE_LAYER.hover))
+            .state_layers(Rgba::TRANSPARENT, strong)
             .on_click(send(MonitorMsg::Sort(column)));
         cell = match width {
             Some(w) => {

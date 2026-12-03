@@ -9,7 +9,7 @@
 //! hairline at rest.
 
 use crate::Theme;
-use triton_design::color::STATE_LAYER;
+use crate::theme::StateLayerExt;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric;
 use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE};
@@ -549,8 +549,7 @@ pub fn search_field<M: 'static>(
                 .items_center()
                 .justify_center()
                 .pill(metric::search::CLEAR)
-                .hover_bg(fg.with_alpha(STATE_LAYER.hover))
-                .press_bg(fg.with_alpha(STATE_LAYER.press))
+                .state_layers(Rgba::TRANSPARENT, fg)
                 .on_click(on_clear)
                 .child(icon(Icon::Close, IconStyle::Outlined, SIZE.icon_s, fg)),
         );

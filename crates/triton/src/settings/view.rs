@@ -1,6 +1,5 @@
 //! The window's frame: the sidebar, and the page or search results beside it.
 
-use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric::settings as m;
 use triton_design::shape::SIZE;
@@ -8,6 +7,7 @@ use triton_design::typography::TypeStyle;
 use triton_engine::{
     Edges, Element, InputEvent, Key, NodeKey, Rgba, ViewContext, col, icon, row, text,
 };
+use triton_kit::StateLayerExt;
 use triton_kit::{
     ButtonSize, ButtonTone, IconButton, ScrollAreaOptions, SearchField, SearchMode, empty_state,
     icon_button, list_group, list_row, list_row_text, scroll_area, search_field,
@@ -151,8 +151,7 @@ fn nav_item(page: Page, selected: bool, state: &ShellState) -> Element<ShellMess
         .items_center()
         .rounded(m::NAV_HEIGHT * 0.5)
         .bg(fill)
-        .hover_bg(fill.over(ink, STATE_LAYER.hover))
-        .press_bg(fill.over(ink, STATE_LAYER.press))
+        .state_layers(fill, ink)
         .on_click(move || ShellMessage::Settings(SettingsMsg::Show(page)))
         .child(icon(page.icon(), style, SIZE.icon_m, ink))
         .child(text(page.title(), TypeStyle::LABEL_L, ink))

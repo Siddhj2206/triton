@@ -11,6 +11,7 @@ use triton_design::typography::TypeStyle;
 use triton_engine::{
     Edges, Element, ImageStyle, Key, NodeKey, Rgba, ViewContext, box_, col, icon, image, row, text,
 };
+use triton_kit::StateLayerExt;
 use triton_kit::{ButtonSize, ButtonTone, IconButton, ScrollAreaOptions, icon_button, scroll_area};
 use triton_services::{Command, TrayEntry, TrayItem};
 
@@ -274,8 +275,7 @@ fn tile(app: &TrayItem, selected: bool, width: f32, state: &ShellState) -> Eleme
         .justify_center()
         .rounded(m::RADIUS)
         .bg(fill)
-        .hover_bg(fill.over(ink, STATE_LAYER.hover))
-        .press_bg(fill.over(ink, STATE_LAYER.press))
+        .state_layers(fill, ink)
         .on_click(move || send(TrayMsg::Activate(id.clone())))
         .on_secondary_click(move || send(TrayMsg::OpenMenu(menu_of.clone())))
         .on_middle_click(move || send(TrayMsg::Secondary(other.clone())))

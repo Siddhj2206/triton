@@ -3,6 +3,7 @@
 
 use crate::MaterialExt;
 use crate::Theme;
+use crate::theme::StateLayerExt;
 use triton_design::color::{Color, STATE_LAYER};
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::{Material, ShadowToken};
@@ -370,10 +371,7 @@ pub fn list_row<M: 'static>(
         .children(children);
 
     if let Some(click) = on_click {
-        el = el
-            .hover_bg(bg.over(fg, STATE_LAYER.hover))
-            .press_bg(bg.over(fg, STATE_LAYER.press))
-            .on_click(click);
+        el = el.state_layers(bg, fg).on_click(click);
     }
     el
 }

@@ -2,7 +2,6 @@
 //! niri hands out no pictures of windows, so each card is its icon and title.
 
 use serde::{Deserialize, Serialize};
-use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::Material;
 use triton_design::metric;
@@ -15,6 +14,7 @@ use triton_engine::{
     SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, box_, col, icon, image,
     row, text,
 };
+use triton_kit::StateLayerExt;
 use triton_kit::{Badge, CapPart, KeyHint, badge, hint_strip, panel, shadow_gutter};
 
 use crate::keys::KeyPress;
@@ -278,8 +278,7 @@ fn tile(window: &WindowInfo, selected: bool, state: &ShellState) -> Element<Shel
         .rounded(m::CARD_RADIUS)
         .bg(fill)
         .border(m::RING, ring)
-        .hover_bg(fill.over(ink, STATE_LAYER.hover))
-        .press_bg(fill.over(ink, STATE_LAYER.press))
+        .state_layers(fill, ink)
         .on_click(move || ShellMessage::Switcher(SwitcherMsg::Pick(id)))
         .child(thumb)
         .child(

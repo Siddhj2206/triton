@@ -2,7 +2,7 @@
 //! element. These are Material 3 Futura decisions, so they live here; the
 //! engine only knows fills, highlights, borders and blur.
 
-use triton_design::color::{Scheme, Variant};
+use triton_design::color::{STATE_LAYER, Scheme, Variant};
 use triton_design::material::{self, Material};
 use triton_engine::{Element, Rgba};
 
@@ -86,5 +86,21 @@ impl<M> MaterialExt for Element<M> {
             element = element.blur_behind();
         }
         element
+    }
+}
+
+/// The hover and press state layers of a control (M3): its `ink` laid over
+/// its `fill` at [`STATE_LAYER`]'s hover and press opacities. Every clickable
+/// fill in the kit and shell goes through this, so they all react alike; a
+/// `fill` may be see-through (`Rgba::TRANSPARENT` for a bare control).
+pub trait StateLayerExt {
+    #[must_use]
+    fn state_layers(self, fill: Rgba, ink: Rgba) -> Self;
+}
+
+impl<M> StateLayerExt for Element<M> {
+    fn state_layers(self, fill: Rgba, ink: Rgba) -> Self {
+        self.hover_bg(fill.over(ink, STATE_LAYER.hover))
+            .press_bg(fill.over(ink, STATE_LAYER.press))
     }
 }

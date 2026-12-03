@@ -14,9 +14,10 @@ use crate::clock::Clock;
 use crate::keyboard::Rules;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
+use triton_design::color::STATE_LAYER;
+use triton_kit::StateLayerExt;
 
 use jiff::Timestamp;
-use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::{Material, ShadowToken};
 use triton_design::metric;
@@ -998,8 +999,7 @@ fn view_launcher_button(output_name: &str, theme: &Theme) -> Element<ShellMessag
         .justify_center()
         .wave()
         .bg(bg)
-        .hover_bg(bg.over(fg, STATE_LAYER.hover))
-        .press_bg(bg.over(fg, STATE_LAYER.press))
+        .state_layers(bg, fg)
         .on_click(|| ShellMessage::LauncherClicked)
         .child(icon(Icon::Apps, IconStyle::Outlined, SIZE.icon_m, fg))
 }

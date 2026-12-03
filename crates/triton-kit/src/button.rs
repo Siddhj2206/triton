@@ -7,6 +7,7 @@
 //! degrades every one of them to the standard 120ms fade.
 
 use crate::Theme;
+use crate::theme::StateLayerExt;
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::ShadowToken;
@@ -250,10 +251,7 @@ pub fn button<M: 'static>(
         el = el.border(1.0, outline);
     }
     if interactive {
-        el = el
-            .hover_bg(bg.over(fg, STATE_LAYER.hover))
-            .press_bg(bg.over(fg, STATE_LAYER.press))
-            .press_scale(PRESS_SCALE);
+        el = el.state_layers(bg, fg).press_scale(PRESS_SCALE);
     }
     if let Some(click) = spec.on_click.filter(|_| !spec.disabled) {
         el = el.on_click(click);
@@ -376,10 +374,7 @@ pub fn icon_button<M: 'static>(
         el = el.border(1.0, outline);
     }
     if !spec.disabled && spec.on_click.is_some() {
-        el = el
-            .hover_bg(bg.over(fg, STATE_LAYER.hover))
-            .press_bg(bg.over(fg, STATE_LAYER.press))
-            .press_scale(PRESS_SCALE);
+        el = el.state_layers(bg, fg).press_scale(PRESS_SCALE);
     }
     if let Some(click) = spec.on_click.filter(|_| !spec.disabled) {
         el = el.on_click(click);
@@ -521,10 +516,7 @@ pub fn chip<M: 'static>(theme: &Theme, spec: Chip<M>) -> Element<M> {
         el = el.border(1.0, Rgba::from_color(line));
     }
     if selectable {
-        el = el
-            .hover_bg(bg.over(fg, STATE_LAYER.hover))
-            .press_bg(bg.over(fg, STATE_LAYER.press))
-            .press_scale(PRESS_SCALE);
+        el = el.state_layers(bg, fg).press_scale(PRESS_SCALE);
     }
     if let Some(click) = spec.on_click {
         el = el.on_click(click);
@@ -536,8 +528,7 @@ pub fn chip<M: 'static>(theme: &Theme, spec: Chip<M>) -> Element<M> {
             .items_center()
             .justify_center()
             .pill(metric::chip::DISMISS)
-            .hover_bg(Rgba::TRANSPARENT.over(fg, STATE_LAYER.hover))
-            .press_bg(Rgba::TRANSPARENT.over(fg, STATE_LAYER.press))
+            .state_layers(Rgba::TRANSPARENT, fg)
             .press_scale(PRESS_SCALE)
             .on_click(dismiss)
             .child(icon(Icon::Close, IconStyle::Outlined, SIZE.icon_s, fg));
@@ -662,8 +653,7 @@ pub fn toggle_tile<M: 'static>(
             .items_center()
             .justify_center()
             .pill(metric::tile::DRILL)
-            .hover_bg(Rgba::TRANSPARENT.over(fg, STATE_LAYER.hover))
-            .press_bg(Rgba::TRANSPARENT.over(fg, STATE_LAYER.press))
+            .state_layers(Rgba::TRANSPARENT, fg)
             .press_scale(PRESS_SCALE)
             .on_click(sub_page)
             .child(icon(
@@ -675,10 +665,7 @@ pub fn toggle_tile<M: 'static>(
         el = el.child(chevron);
     }
     if spec.on_click.is_some() {
-        el = el
-            .hover_bg(bg.over(fg, STATE_LAYER.hover))
-            .press_bg(bg.over(fg, STATE_LAYER.press))
-            .press_scale(PRESS_SCALE);
+        el = el.state_layers(bg, fg).press_scale(PRESS_SCALE);
     }
     if let Some(click) = spec.on_click {
         el = el.on_click(click);
@@ -801,8 +788,7 @@ pub fn segmented<M: 'static>(
             .child_opt(item.label.map(|l| text(l, style.font(), fg)));
         if let Some(click) = item.on_click {
             cell = cell
-                .hover_bg(bg.over(fg, STATE_LAYER.hover))
-                .press_bg(bg.over(fg, STATE_LAYER.press))
+                .state_layers(bg, fg)
                 .press_scale(PRESS_SCALE)
                 .on_click(click);
         }
@@ -996,10 +982,7 @@ pub fn power_menu<M: 'static>(
             cell = cell.shadow(ShadowToken::FLOATING);
         }
         if item.on_click.is_some() || item.on_hold.is_some() {
-            cell = cell
-                .hover_bg(bg.over(fg, STATE_LAYER.hover))
-                .press_bg(bg.over(fg, STATE_LAYER.press))
-                .press_scale(PRESS_SCALE);
+            cell = cell.state_layers(bg, fg).press_scale(PRESS_SCALE);
         }
         if let Some(hold) = item.on_hold {
             cell = cell.on_drag_gesture(move |drag| match drag.phase {

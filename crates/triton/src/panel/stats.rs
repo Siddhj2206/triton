@@ -6,8 +6,9 @@
 
 use std::cmp::Reverse;
 use std::collections::VecDeque;
-
 use triton_design::color::STATE_LAYER;
+use triton_kit::StateLayerExt;
+
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric::stats as m;
 use triton_design::shape::{RADII, SIZE};
@@ -132,8 +133,7 @@ fn tiles(stats: &Stats, state: &ShellState) -> Element<ShellMessage> {
             .flex_shrink(0.0)
             .rounded(RADII.md)
             .bg(bg)
-            .hover_bg(bg.over(fg, STATE_LAYER.hover))
-            .press_bg(bg.over(fg, STATE_LAYER.press))
+            .state_layers(bg, fg)
             .clip()
             .on_click(move || ShellMessage::Stats(StatsMsg::Show(device)))
             .child(

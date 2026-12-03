@@ -5,7 +5,7 @@
 
 use crate::MaterialExt;
 use crate::Theme;
-use triton_design::color::STATE_LAYER;
+use crate::theme::StateLayerExt;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::{Material, ShadowToken};
 use triton_design::metric;
@@ -65,8 +65,7 @@ pub fn pill<M: 'static>(
         .justify_center()
         .pill(h)
         .bg(bg)
-        .hover_bg(bg.over(fg, STATE_LAYER.hover))
-        .press_bg(bg.over(fg, STATE_LAYER.press))
+        .state_layers(bg, fg)
         .press_scale(PRESS_SCALE)
         .on_click(on_click)
         .child(text(label, TypeStyle::WORKSPACE, fg))
@@ -138,8 +137,7 @@ pub fn status_pill<M: 'static>(
         .children(children);
     if let Some(click) = on_click {
         el = el
-            .hover_bg(bg.over(fg, STATE_LAYER.hover))
-            .press_bg(bg.over(fg, STATE_LAYER.press))
+            .state_layers(bg, fg)
             .press_scale(PRESS_SCALE)
             .on_click(click);
     }
@@ -164,8 +162,7 @@ pub fn overflow_pill<M: 'static>(
         .items_center()
         .pill(SIZE.control_s)
         .bg(bg)
-        .hover_bg(bg.over(fg, STATE_LAYER.hover))
-        .press_bg(bg.over(fg, STATE_LAYER.press))
+        .state_layers(bg, fg)
         .press_scale(PRESS_SCALE)
         .on_click(on_click)
         .child(icon(Icon::Stacks, IconStyle::Outlined, SIZE.icon_s, fg))

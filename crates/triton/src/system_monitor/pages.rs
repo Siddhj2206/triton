@@ -4,7 +4,6 @@
 //! their filesystems; the System page is what the machine is, to copy into a
 //! bug report.
 
-use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric::settings as sm;
 use triton_design::metric::system_monitor as m;
@@ -13,6 +12,7 @@ use triton_design::typography::TypeStyle;
 use triton_engine::{
     Edges, Element, FontSpec, NodeKey, Rgba, ViewContext, box_, col, icon, row, text,
 };
+use triton_kit::StateLayerExt;
 use triton_kit::Theme;
 use triton_kit::{
     Button, ButtonSize, ButtonTone, ListFill, ScrollAreaOptions, button, chart_card, list_group,
@@ -231,8 +231,7 @@ pub(super) fn nav_item(page: &Page, selected: bool, state: &ShellState) -> Eleme
         .p(Edges::new(0.0, sm::ROW_PAD, bottom, sm::ROW_PAD))
         .rounded(RADII.lg)
         .bg(fill)
-        .hover_bg(fill.over(fg, STATE_LAYER.hover))
-        .press_bg(fill.over(fg, STATE_LAYER.press))
+        .state_layers(fill, fg)
         .on_click(send(MonitorMsg::Show(page.clone())))
         .child(line)
         .child_opt(graph)

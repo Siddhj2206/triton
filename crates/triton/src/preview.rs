@@ -2,8 +2,8 @@
 //! niri hands out no pictures of windows, so each one is its icon and title.
 
 use std::time::Duration;
+use triton_kit::StateLayerExt;
 
-use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::Material;
 use triton_design::metric::{bar, popover, preview as m};
@@ -215,8 +215,7 @@ fn tile(window: &WindowInfo, active: bool, state: &ShellState) -> Element<ShellM
         .p(Edges::new(0.0, SPACE[2], 0.0, SPACE[2]))
         .rounded(m::TILE_RADIUS)
         .bg(fill)
-        .hover_bg(fill.over(ink, STATE_LAYER.hover))
-        .press_bg(fill.over(ink, STATE_LAYER.press))
+        .state_layers(fill, ink)
         .on_click(move || ShellMessage::Preview(PreviewMsg::Focus(id)))
         .child(glyph)
         .child(

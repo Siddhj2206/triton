@@ -1,13 +1,13 @@
 //! The centre panel's music view: one player in full, and the others to switch
 //! to.
 
-use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric;
 use triton_design::metric::media as m;
 use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
 use triton_engine::{Edges, Element, Key, NodeKey, Rgba, ViewContext, box_, col, icon, row, text};
+use triton_kit::StateLayerExt;
 use triton_kit::{
     ButtonSize, ButtonTone, IconButton, ListFill, ScrollAreaOptions, SliderOptions, SliderSurface,
     icon_button, list_group, list_row, list_row_text, scroll_area, slider, wavy_slider,
@@ -218,8 +218,7 @@ fn play_button(player: &MediaPlayer, state: &ShellState) -> Element<ShellMessage
         .items_center()
         .justify_center()
         .bg(fill)
-        .hover_bg(fill.over(ink, STATE_LAYER.hover))
-        .press_bg(fill.over(ink, STATE_LAYER.press))
+        .state_layers(fill, ink)
         .wave()
         .on_click(send(MediaMsg::Act(
             player.id.clone(),

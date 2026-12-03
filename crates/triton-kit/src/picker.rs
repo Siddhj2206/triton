@@ -1,7 +1,7 @@
 //! Rows and discs shared by keyboard-driven pickers.
 
 use crate::Theme;
-use triton_design::color::STATE_LAYER;
+use crate::theme::StateLayerExt;
 use triton_design::metric::picker as m;
 use triton_design::typography::TypeStyle;
 use triton_engine::{Element, NodeKey, Rgba, box_, col, row, text};
@@ -74,8 +74,7 @@ pub fn picker_row<M: 'static>(spec: PickerRow<M>, theme: &Theme) -> Element<M> {
         .items_center()
         .rounded(m::RADIUS)
         .bg(fill)
-        .hover_bg(fill.over(ink, STATE_LAYER.hover))
-        .press_bg(fill.over(ink, STATE_LAYER.press))
+        .state_layers(fill, ink)
         .on_click(on_click)
         .child(spec.leading)
         .child(
