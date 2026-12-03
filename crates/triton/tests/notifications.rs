@@ -26,6 +26,13 @@ impl Rig {
         rig
     }
 
+    /// What was sent, leaving out the sounds the notes play.
+    fn sent(&self) -> Vec<Command> {
+        let sound = |c: &&Command| matches!(c, Command::PlaySound { .. });
+        let sent = self.shell.sent_commands().iter();
+        sent.filter(|c| !sound(c)).cloned().collect()
+    }
+
     fn notify(&mut self, id: u32) {
         let note = fake::notifications()
             .into_iter()
@@ -127,7 +134,7 @@ fn an_action_reaches_the_sender_and_finishes_it() {
         ))],
     );
     assert!(
-        rig.shell.sent_commands().is_empty(),
+        rig.sent().is_empty(),
         "it waits for a token to send ahead of the action"
     );
     let now = rig.session.now();
@@ -135,7 +142,7 @@ fn an_action_reaches_the_sender_and_finishes_it() {
         .shell
         .on_activation_token(4, Some("token".to_owned()), now);
     assert_eq!(
-        rig.shell.sent_commands(),
+        rig.sent(),
         [
             Command::ActivationToken(4, "token".to_owned()),
             Command::InvokeAction(4, "open".to_owned()),
@@ -161,7 +168,7 @@ fn a_typed_reply_is_sent_with_enter() {
         }
     }
     assert_eq!(
-        rig.shell.sent_commands().first(),
+        rig.sent().first(),
         Some(&Command::ReplyToNotification(4, "ok".to_owned()))
     );
 }
@@ -186,7 +193,7 @@ fn the_center_takes_over_from_the_toasts_and_dismisses_by_key() {
         rig.render(CENTER);
     }
     assert_eq!(
-        rig.shell.sent_commands(),
+        rig.sent(),
         [Command::CloseNotification(1, CloseReason::Dismissed)]
     );
     assert_eq!(rig.shell.state().inbox.history().count(), 1);

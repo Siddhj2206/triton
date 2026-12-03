@@ -86,21 +86,6 @@ pub fn get_gsettings_key(schema: &str, key: &str) -> Option<String> {
     Some(text.trim().trim_matches('\'').to_owned())
 }
 
-/// Set a key of any GNOME schema, off the UI thread.
-pub fn set_gsettings_key(schema: &'static str, key: &'static str, value: String) {
-    crate::run::detached(
-        "triton-gsettings",
-        "gsettings",
-        ["set", schema, key, &value],
-    );
-}
-
-/// Tell GNOME's settings, which GTK programs follow. Off the UI thread.
-pub fn set_gsettings(key: &'static str, value: String) {
-    let args = ["set", "org.gnome.desktop.interface", key, &value];
-    crate::run::detached("triton-gsettings", "gsettings", args);
-}
-
 /// `text` with `[Settings]`'s `key` set to `value`.
 fn with_key(text: &str, key: &str, value: &str) -> String {
     let line = format!("{key}={value}");

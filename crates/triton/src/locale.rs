@@ -179,22 +179,6 @@ pub(crate) fn chosen_measurement(config_home: &Path) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// Whether `locale`, or else the session's, measures in Fahrenheit and miles.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "at start, and when the choice changes"
-)]
-pub(crate) fn imperial(locale: Option<&str>) -> bool {
-    let mut ask = Command::new("locale");
-    ask.arg("measurement");
-    if let Some(locale) = locale {
-        ask.env("LC_ALL", locale);
-    }
-    let out = ask.output();
-    // 1 is metric, 2 is imperial.
-    out.is_ok_and(|out| String::from_utf8_lossy(&out.stdout).trim() == "2")
-}
-
 /// The day the locale starts its week on, 0 for Sunday, worked out as GNOME
 /// does from the C library's `week-1stday` and `first_weekday`.
 #[expect(clippy::disallowed_methods, reason = "once, before the shell starts")]

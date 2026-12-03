@@ -205,7 +205,6 @@ fn run_daemon(args: &DaemonArgs) -> Result<()> {
         install_niri_config(&app);
         configure_theme_sync(&mut app);
         app.use_locale_week();
-        app.use_locale_units();
     }
 
     if args.backend == BackendMode::RealServices {
@@ -340,9 +339,6 @@ fn configure_theme_sync(app: &mut TritonShell) {
         theme_pipeline::write_gtk_css(&config_root, &state.theme.scheme, state.theme.variant)
     {
         error!(dir = %config_root.display(), error = %err, "initial GTK css write failed");
-    }
-    if let Err(err) = theme_pipeline::apply_gsettings(state.theme.variant, state.backend) {
-        warn!(error = %err, "initial gsettings color-scheme update failed");
     }
     app.set_theme_sync(ThemeSyncConfig::real_services(config_root));
 }

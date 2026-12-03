@@ -264,6 +264,10 @@ impl TritonShell {
             }
             Event::Update(update) => self.apply_updates(vec![update], now),
             Event::MicLevel(level) => self.mic_level(level),
+            Event::Imperial(imperial) => {
+                self.state.imperial = imperial;
+                redraw()
+            }
             Event::LogOut => {
                 self.niri_action(NiriAction::Quit);
                 Vec::new()
@@ -471,6 +475,15 @@ impl TritonShell {
     }
 
     /// Send a command whose outcome nothing on screen waits for.
+    /// Set a key in GNOME's settings, which GTK and other apps follow.
+    pub(super) fn desktop_setting(&mut self, schema: &str, key: &str, value: impl Into<String>) {
+        self.tell(Command::SetDesktopSetting {
+            schema: schema.to_owned(),
+            key: key.to_owned(),
+            value: value.into(),
+        });
+    }
+
     pub(super) fn tell(&mut self, command: Command) {
         if let Some(services) = &self.services {
             services.send(command);

@@ -107,9 +107,8 @@ pub use state::{
 pub use switcher::{Switcher, SwitcherMsg, SwitcherStep};
 pub use system_monitor::{MonitorMsg, Page as MonitorPage};
 pub use theme_pipeline::{
-    ThemeSyncConfig, apply_gsettings, extract_scheme, extract_source_color,
-    gsettings_color_scheme_args, render_gtk3_css, render_gtk4_css, scheme_from_seed,
-    sync_config_files, write_gtk_css,
+    ThemeSyncConfig, color_scheme, extract_scheme, extract_source_color, render_gtk3_css,
+    render_gtk4_css, scheme_from_seed, sync_config_files, write_gtk_css,
 };
 pub use timer::{NextMinute, TimerTag};
 pub use wallpaper::{BRIGHT_BACKDROP_THRESHOLD, WallpaperImage, mean_relative_luminance};

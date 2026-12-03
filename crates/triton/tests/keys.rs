@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use triton::{BackendMode, CliCommand, ShellEvent, TritonShell, parse_args};
-use triton_services::Command;
+use triton_services::{Command, SoundSource};
 
 fn press(shell: &mut TritonShell, words: &[&str]) {
     let args = ["msg"].iter().chain(words).map(|w| (*w).to_owned());
@@ -30,6 +30,10 @@ fn volume_keys_step_unmute_and_show_the_level() {
             Command::SetMuted(true),
             Command::SetMuted(false),
             Command::SetVolume(start + 5),
+            Command::PlaySound {
+                sound: SoundSource::Theme(vec!["audio-volume-change".to_owned()]),
+                volume: 100,
+            },
         ]
     );
     assert!(shell.state().osd.is_some());

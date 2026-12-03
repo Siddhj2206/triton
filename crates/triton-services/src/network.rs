@@ -1030,6 +1030,10 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
                             publisher.proxy = held;
                         }
                     }
+                    Command::ReadProxy => match proxy::read().await {
+                        Ok(held) => publisher.proxy = held,
+                        Err(err) => debug!(%err, "cannot read the proxy"),
+                    },
                     Command::ShareWifi(ssid) => {
                         let profile = ssid.and_then(|ssid| {
                             snapshot.profiles.iter().find(|p| p.ssid == ssid).cloned()

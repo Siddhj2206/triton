@@ -22,10 +22,12 @@ mod clipboard;
 mod dbus;
 mod ddc;
 pub mod defaults;
+mod desktop;
 mod drives;
 pub mod fake;
 pub mod files;
 pub mod greetd;
+mod gsettings;
 mod history;
 mod host;
 pub mod icc;
@@ -49,6 +51,7 @@ mod privacy;
 mod proxy;
 mod runtime;
 mod session;
+mod sounds;
 pub mod sysmon;
 mod thunderbolt;
 mod timedate;
@@ -72,8 +75,8 @@ pub use model::{
     MediaPlayer, Metered, Monitor, Network, Notification, NotificationImage, NotificationTimeout,
     Orientation, Place, Places, Power, PowerProfile, PrintJob, Printer, PrinterState, Printers,
     PromptId, PromptKind, Proxy, ProxyMode, Repeat, RestartInto, RestartTarget, Secret,
-    SessionAction, SessionCaps, SystemState, TimeState, TrayEntry, TrayIcon, TrayItem, TrayMenu,
-    Update, Urgency, Vpn, Weather, WeatherNow, WifiDetails, WifiSecurity, WifiShare,
+    SessionAction, SessionCaps, SoundSource, SystemState, TimeState, TrayEntry, TrayIcon, TrayItem,
+    TrayMenu, Update, Urgency, Vpn, Weather, WeatherNow, WifiDetails, WifiSecurity, WifiShare,
 };
 pub use night_light::wayland_socket_from_env;
 pub use polkit::Helper as PolkitHelper;

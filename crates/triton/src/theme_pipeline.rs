@@ -20,7 +20,6 @@ use triton_engine::ImageData;
 
 use crate::fs_util;
 use crate::niri::owned::{self, NiriConfigError};
-use crate::state::BackendMode;
 
 const GENERATED_CSS_HEADER: &str =
     "/* Written by triton. Changes here are overwritten on theme/wallpaper updates. */\n";
@@ -92,27 +91,12 @@ impl ThemeSyncConfig {
     }
 }
 
-/// Arguments passed to `gsettings` to switch GNOME/GTK dark/light preference.
-pub const fn gsettings_color_scheme_args(variant: Variant) -> [&'static str; 4] {
-    let value = match variant {
+/// GNOME's `color-scheme` for `variant`, which GTK and portals follow.
+pub const fn color_scheme(variant: Variant) -> &'static str {
+    match variant {
         Variant::Dark => "prefer-dark",
         Variant::Light => "prefer-light",
-    };
-    ["set", "org.gnome.desktop.interface", "color-scheme", value]
-}
-
-/// Apply the GNOME/GTK desktop `color-scheme` via `gsettings`.
-///
-/// Strictly gated behind [`BackendMode::RealServices`]: returns `Ok(false)`
-/// without spawning any subprocess when `backend == BackendMode::Fake`.
-/// When active, spawns `gsettings` on a named background thread so the Wayland
-/// event loop is never blocked and no zombie child is left behind.
-pub fn apply_gsettings(variant: Variant, backend: BackendMode) -> Result<bool, ThemePipelineError> {
-    if backend != BackendMode::RealServices {
-        return Ok(false);
     }
-    let args = gsettings_color_scheme_args(variant);
-    Ok(crate::run::detached("triton-gsettings", "gsettings", args))
 }
 
 /// Maximum sample dimension along each axis before quantizing wallpaper pixels.

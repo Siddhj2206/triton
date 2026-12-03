@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use tracing::warn;
 use triton_engine::AppCommand;
-use triton_services::{Command, Notification, Urgency, xdg};
+use triton_services::{Command, Notification, SoundSource, Urgency, xdg};
 
 use super::events::redraw;
 use super::{SurfaceId, TritonShell};
@@ -13,7 +13,7 @@ use crate::TimerTag;
 use crate::locale::{self, Locales, Measure};
 use crate::settings::{Page, SystemField, SystemHeld as Held, SystemMsg};
 use crate::state::{BackendMode, ShellEvent};
-use crate::{alert, schedule, themes};
+use crate::{alert, schedule};
 
 type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
@@ -106,10 +106,8 @@ impl TritonShell {
 
     pub(super) fn set_twelve_hour(&mut self, on: bool) -> Commands {
         self.use_twelve_hour(on);
-        if self.state.backend == BackendMode::RealServices {
-            let format = if on { "12h" } else { "24h" };
-            themes::set_gsettings("clock-format", format.to_owned());
-        }
+        let format = if on { "12h" } else { "24h" };
+        self.desktop_setting("org.gnome.desktop.interface", "clock-format", format);
         self.remember_prefs();
         redraw()
     }
@@ -168,24 +166,34 @@ impl TritonShell {
     fn save_locales(&mut self, now: Instant) -> Commands {
         if self.state.backend == BackendMode::RealServices
             && let Some(dir) = xdg::config_home()
+            && !self.state.locales.save(&dir)
         {
-            if !self.state.locales.save(&dir) {
-                return self.system_note("Could not save the language", now);
-            }
-            self.state.imperial = locale::imperial(Some(&self.state.locales.measurement()));
+            return self.system_note("Could not save the language", now);
         }
+        // The shell's own units follow now, answered by `Event::Imperial`.
+        self.tell(Command::ReadMeasurement(Some(
+            self.state.locales.measurement(),
+        )));
         redraw()
     }
 
     pub(super) fn set_alert(&mut self, sound: Option<PathBuf>, now: Instant) -> Commands {
         if self.state.backend == BackendMode::RealServices
             && let Some(dir) = xdg::data_home()
+            && let Err(err) = alert::choose(&dir, sound.as_deref())
         {
-            if let Err(err) = alert::choose(&dir, sound.as_deref()) {
-                warn!(%err, "could not set the alert sound");
-                return self.system_note("Could not set the alert sound", now);
-            }
-            alert::announce(sound.as_deref());
+            warn!(%err, "could not set the alert sound");
+            return self.system_note("Could not set the alert sound", now);
+        }
+        // Tell GNOME's settings, and let the user hear it.
+        let schema = "org.gnome.desktop.sound";
+        self.desktop_setting(schema, "event-sounds", sound.is_some().to_string());
+        if let Some(sound) = &sound {
+            self.desktop_setting(schema, "theme-name", alert::THEME);
+            self.tell(Command::PlaySound {
+                sound: SoundSource::File(sound.clone()),
+                volume: self.state.system.audio.alert_volume,
+            });
         }
         self.state.alert = sound;
         redraw()
@@ -315,11 +323,8 @@ impl TritonShell {
         }
     }
 
-    pub(super) fn open_folder(&self, mountpoint: String) {
-        if self.state.backend != BackendMode::RealServices {
-            return;
-        }
-        crate::run::detached("triton-open", "xdg-open", [mountpoint]);
+    pub(super) fn open_folder(&mut self, mountpoint: String) {
+        self.tell(Command::OpenPath(mountpoint));
     }
 }
 
@@ -328,6 +333,17 @@ mod tests {
     use triton_services::{CloseReason, Event};
 
     use super::*;
+
+    /// What was sent, leaving out the sounds the notes play.
+    fn sent(shell: &TritonShell) -> Vec<Command> {
+        let sound = |c: &&Command| matches!(c, Command::PlaySound { .. });
+        shell
+            .sent_commands()
+            .iter()
+            .filter(|c| !sound(c))
+            .cloned()
+            .collect()
+    }
 
     #[test]
     fn a_drive_note_opens_and_ejects_without_the_notification_service() {
@@ -343,10 +359,7 @@ mod tests {
         let id = shell.own_notes;
         shell.send(Command::InvokeAction(id, "eject".to_owned()), now);
         shell.send(Command::CloseNotification(id, CloseReason::Dismissed), now);
-        assert_eq!(
-            shell.sent_commands(),
-            [Command::EjectDrive("/drive".to_owned())]
-        );
+        assert_eq!(sent(&shell), [Command::EjectDrive("/drive".to_owned())]);
         assert!(shell.drive_notes.is_empty());
     }
 
@@ -374,7 +387,7 @@ mod tests {
         assert_eq!(note.summary, "Stick is in use");
         assert_eq!(note.body, "eog and nautilus still have files open on it.");
         shell.send(Command::InvokeAction(id, "eject-anyway".to_owned()), now);
-        assert_eq!(shell.sent_commands(), [Command::ForceEjectDrive(path)]);
+        assert_eq!(sent(&shell), [Command::ForceEjectDrive(path)]);
     }
 
     #[test]

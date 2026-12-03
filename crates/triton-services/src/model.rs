@@ -1421,6 +1421,15 @@ pub struct DayWeather {
     pub sunset: Option<jiff::civil::Time>,
 }
 
+/// What sound to play.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SoundSource {
+    /// The first of these names found in the sound theme GNOME's settings
+    /// name, as the freedesktop sound theme specification looks them up.
+    Theme(Vec<String>),
+    File(std::path::PathBuf),
+}
+
 /// A request from the shell to a service.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
@@ -1515,6 +1524,25 @@ pub enum Command {
     TestSpeaker(String),
     /// Report the microphone's level ([`crate::Event::MicLevel`]) while on.
     WatchMicLevel(bool),
+    /// Read the proxy again: GNOME Settings or `gsettings` may have changed it.
+    ReadProxy,
+    /// Set `key` of `schema` in GNOME's settings, which GTK and other apps
+    /// follow; `value` is `GVariant` text (`'text'`, `true`, `1.25`).
+    SetDesktopSetting {
+        schema: String,
+        key: String,
+        value: String,
+    },
+    /// Play an event sound at `volume` percent.
+    PlaySound {
+        sound: SoundSource,
+        volume: u8,
+    },
+    /// Open a file or folder with the app that takes it.
+    OpenPath(String),
+    /// Find whether `locale`, or else the session's, measures in Fahrenheit
+    /// and miles: answered by [`Event::Imperial`].
+    ReadMeasurement(Option<String>),
     SetBrightness(u8),
     /// Look for monitors that take a brightness over DDC.
     DetectMonitors,
@@ -1740,6 +1768,9 @@ pub enum Event {
         name: String,
         allowed: bool,
     },
+    /// Whether the locale asked about by [`Command::ReadMeasurement`]
+    /// measures in Fahrenheit and miles.
+    Imperial(bool),
     /// The microphone's level, from 0 to 100, while
     /// [`Command::WatchMicLevel`] is on.
     MicLevel(u8),

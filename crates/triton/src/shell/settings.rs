@@ -125,8 +125,9 @@ impl TritonShell {
             Page::Users | Page::DateTime | Page::Region | Page::Sound => {
                 self.read_system_page(page);
             }
-            Page::Network
-            | Page::Bluetooth
+            // Kept in GNOME's settings, where anything may change it.
+            Page::Network => self.tell(Command::ReadProxy),
+            Page::Bluetooth
             | Page::Bar
             | Page::Calendar
             | Page::Notifications

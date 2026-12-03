@@ -369,6 +369,16 @@ impl TritonShell {
     pub fn set_services(&mut self, services: ServiceHandle) {
         if self.state.backend == BackendMode::RealServices {
             self.services = Some(services);
+            // Asked before the services were there.
+            self.use_locale_units();
+            if self
+                .theme_sync
+                .as_ref()
+                .is_some_and(|cfg| cfg.apply_gsettings)
+            {
+                let scheme = crate::theme_pipeline::color_scheme(self.state.theme.variant);
+                self.desktop_setting(crate::accessibility::INTERFACE, "color-scheme", scheme);
+            }
             let places = crate::housekeeping::Places::of_user();
             let spawned =
                 places.map(|p| crate::housekeeping::Housekeeper::spawn(self.state.purge, p));
@@ -421,9 +431,12 @@ impl TritonShell {
             return;
         }
         self.sounds_played.push(sound);
-        if self.state.backend == BackendMode::RealServices {
-            crate::sounds::play(sound, self.state.system.audio.alert_volume);
-        }
+        self.tell(triton_services::Command::PlaySound {
+            sound: triton_services::SoundSource::Theme(
+                sound.names().iter().map(|n| (*n).to_owned()).collect(),
+            ),
+            volume: self.state.system.audio.alert_volume,
+        });
     }
 
     /// Configure external desktop theme syncing (GTK3/4 `gtk.css`,

@@ -516,3 +516,24 @@ fn the_built_in_screen_orientation_is_the_sensors_while_it_auto_rotates() {
         "a choice again once rotation is locked"
     );
 }
+
+#[test]
+fn desktop_settings_and_the_proxy_go_through_the_services() {
+    let mut rig = Rig::new();
+    rig.open(Some("network"));
+    assert!(rig.shell.sent_commands().contains(&Command::ReadProxy));
+
+    rig.msg(SettingsMsg::MiddlePaste(false));
+    rig.msg(SettingsMsg::TwelveHour(true));
+    let set = |key: &str, value: &str| Command::SetDesktopSetting {
+        schema: "org.gnome.desktop.interface".into(),
+        key: key.into(),
+        value: value.into(),
+    };
+    let sent = rig.shell.sent_commands();
+    assert!(
+        sent.contains(&set("gtk-enable-primary-paste", "false")),
+        "{sent:?}"
+    );
+    assert!(sent.contains(&set("clock-format", "12h")), "{sent:?}");
+}

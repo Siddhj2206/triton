@@ -86,7 +86,7 @@ impl A11y {
     }
 }
 
-const INTERFACE: &str = "org.gnome.desktop.interface";
+pub const INTERFACE: &str = "org.gnome.desktop.interface";
 const INTERFACE_A11Y: &str = "org.gnome.desktop.a11y.interface";
 const MOUSE: &str = "org.gnome.desktop.peripherals.mouse";
 const APPLICATIONS: &str = "org.gnome.desktop.a11y.applications";
@@ -107,27 +107,9 @@ pub fn setting(change: Change) -> (&'static str, &'static str, String) {
     }
 }
 
-/// Write `change` where GNOME keeps it, and start or stop the screen reader.
-/// Off the UI thread.
-pub fn apply(change: Change) {
-    let (schema, key, value) = setting(change);
-    crate::themes::set_gsettings_key(schema, key, value);
-    if let Change::ScreenReader(on) = change {
-        screen_reader(on);
-    }
-}
-
-/// Orca follows its key and quits by itself; starting it is the shell's job,
-/// as GNOME Shell's.
-pub fn screen_reader(on: bool) {
-    if on {
-        crate::run::detached("triton-orca", "orca", ["--replace"]);
-    }
-}
-
-/// Animations in applications, which follow GNOME's switch.
-pub fn animations(on: bool) {
-    crate::themes::set_gsettings_key(INTERFACE, "enable-animations", on.to_string());
+/// Start the screen reader. Orca follows its key and quits by itself.
+pub fn screen_reader() {
+    crate::run::detached("triton-orca", "orca", ["--replace"]);
 }
 
 #[cfg(test)]

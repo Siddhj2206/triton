@@ -20,9 +20,9 @@ use crate::printers::CupsTools;
 use crate::sysmon::MonitorTools;
 use crate::weather::WeatherSource;
 use crate::{
-    accounts, airplane, audio, bluetooth, calendar, clipboard, ddc, drives, host, media, network,
-    network_agent, night_light, notifications, polkit, power, printers, privacy, session, sysmon,
-    timedate, tray, weather,
+    accounts, airplane, audio, bluetooth, calendar, clipboard, ddc, desktop, drives, host, media,
+    network, network_agent, night_light, notifications, polkit, power, printers, privacy, session,
+    sysmon, timedate, tray, weather,
 };
 
 /// Commands queued per domain before new ones are dropped.
@@ -182,6 +182,7 @@ enum Domain {
     Thunderbolt,
     Calendar,
     Weather,
+    Desktop,
 }
 
 fn domain(command: &Command) -> Domain {
@@ -199,6 +200,7 @@ fn domain(command: &Command) -> Domain {
         | Command::SetLink(..)
         | Command::SetWired(_)
         | Command::SetProxy(_)
+        | Command::ReadProxy
         | Command::ImportVpn(_) => Domain::Network,
         Command::SetBluetooth(_)
         | Command::SetDiscovery(_)
@@ -232,6 +234,10 @@ fn domain(command: &Command) -> Domain {
             Domain::Drives
         }
         Command::EnrollThunderbolt(_) => Domain::Thunderbolt,
+        Command::SetDesktopSetting { .. }
+        | Command::PlaySound { .. }
+        | Command::OpenPath(_)
+        | Command::ReadMeasurement(_) => Domain::Desktop,
         Command::SetCalendars(_) | Command::RefreshCalendars => Domain::Calendar,
         Command::SetWeather(_) | Command::RefreshWeather | Command::SearchPlaces(_) => {
             Domain::Weather
@@ -355,6 +361,7 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
     let all = !config.status_only;
     tokio::spawn(audio::run(config.pactl, route(Domain::Audio), sink.clone()));
     if all {
+        tokio::spawn(desktop::run(route(Domain::Desktop), sink.clone()));
         tokio::spawn(privacy::watch_camera(sink.clone()));
         tokio::spawn(crate::locks::watch(sink.clone()));
     }

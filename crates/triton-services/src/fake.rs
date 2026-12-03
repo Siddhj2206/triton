@@ -1021,8 +1021,15 @@ pub fn apply(current: &SystemState, command: &Command, now: SystemTime) -> Vec<U
         | Command::UseJack { .. }
         | Command::SetBalance(..)
         | Command::SetAlertVolume(..) => next.audio.take(command),
-        // The pretend machine has no speakers to hear or microphone to meter.
-        Command::TestSpeaker(_) | Command::WatchMicLevel(_) => {}
+        // The pretend machine has no speakers to hear or microphone to meter,
+        // and no desktop to tell.
+        Command::TestSpeaker(_)
+        | Command::WatchMicLevel(_)
+        | Command::ReadProxy
+        | Command::SetDesktopSetting { .. }
+        | Command::PlaySound { .. }
+        | Command::OpenPath(_)
+        | Command::ReadMeasurement(_) => {}
         Command::SetBrightness(percent) => {
             next.brightness = next.brightness.map(|_| (*percent).min(100));
         }

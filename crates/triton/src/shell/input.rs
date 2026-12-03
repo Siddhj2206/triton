@@ -50,9 +50,11 @@ impl TritonShell {
     /// Where GNOME keeps it, which GTK reads.
     pub(super) fn set_middle_paste(&mut self, on: bool) -> Commands {
         self.state.middle_paste = on;
-        if self.state.backend == BackendMode::RealServices {
-            crate::themes::set_gsettings("gtk-enable-primary-paste", on.to_string());
-        }
+        self.desktop_setting(
+            crate::accessibility::INTERFACE,
+            "gtk-enable-primary-paste",
+            on.to_string(),
+        );
         vec![AppCommand::RedrawAll]
     }
 
@@ -122,8 +124,14 @@ impl TritonShell {
 
     pub(super) fn set_a11y(&mut self, change: crate::accessibility::Change) -> Commands {
         self.state.a11y = self.state.a11y.with(change);
-        if self.state.backend == BackendMode::RealServices {
-            crate::accessibility::apply(change);
+        let (schema, key, value) = crate::accessibility::setting(change);
+        self.desktop_setting(schema, key, value);
+        // Orca follows its key and quits by itself; starting it is the
+        // shell's job, as GNOME Shell's.
+        if let crate::accessibility::Change::ScreenReader(true) = change
+            && self.state.backend == BackendMode::RealServices
+        {
+            crate::accessibility::screen_reader();
         }
         vec![AppCommand::RedrawAll]
     }

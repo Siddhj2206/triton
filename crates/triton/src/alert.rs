@@ -7,7 +7,8 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
 const ALERTS: &str = "/usr/share/sounds/gnome/default/alerts";
-const THEME: &str = "__custom";
+/// The sound theme holding the chosen alert.
+pub const THEME: &str = "__custom";
 const NAMES: [&str; 2] = ["bell-terminal.ogg", "bell-window-system.ogg"];
 
 /// The alert sounds installed, by name.
@@ -56,26 +57,6 @@ pub fn choose(data_home: &Path, sound: Option<&Path>) -> io::Result<()> {
         }
     }
     Ok(())
-}
-
-fn run(program: &'static str, args: Vec<String>) {
-    crate::run::detached("triton-alert", program, args);
-}
-
-/// Tell GNOME's settings, and let the user hear it.
-pub fn announce(sound: Option<&Path>) {
-    let set = |key: &str, value: &str| {
-        let args = ["set", "org.gnome.desktop.sound", key, value];
-        run("gsettings", args.map(str::to_owned).to_vec());
-    };
-    set(
-        "event-sounds",
-        if sound.is_some() { "true" } else { "false" },
-    );
-    if let Some(sound) = sound {
-        set("theme-name", THEME);
-        run("pw-play", vec![sound.display().to_string()]);
-    }
 }
 
 #[cfg(test)]

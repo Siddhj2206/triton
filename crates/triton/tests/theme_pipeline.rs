@@ -8,9 +8,9 @@ use std::sync::{Arc, mpsc};
 
 use triton::{
     BackendMode, BarMode, IpcCommand, IpcResponse, ShellEvent, ShellMessage, SurfaceRole,
-    ThemeCommand, ThemeSyncConfig, TritonShell, WallpaperImage, apply_gsettings, extract_scheme,
-    extract_source_color, gsettings_color_scheme_args, render_gtk3_css, render_gtk4_css,
-    scheme_from_seed, sync_config_files, write_gtk_css,
+    ThemeCommand, ThemeSyncConfig, TritonShell, WallpaperImage, color_scheme, extract_scheme,
+    extract_source_color, render_gtk3_css, render_gtk4_css, scheme_from_seed, sync_config_files,
+    write_gtk_css,
 };
 use triton_design::color::{Color, Scheme, Variant, contrast};
 use triton_engine::{AppCommand, HeadlessSession, ImageData, OutputInfo, ShellApp};
@@ -253,29 +253,9 @@ fn writes_gtk3_gtk4_css_and_niri_colors_atomically_into_explicit_config_root() {
 }
 
 #[test]
-fn gsettings_is_strictly_gated_behind_real_services() {
-    assert_eq!(
-        gsettings_color_scheme_args(Variant::Dark),
-        [
-            "set",
-            "org.gnome.desktop.interface",
-            "color-scheme",
-            "prefer-dark",
-        ]
-    );
-    assert_eq!(
-        gsettings_color_scheme_args(Variant::Light),
-        [
-            "set",
-            "org.gnome.desktop.interface",
-            "color-scheme",
-            "prefer-light",
-        ]
-    );
-
-    // Fake dev mode must never invoke gsettings.
-    assert!(!apply_gsettings(Variant::Dark, BackendMode::Fake).expect("noop in fake mode"));
-    assert!(!apply_gsettings(Variant::Light, BackendMode::Fake).expect("noop in fake mode"));
+fn the_colour_scheme_follows_the_variant_and_only_real_services_set_it() {
+    assert_eq!(color_scheme(Variant::Dark), "prefer-dark");
+    assert_eq!(color_scheme(Variant::Light), "prefer-light");
 
     let dir = tempfile::tempdir().expect("temp dir");
     let files_only = ThemeSyncConfig::files_only(dir.path().to_path_buf());

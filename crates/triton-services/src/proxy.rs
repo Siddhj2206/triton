@@ -1,8 +1,7 @@
 //! The proxy, kept where GNOME keeps it (`org.gnome.system.proxy`), which
 //! GLib applications and libproxy read.
 
-use std::process::Stdio;
-
+use crate::gsettings;
 use crate::model::{Proxy, ProxyMode};
 
 const SCHEMA: &str = "org.gnome.system.proxy";
@@ -145,30 +144,13 @@ fn writes(proxy: &Proxy) -> Vec<[String; 3]> {
     sets
 }
 
-async fn gsettings(args: &[&str]) -> std::io::Result<String> {
-    let output = tokio::process::Command::new("gsettings")
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
-        .await?;
-    if output.status.success() {
-        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
-    } else {
-        Err(std::io::Error::other(
-            String::from_utf8_lossy(&output.stderr).trim().to_owned(),
-        ))
-    }
-}
-
 pub(crate) async fn read() -> std::io::Result<Proxy> {
-    gsettings(&["list-recursively", SCHEMA])
-        .await
-        .map(|l| parse(&l))
+    gsettings::list(SCHEMA).await.map(|l| parse(&l))
 }
 
 pub(crate) async fn write(proxy: &Proxy) -> std::io::Result<()> {
     for [schema, key, value] in writes(proxy) {
-        gsettings(&["set", &schema, &key, &value]).await?;
+        gsettings::set(&schema, &key, &value).await?;
     }
     Ok(())
 }

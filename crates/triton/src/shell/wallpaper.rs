@@ -18,7 +18,6 @@ use crate::niri::owned::OWNED_DIR;
 use crate::panel::PanelView;
 use crate::state::{BackendMode, OutputKey, ShellEvent};
 use crate::theme_pipeline;
-use crate::themes;
 use crate::wallpaper::{WallpaperImage, crossfade_duration};
 use crate::wallpaper_library::{self, Choice, Folder};
 
@@ -325,13 +324,11 @@ impl TritonShell {
                 Variant::Dark => "adw-gtk3-dark",
                 Variant::Light => "adw-gtk3",
             };
-            themes::set_gsettings("gtk-theme", theme.to_owned());
+            self.desktop_setting(crate::accessibility::INTERFACE, "gtk-theme", theme);
         }
-        if cfg.apply_gsettings
-            && let Err(err) =
-                theme_pipeline::apply_gsettings(self.state.theme.variant, self.state.backend)
-        {
-            warn!(error = %err, "failed to apply gsettings color-scheme");
+        if cfg.apply_gsettings {
+            let scheme = theme_pipeline::color_scheme(self.state.theme.variant);
+            self.desktop_setting(crate::accessibility::INTERFACE, "color-scheme", scheme);
         }
     }
 

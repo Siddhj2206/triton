@@ -60,10 +60,9 @@ impl TritonShell {
 
     pub(super) fn set_cursor(&mut self, theme: String, size: u8) -> Commands {
         self.state.cursor = (theme.clone(), size);
-        if self.niri_dir().is_some() {
-            themes::set_gsettings("cursor-theme", theme.clone());
-            themes::set_gsettings("cursor-size", size.to_string());
-        }
+        let interface = crate::accessibility::INTERFACE;
+        self.desktop_setting(interface, "cursor-theme", theme.clone());
+        self.desktop_setting(interface, "cursor-size", size.to_string());
         let write = move |dir: PathBuf| owned::write_cursor(&dir, &theme, size);
         self.write_niri(
             Target::Niri,
@@ -87,8 +86,8 @@ impl TritonShell {
             };
             let key = sync.config_root.join("gtk-3.0").join("settings.ini");
             self.write(Target::Other, key, "Could not set the icon theme", work);
-            themes::set_gsettings("icon-theme", name.clone());
         }
+        self.desktop_setting(crate::accessibility::INTERFACE, "icon-theme", name.clone());
         self.state.icon_theme = Some(name);
         self.state.pictures.forget_icons();
         self.refresh_pictures();
