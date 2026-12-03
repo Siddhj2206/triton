@@ -235,10 +235,7 @@ pub fn toast_card<M: 'static>(
         card = card.bg(Rgba::from_color(s.error_container).with_alpha(alpha));
     }
     if spec.selected {
-        card = card.border(
-            metric::notification_center::RING,
-            Rgba::from_color(s.primary),
-        );
+        card = card.border(metric::selection::RING, Rgba::from_color(s.primary));
     }
     if let Some(activate) = spec.on_activate {
         card = card.on_click(activate);

@@ -140,7 +140,7 @@ pub(crate) fn view(
     let scale = if state.reduce_motion || !switcher.open {
         1.0
     } else {
-        m::ENTER_SCALE + (1.0 - m::ENTER_SCALE) * progress
+        metric::enter::SCALE + (1.0 - metric::enter::SCALE) * progress
     };
     let card = body(switcher, state, width);
     let grow = SubtreeTransform {
@@ -277,7 +277,7 @@ fn tile(window: &WindowInfo, selected: bool, state: &ShellState) -> Element<Shel
         .gap(m::CARD_FOOT)
         .rounded(m::CARD_RADIUS)
         .bg(fill)
-        .border(m::RING, ring)
+        .border(metric::selection::RING, ring)
         .state_layers(fill, ink)
         .on_click(move || ShellMessage::Switcher(SwitcherMsg::Pick(id)))
         .child(thumb)

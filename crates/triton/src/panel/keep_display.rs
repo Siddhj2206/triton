@@ -2,7 +2,7 @@
 
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::Material;
-use triton_design::metric::keep_display as m;
+use triton_design::metric::{auth, keep_display as m};
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{Element, Key, NodeKey, Rgba, ViewContext, box_, col, icon, row, text};
@@ -37,7 +37,7 @@ fn dialog(
     // The count is read while it runs.
     ctx.anim.request_continuous_frame();
     let disc = box_()
-        .size(m::DISC, m::DISC)
+        .size(auth::DISC, auth::DISC)
         .items_center()
         .justify_center()
         .wave()
@@ -50,7 +50,7 @@ fn dialog(
         ));
     let header = row()
         .w_full()
-        .gap(m::HEADER_GAP)
+        .gap(auth::HEADER_GAP)
         .items_center()
         .child(disc)
         .child(
@@ -86,7 +86,7 @@ fn dialog(
     let actions = row()
         .w_full()
         .justify_end()
-        .gap(m::GAP)
+        .gap(auth::GAP)
         .child(answer(
             "display-revert",
             "Revert settings",
@@ -102,8 +102,8 @@ fn dialog(
     panel(Material::Thick, RADII.xl, &state.theme)
         .id(NodeKey::named("keep-display"))
         .w(m::WIDTH)
-        .p(m::PAD)
-        .gap(m::GAP)
+        .p(auth::PAD)
+        .gap(auth::GAP)
         .child(header)
         .child(body)
         .child(actions)

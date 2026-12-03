@@ -475,7 +475,7 @@ fn frame(
     let transform = if state.reduce_motion || !panel.is_open() || full {
         SubtreeTransform::IDENTITY.with_opacity(opacity)
     } else {
-        let from = metric::popover::ENTER_SCALE;
+        let from = metric::enter::SCALE;
         SubtreeTransform::scaling(from + (1.0 - from) * progress)
             .from_origin(origin.0, origin.1)
             .with_opacity(opacity)

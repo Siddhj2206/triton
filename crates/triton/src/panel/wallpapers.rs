@@ -255,7 +255,7 @@ fn thumbnail(
                 .inset_xy(0.0, 0.0)
                 .size(m::THUMB_WIDTH, m::THUMB_HEIGHT)
                 .rounded(m::THUMB_RADIUS)
-                .border(m::RING, Rgba::from_color(s.primary)),
+                .border(metric::selection::RING, Rgba::from_color(s.primary)),
         );
     }
     if in_use {

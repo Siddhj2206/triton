@@ -3,7 +3,7 @@
 
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::Material;
-use triton_design::metric::{launcher as m, picker};
+use triton_design::metric::{self, launcher as m, picker};
 use triton_design::shape::RADII;
 use triton_design::typography::TypeStyle;
 use triton_engine::{
@@ -250,7 +250,7 @@ fn list_body(
 
 fn section_title(title: &str, theme: &Theme) -> Element<ShellMessage> {
     row()
-        .h(m::SECTION)
+        .h(picker::SECTION)
         .flex_shrink(0.0)
         .px(picker::PAD)
         .items_center()
@@ -352,7 +352,10 @@ fn top_hit(
         .child(result_icon(result, m::TOP_DISC, ink, state))
         .child(text(result.title.clone(), TypeStyle::HEADLINE_M, ink));
     if selected {
-        card = card.border(2.0, Rgba::from_color(theme.scheme.primary));
+        card = card.border(
+            metric::selection::RING,
+            Rgba::from_color(theme.scheme.primary),
+        );
     }
     if let Some(chosen) = chosen {
         return card.child(

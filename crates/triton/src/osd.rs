@@ -267,8 +267,8 @@ pub fn view(
     } else {
         SubtreeTransform {
             translate_x: 0.0,
-            translate_y: (1.0 - progress) * metric::osd::RISE,
-            scale: metric::osd::ENTER_SCALE + (1.0 - metric::osd::ENTER_SCALE) * progress,
+            translate_y: (1.0 - progress) * metric::enter::RISE,
+            scale: metric::enter::SCALE + (1.0 - metric::enter::SCALE) * progress,
             opacity: progress,
             ..SubtreeTransform::IDENTITY
         }

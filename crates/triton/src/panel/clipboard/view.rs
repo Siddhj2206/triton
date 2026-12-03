@@ -168,7 +168,7 @@ fn list(
         let opens = at == 0 || section(found[at - 1]) != section(found[at]);
         let header = opens.then(|| {
             row()
-                .h(m::SECTION)
+                .h(picker::SECTION)
                 .flex_shrink(0.0)
                 .px(picker::PAD)
                 .items_center()

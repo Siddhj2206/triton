@@ -31,8 +31,6 @@ pub const SCREENSHOT_HOLD: Duration = Duration::from_secs(5);
 const GUTTER: f32 = 48.0;
 /// Tall enough for the card with a thumbnail.
 const EXTENT_H: u32 = 360;
-/// How far the card rises as it arrives.
-const RISE: f32 = 16.0;
 
 /// What the user did with the card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -345,7 +343,7 @@ pub fn view(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessa
     let rise = if state.reduce_motion || !shot.open {
         0.0
     } else {
-        (1.0 - progress) * RISE
+        (1.0 - progress) * metric::enter::RISE
     };
     let card = card.transform(SubtreeTransform {
         translate_y: rise,

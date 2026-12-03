@@ -6,7 +6,7 @@ use triton_kit::StateLayerExt;
 
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::Material;
-use triton_design::metric::{bar, popover, preview as m};
+use triton_design::metric::{self, bar, popover, preview as m};
 use triton_design::shape::{RADII, SPACE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{
@@ -159,7 +159,7 @@ pub(crate) fn view(
     }
 
     let progress = presence::surface(ctx, "preview", preview.open);
-    let from = popover::ENTER_SCALE;
+    let from = metric::enter::SCALE;
     let scale = if preview.open && !state.reduce_motion {
         from + (1.0 - from) * progress
     } else {

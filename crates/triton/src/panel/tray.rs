@@ -5,7 +5,7 @@
 
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
-use triton_design::metric::tray as m;
+use triton_design::metric::{self, tray as m};
 use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
 use triton_engine::{
@@ -281,7 +281,7 @@ fn tile(app: &TrayItem, selected: bool, width: f32, state: &ShellState) -> Eleme
         .on_middle_click(move || send(TrayMsg::Secondary(other.clone())))
         .child(face);
     if selected {
-        face_box = face_box.border(2.0, Rgba::from_color(s.primary));
+        face_box = face_box.border(metric::selection::RING, Rgba::from_color(s.primary));
     }
     col()
         .w(width)
