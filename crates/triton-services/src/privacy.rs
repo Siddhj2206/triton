@@ -7,7 +7,7 @@ use std::io::BufReader;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use serde_json::Value;
+use serde::Deserialize;
 use tracing::debug;
 use zbus::Connection;
 
@@ -19,8 +19,39 @@ const GEOCLUE: &str = "org.freedesktop.GeoClue2";
 const GEOCLUE_MANAGER: &str = "/org/freedesktop/GeoClue2/Manager";
 const GEOCLUE_IFACE: &str = "org.freedesktop.GeoClue2.Manager";
 
-/// How long to wait before starting `pw-dump` again once it ends.
-const RETRY: Duration = Duration::from_secs(5);
+/// How long to wait before starting `pw-dump` again once it ends, doubling
+/// while it keeps ending at once (`PipeWire` is down), as sound does.
+const RETRY_FIRST: Duration = Duration::from_secs(1);
+const RETRY_MOST: Duration = Duration::from_secs(30);
+/// A run this long was a working one: the next wait starts short again.
+const RAN_WELL: Duration = Duration::from_secs(30);
+
+/// One object of a `pw-dump` batch, only as far as the camera needs it:
+/// everything else in it (params, metadata, ports) is skipped unparsed.
+#[derive(Debug, Deserialize)]
+struct Object {
+    id: u64,
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    /// Absent or `null` when the object is gone.
+    info: Option<Info>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Info {
+    state: Option<String>,
+    props: Option<Props>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Props {
+    #[serde(rename = "media.role")]
+    role: Option<String>,
+    #[serde(rename = "device.api")]
+    api: Option<String>,
+    #[serde(rename = "media.class")]
+    class: Option<String>,
+}
 
 /// Cameras by `PipeWire` id, and whether each is streaming.
 #[derive(Debug, Default)]
@@ -28,22 +59,22 @@ struct Cameras(HashMap<u64, bool>);
 
 impl Cameras {
     /// Take one batch of `pw-dump` objects.
-    fn apply(&mut self, objects: &[Value]) {
+    fn apply(&mut self, objects: &[Object]) {
         for object in objects {
-            let Some(id) = object.get("id").and_then(Value::as_u64) else {
-                continue;
-            };
-            let info = object.get("info").filter(|i| !i.is_null());
-            let Some(info) = info else {
+            let id = object.id;
+            let Some(info) = &object.info else {
                 self.0.remove(&id);
                 continue;
             };
-            if object.get("type").and_then(Value::as_str) != Some("PipeWire:Interface:Node") {
+            if object.kind.as_deref() != Some("PipeWire:Interface:Node") {
                 continue;
             }
-            let props = info.get("props");
-            let text = |key| props.and_then(|p| p.get(key)).and_then(Value::as_str);
-            let camera = match (text("media.role"), text("device.api"), text("media.class")) {
+            let props = info.props.as_ref();
+            let camera = match (
+                props.and_then(|p| p.role.as_deref()),
+                props.and_then(|p| p.api.as_deref()),
+                props.and_then(|p| p.class.as_deref()),
+            ) {
                 (Some(role), ..) => role == "Camera",
                 (_, Some(api), Some("Video/Source")) => matches!(api, "v4l2" | "libcamera"),
                 // An update that leaves the properties out keeps what it was.
@@ -53,7 +84,7 @@ impl Cameras {
                 self.0.remove(&id);
                 continue;
             }
-            let running = match info.get("state").and_then(Value::as_str) {
+            let running = match info.state.as_deref() {
                 Some(state) => state == "running",
                 None => self.0.get(&id).copied().unwrap_or(false),
             };
@@ -69,14 +100,21 @@ impl Cameras {
 /// Follow `pw-dump --monitor`, read on a blocking thread since it never
 /// ends, starting it again a while after it does.
 pub(crate) async fn watch_camera(sink: Sink) {
+    let mut wait = RETRY_FIRST;
     loop {
         let watching = sink.clone();
+        let started = tokio::time::Instant::now();
         let ran = tokio::task::spawn_blocking(move || follow_camera(&watching)).await;
         // Without pw-dump there is nothing to try again.
         if !ran.unwrap_or(false) {
             return;
         }
-        tokio::time::sleep(RETRY).await;
+        wait = if started.elapsed() >= RAN_WELL {
+            RETRY_FIRST
+        } else {
+            (wait * 2).min(RETRY_MOST)
+        };
+        tokio::time::sleep(wait).await;
     }
 }
 
@@ -102,7 +140,7 @@ fn follow_camera(sink: &Sink) -> bool {
     let mut cameras = Cameras::default();
     let mut shown = None;
     let batches =
-        serde_json::Deserializer::from_reader(BufReader::new(stdout)).into_iter::<Vec<Value>>();
+        serde_json::Deserializer::from_reader(BufReader::new(stdout)).into_iter::<Vec<Object>>();
     for batch in batches {
         let Ok(batch) = batch else { break };
         cameras.apply(&batch);
@@ -145,7 +183,7 @@ mod tests {
     #[test]
     fn a_camera_counts_while_it_streams() {
         let mut cameras = Cameras::default();
-        let dump: Vec<Value> = serde_json::from_str(
+        let dump: Vec<Object> = serde_json::from_str(
             r#"[{"id":73,"type":"PipeWire:Interface:Node","info":{"state":"suspended",
                 "props":{"media.class":"Video/Source","media.role":"Camera"}}},
                {"id":80,"type":"PipeWire:Interface:Node","info":{"state":"running",
@@ -154,14 +192,30 @@ mod tests {
         .expect("json");
         cameras.apply(&dump);
         assert!(!cameras.in_use(), "a screencast is not the camera");
-        let update: Vec<Value> = serde_json::from_str(
+        let update: Vec<Object> = serde_json::from_str(
             r#"[{"id":73,"type":"PipeWire:Interface:Node","info":{"state":"running"}}]"#,
         )
         .expect("json");
         cameras.apply(&update);
         assert!(cameras.in_use());
-        let gone: Vec<Value> = serde_json::from_str(r#"[{"id":73,"info":null}]"#).expect("json");
+        let gone: Vec<Object> = serde_json::from_str(r#"[{"id":73,"info":null}]"#).expect("json");
         cameras.apply(&gone);
         assert!(!cameras.in_use());
+    }
+
+    #[test]
+    fn the_rest_of_a_dump_is_skipped() {
+        let dump: Vec<Object> = serde_json::from_str(
+            r#"[{"id":31,"type":"PipeWire:Interface:Metadata","version":3,"permissions":["r"],
+                "props":{"metadata.name":"default"},
+                "metadata":[{"subject":0,"key":"default.audio.sink","value":{"name":"x"}}]},
+               {"id":40,"type":"PipeWire:Interface:Node","info":{"max-input-ports":0,
+                "state":"running","error":null,"params":{"Props":[{"volume":1.0}]},
+                "props":{"media.class":"Video/Source","device.api":"v4l2","object.id":40}}}]"#,
+        )
+        .expect("json");
+        let mut cameras = Cameras::default();
+        cameras.apply(&dump);
+        assert!(cameras.in_use());
     }
 }
