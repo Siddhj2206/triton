@@ -407,7 +407,7 @@ fn button_hover_and_press_apply_state_layers() {
     );
     assert_rgba(
         quads(&dl)[0].2.fill,
-        bg.over(fg, STATE_LAYER.hover).to_array(),
+        tint(bg, fg, STATE_LAYER.hover),
         "hover state layer",
     );
 
@@ -430,8 +430,55 @@ fn button_hover_and_press_apply_state_layers() {
     );
     assert_rgba(
         quads(&dl)[0].2.fill,
-        bg.over(fg, STATE_LAYER.press).to_array(),
+        tint(bg, fg, STATE_LAYER.press),
         "press state layer",
+    );
+}
+
+/// `ink` laid over an opaque `fill` at `opacity`, worked out by hand.
+fn tint(fill: Rgba, ink: Rgba, opacity: f32) -> [f32; 4] {
+    let m = |f: f32, i: f32| f * (1.0 - opacity) + i * opacity;
+    [m(fill.r, ink.r), m(fill.g, ink.g), m(fill.b, ink.b), 1.0]
+}
+
+#[test]
+fn hovering_a_transparent_icon_button_shows_its_ink_not_a_shadow() {
+    let mut text = TextEngine::new();
+    let mut dl = DrawList::default();
+    let mut interaction = InteractionState::default();
+    let mut anim = Animator::new();
+    let theme = Theme::dark();
+    let ink = Rgba::from_color(theme.scheme.on_surface_variant);
+
+    anim.begin_frame(Instant::now(), false);
+    let frame = paint(
+        icon_btn(false, &interaction, &mut anim),
+        (100.0, 100.0),
+        1.0,
+        &interaction,
+        &mut text,
+        &mut dl,
+    );
+    let r = hit_rect(&frame, "ib");
+    frame.dispatch_event(
+        &InputEvent::PointerMove {
+            x: r.x + r.w * 0.5,
+            y: r.y + r.h * 0.5,
+        },
+        &mut interaction,
+    );
+    paint(
+        icon_btn(false, &interaction, &mut anim),
+        (100.0, 100.0),
+        1.0,
+        &interaction,
+        &mut text,
+        &mut dl,
+    );
+    assert_rgba(
+        quads(&dl)[0].2.fill,
+        [ink.r, ink.g, ink.b, STATE_LAYER.hover],
+        "hover over a transparent fill",
     );
 }
 

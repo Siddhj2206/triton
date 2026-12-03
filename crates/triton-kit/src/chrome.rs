@@ -65,20 +65,11 @@ pub fn pill<M: 'static>(
         .justify_center()
         .pill(h)
         .bg(bg)
-        .hover_bg(layered(bg, fg, STATE_LAYER.hover))
-        .press_bg(layered(bg, fg, STATE_LAYER.press))
+        .hover_bg(bg.over(fg, STATE_LAYER.hover))
+        .press_bg(bg.over(fg, STATE_LAYER.press))
         .press_scale(PRESS_SCALE)
         .on_click(on_click)
         .child(text(label, TypeStyle::WORKSPACE, fg))
-}
-
-/// A state layer over `bg`, which may be see-through.
-fn layered(bg: Rgba, ink: Rgba, opacity: f32) -> Rgba {
-    if bg.a < opacity {
-        ink.with_alpha(opacity)
-    } else {
-        bg.over(ink, opacity)
-    }
 }
 
 // ── Status pill ──────────────────────────────────────────────────────────────

@@ -115,14 +115,23 @@ pub struct StateLayer {
 
 pub const STATE_LAYER: StateLayer = tokens::STATE_LAYER;
 
-/// `color` over `base` at `opacity`, as a state layer is composited.
+/// `color` over `base` at `opacity`, as a state layer is composited
+/// (straight alpha, source over). Over an opaque base this tints the base;
+/// over a see-through one it adds the layer's own colour, so a hover on a
+/// transparent control is `color` at `opacity`, never a darkening.
 pub fn over(base: Color, color: Color, opacity: f32) -> Color {
-    let a = opacity.clamp(0.0, 1.0) * color.a;
+    let top = opacity.clamp(0.0, 1.0) * color.a;
+    let under = base.a * (1.0 - top);
+    let a = top + under;
+    if a <= 0.0 {
+        return Color { a: 0.0, ..base };
+    }
+    let mix = |t: f32, b: f32| (t * top + b * under) / a;
     Color {
-        r: base.r + (color.r - base.r) * a,
-        g: base.g + (color.g - base.g) * a,
-        b: base.b + (color.b - base.b) * a,
-        a: base.a + (1.0 - base.a) * a,
+        r: mix(color.r, base.r),
+        g: mix(color.g, base.g),
+        b: mix(color.b, base.b),
+        a,
     }
 }
 

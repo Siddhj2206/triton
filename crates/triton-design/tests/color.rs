@@ -1,5 +1,5 @@
 use triton_design::color::{contrast, over};
-use triton_design::{Scheme, Variant};
+use triton_design::{Color, Scheme, Variant};
 
 /// Every "on" role must read on its container at WCAG AA (4.5:1). Material 3
 /// guarantees this for generated schemes; the canvas's light scheme is hand-picked,
@@ -89,4 +89,25 @@ fn state_layer_composites_toward_the_overlay() {
     let hovered = over(s.surface, s.on_surface, 0.08);
     assert!(hovered.r > s.surface.r && hovered.r < s.on_surface.r);
     assert_eq!(over(s.surface, s.on_surface, 0.0), s.surface);
+}
+
+#[test]
+fn a_state_layer_over_nothing_is_the_layer_itself() {
+    let white = Color::from_rgba(1.0, 1.0, 1.0, 1.0);
+    let clear = Color::from_rgba(0.0, 0.0, 0.0, 0.0);
+    let hovered = over(clear, white, 0.08);
+    assert!((hovered.r - 1.0).abs() < 1e-6, "{hovered:?}");
+    assert!((hovered.g - 1.0).abs() < 1e-6);
+    assert!((hovered.a - 0.08).abs() < 1e-6);
+}
+
+#[test]
+fn a_state_layer_over_a_half_clear_fill_keeps_both_colours() {
+    let red = Color::from_rgba(1.0, 0.0, 0.0, 0.5);
+    let white = Color::from_rgba(1.0, 1.0, 1.0, 1.0);
+    let c = over(red, white, 0.5);
+    // alpha: 0.5 + 0.5 * 0.5 = 0.75; green: (1 * 0.5) / 0.75
+    assert!((c.a - 0.75).abs() < 1e-6, "{c:?}");
+    assert!((c.r - 1.0).abs() < 1e-6);
+    assert!((c.g - 2.0 / 3.0).abs() < 1e-6);
 }
