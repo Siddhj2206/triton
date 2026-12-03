@@ -390,10 +390,14 @@ pub fn text_input<M: 'static>(
         field = field.on_key(on_event);
     }
 
-    col().w_full().gap(6.0).child(field).child_opt(
-        spec.error
-            .map(|e| error_text(&e, theme).px(metric::field::PAD)),
-    )
+    col()
+        .w_full()
+        .gap(metric::field::SUPPORT_GAP)
+        .child(field)
+        .child_opt(
+            spec.error
+                .map(|e| error_text(&e, theme).px(metric::field::PAD)),
+        )
 }
 
 // ── search_field ─────────────────────────────────────────────────────────────
@@ -519,7 +523,12 @@ pub fn search_field<M: 'static>(
         .id(spec.key)
         .w_full()
         .h(SIZE.search_field)
-        .p(Edges::new(0.0, 10.0, 0.0, 6.0))
+        .p(Edges::new(
+            0.0,
+            metric::field::SEARCH_END,
+            0.0,
+            metric::field::INSET_DISC,
+        ))
         .gap(metric::field::GAP)
         .items_center()
         .rounded(RADII.full)
@@ -644,7 +653,7 @@ pub fn search_header<M: 'static>(
 // ── password_field ───────────────────────────────────────────────────────────
 
 /// Wrong-password horizontal shake amplitude (a brisk ~8px nudge, ~300ms).
-pub const PASSWORD_SHAKE_AMPLITUDE: f32 = 8.0;
+pub const PASSWORD_SHAKE_AMPLITUDE: f32 = metric::shake::AMPLITUDE;
 
 /// Bullet used to mask each character of a [`password_field`] value.
 const MASK: char = '•';
@@ -823,7 +832,12 @@ pub fn password_field<M: 'static>(
         .id(spec.key)
         .w_full()
         .h(SIZE.control_xl)
-        .p(Edges::new(0.0, 6.0, 0.0, 14.0))
+        .p(Edges::new(
+            0.0,
+            metric::field::INSET_DISC,
+            0.0,
+            metric::field::INSET,
+        ))
         .gap(metric::field::GAP)
         .items_center()
         .rounded(RADII.full)
@@ -869,11 +883,11 @@ pub fn password_field<M: 'static>(
     });
     let error_el = spec.error.map(|e| error_text(&e, theme));
 
-    let mut root = col().w_full().gap(6.0).child(field);
+    let mut root = col().w_full().gap(metric::field::SUPPORT_GAP).child(field);
     if chip_el.is_some() || error_el.is_some() {
         root = root.child(
             row()
-                .px(14.0)
+                .px(metric::field::INSET)
                 .gap(metric::field::GAP)
                 .items_center()
                 .child_opt(chip_el)

@@ -149,13 +149,19 @@ pub fn menu<M: 'static>(theme: &Theme, spec: Menu<M>) -> Element<M> {
         .w(width)
         .p(Edges::all(MENU_PAD))
         .input_opaque()
-        .children(spec.entries.into_iter().map(|entry| match entry {
-            MenuEntry::Separator => box_().w_full().px(8.0).py(4.0).child(divider(
-                Orientation::Horizontal,
-                DividerStyle::OnGlass,
-                theme,
-            )),
-            MenuEntry::Item(item) => menu_row(item, open, width, row_radius, theme),
+        .children(spec.entries.into_iter().map(|entry| {
+            match entry {
+                MenuEntry::Separator => box_()
+                    .w_full()
+                    .px(metric::menu::SEPARATOR_X)
+                    .py(metric::menu::SEPARATOR_Y)
+                    .child(divider(
+                        Orientation::Horizontal,
+                        DividerStyle::OnGlass,
+                        theme,
+                    )),
+                MenuEntry::Item(item) => menu_row(item, open, width, row_radius, theme),
+            }
         }))
 }
 

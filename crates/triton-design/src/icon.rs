@@ -16,6 +16,17 @@ pub enum IconStyle {
     Filled,
 }
 
+impl Icon {
+    /// Glyphs that are drawn filled even at rest: outlined transport glyphs
+    /// (play, pause, skip) read as hollow boxes.
+    pub const fn prefers_filled(self) -> bool {
+        matches!(
+            self,
+            Icon::Pause | Icon::PlayArrow | Icon::SkipNext | Icon::SkipPrevious
+        )
+    }
+}
+
 /// Outlines smaller than this are drawn bold, or they thin away.
 const BOLD_UNDER: f32 = 20.0;
 

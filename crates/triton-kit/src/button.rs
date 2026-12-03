@@ -356,20 +356,16 @@ pub fn icon_button<M: 'static>(
         (bg, fg, outline)
     };
 
-    // r = d/2 at rest → d*0.3 toggled; 0 → 0.6 smoothing.
-    let toggled_r = (d * 0.3).round();
+    // r = d/2 at rest → a squircle when toggled; 0 → 0.6 smoothing.
+    let toggled_r = (d * metric::button::TOGGLED_RATIO).round();
     let radius = (d * 0.5) + (toggled_r - d * 0.5) * morph;
     let smoothing = CORNER_SMOOTHING * morph;
-    // Outlined transport glyphs read as hollow boxes, so those are solid.
-    let transport = matches!(
-        spec.icon,
-        Icon::Pause | Icon::PlayArrow | Icon::SkipNext | Icon::SkipPrevious
-    );
-    let glyph_style = if spec.toggled || transport || spec.tone == ButtonTone::Filled {
-        IconStyle::Filled
-    } else {
-        IconStyle::Outlined
-    };
+    let glyph_style =
+        if spec.toggled || spec.icon.prefers_filled() || spec.tone == ButtonTone::Filled {
+            IconStyle::Filled
+        } else {
+            IconStyle::Outlined
+        };
     let glyph_size = (d * 0.5).clamp(SIZE.icon_s, SIZE.icon_l);
 
     let mut el = box_()

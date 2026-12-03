@@ -200,7 +200,7 @@ pub fn dialog<M: 'static>(theme: &Theme, spec: Dialog<M>) -> Element<M> {
                 .w_full()
                 .justify_end()
                 .items_center()
-                .gap(8.0)
+                .gap(metric::dialog::ACTIONS_GAP)
                 .children(spec.actions),
         );
     }
@@ -268,7 +268,7 @@ pub fn empty_state<M>(
         .min_h(metric::empty::MIN_HEIGHT)
         .items_center()
         .justify_center()
-        .gap(8.0)
+        .gap(metric::empty::GAP)
         .child_opt(glyph.map(|g| {
             icon(
                 g,
@@ -397,7 +397,7 @@ pub fn list_row_text<M>(
     col()
         .flex_1()
         .min_w(0.0)
-        .gap(1.0)
+        .gap(metric::list::TEXT_GAP)
         .child(text(title, TypeStyle::LABEL_L, title_col).truncate())
         .child_opt(supporting.map(|s| text(s, TypeStyle::BODY_S, sub_col).truncate()))
 }

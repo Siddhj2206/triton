@@ -249,7 +249,7 @@ pub fn badge<M>(kind: Badge, theme: &Theme) -> Element<M> {
             box_()
                 .min_w(metric::badge::COUNT)
                 .h(metric::badge::COUNT)
-                .px(4.0)
+                .px(metric::badge::PAD)
                 .items_center()
                 .justify_center()
                 .pill(metric::badge::COUNT)
@@ -267,8 +267,13 @@ pub fn badge<M>(kind: Badge, theme: &Theme) -> Element<M> {
 /// placement on the notification bell).
 pub fn badged<M>(host: Element<M>, kind: Badge, theme: &Theme) -> Element<M> {
     let margin = match kind {
-        Badge::Dot(_) => Edges::new(2.0, 2.0, 0.0, 0.0),
-        Badge::Count(_) => Edges::new(-4.0, -2.0, 0.0, 0.0),
+        Badge::Dot(_) => Edges::new(metric::badge::DOT_INSET, metric::badge::DOT_INSET, 0.0, 0.0),
+        Badge::Count(_) => Edges::new(
+            -metric::badge::COUNT_RISE,
+            -metric::badge::COUNT_OUT,
+            0.0,
+            0.0,
+        ),
     };
     box_().child(host).child(
         box_()
@@ -325,7 +330,7 @@ pub fn keycap<M>(label: impl Into<String>, style: KeycapStyle, theme: &Theme) ->
             )
             .child(
                 box_()
-                    .h(2.0)
+                    .h(metric::keycap::UNDERSIDE)
                     .rounded([0.0, 0.0, metric::keycap::RADIUS, metric::keycap::RADIUS])
                     .smoothing(CORNER_SMOOTHING)
                     .bg(Rgba::from_color(theme.scheme.outline_variant)),

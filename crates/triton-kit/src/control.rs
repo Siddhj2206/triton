@@ -157,7 +157,7 @@ pub fn switch<M: 'static>(
         .size(track_w, track_h)
         .pill(track_h)
         .bg(track_bg)
-        .border(2.0, border_col)
+        .border(metric::switch::BORDER, border_col)
         .child_opt(state_halo(thumb_cx, thumb_cy, layer_col, halo_a))
         .child(thumb);
 
@@ -376,7 +376,7 @@ pub fn slider<M: 'static>(
         (height - handle_h) * 0.5,
         handle_w,
         handle_h,
-        Corners::all(2.0),
+        Corners::all(metric::slider::HANDLE_RADIUS),
         handle_col,
     ))
 }

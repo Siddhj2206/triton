@@ -1,5 +1,6 @@
 //! A live history drawn as a filled line, for the system monitor.
 
+use triton_design::metric::chart as m;
 use triton_engine::{Element, LineJoin, Path, Rgba, box_, path};
 
 /// The newest of `values` (each 0 to 1) at the right edge, `slots` apart
@@ -13,7 +14,7 @@ pub fn area_chart<M>(
     color: Rgba,
 ) -> Element<M> {
     let frame = box_().size(width, height).flex_shrink(0.0);
-    chart_lines(frame, values, slots, (width, height), color, 0.18)
+    chart_lines(frame, values, slots, (width, height), color, m::FILL)
 }
 
 /// [`area_chart`]s drawn in order, the last on top, filling a box rounded
@@ -32,11 +33,11 @@ pub fn chart_card<M>(
         .size(width, height)
         .flex_shrink(0.0)
         .rounded(radius)
-        .bg(top.with_alpha(top.a * 0.08))
+        .bg(top.with_alpha(top.a * m::TINT))
         .clip();
     let last = values.len().min(colors.len()).saturating_sub(1);
     for (i, (values, &color)) in values.iter().zip(colors).enumerate() {
-        let fill = if i == last { 0.18 } else { 0.07 };
+        let fill = if i == last { m::FILL } else { m::FILL_UNDER };
         let layer = box_().size(width, height).absolute().inset_xy(0.0, 0.0);
         card = card.child(chart_lines(
             layer,
@@ -86,7 +87,11 @@ fn chart_lines<M>(
     };
     frame
         .child(layer(area).fill(color.with_alpha(color.a * fill)))
-        .child(layer(line).stroke(1.5, color).stroke_join(LineJoin::Round))
+        .child(
+            layer(line)
+                .stroke(m::STROKE, color)
+                .stroke_join(LineJoin::Round),
+        )
 }
 
 #[cfg(test)]

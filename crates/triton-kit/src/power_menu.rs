@@ -3,7 +3,6 @@
 
 use crate::Theme;
 use crate::theme::StateLayerExt;
-use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::ShadowToken;
 use triton_design::metric;
@@ -148,9 +147,10 @@ pub fn power_menu<M: 'static>(
             .child(text(item.label.clone(), TypeStyle::LABEL_L, fg));
 
         // Expanded content: row of Filled glyph + Jost title + hint.
-        let mut texts = col()
-            .gap(2.0)
-            .child(text(item.label, TypeStyle::HEADLINE_M, fg));
+        let mut texts =
+            col()
+                .gap(metric::power::TITLE_GAP)
+                .child(text(item.label, TypeStyle::HEADLINE_M, fg));
         if let Some(hint) = item.hint {
             texts = texts.child(text(hint, TypeStyle::BODY_S, fg));
         }
@@ -176,7 +176,7 @@ pub fn power_menu<M: 'static>(
                 .inset_xy(0.0, 0.0)
                 .w(width * item.held.clamp(0.0, 1.0))
                 .h(POWER_CELL)
-                .bg(fg.with_alpha(STATE_LAYER.press * 1.5))
+                .bg(fg.with_alpha(metric::power::HOLD_ALPHA))
         });
         let mut cell = box_()
             .id(cell_key)

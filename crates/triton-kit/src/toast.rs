@@ -154,7 +154,7 @@ fn toast_header<M: 'static>(
     let mut header = row()
         .w_full()
         .h(metric::toast::DISMISS)
-        .gap(8.0)
+        .gap(metric::toast::HEADER_GAP)
         .items_center()
         .child(row().flex_1().min_w(0.0).child_opt(title));
     if let Some(time) = timestamp {
@@ -268,11 +268,12 @@ pub fn toast_card<M: 'static>(
 
     if let ToastVariant::Progress { value, label } = spec.variant {
         // Bar spans the text column minus the readout and its gap.
-        let bar_w = (spec.width - 2.0 * metric::toast::PAD - identity_w - 44.0).max(24.0);
+        let bar_w =
+            (spec.width - 2.0 * metric::toast::PAD - identity_w - metric::toast::READOUT).max(24.0);
         let status = label.unwrap_or_else(|| format!("{:.0}%", value.clamp(0.0, 1.0) * 100.0));
         tx = tx.child(
             row()
-                .gap(10.0)
+                .gap(metric::toast::READOUT_GAP)
                 .items_center()
                 .m(Edges::new(8.0, 0.0, 0.0, 0.0))
                 .child(wavy_progress(
