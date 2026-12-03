@@ -253,7 +253,7 @@ impl Egl {
         let s = surface.map(|s| s.raw).or(self.dummy_pbuffer);
         self.instance
             .make_current(self.display, s, s, Some(self.context))
-            .map_err(|e| EngineError::Egl(format!("eglMakeCurrent: {e}")))
+            .map_err(|e| egl_error("eglMakeCurrent", e))
     }
 
     /// Disable swap-interval blocking (`eglSwapInterval(0)`) so Wayland
@@ -300,15 +300,21 @@ impl Egl {
                     .instance
                     .get_error()
                     .unwrap_or(egl::Error::BadParameter);
-                return Err(EngineError::Egl(format!(
-                    "eglSwapBuffersWithDamageKHR: {err}"
-                )));
+                return Err(egl_error("eglSwapBuffersWithDamageKHR", err));
             }
             return Ok(());
         }
         self.instance
             .swap_buffers(self.display, surface.raw)
-            .map_err(|e| EngineError::Egl(format!("eglSwapBuffers: {e}")))
+            .map_err(|e| egl_error("eglSwapBuffers", e))
+    }
+}
+
+/// An EGL failure as an engine error: a lost context is [`EngineError::GpuLost`].
+fn egl_error(call: &str, err: egl::Error) -> EngineError {
+    match err {
+        egl::Error::ContextLost => EngineError::GpuLost,
+        err => EngineError::Egl(format!("{call}: {err}")),
     }
 }
 
@@ -396,5 +402,22 @@ impl Drop for Egl {
         }
         let _ = self.instance.destroy_context(self.display, self.context);
         let _ = self.instance.terminate(self.display);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_lost_context_is_told_apart() {
+        assert!(matches!(
+            egl_error("eglSwapBuffers", egl::Error::ContextLost),
+            EngineError::GpuLost
+        ));
+        assert!(matches!(
+            egl_error("eglSwapBuffers", egl::Error::BadSurface),
+            EngineError::Egl(_)
+        ));
     }
 }

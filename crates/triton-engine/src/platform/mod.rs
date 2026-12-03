@@ -186,7 +186,7 @@ where
     if let Err(err) = conn.roundtrip() {
         tracing::warn!(%err, "could not flush on exit");
     }
-    Ok(())
+    runtime.fatal.take().map_or(Ok(()), Err)
 }
 
 // ── Internal multi-surface Wayland/EGL runtime ──────────────────────────────
@@ -365,6 +365,8 @@ struct Runtime<A: ShellApp> {
     /// Surfaces waiting for the output they name, logged once each until
     /// the outputs next change.
     unplaced: HashSet<A::SurfaceId>,
+    /// Why the loop stopped, when it cannot go on (the GPU was lost).
+    fatal: Option<EngineError>,
 }
 
 /// Fields drop in declaration order, so `egl` and `wl_egl` (the loaded
@@ -476,6 +478,7 @@ impl<A: ShellApp> Runtime<A> {
             started: false,
             last_outputs: Vec::new(),
             unplaced: HashSet::new(),
+            fatal: None,
         })
     }
 
@@ -1365,6 +1368,7 @@ impl<A: ShellApp> Runtime<A> {
     ) -> bool {
         if let Err(e) = self.egl.make_current(Some(egl_surface)) {
             tracing::error!(?id, %e, "eglMakeCurrent failed");
+            self.stop_if_lost(e);
             return false;
         }
         self.egl.set_swap_interval(0);
@@ -1422,8 +1426,21 @@ impl<A: ShellApp> Runtime<A> {
                     host.frame_pending = false;
                 }
                 tracing::error!(?id, %e, "eglSwapBuffers failed");
+                self.stop_if_lost(e);
                 false
             }
+        }
+    }
+
+    /// A lost GPU context draws nothing ever again, and rebuilding every
+    /// texture, atlas and surface is more than a reset is worth: stop, so
+    /// `run` returns the error and the session's supervisor starts the
+    /// process again.
+    fn stop_if_lost(&mut self, err: EngineError) {
+        if matches!(err, EngineError::GpuLost) && self.fatal.is_none() {
+            tracing::error!("GPU context lost; stopping so the shell is started again");
+            self.fatal = Some(err);
+            self.signal.stop();
         }
     }
 

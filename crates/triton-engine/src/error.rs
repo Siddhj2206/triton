@@ -21,6 +21,11 @@ pub enum EngineError {
     #[error("GLES3 renderer error: {0}")]
     Gpu(String),
 
+    /// The GPU context was lost (a GPU reset). Nothing can be drawn on it
+    /// again; the process exits with this so its supervisor starts it anew.
+    #[error("the GPU context was lost (GPU reset)")]
+    GpuLost,
+
     /// Event loop initialization or runtime failure.
     #[error("event loop error: {0}")]
     EventLoop(String),
