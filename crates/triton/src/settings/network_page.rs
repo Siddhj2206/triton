@@ -9,6 +9,7 @@ use triton_kit::{
     Button, ButtonSize, ButtonTone, PasswordField, SearchField, SearchMode, TextInputState, button,
     password_field, search_field,
 };
+use triton_kit::{SectionStyle, section_header};
 use triton_services::{Family, IpMethod, IpProblem, Link, LinkState, Metered, ProxyMode};
 
 use super::network::{Details, ProxyDraft};
@@ -187,11 +188,7 @@ fn error(problem: &str, state: &ShellState) -> Message {
 }
 
 fn heading(label: &str, state: &ShellState) -> Message {
-    text(
-        label.to_owned(),
-        TypeStyle::LABEL_L,
-        state.theme.scheme.on_surface_variant,
-    )
+    section_header(label, SectionStyle::Group, &state.theme)
 }
 
 /// One IP version of a connection's details.

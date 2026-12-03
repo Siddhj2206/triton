@@ -2,6 +2,7 @@
 //! picked, from the calendar links.
 
 use std::collections::HashMap;
+use triton_kit::{SectionStyle, section};
 
 use jiff::civil::{Date, DateTime};
 use jiff::tz::TimeZone;
@@ -201,15 +202,12 @@ fn day(title: String, entries: &[Entry], theme: &Theme) -> Element<ShellMessage>
     } else {
         entries.iter().map(|e| event_row(e, theme)).collect()
     };
-    col()
-        .w_full()
-        .gap(m::HEADING_GAP)
-        .child(
-            box_()
-                .px(m::HEADING_PAD)
-                .child(text(title, TypeStyle::LABEL_L, quiet)),
-        )
-        .child(list_group(ListFill::Veil, theme, rows))
+    section(
+        &title,
+        SectionStyle::List,
+        list_group(ListFill::Veil, theme, rows),
+        theme,
+    )
 }
 
 /// Says which calendar could not be brought up to date.

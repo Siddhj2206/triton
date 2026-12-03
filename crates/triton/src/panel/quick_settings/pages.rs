@@ -13,6 +13,7 @@ use triton_kit::{
     SliderSurface, button, empty_state, icon_button, list_group, list_row, list_row_text,
     password_field, scroll_area, search_field, segmented, slider, switch,
 };
+use triton_kit::{SectionStyle, section_header};
 use triton_services::{
     AccessPoint, AudioCard, AudioDevice, BluetoothDevice, CardProfile, DeviceKind, LinkState,
 };
@@ -718,18 +719,12 @@ fn placeholder(glyph: Icon, title: &str, subtitle: &str, theme: &Theme) -> Eleme
 
 /// The name over a list, as whatever holds it names its groups.
 fn section(title: &str, host: Host, theme: &Theme) -> Element<ShellMessage> {
-    if host.scrolls {
-        return text(
-            title.to_uppercase(),
-            TypeStyle::LABEL_S,
-            theme.scheme.on_surface_variant,
-        );
-    }
-    row().px(m::PAD).child(text(
-        title.to_owned(),
-        TypeStyle::LABEL_L,
-        theme.scheme.primary,
-    ))
+    let style = if host.scrolls {
+        SectionStyle::List
+    } else {
+        SectionStyle::Group
+    };
+    section_header(title, style, theme)
 }
 
 /// A grouped list that scrolls only once it outgrows the panel.

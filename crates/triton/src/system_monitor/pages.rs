@@ -12,6 +12,7 @@ use triton_design::typography::TypeStyle;
 use triton_engine::{
     Edges, Element, FontSpec, NodeKey, Rgba, ViewContext, box_, col, icon, row, text,
 };
+use triton_kit::SectionStyle;
 use triton_kit::StateLayerExt;
 use triton_kit::{
     Button, ButtonSize, ButtonTone, ListFill, ScrollAreaOptions, button, chart_card, list_group,
@@ -239,15 +240,7 @@ pub(super) fn nav_item(page: &Page, selected: bool, state: &ShellState) -> Eleme
 
 /// A titled run of rows, as Settings groups them.
 fn section(title: &str, body: Element<ShellMessage>, theme: &Theme) -> Element<ShellMessage> {
-    col()
-        .w_full()
-        .gap(sm::HEADING_GAP)
-        .child(row().px(sm::ROW_PAD).child(text(
-            title.to_owned(),
-            TypeStyle::LABEL_L,
-            Rgba::from_color(theme.scheme.primary),
-        )))
-        .child(body)
+    triton_kit::section(title, SectionStyle::Group, body, theme)
 }
 
 /// A graph across the row, with what it is and what it reads now under it.

@@ -21,9 +21,9 @@ use triton_engine::ui::{
     BuiltFrame, Element, InputEvent, InteractionState, NodeKey, box_, col, layout_and_paint, row,
 };
 use triton_kit::{
-    DialogCard, DividerStyle, ListFill, Orientation, ScrollAreaOptions, ScrollExtent, card,
-    dialog_card, divider, empty_state, island, list_group, list_row, list_row_text, panel, scrim,
-    scroll_area, shadow_gutter,
+    DialogCard, DividerStyle, ListFill, Orientation, ScrollAreaOptions, ScrollExtent, SectionStyle,
+    card, dialog_card, divider, empty_state, island, list_group, list_row, list_row_text, panel,
+    scrim, scroll_area, section, shadow_gutter,
 };
 use triton_kit::{MaterialExt, Theme};
 use triton_kit::{SortDir, TableColumn, TableDensity, table_header, table_row};
@@ -1103,4 +1103,46 @@ fn a_table_lines_figures_up_under_their_heads_and_picks_a_row() {
         click(100.0, metric::table::HEADER + 5.0, &mut interaction),
         vec![Msg::Action("pick")]
     );
+}
+
+#[test]
+fn a_section_names_its_rows_above_them_and_an_untitled_one_does_not() {
+    let theme = Theme::dark();
+    let interaction = InteractionState::default();
+    let body_top = |title: &str, style| {
+        let mut text = TextEngine::new();
+        let mut dl = DrawList::default();
+        let body = box_().h(40.0).w_full().bg(Rgba::WHITE);
+        paint(
+            col()
+                .w(200.0)
+                .child(section::<Msg>(title, style, body, &theme)),
+            (200.0, 200.0),
+            1.0,
+            &interaction,
+            &mut text,
+            &mut dl,
+        );
+        let white = quads(&dl)
+            .into_iter()
+            .find(|q| q.2.misc[0] == KIND_FILL && q.2.fill == [1.0, 1.0, 1.0, 1.0])
+            .expect("the body is painted");
+        (white.2.dst[1], glyph_count(&dl))
+    };
+
+    let (top, glyphs) = body_top("Recent", SectionStyle::List);
+    assert!(
+        (top - (metric::section::HEIGHT + metric::section::GAP)).abs() < EPS,
+        "a list's heading has its own line: body at {top}"
+    );
+    assert!(glyphs > 0, "the heading is drawn");
+
+    let (top, _) = body_top("Network", SectionStyle::Group);
+    assert!(
+        top > metric::section::GAP,
+        "a group's heading sits above it"
+    );
+
+    let (top, glyphs) = body_top("", SectionStyle::Group);
+    assert!(top.abs() < EPS && glyphs == 0, "no title, no heading");
 }

@@ -307,6 +307,51 @@ impl ListFill {
     }
 }
 
+/// How a [`section_header`] names what is under it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SectionStyle {
+    /// A window's group of rows (Settings, the system monitor): `LABEL_L` in
+    /// `primary`, in line with the rows' text.
+    #[default]
+    Group,
+    /// A popout's or picker's run of rows (the launcher, the clipboard, Quick
+    /// Settings, the agenda): `LABEL_S` in `on_surface_variant`, on a line of
+    /// its own `section.height` tall.
+    List,
+}
+
+/// The name over a run of rows, in its [`SectionStyle`].
+pub fn section_header<M>(title: &str, style: SectionStyle, theme: &Theme) -> Element<M> {
+    match style {
+        SectionStyle::Group => row().flex_shrink(0.0).px(metric::list::PAD_X).child(text(
+            title.to_owned(),
+            TypeStyle::LABEL_L,
+            theme.scheme.primary,
+        )),
+        SectionStyle::List => row()
+            .h(metric::section::HEIGHT)
+            .flex_shrink(0.0)
+            .px(metric::section::PAD)
+            .items_center()
+            .child(text(
+                title.to_owned(),
+                TypeStyle::LABEL_S,
+                theme.scheme.on_surface_variant,
+            )),
+    }
+}
+
+/// A [`section_header`] over `body`, `section.gap` apart. An empty `title`
+/// leaves the body alone in the column.
+pub fn section<M>(title: &str, style: SectionStyle, body: Element<M>, theme: &Theme) -> Element<M> {
+    let head = (!title.is_empty()).then(|| section_header(title, style, theme));
+    col()
+        .w_full()
+        .gap(metric::section::GAP)
+        .child_opt(head)
+        .child(body)
+}
+
 /// `.t-list` grouped list: a tight column that assigns each row its
 /// [`list_corners`] radii and fills unstyled rows with `fill`.
 pub fn list_group<M>(

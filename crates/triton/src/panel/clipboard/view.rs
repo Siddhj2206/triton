@@ -2,6 +2,7 @@
 //! list on the left, the selection in full on the right.
 
 use std::time::SystemTime;
+use triton_kit::{SectionStyle, section_header};
 
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::Material;
@@ -164,18 +165,7 @@ fn list(
     let mut items: Vec<Element<ShellMessage>> = Vec::new();
     for at in 0..found.len() {
         let opens = at == 0 || section(found[at - 1]) != section(found[at]);
-        let header = opens.then(|| {
-            row()
-                .h(picker::SECTION)
-                .flex_shrink(0.0)
-                .px(picker::PAD)
-                .items_center()
-                .child(text(
-                    section(found[at]),
-                    TypeStyle::LABEL_S,
-                    Rgba::from_color(theme.scheme.on_surface_variant),
-                ))
-        });
+        let header = opens.then(|| section_header(section(found[at]), SectionStyle::List, theme));
         let line = entry_row(found[at], at, at == selected, state, ctx);
         let item = col().id(item_key(at)).w_full().flex_shrink(0.0);
         items.push(item.child_opt(header).child(line));

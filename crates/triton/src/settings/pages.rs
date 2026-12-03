@@ -3,12 +3,12 @@
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric::settings as m;
 use triton_design::shape::SIZE;
-use triton_design::typography::TypeStyle;
-use triton_engine::{Edges, Element, NodeKey, Rgba, ViewContext, col, icon, row, text};
+use triton_engine::{Edges, Element, NodeKey, Rgba, ViewContext, col, icon, row};
 use triton_kit::{
     Button, ButtonSize, ButtonTone, ListFill, SegmentedItem, SegmentedStyle, SliderOptions, button,
     empty_state, list_group, list_row, list_row_text, segmented, slider, switch,
 };
+use triton_kit::{SectionStyle, section};
 
 use super::{Page, SettingsMsg, State};
 use crate::panel::quick_settings::{Host, QsMessage, bluetooth_content, wifi_content};
@@ -131,15 +131,12 @@ pub(super) fn group(
     state: &ShellState,
 ) -> Element<ShellMessage> {
     let theme = &state.theme;
-    let mut el = col().gap(m::HEADING_GAP);
-    if !title.is_empty() {
-        el = el.child(row().px(m::ROW_PAD).child(text(
-            title.to_owned(),
-            TypeStyle::LABEL_L,
-            theme.scheme.primary,
-        )));
-    }
-    el.child(list_group(ListFill::Container, theme, rows))
+    section(
+        title,
+        SectionStyle::Group,
+        list_group(ListFill::Container, theme, rows),
+        theme,
+    )
 }
 
 pub(super) fn placeholder(glyph: Icon, title: &str, state: &ShellState) -> Elements {

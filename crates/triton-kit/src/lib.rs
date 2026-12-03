@@ -56,9 +56,9 @@ pub use picker::{PickerRow, picker_disc, picker_row};
 pub use power_menu::{PowerCellTone, PowerItem, power_menu};
 pub use progress::{MeterMode, Progress, level_meter, wavy_progress, wavy_ring, wavy_slider};
 pub use surface::{
-    DialogCard, DividerStyle, ListFill, Orientation, ScrollAreaOptions, ScrollExtent, card,
-    dialog_card, divider, empty_state, island, list_group, list_row, list_row_text, panel,
-    row_inks, scrim, scroll_area, shadow_gutter,
+    DialogCard, DividerStyle, ListFill, Orientation, ScrollAreaOptions, ScrollExtent, SectionStyle,
+    card, dialog_card, divider, empty_state, island, list_group, list_row, list_row_text, panel,
+    row_inks, scrim, scroll_area, section, section_header, shadow_gutter,
 };
 pub use table::{SortDir, TableColumn, TableDensity, table_header, table_row};
 pub use theme::{MaterialExt, StateLayerExt, Theme};

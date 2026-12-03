@@ -9,12 +9,12 @@ use triton_design::typography::TypeStyle;
 use triton_engine::{
     Edges, Element, ImageStyle, NodeKey, Rgba, ViewContext, box_, col, icon, image, row, text,
 };
-use triton_kit::Theme;
 use triton_kit::{
     Button, ButtonSize, ButtonTone, CapPart, Chip, ChipKind, DividerStyle, KeyHint, KeycapStyle,
     Orientation, PickerRow, ScrollAreaOptions, ScrollExtent, SearchHeader, button, chip, divider,
     keycap, panel, picker_disc, picker_row, row_inks, scroll_area, search_header,
 };
+use triton_kit::{SectionStyle, section_header};
 
 use super::results::{self, Mode, Row, RowIcon};
 use super::{LauncherMsg, Scope, State, search_key};
@@ -219,7 +219,8 @@ fn list_body(
     let mut section = None;
     for (at, result) in rows.iter().enumerate().skip(head) {
         let opens = section.replace(result.section) != Some(result.section);
-        let header = opens.then(|| section_title(result.section.title(), theme));
+        let header =
+            opens.then(|| section_header(result.section.title(), SectionStyle::List, theme));
         let line = result_row(result, at, at == selected, choosing(at), state, ctx);
         let item = col().id(item_key(at)).w_full().flex_shrink(0.0);
         list.push(item.child_opt(header).child(line));
@@ -244,19 +245,6 @@ fn list_body(
             .p(Edges::new(m::ACTIONS_GAP, m::PAD, m::ACTIONS_GAP, m::PAD))
             .child(results),
     )
-}
-
-fn section_title(title: &str, theme: &Theme) -> Element<ShellMessage> {
-    row()
-        .h(picker::SECTION)
-        .flex_shrink(0.0)
-        .px(picker::PAD)
-        .items_center()
-        .child(text(
-            title.to_owned(),
-            TypeStyle::LABEL_S,
-            Rgba::from_color(theme.scheme.on_surface_variant),
-        ))
 }
 
 /// A result's icon in a disc of `size`, with its glyph until one loads.
