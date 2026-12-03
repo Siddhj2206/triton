@@ -45,10 +45,8 @@ pub enum TimerTag {
     DndEnds,
     /// Tell systemd the main loop still runs.
     Watchdog,
-    /// Autohide Bar hover-reveal timer for `output`.
-    BarReveal(OutputKey),
-    /// Autohide Bar pointer-leave hide timer for `output`.
-    BarHide(OutputKey),
+    /// One of the Bar's own timers, for `output`.
+    Bar(crate::bar::BarTimer, OutputKey),
 }
 
 /// The one timer of the lock screen and the greeter: the clock's next minute.

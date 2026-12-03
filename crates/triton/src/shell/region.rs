@@ -99,9 +99,7 @@ impl TritonShell {
 
     pub(super) fn use_twelve_hour(&mut self, on: bool) {
         self.state.twelve_hour = on;
-        let mut clock = *self.bar.clock();
-        clock.twelve_hour = on;
-        self.bar.set_clock(clock);
+        self.state.clock.twelve_hour = on;
     }
 
     pub(super) fn set_twelve_hour(&mut self, on: bool) -> Commands {

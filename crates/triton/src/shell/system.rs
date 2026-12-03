@@ -296,7 +296,8 @@ impl TritonShell {
                 if self.state.auto_zone {
                     self.tell(Command::Locate);
                 }
-                let mut cmds = self.bar.woke(now);
+                // The time has jumped: draw it and re-aim the clock.
+                let mut cmds = vec![self.next_minute(now), AppCommand::RedrawAll];
                 // A Caffeinate time may have run out while asleep.
                 cmds.extend(self.follow_keep_awake(now));
                 cmds.extend(self.follow_dnd(now));

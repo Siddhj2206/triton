@@ -330,9 +330,26 @@ impl TritonShell {
         &mut self.bar
     }
 
-    /// Override the Bar clock (useful for deterministic headless testing).
+    /// Override the wall clock (useful for deterministic headless testing).
     pub fn set_bar_clock(&mut self, clock: Clock) {
-        self.bar.set_clock(clock);
+        self.state.clock = clock;
+    }
+
+    /// The wall clock's next minute: aim the timer at the one after and
+    /// redraw what shows the time.
+    pub(super) fn tick_clock(&mut self, now: Instant) -> Vec<AppCommand<SurfaceId, TimerTag>> {
+        let mut cmds = vec![self.next_minute(now)];
+        if self.state.bar_mode != crate::state::BarMode::Hidden {
+            cmds.push(AppCommand::RedrawAll);
+        }
+        cmds
+    }
+
+    fn next_minute(&self, now: Instant) -> AppCommand<SurfaceId, TimerTag> {
+        AppCommand::ScheduleTimer {
+            tag: TimerTag::BarClock,
+            delay: self.state.clock.delay_until_next_minute(now),
+        }
     }
 
     /// Configure the normal (non-fullscreen) Autohide bar reveal delay.
@@ -784,7 +801,7 @@ impl TritonShell {
                 Vec::new()
             }
             TimerTag::BarClock => {
-                let mut cmds = self.bar.on_timer(tag, &self.state, now).unwrap_or_default();
+                let mut cmds = self.tick_clock(now);
                 cmds.extend(self.follow_schedule(now));
                 self.follow_night();
                 cmds
@@ -797,9 +814,7 @@ impl TritonShell {
             TimerTag::KeepAwake => self.follow_keep_awake(now),
             TimerTag::DndEnds => self.follow_dnd(now),
             TimerTag::Watchdog => self.feed_watchdog(),
-            TimerTag::BarReveal(_) | TimerTag::BarHide(_) => {
-                self.bar.on_timer(tag, &self.state, now).unwrap_or_default()
-            }
+            TimerTag::Bar(timer, output) => self.bar.on_timer(timer, output, &self.state, now),
         }
     }
 }
@@ -1012,7 +1027,7 @@ impl ShellApp for TritonShell {
         self.refresh_pictures();
         self.read_input();
         self.hold_keys();
-        let mut cmds = self.bar.on_start(now);
+        let mut cmds = vec![self.next_minute(now)];
         cmds.extend(self.feed_watchdog());
         if self.watching.0 {
             cmds.extend(self.send(Command::WatchStats(true), now));

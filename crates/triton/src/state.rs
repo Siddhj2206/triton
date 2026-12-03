@@ -355,6 +355,8 @@ pub struct DisplayCheck {
 /// Complete domain state owned by [`crate::TritonShell`].
 #[derive(Debug, Clone)]
 pub struct ShellState {
+    /// The wall clock: the system's, or a fixed one in tests.
+    pub clock: crate::clock::Clock,
     /// Where on the bar each popout was last opened from: the output and
     /// the middle of what was pressed. A popout hangs under it.
     pub anchors: std::collections::HashMap<PanelKind, (String, f32)>,
@@ -533,6 +535,7 @@ impl ShellState {
 
     fn empty(backend: BackendMode) -> Self {
         Self {
+            clock: crate::clock::Clock::system(),
             anchors: std::collections::HashMap::new(),
             stats_device: crate::monitor::Device::Cpu,
             stats_selected: None,

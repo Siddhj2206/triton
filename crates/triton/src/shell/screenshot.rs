@@ -28,7 +28,7 @@ impl TritonShell {
         let Some(output) = self.resolve_output(None) else {
             return Vec::new();
         };
-        let clock = self.bar.clock().format_time(now);
+        let clock = self.state.clock.format_time(now);
         let mut shot = Shot::new(path, output, &clock, now);
         if let Some(path) = shot.path.clone() {
             if self.state.backend == BackendMode::Fake {

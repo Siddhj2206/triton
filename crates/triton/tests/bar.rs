@@ -5,7 +5,9 @@
 use std::time::Duration;
 
 use triton::TimerTag;
-use triton::bar::{BAR_HIDE_DELAY, BAR_REVEAL_DELAY_DEFAULT, BAR_REVEAL_DELAY_FULLSCREEN};
+use triton::bar::{
+    BAR_HIDE_DELAY, BAR_REVEAL_DELAY_DEFAULT, BAR_REVEAL_DELAY_FULLSCREEN, BarTimer,
+};
 use triton::clock::Clock;
 use triton::{
     BackendMode, BarMode, FocusedWindow, NiriAction, ScreenCast, ShellEvent, ShellMessage,
@@ -47,8 +49,8 @@ fn autohide_enforces_reveal_fullscreen_and_hide_delays_with_a_top_zone() {
     assert!((edge.w - 1920.0).abs() < 1.0);
     assert!(!shell.is_animating(bar_id, session.now()));
 
-    let reveal_tag = TimerTag::BarReveal(bar_id.output);
-    let hide_tag = TimerTag::BarHide(bar_id.output);
+    let reveal_tag = TimerTag::Bar(BarTimer::Reveal, bar_id.output);
+    let hide_tag = TimerTag::Bar(BarTimer::Hide, bar_id.output);
 
     // Entering the reveal edge schedules the 120ms normal reveal timer.
     let cmds = session.pointer_enter(&mut shell, bar_id, (960.0, 1.0));
@@ -161,7 +163,7 @@ fn autohide_uses_300ms_delay_for_fullscreen_and_honors_configurable_normal_delay
         .into_iter()
         .find(|(id, _)| id.role == SurfaceRole::Bar)
         .expect("bar mounted in Autohide");
-    let reveal_tag = TimerTag::BarReveal(bar_id.output);
+    let reveal_tag = TimerTag::Bar(BarTimer::Reveal, bar_id.output);
 
     // Fullscreen window on this output extends reveal delay to 300ms.
     tx.send(ShellEvent::FocusedWindowChanged(Some(FocusedWindow {
@@ -541,7 +543,7 @@ fn reduce_motion_swaps_bar_reveal_and_workspace_pill_springs_for_120ms_fades() {
         .expect("autohide bar mounted");
 
     // Trigger reveal in Autohide mode.
-    let reveal_tag = TimerTag::BarReveal(bar_id.output);
+    let reveal_tag = TimerTag::Bar(BarTimer::Reveal, bar_id.output);
     let _ = session.pointer_enter(&mut shell, bar_id, (960.0, 1.0));
     session.advance(BAR_REVEAL_DELAY_DEFAULT);
     let _ = shell.on_timer(reveal_tag, session.now());
@@ -606,14 +608,14 @@ fn multi_output_autohide_isolates_reveal_timers_per_output() {
     let (bar_a, spec_a) = &bars[0];
     let (bar_b, spec_b) = &bars[1];
     assert_ne!(
-        TimerTag::BarReveal(bar_a.output),
-        TimerTag::BarReveal(bar_b.output)
+        TimerTag::Bar(BarTimer::Reveal, bar_a.output),
+        TimerTag::Bar(BarTimer::Reveal, bar_b.output)
     );
 
     // Reveal only bar_a; bar_b must remain retracted.
     let _ = session.pointer_enter(&mut shell, *bar_a, (100.0, 1.0));
     session.advance(BAR_REVEAL_DELAY_DEFAULT);
-    let _ = shell.on_timer(TimerTag::BarReveal(bar_a.output), session.now());
+    let _ = shell.on_timer(TimerTag::Bar(BarTimer::Reveal, bar_a.output), session.now());
     session.advance(Duration::from_millis(900));
 
     session.render_surface(&mut shell, *bar_a, spec_a.sizing);

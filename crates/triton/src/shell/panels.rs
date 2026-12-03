@@ -132,8 +132,8 @@ impl TritonShell {
             }
         }
         if let Some(PanelView::Centre(view)) = self.state.panel.as_mut().map(|p| &mut p.view) {
-            view.set_today(self.bar.clock().today(now));
-            view.at = self.bar.clock().timestamp(now);
+            view.set_today(self.state.clock.today(now));
+            view.at = self.state.clock.timestamp(now);
         }
         if let Some(PanelView::Auth(view)) = self.state.panel.as_mut().map(|p| &mut p.view) {
             view.prompt = self.state.system.prompt().map(|r| r.id);
@@ -442,7 +442,7 @@ impl TritonShell {
             .ok()
             .and_then(|text| text.split_whitespace().next()?.parse::<f64>().ok())
             .map(Duration::from_secs_f64);
-        Greeting::new(self.bar.clock().local_hour(now), uptime)
+        Greeting::new(self.state.clock.local_hour(now), uptime)
     }
 
     pub(super) fn update_power(&mut self, msg: PowerMsg, now: Instant) -> Commands {

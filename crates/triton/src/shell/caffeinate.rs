@@ -20,7 +20,7 @@ const CHECK_EVERY: Duration = Duration::from_secs(60);
 impl TritonShell {
     /// Unix seconds now, by the shell's clock.
     fn wall_now(&self, now: Instant) -> i64 {
-        self.bar.clock().timestamp(now).as_second()
+        self.state.clock.timestamp(now).as_second()
     }
 
     pub(super) fn set_keep_awake(&mut self, wanted: Timed, now: Instant) -> Commands {

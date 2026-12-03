@@ -102,7 +102,7 @@ impl TritonShell {
     /// On for a while, as the centre's menu offers.
     pub(super) fn dnd_for(&mut self, choice: DndFor, now: Instant) -> Commands {
         self.state.dnd_chosen = Some(choice);
-        let clock = *self.bar.clock();
+        let clock = self.state.clock;
         let start = clock.timestamp(now).as_second();
         let end = match choice {
             DndFor::UntilOff => {
@@ -125,7 +125,7 @@ impl TritonShell {
         let Some(end) = self.state.dnd_until.filter(|_| self.state.inbox.dnd) else {
             return Vec::new();
         };
-        let left = end - self.bar.clock().timestamp(now).as_second();
+        let left = end - self.state.clock.timestamp(now).as_second();
         if left <= 0 {
             return self.set_dnd(false, now);
         }
