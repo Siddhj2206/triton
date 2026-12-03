@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=System Monitor
+GenericName=Task Manager
+Comment=Processes, and how hard the processor, memory, graphics, drives and network are working
+Exec=@bindir@/triton msg monitor
+Icon=org.triton.SystemMonitor
+Categories=System;Monitor;
+Keywords=monitor;system;process;task;manager;cpu;memory;gpu;disk;network;usage;performance;activity;kill;
+Terminal=false
