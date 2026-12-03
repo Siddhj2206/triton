@@ -18,7 +18,7 @@ use triton_engine::{
     path, row, text,
 };
 use triton_kit::MaterialExt;
-use triton_kit::{wave_avatar, wavy_ring};
+use triton_kit::{Menu, MenuEntry, MenuItem, menu, wave_avatar, wavy_ring};
 use triton_services::{LinkState, MediaAction, SessionAction};
 
 use super::{LockApp, LockMsg, field_key};
@@ -591,32 +591,27 @@ fn power_button(app: &LockApp) -> Part {
 }
 
 fn power_menu(app: &LockApp) -> Part {
-    let theme = &app.theme;
-    let ink = rgba(theme.scheme.on_surface);
-    let mut menu = col()
-        .id(NodeKey::named("lock-power-menu"))
-        .w(m::MENU)
-        .p(Edges::all(m::MENU_PAD))
-        .material(Material::Glass, theme)
-        .rounded(20.0)
-        .shadow(ShadowToken::FLOATING);
-    for (action, which, label) in CHOICES {
-        menu = menu.child(
-            row()
-                .id(NodeKey::named(label))
-                .w_full()
-                .h(m::MENU_ROW)
-                .px(12.0)
-                .gap(12.0)
-                .items_center()
-                .rounded(12.0)
-                .hover_bg(theme.veil_hi())
-                .child(glyph(which, ink))
-                .child(text(label.to_owned(), TypeStyle::LABEL_L, ink))
-                .on_click(move || LockMsg::Power(action)),
-        );
-    }
-    menu
+    let entries = CHOICES
+        .into_iter()
+        .map(|(action, which, label)| {
+            MenuEntry::Item(MenuItem {
+                key: NodeKey::named(label),
+                icon: Some(which),
+                label: label.to_owned(),
+                on_click: Some(Box::new(move || LockMsg::Power(action))),
+                ..MenuItem::default()
+            })
+        })
+        .collect();
+    menu(
+        &app.theme,
+        Menu {
+            key: NodeKey::named("lock-power-menu"),
+            width: m::MENU,
+            entries,
+            open_submenu: None,
+        },
+    )
 }
 
 pub(super) fn screen(app: &LockApp, ctx: &mut ViewContext<'_>) -> Part {
@@ -679,11 +674,14 @@ pub(super) fn screen(app: &LockApp, ctx: &mut ViewContext<'_>) -> Part {
     let button_top = height - m::EDGE - m::POWER;
     root = root.child(at(power_button(app), m::EDGE, button_top));
     if app.power_open {
-        let tall = m::MENU_ROW * CHOICES.len() as f32 + m::MENU_PAD * 2.0;
+        // Standing on the button, however tall it is.
         root = root.child(at(
-            power_menu(app),
+            col()
+                .h(button_top - m::MENU_GAP)
+                .justify_end()
+                .child(power_menu(app)),
             m::EDGE,
-            button_top - m::MENU_GAP - tall,
+            0.0,
         ));
     }
     root

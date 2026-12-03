@@ -430,6 +430,19 @@ fn snap_lock(
     let mut app = LockApp::sample(clock, now);
     let sizing = SurfaceSize::Stretch;
     session.render_surface(&mut app, 0, sizing);
+    if let Some(path) = &args.script {
+        let script = Script::from_json(&fs::read_to_string(path)?)?;
+        let cell = RefCell::new(&mut app);
+        let outcome = session.run_script(
+            &script,
+            |ctx| cell.borrow().view(0, ctx),
+            |msg, now| {
+                cell.borrow_mut().update(0, msg, now);
+            },
+        )?;
+        report.events_dispatched += outcome.events_dispatched;
+        session.render_surface(&mut app, 0, sizing);
+    }
     session.advance(Duration::from_millis(args.settle_ms));
     session.render_surface(&mut app, 0, sizing);
     if let (Some(base), Some(renderer)) = (&args.snap, renderer) {
