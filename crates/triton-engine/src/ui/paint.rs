@@ -12,12 +12,12 @@ use super::{
     ScrollUpdate, TextAlign, TextOverflow,
 };
 use crate::gpu::{
-    DrawBatch, DrawList, EdgeFade, GlyphInstance, IMAGE_CLIP_ROUNDED, IMAGE_CLIP_WAVE,
-    ImageInstance, KIND_CAPSULE, KIND_FILL, KIND_SHADOW, KIND_TOP_HIGHLIGHT, KIND_WAVE,
-    MASK_GRADIENT_LINEAR, MASK_SOLID, QuadInstance, RoundClip, ScissorRect,
+    DrawList, EdgeFade, GlyphInstance, IMAGE_CLIP_ROUNDED, IMAGE_CLIP_WAVE, ImageInstance,
+    KIND_CAPSULE, KIND_FILL, KIND_SHADOW, KIND_TOP_HIGHLIGHT, KIND_WAVE, MASK_GRADIENT_LINEAR,
+    MASK_SOLID, QuadInstance, RoundClip, ScissorRect,
 };
 use crate::image::{ImageFit, ImageStore, compute_contain_dst, compute_uv_rect};
-use crate::style::{DropShadow, Edges, Rect, Rgba, SubtreeTransform};
+use crate::style::{Rect, Rgba, SubtreeTransform};
 use crate::text::{GlyphPen, MAX_PATH_MASK, TextEngine};
 use crate::vector::{FillRule, LineCap, LineJoin, Paint, Path, Stroke};
 
@@ -64,7 +64,7 @@ impl Inherited {
 pub(super) fn paint_node<M>(
     pc: &mut PaintCtx<'_>,
     node_id: NodeId,
-    mut elem: Element<M>,
+    elem: Element<M>,
     inh: Inherited,
     draw_list: &mut DrawList,
     frame: &mut BuiltFrame<M>,
@@ -129,147 +129,6 @@ pub(super) fn paint_node<M>(
     );
     let scissor = clip_rect.map(|c| rect_to_scissor(c, scale));
     let eff_scale = scale * tf.scale;
-
-    // 0. Offscreen FBO layer: paint the whole subtree into a fresh DrawList in
-    //    FBO-local space, then emit a single `CachedLayer` composite batch. The
-    //    element's own transform is peeled off so translate/scale/opacity morphs
-    //    only change `dst`/`opacity` and keep `content_hash` stable.
-    if let Some(layer_key) = elem.layer_key {
-        let local_pad = elem.visual.shadow.map_or(Edges::ZERO, DropShadow::gutter);
-        let fbo_lw = local_rect.w + local_pad.left + local_pad.right;
-        let fbo_lh = local_rect.h + local_pad.top + local_pad.bottom;
-        if fbo_lw <= 0.0 || fbo_lh <= 0.0 {
-            return;
-        }
-        let fbo_w = (fbo_lw * scale).ceil().max(1.0) as u32;
-        let fbo_h = (fbo_lh * scale).ceil().max(1.0) as u32;
-
-        elem.layer_key = None;
-        elem.visual.transform = SubtreeTransform::IDENTITY;
-        let mut layer_draw_list = DrawList::default();
-        let mut local_frame = BuiltFrame::default();
-        // Shift the subtree so `local_rect` sits at `(pad.left, pad.top)` inside
-        // the FBO; the shadow gutter then has room inside the texture.
-        paint_node(
-            pc,
-            node_id,
-            elem,
-            Inherited {
-                origin: (
-                    local_pad.left - layout.location.x,
-                    local_pad.top - layout.location.y,
-                ),
-                scroll_ancestor,
-                pointer,
-                ..Inherited::ROOT
-            },
-            &mut layer_draw_list,
-            &mut local_frame,
-        );
-
-        // Map an FBO-local rect back into real screen (logical surface) coords:
-        // shift from FBO space into layout space, then apply the outer tf.
-        let to_layout = |r: Rect| {
-            Rect::new(
-                local_rect.x - local_pad.left + r.x,
-                local_rect.y - local_pad.top + r.y,
-                r.w,
-                r.h,
-            )
-        };
-        let to_screen = |r: Rect| tf.map_rect(to_layout(r));
-        if tf.opacity >= BLUR_OPACITY_THRESHOLD {
-            for br in &local_frame.blur_rects {
-                let mapped = to_screen(br.rect);
-                let clipped = clip_rect.map_or(mapped, |c| mapped.intersect(c));
-                let covered = blur_ancestor.is_some_and(|a| rect_contains(a, clipped));
-                if !clipped.is_empty() && !covered {
-                    frame.blur_rects.push(BlurRect {
-                        rect: clipped,
-                        radii: br.radii.map(|r| r * tf.scale),
-                    });
-                }
-            }
-        }
-        for br in &local_frame.input_rects {
-            let mapped = to_screen(br.rect);
-            let clipped = clip_rect.map_or(mapped, |c| mapped.intersect(c));
-            let covered = input_ancestor.is_some_and(|a| rect_contains(a, clipped));
-            if !clipped.is_empty() && !covered {
-                frame.input_rects.push(BlurRect {
-                    rect: clipped,
-                    radii: br.radii.map(|r| r * tf.scale),
-                });
-            }
-        }
-        for mut hit in local_frame.hits {
-            // Inner hits are unrotated in FBO space; re-place them through the
-            // outer transform and carry its rotation for exact hit tests.
-            hit.rect = tf.place(to_layout(hit.rect));
-            hit.rotation += tf.rotate;
-            hit.clip = match hit.clip {
-                Some(inner) => Some(match clip_rect {
-                    Some(outer) => to_screen(inner).intersect(outer),
-                    None => to_screen(inner),
-                }),
-                None => clip_rect,
-            };
-            // `content_height` shares units with `rect.h` for scroll clamping.
-            hit.content_height *= tf.scale;
-            frame.hits.push(hit);
-        }
-        for mut node in local_frame.nodes {
-            node.rect = to_screen(node.rect);
-            node.clip = match node.clip {
-                Some(inner) => Some(match clip_rect {
-                    Some(outer) => to_screen(inner).intersect(outer),
-                    None => to_screen(inner),
-                }),
-                None => clip_rect,
-            };
-            node.opacity = (node.opacity * tf.opacity).clamp(0.0, 1.0);
-            node.rotation += tf.rotate;
-            frame.nodes.push(node);
-        }
-
-        let content_hash = layer_draw_list.content_hash();
-        // Snap composite logical extent to the allocated physical FBO dimensions
-        // so tf.scale == 1.0 maps texels 1:1 even at fractional display scales.
-        let snapped_lw = fbo_w as f32 / scale;
-        let snapped_lh = fbo_h as f32 / scale;
-        let dst_r = tf.place(Rect::new(
-            local_rect.x - local_pad.left,
-            local_rect.y - local_pad.top,
-            snapped_lw,
-            snapped_lh,
-        ));
-        let mark = draw_list.mark();
-        draw_list.batches.push(DrawBatch::CachedLayer {
-            key: layer_key.0,
-            width: fbo_w,
-            height: fbo_h,
-            content_hash,
-            dst: [
-                dst_r.x * scale,
-                dst_r.y * scale,
-                dst_r.w * scale,
-                dst_r.h * scale,
-            ],
-            opacity: tf.opacity,
-            rotation: 0.0,
-            scissor,
-            edge_fade,
-            content: Box::new(layer_draw_list),
-        });
-        if tf.is_rotated() {
-            let (lcx, lcy) = tf.map_point(
-                local_rect.x - local_pad.left + snapped_lw * 0.5,
-                local_rect.y - local_pad.top + snapped_lh * 0.5,
-            );
-            draw_list.rotate_since(mark, lcx * scale, lcy * scale, tf.rotate);
-        }
-        return;
-    }
 
     // 1. Optional SDF drop shadow (painted behind the element itself).
     //    For translucent fills (Glass/Thick/alpha < 0.99), request an interior

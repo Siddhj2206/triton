@@ -46,7 +46,6 @@ assert!(session.frame().content_size.0 > 0.0);
 | Long single-line text | `.truncate()` or `.text_overflow(TextOverflow::Fade(px))` |
 | Leaves | `text(..)`, `icon(..)`, `image(..)`, `path(..)`, `polyline(..)` |
 | Whole-subtree motion | `.transform(SubtreeTransform)`, `.opacity(a)` |
-| Cache a static subtree as one texture | `.layer("key")` |
 
 ## Animation
 
@@ -325,7 +324,6 @@ The engine is cheap when you let its caches work.
   - Prefer `SubtreeTransform::rotation` over `Path::rotated` for spinning things: the transform rotates on the GPU and never re-rasterizes.
 - **Boxes, borders, shadows and gradients** are pure GPU SDF math with no rasterization, so animate them freely.
 - **Text** is shaped once per (string, font, width) and glyphs are cached. Animating `scale` re-rasterizes glyphs at quantized steps only.
-- **`.layer("key")`** composites a complex static subtree (e.g. a calendar grid) as a single texture while its content is unchanged. Transforms on the layered element stay cheap.
 - **Keys are cheap.** Give list rows stable keys so animations and hover follow the data, not the index.
 - **Frames:** don't request them yourself. The `Animator` keeps frames coming only while values move, and `clock`/infinite keyframes keep them coming until they leave the tree.
 

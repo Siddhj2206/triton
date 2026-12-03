@@ -8,7 +8,7 @@
 
 pub(crate) mod corner_lut;
 mod draw_list;
-pub(crate) mod layer_cache;
+mod offscreen;
 mod shaders;
 
 use std::collections::HashMap;
@@ -22,7 +22,7 @@ pub use draw_list::{
 };
 
 use glow::HasContext;
-use layer_cache::{LayerCache, attach_and_check_fbo, create_rgba8_texture};
+use offscreen::{attach_and_check_fbo, create_rgba8_texture};
 
 use crate::damage::DamageRect;
 use crate::error::EngineError;
@@ -52,7 +52,6 @@ pub struct Gpu {
     image_bo: glow::Buffer,
     corner_lut_tex: glow::Texture,
     image_textures: HashMap<ImageId, ImageTexture>,
-    layer_cache: LayerCache,
     view_loc_quad: Option<glow::UniformLocation>,
     corner_lut_loc: Option<glow::UniformLocation>,
     fade_rect_loc_quad: Option<glow::UniformLocation>,
@@ -193,7 +192,6 @@ impl Gpu {
                 image_bo,
                 corner_lut_tex,
                 image_textures: HashMap::new(),
-                layer_cache: LayerCache::new(),
             })
         }
     }
@@ -313,14 +311,11 @@ impl Gpu {
         damage: Option<DamageRect>,
     ) {
         self.sync_images(images);
-        self.layer_cache.begin_frame();
         let wi = i32::try_from(w.max(1)).unwrap_or(1);
         let hi = i32::try_from(h.max(1)).unwrap_or(1);
         let dmg = damage.map(|d| d.clamp_to_surface(wi, hi));
         if dmg.is_some_and(DamageRect::is_empty) {
             // Nothing to repaint: the backbuffer already holds this frame.
-            // SAFETY: GLES3 context is current for this surface.
-            unsafe { self.layer_cache.evict_stale(&self.gl) };
             return;
         }
         // Damage covering the whole surface degrades to a full repaint.
@@ -356,14 +351,10 @@ impl Gpu {
             atlas.upload(gl);
         }
 
-        self.render_batches(None, w, h, clip_damage, draw_list, atlas);
+        self.render_batches(w, h, clip_damage, draw_list, atlas);
 
         // SAFETY: Valid GLES3 context is current for this surface.
-        unsafe {
-            let gl = &self.gl;
-            gl.disable(glow::SCISSOR_TEST);
-            self.layer_cache.evict_stale(gl);
-        }
+        unsafe { self.gl.disable(glow::SCISSOR_TEST) };
     }
 
     /// Render `draw_list` into an offscreen `RGBA8` FBO of physical size
@@ -406,7 +397,6 @@ impl Gpu {
             .map_err(|_| EngineError::Gpu(format!("offscreen height overflows i32: {height}")))?;
 
         self.sync_images(images);
-        self.layer_cache.begin_frame();
 
         // SAFETY: Caller guarantees a current GLES3 context on this thread.
         let (fbo, tex) = unsafe {
@@ -447,7 +437,7 @@ impl Gpu {
             atlas.upload(gl);
         }
 
-        self.render_batches(Some(fbo), width, height, None, draw_list, &mut atlas);
+        self.render_batches(width, height, None, draw_list, &mut atlas);
 
         let row_bytes = (width as usize).saturating_mul(4);
         let byte_len = row_bytes.saturating_mul(height as usize);
@@ -472,7 +462,6 @@ impl Gpu {
             gl.bind_framebuffer(glow::FRAMEBUFFER, None);
             gl.delete_framebuffer(fbo);
             gl.delete_texture(tex);
-            self.layer_cache.evict_stale(gl);
         }
 
         // Flip rows vertically (GL bottom-left → top-left) and un-premultiply RGB.
@@ -502,24 +491,21 @@ impl Gpu {
         Ok(out)
     }
 
-    /// Execute `draw_list`'s batches into `target_fbo` (`None` = the default
-    /// framebuffer of the current EGL surface) with viewport `(w, h)`.
+    /// Execute `draw_list`'s batches into the bound `w`x`h` framebuffer, with
+    /// the viewport already set.
     ///
     /// `clip_damage` intersects every batch's scissor for partial-damage
-    /// repaints; offscreen FBO sub-renders always pass `None` (they repaint the
-    /// full cached layer texture on a cache miss).
+    /// repaints.
     fn render_batches(
         &mut self,
-        target_fbo: Option<glow::Framebuffer>,
         w: u32,
         h: u32,
         clip_damage: Option<ScissorRect>,
         draw_list: &DrawList,
         atlas: &mut AtlasUpload<'_>,
     ) {
-        let wi = i32::try_from(w.max(1)).unwrap_or(1);
         let hi = i32::try_from(h.max(1)).unwrap_or(1);
-        // SAFETY: Valid GLES3 context is current and `target_fbo` is bound.
+        // SAFETY: Valid GLES3 context is current and the target is bound.
         unsafe {
             for batch in &draw_list.batches {
                 match batch {
@@ -556,85 +542,6 @@ impl Gpu {
                                 .map(|e| e.tex);
                             self.apply_scissor(hi, intersect_scissor(*scissor, clip_damage));
                             self.draw_images_inner(w, h, *edge_fade, tex0, tex1, instances);
-                        }
-                    }
-                    DrawBatch::CachedLayer {
-                        key,
-                        width,
-                        height,
-                        content_hash,
-                        dst,
-                        opacity,
-                        rotation,
-                        scissor,
-                        edge_fade,
-                        content,
-                    } => {
-                        if !self
-                            .layer_cache
-                            .is_valid(*key, *width, *height, *content_hash)
-                        {
-                            // SAFETY: `self.gl` is the active GLES3 context.
-                            match self.layer_cache.acquire(
-                                &self.gl,
-                                *key,
-                                *width,
-                                *height,
-                                *content_hash,
-                            ) {
-                                Ok(entry) => {
-                                    // Grab the FBO handle before recursing so
-                                    // the `&LayerEntry` borrow ends here.
-                                    let fbo = entry.fbo;
-                                    let fw = *width;
-                                    let fh = *height;
-                                    {
-                                        let gl = &self.gl;
-                                        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
-                                        gl.viewport(
-                                            0,
-                                            0,
-                                            i32::try_from(fw.max(1)).unwrap_or(1),
-                                            i32::try_from(fh.max(1)).unwrap_or(1),
-                                        );
-                                        gl.disable(glow::SCISSOR_TEST);
-                                        gl.clear(glow::COLOR_BUFFER_BIT);
-                                    }
-                                    self.render_batches(Some(fbo), fw, fh, None, content, atlas);
-                                    // Restore the outer target + viewport.
-                                    let gl = &self.gl;
-                                    gl.bind_framebuffer(glow::FRAMEBUFFER, target_fbo);
-                                    gl.viewport(0, 0, wi, hi);
-                                }
-                                Err(e) => {
-                                    tracing::error!(key, %e, "layer acquire failed");
-                                }
-                            }
-                        }
-                        if let Some(entry) = self.layer_cache.get(*key) {
-                            let tex = entry.tex;
-                            self.apply_scissor(hi, intersect_scissor(*scissor, clip_damage));
-                            // Composite the premultiplied FBO texture. uv0's
-                            // negative vh flips Y: OpenGL FBO row 0 (v=0) is
-                            // the logical bottom of our top-left-origin frame.
-                            let inst = ImageInstance {
-                                dst: *dst,
-                                radii: [0.0; 4],
-                                uv0: [0.0, 1.0, 1.0, -1.0],
-                                uv1: [0.0, 0.0, 1.0, 1.0],
-                                border: [0.0; 4],
-                                misc: [IMAGE_CLIP_ROUNDED, 0.0, 0.0, *opacity],
-                                fx: [0.0, 0.0, 0.0, 1.0],
-                                xf: [*rotation, 0.0, 0.0, 0.0],
-                            };
-                            self.draw_images_inner(
-                                w,
-                                h,
-                                *edge_fade,
-                                tex,
-                                None,
-                                std::slice::from_ref(&inst),
-                            );
                         }
                     }
                     _ => {}
@@ -923,7 +830,6 @@ impl Drop for Gpu {
     fn drop(&mut self) {
         // SAFETY: Best-effort cleanup of GL objects when the engine shuts down.
         unsafe {
-            self.layer_cache.clear(&self.gl);
             for (_, entry) in self.image_textures.drain() {
                 self.gl.delete_texture(entry.tex);
             }

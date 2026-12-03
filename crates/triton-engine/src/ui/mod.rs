@@ -655,9 +655,6 @@ pub struct Element<M> {
     pub wave: Option<(f32, f32)>,
     /// Optional edge-fade widths (logical px) applied to this element's children.
     pub edge_fade: Option<Edges>,
-    /// Optional `LayerCache` key: rasterize this subtree into an offscreen FBO
-    /// once and composite it as a textured quad while its `content_hash` holds.
-    pub layer_key: Option<NodeKey>,
 }
 
 /// Minimum compounded `SubtreeTransform` opacity required before emitting a
@@ -686,7 +683,6 @@ impl<M> Element<M> {
             captures_input: false,
             wave: None,
             edge_fade: None,
-            layer_key: None,
         }
     }
 
@@ -1150,15 +1146,6 @@ impl<M> Element<M> {
 
     pub fn transform(mut self, tf: SubtreeTransform) -> Self {
         self.visual.transform = tf;
-        self
-    }
-
-    /// Cache this subtree in an offscreen `LayerCache` FBO keyed by `key`:
-    /// while its inner `content_hash` stays identical the subtree is composited
-    /// as a single textured quad instead of re-rasterizing every primitive.
-    /// `key` must be stable across frames and unique per surface.
-    pub fn layer(mut self, key: impl Into<NodeKey>) -> Self {
-        self.layer_key = Some(key.into());
         self
     }
 

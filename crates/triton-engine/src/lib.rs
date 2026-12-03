@@ -5,7 +5,7 @@
 //!   (`unsafe` quarantined strictly inside `platform/wl_egl.rs` and `platform/egl.rs`).
 //! - [`gpu`]: GLES3 (`glow`) SDF uber-quad renderer (smooth corners, per-corner radii,
 //!   inner borders, Glass 1px top highlight, soft drop shadows, scissor clipping, premultiplied alpha)
-//!   plus instanced glyph rendering, an offscreen FBO `LayerCache`, and
+//!   plus instanced glyph rendering and
 //!   `EGL_BUFFER_AGE_KHR` partial damage (`unsafe` quarantined in `gpu/mod.rs`).
 //! - [`mod@text`]: `cosmic-text` + `swash` shaping and resettable/LRU shelf glyph atlas
 //!   (`unsafe` quarantined in `text/mod.rs` for texture upload).

@@ -122,13 +122,12 @@ fn node_info_records_all_kinds_paths_clips_opacity_and_tree_json() {
 }
 
 #[test]
-fn node_info_remaps_coords_and_opacity_across_cached_layer() {
+fn node_info_remaps_coords_and_opacity_through_a_transform() {
     let mut session = HeadlessSession::<()>::new((200.0, 200.0), 1.0);
     let frame = session.render(|_ctx| {
         box_().w(200.0).h(200.0).p(20.0).child(
             box_()
                 .id("cached")
-                .layer("cached-layer")
                 .w(100.0)
                 .h(60.0)
                 .transform(SubtreeTransform {
@@ -497,7 +496,7 @@ fn b1_blur_rects_gated_on_opacity_and_clipped_to_viewport() {
     let theme = Theme::dark();
     let mut session = HeadlessSession::<()>::new((300.0, 200.0), 1.0);
 
-    // 1. Mid-fade (opacity 0.5 < 0.85) emits ZERO blur rects (both direct and layer_key).
+    // 1. Mid-fade (opacity 0.5 < 0.85) emits ZERO blur rects.
     let fading = session.render(|_| {
         row()
             .w(300.0)
@@ -514,7 +513,6 @@ fn b1_blur_rects_gated_on_opacity_and_clipped_to_viewport() {
                 box_()
                     .w(120.0)
                     .h(80.0)
-                    .layer("fading-layer")
                     .material(Material::Glass, &theme)
                     .opacity(0.84),
             )
@@ -574,13 +572,7 @@ fn b2_blur_ancestor_deduplicates_nested_materials() {
             .gap(12.0)
             .material(Material::Thick, &theme)
             .child(box_().w(120.0).h(60.0).material(Material::Glass, &theme))
-            .child(
-                box_()
-                    .w(120.0)
-                    .h(60.0)
-                    .layer("nested-cached")
-                    .material(Material::Mica, &theme),
-            )
+            .child(box_().w(120.0).h(60.0).material(Material::Mica, &theme))
     });
 
     assert_eq!(

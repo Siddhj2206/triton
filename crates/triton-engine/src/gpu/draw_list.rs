@@ -1,9 +1,6 @@
 //! Backend-agnostic frame command buffer: instance layouts, z-ordered batches,
 //! content hashing and damage diffing.
 
-use std::collections::hash_map::DefaultHasher;
-use std::hash::Hasher;
-
 use crate::damage::DamageRect;
 use crate::image::ImageId;
 use crate::style::{Rect, rotated_bounds};
@@ -151,28 +148,6 @@ pub enum DrawBatch {
         edge_fade: Option<EdgeFade>,
         instances: Vec<ImageInstance>,
     },
-    /// A subtree rasterized into an offscreen `LayerCache` FBO and composited
-    /// as a single premultiplied textured quad at `dst`.
-    CachedLayer {
-        /// [`crate::ui::NodeKey`] identity; stable across frames for cache hits.
-        key: u64,
-        /// Offscreen texture width in physical (buffer) pixels.
-        width: u32,
-        /// Offscreen texture height in physical (buffer) pixels.
-        height: u32,
-        /// Deterministic hash of `content`; a hit composites without re-rasterizing.
-        content_hash: u64,
-        /// Composite destination rect `[x, y, w, h]` in physical buffer px.
-        dst: [f32; 4],
-        /// Opacity applied when compositing the cached texture.
-        opacity: f32,
-        /// Composite rotation (radians) about the `dst` center.
-        rotation: f32,
-        scissor: Option<ScissorRect>,
-        edge_fade: Option<EdgeFade>,
-        /// The subtree's own draw list (rendered into the FBO on a cache miss).
-        content: Box<DrawList>,
-    },
 }
 
 /// A position in a [`DrawList`] returned by [`DrawList::mark`].
@@ -183,13 +158,12 @@ pub struct DrawMark {
 }
 
 impl DrawBatch {
-    /// Number of primitives in this batch (a cached layer counts as one).
+    /// Number of primitives in this batch.
     pub fn len(&self) -> usize {
         match self {
             DrawBatch::Quads { instances, .. } => instances.len(),
             DrawBatch::Glyphs { instances, .. } => instances.len(),
             DrawBatch::Images { instances, .. } => instances.len(),
-            DrawBatch::CachedLayer { .. } => 1,
         }
     }
 
@@ -314,9 +288,7 @@ impl DrawList {
             .iter()
             .map(|b| match b {
                 DrawBatch::Quads { instances, .. } => instances.len(),
-                DrawBatch::Glyphs { .. }
-                | DrawBatch::Images { .. }
-                | DrawBatch::CachedLayer { .. } => 0,
+                DrawBatch::Glyphs { .. } | DrawBatch::Images { .. } => 0,
             })
             .sum()
     }
@@ -326,9 +298,7 @@ impl DrawList {
             .iter()
             .map(|b| match b {
                 DrawBatch::Glyphs { instances, .. } => instances.len(),
-                DrawBatch::Quads { .. }
-                | DrawBatch::Images { .. }
-                | DrawBatch::CachedLayer { .. } => 0,
+                DrawBatch::Quads { .. } | DrawBatch::Images { .. } => 0,
             })
             .sum()
     }
@@ -338,19 +308,9 @@ impl DrawList {
             .iter()
             .map(|b| match b {
                 DrawBatch::Images { instances, .. } => instances.len(),
-                DrawBatch::Quads { .. }
-                | DrawBatch::Glyphs { .. }
-                | DrawBatch::CachedLayer { .. } => 0,
+                DrawBatch::Quads { .. } | DrawBatch::Glyphs { .. } => 0,
             })
             .sum()
-    }
-
-    /// Number of [`DrawBatch::CachedLayer`] composite batches in this frame.
-    pub fn layer_count(&self) -> usize {
-        self.batches
-            .iter()
-            .filter(|b| matches!(b, DrawBatch::CachedLayer { .. }))
-            .count()
     }
 
     /// Position of the next primitive pushed; pair with [`Self::rotate_since`].
@@ -396,29 +356,8 @@ impl DrawList {
                         i.xf[0] += radians;
                     }
                 }
-                DrawBatch::CachedLayer { dst, rotation, .. } => {
-                    if bi > mark.batch || mark.instance == 0 {
-                        orbit(dst);
-                        *rotation += radians;
-                    }
-                }
             }
         }
-    }
-
-    /// Deterministic hash over every batch in this draw list.
-    ///
-    /// All floats are hashed by bit pattern (`f32::to_bits`), and nested
-    /// `CachedLayer` contents fold in recursively, so two frames produce the
-    /// same hash iff their visible content is bit-identical. Layer subtree
-    /// `SubtreeTransform`s intentionally live *outside* the hashed `content`,
-    /// so translate/scale/opacity morphs reuse the cached FBO.
-    pub fn content_hash(&self) -> u64 {
-        let mut h = DefaultHasher::new();
-        for batch in &self.batches {
-            hash_batch(&mut h, batch);
-        }
-        h.finish()
     }
 
     /// Damage bounding rect (top-left physical buffer px, padded 2px for SDF
@@ -558,42 +497,6 @@ fn batch_bit_eq(a: &DrawBatch, b: &DrawBatch) -> bool {
                 && edge_fade_eq(*ea, *eb)
                 && slice_eq(ia, ib, image_eq)
         }
-        (
-            DrawBatch::CachedLayer {
-                key: ka,
-                width: wa,
-                height: ha,
-                content_hash: cha,
-                dst: da,
-                opacity: oa,
-                rotation: ra,
-                scissor: sa,
-                edge_fade: ea,
-                ..
-            },
-            DrawBatch::CachedLayer {
-                key: kb,
-                width: wb,
-                height: hb,
-                content_hash: chb,
-                dst: db,
-                opacity: ob,
-                rotation: rb,
-                scissor: sb,
-                edge_fade: eb,
-                ..
-            },
-        ) => {
-            ra.to_bits() == rb.to_bits()
-                && ka == kb
-                && wa == wb
-                && ha == hb
-                && cha == chb
-                && f4_eq(da, db)
-                && oa.to_bits() == ob.to_bits()
-                && sa == sb
-                && edge_fade_eq(*ea, *eb)
-        }
         _ => false,
     }
 }
@@ -642,24 +545,6 @@ fn batches_compatible(a: &DrawBatch, b: &DrawBatch) -> bool {
                 ..
             },
         ) => ida == idb && ca == cb && sa == sb && edge_fade_eq(*ea, *eb),
-        (
-            DrawBatch::CachedLayer {
-                key: ka,
-                width: wa,
-                height: ha,
-                scissor: sa,
-                edge_fade: ea,
-                ..
-            },
-            DrawBatch::CachedLayer {
-                key: kb,
-                width: wb,
-                height: hb,
-                scissor: sb,
-                edge_fade: eb,
-                ..
-            },
-        ) => ka == kb && wa == wb && ha == hb && sa == sb && edge_fade_eq(*ea, *eb),
         _ => false,
     }
 }
@@ -724,12 +609,6 @@ fn batch_bounds(batch: Option<&DrawBatch>) -> Option<DamageRect> {
                 add(i.dst, i.xf[0], *scissor);
             }
         }
-        DrawBatch::CachedLayer {
-            dst,
-            rotation,
-            scissor,
-            ..
-        } => add(*dst, *rotation, *scissor),
     }
     acc
 }
@@ -784,151 +663,6 @@ fn diff_within(a: &DrawBatch, b: &DrawBatch) -> Option<DamageRect> {
             },
             DrawBatch::Images { instances: ib, .. },
         ) => diff_instances(*scissor, ia, ib, |i| (i.dst, i.xf[0]), image_eq),
-        (
-            DrawBatch::CachedLayer {
-                content_hash: ha,
-                dst: da,
-                opacity: oa,
-                rotation: ra,
-                scissor: sa,
-                ..
-            },
-            DrawBatch::CachedLayer {
-                content_hash: hb,
-                dst: db,
-                opacity: ob,
-                rotation: rb,
-                scissor: sb,
-                ..
-            },
-        ) => {
-            if ha == hb
-                && f4_eq(da, db)
-                && oa.to_bits() == ob.to_bits()
-                && ra.to_bits() == rb.to_bits()
-            {
-                None
-            } else {
-                union_opt(
-                    Some(prim_damage(*da, *ra, *sa)),
-                    Some(prim_damage(*db, *rb, *sb)),
-                )
-            }
-        }
         _ => None,
-    }
-}
-
-fn hash_f4<H: Hasher>(h: &mut H, v: &[f32; 4]) {
-    for x in v {
-        h.write_u32(x.to_bits());
-    }
-}
-
-fn hash_scissor<H: Hasher>(h: &mut H, scissor: Option<ScissorRect>) {
-    match scissor {
-        Some(sc) => {
-            h.write_u8(1);
-            h.write_i32(sc.x);
-            h.write_i32(sc.y);
-            h.write_i32(sc.w);
-            h.write_i32(sc.h);
-        }
-        None => h.write_u8(0),
-    }
-}
-
-fn hash_edge_fade<H: Hasher>(h: &mut H, edge_fade: Option<EdgeFade>) {
-    match edge_fade {
-        Some(ef) => {
-            h.write_u8(1);
-            hash_f4(h, &ef.rect);
-            hash_f4(h, &ef.widths);
-        }
-        None => h.write_u8(0),
-    }
-}
-
-fn hash_batch<H: Hasher>(h: &mut H, batch: &DrawBatch) {
-    match batch {
-        DrawBatch::Quads {
-            scissor,
-            edge_fade,
-            instances,
-        } => {
-            h.write_u8(0);
-            hash_scissor(h, *scissor);
-            hash_edge_fade(h, *edge_fade);
-            for q in instances {
-                hash_f4(h, &q.dst);
-                hash_f4(h, &q.radii);
-                hash_f4(h, &q.fill);
-                hash_f4(h, &q.border);
-                hash_f4(h, &q.misc);
-                hash_f4(h, &q.xf);
-            }
-        }
-        DrawBatch::Glyphs {
-            scissor,
-            edge_fade,
-            instances,
-        } => {
-            h.write_u8(1);
-            hash_scissor(h, *scissor);
-            hash_edge_fade(h, *edge_fade);
-            for g in instances {
-                hash_f4(h, &g.dst);
-                hash_f4(h, &g.uv);
-                hash_f4(h, &g.color);
-                hash_f4(h, &g.misc);
-            }
-        }
-        DrawBatch::Images {
-            image_id,
-            crossfade_to,
-            scissor,
-            edge_fade,
-            instances,
-        } => {
-            h.write_u8(2);
-            h.write_u64(image_id.0);
-            h.write_u64(crossfade_to.map_or(0, |id| id.0));
-            hash_scissor(h, *scissor);
-            hash_edge_fade(h, *edge_fade);
-            for i in instances {
-                hash_f4(h, &i.dst);
-                hash_f4(h, &i.radii);
-                hash_f4(h, &i.uv0);
-                hash_f4(h, &i.uv1);
-                hash_f4(h, &i.border);
-                hash_f4(h, &i.misc);
-                hash_f4(h, &i.fx);
-                hash_f4(h, &i.xf);
-            }
-        }
-        DrawBatch::CachedLayer {
-            key,
-            width,
-            height,
-            content_hash,
-            dst,
-            opacity,
-            rotation,
-            scissor,
-            edge_fade,
-            content,
-        } => {
-            h.write_u8(3);
-            h.write_u32(rotation.to_bits());
-            h.write_u64(*key);
-            h.write_u32(*width);
-            h.write_u32(*height);
-            h.write_u64(*content_hash);
-            hash_f4(h, dst);
-            h.write_u32(opacity.to_bits());
-            hash_scissor(h, *scissor);
-            hash_edge_fade(h, *edge_fade);
-            h.write_u64(content.content_hash());
-        }
     }
 }
