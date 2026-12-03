@@ -92,129 +92,128 @@ pub fn scrim<M>() -> Element<M> {
         .bg(Rgba::from_color(Color::BLACK).with_alpha(metric::ink::SCRIM))
 }
 
-/// Content and behavior of a [`dialog`] layer.
+/// Content of a [`dialog_card`].
 ///
 /// Destructive actions always use `error_container` styling — build them with
 /// [`crate::button`] and `ButtonTone::Destructive`, never `Filled`
 /// (Containers board: "Move to Trash" pattern).
-pub struct Dialog<M> {
-    /// Hit-test key for the card; keeps a press that starts on the card from
-    /// releasing onto the dismiss scrim.
+pub struct DialogCard<M> {
+    /// The card's key; the card is input-opaque, so a press that starts on it
+    /// never releases onto whatever lies behind.
     pub key: NodeKey,
     /// Optional leading icon on a `tertiary_container` wave disc.
     pub icon: Option<Icon>,
-    pub title: Option<String>,
+    pub title: String,
+    /// A line under the title, such as whose password is asked for.
+    pub subtitle: Option<String>,
     pub body: Option<String>,
+    /// What the dialog asks for, under the body: a field, a code, a note.
+    pub content: Vec<Element<M>>,
     /// Right-aligned action row (typically [`crate::button`] elements).
     pub actions: Vec<Element<M>>,
-    /// Emitted when the scrim behind the card is clicked.
-    pub on_dismiss: Option<ClickHandler<M>>,
 }
 
-impl<M> Default for Dialog<M> {
+impl<M> Default for DialogCard<M> {
     fn default() -> Self {
         Self {
             key: crate::unkeyed(),
             icon: None,
-            title: None,
+            title: String::new(),
+            subtitle: None,
             body: None,
+            content: Vec::new(),
             actions: Vec::new(),
-            on_dismiss: None,
         }
     }
 }
 
-impl<M> std::fmt::Debug for Dialog<M> {
+impl<M> std::fmt::Debug for DialogCard<M> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Dialog")
+        f.debug_struct("DialogCard")
             .field("key", &self.key)
             .field("icon", &self.icon)
             .field("title", &self.title)
+            .field("subtitle", &self.subtitle)
             .field("body", &self.body)
+            .field("content", &self.content.len())
             .field("actions", &self.actions.len())
-            .field("on_dismiss", &self.on_dismiss.is_some())
             .finish()
     }
 }
 
-/// Modal dialog layer: the [`scrim`] fills the surface and a centered r28
-/// Thick Glass card (`glass 88%, blur 40`) floats on top.
-///
-/// The card is hit-opaque: clicks on it never reach the dismiss scrim, and
-/// wheel events cannot scroll content painted beneath.
-pub fn dialog<M: 'static>(theme: &Theme, spec: Dialog<M>) -> Element<M> {
-    crate::require_key(spec.key, "dialog");
-    let mut scrim_el = scrim().absolute().inset_all(0.0);
-    if let Some(dismiss) = spec.on_dismiss {
-        scrim_el = scrim_el.on_click(dismiss);
-    }
-
-    let mut card = panel(Material::Thick, RADII.xl, theme)
-        .id(spec.key)
-        .p(Edges::all(metric::dialog::PAD))
-        .gap(metric::dialog::GAP)
-        .input_opaque();
-
-    if spec.icon.is_some() || spec.title.is_some() {
-        let mut header = row().gap(metric::dialog::HEADER_GAP).items_center();
-        if let Some(glyph) = spec.icon {
-            header = header.child(
-                box_()
-                    .size(metric::dialog::DISC, metric::dialog::DISC)
-                    .items_center()
-                    .justify_center()
-                    .wave()
-                    .bg(Rgba::from_color(theme.scheme.tertiary_container))
-                    .child(icon(
-                        glyph,
-                        IconStyle::Filled,
-                        SIZE.icon_l,
-                        Rgba::from_color(theme.scheme.on_tertiary_container),
-                    )),
-            );
-        }
-        if let Some(title) = spec.title {
-            header = header.child(text(
-                title,
-                TypeStyle::HEADLINE_M,
-                Rgba::from_color(theme.scheme.on_surface),
-            ));
-        }
-        card = card.child(header);
-    }
-
-    if let Some(body) = spec.body {
-        card = card.child(
+/// A dialog: an r28 Thick Glass card (`glass 88%, blur 40`), `metric::dialog`
+/// wide, with a disc and headline, the body, what it asks for and its
+/// actions. Only the card: whoever shows it supplies the scrim and the
+/// placement. The card is input-opaque, so clicks on it never reach behind.
+pub fn dialog_card<M: 'static>(theme: &Theme, spec: DialogCard<M>) -> Element<M> {
+    crate::require_key(spec.key, "dialog_card");
+    let s = &theme.scheme;
+    let disc = spec.icon.map(|glyph| {
+        box_()
+            .size(metric::dialog::DISC, metric::dialog::DISC)
+            .flex_shrink(0.0)
+            .items_center()
+            .justify_center()
+            .wave()
+            .bg(Rgba::from_color(s.tertiary_container))
+            .child(icon(
+                glyph,
+                IconStyle::Filled,
+                SIZE.icon_l,
+                Rgba::from_color(s.on_tertiary_container),
+            ))
+    });
+    let title = col()
+        .flex_1()
+        .min_w(0.0)
+        .child(
             text(
-                body,
-                TypeStyle::BODY_M,
-                Rgba::from_color(theme.scheme.on_surface_variant),
+                spec.title,
+                TypeStyle::HEADLINE_M,
+                Rgba::from_color(s.on_surface),
             )
             .text_wrap(),
-        );
-    }
-
-    if !spec.actions.is_empty() {
-        card = card.child(
-            row()
-                .w_full()
-                .justify_end()
-                .items_center()
-                .gap(metric::dialog::ACTIONS_GAP)
-                .children(spec.actions),
-        );
-    }
-
-    // Shadow gutter inside the centered box: the large dialog shadow can never
-    // clip, even when the dialog surface is not full-screen.
-    let centered = box_()
-        .flex_1()
-        .h_full()
+        )
+        .child_opt(spec.subtitle.map(|line| {
+            text(
+                line,
+                TypeStyle::BODY_S,
+                Rgba::from_color(s.on_surface_variant),
+            )
+            .truncate()
+        }));
+    let header = row()
+        .w_full()
+        .gap(metric::dialog::HEADER_GAP)
         .items_center()
-        .justify_center()
-        .child(shadow_gutter(card));
-
-    box_().w_full().h_full().child(scrim_el).child(centered)
+        .child_opt(disc)
+        .child(title);
+    let body = spec.body.map(|body| {
+        text(
+            body,
+            TypeStyle::BODY_M,
+            Rgba::from_color(s.on_surface_variant),
+        )
+        .text_wrap()
+    });
+    let actions = (!spec.actions.is_empty()).then(|| {
+        row()
+            .w_full()
+            .justify_end()
+            .items_center()
+            .gap(metric::dialog::ACTIONS_GAP)
+            .children(spec.actions)
+    });
+    panel(Material::Thick, RADII.xl, theme)
+        .id(spec.key)
+        .w(metric::dialog::WIDTH)
+        .p(Edges::all(metric::dialog::PAD))
+        .gap(metric::dialog::GAP)
+        .input_opaque()
+        .child(header)
+        .child_opt(body)
+        .children(spec.content)
+        .child_opt(actions)
 }
 
 // ── Dividers ─────────────────────────────────────────────────────────────────

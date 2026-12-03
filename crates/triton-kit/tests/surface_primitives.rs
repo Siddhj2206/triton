@@ -21,7 +21,7 @@ use triton_engine::ui::{
     BuiltFrame, Element, InputEvent, InteractionState, NodeKey, box_, col, layout_and_paint, row,
 };
 use triton_kit::{
-    Dialog, DividerStyle, ListFill, Orientation, ScrollAreaOptions, card, dialog, divider,
+    DialogCard, DividerStyle, ListFill, Orientation, ScrollAreaOptions, card, dialog_card, divider,
     empty_state, island, list_group, list_row, list_row_text, panel, scrim, scroll_area,
     shadow_gutter,
 };
@@ -403,105 +403,36 @@ fn scrim_blocks_clicks_scrolls_and_hover_below() {
 }
 
 #[test]
-fn dialog_without_dismiss_still_blocks_input_below() {
+fn dialog_card_is_an_opaque_thick_card_with_its_actions_on_the_right() {
     let mut text = TextEngine::new();
     let mut dl = DrawList::default();
     let mut interaction = InteractionState::default();
     let theme = Theme::dark();
 
-    // Non-dismissable dialog (on_dismiss: None): the scrim still has to eat
-    // every click/scroll so nothing beneath is reachable.
-    let below = triton_kit::button(
-        &theme,
-        &interaction,
-        &mut Animator::new(),
-        triton_kit::Button {
-            key: "below".into(),
-            label: "Below".into(),
-            on_click: Some(Box::new(|| Msg::Action("below"))),
-            ..Default::default()
-        },
-    );
     let frame = paint(
-        box_().w_full().h_full().children([
-            box_().p(Edges::all(20.0)).child(below),
-            dialog(
+        box_()
+            .w_full()
+            .h_full()
+            .on_click(|| Msg::Dismiss)
+            .child(dialog_card(
                 &theme,
-                Dialog {
-                    key: "working".into(),
-                    title: Some("Working".into()),
-                    on_dismiss: None,
+                DialogCard {
+                    key: "delete".into(),
+                    icon: Some(triton_design::icon::Icon::Delete),
+                    title: "Delete items?".into(),
+                    body: Some("They can be restored for 30 days.".into()),
+                    actions: vec![
+                        action_button("cancel", "Cancel", triton_kit::ButtonTone::Text, "cancel"),
+                        action_button(
+                            "del",
+                            "Delete",
+                            triton_kit::ButtonTone::Destructive,
+                            "delete",
+                        ),
+                    ],
                     ..Default::default()
                 },
-            )
-            .absolute()
-            .inset_all(0.0),
-        ]),
-        (600.0, 400.0),
-        1.0,
-        &interaction,
-        &mut text,
-        &mut dl,
-    );
-
-    frame.dispatch_event(
-        &InputEvent::PointerMove { x: 30.0, y: 30.0 },
-        &mut interaction,
-    );
-    assert!(
-        !interaction.hovered_keys.contains(&NodeKey::named("below")),
-        "hover must stop at the scrim: {:?}",
-        interaction.hovered_keys
-    );
-    frame.dispatch_event(
-        &InputEvent::PointerDown {
-            x: 30.0,
-            y: 30.0,
-            button: 272,
-        },
-        &mut interaction,
-    );
-    let (msgs, _) = frame.dispatch_event(
-        &InputEvent::PointerUp {
-            x: 30.0,
-            y: 30.0,
-            button: 272,
-        },
-        &mut interaction,
-    );
-    assert!(
-        msgs.is_empty(),
-        "non-dismissable scrim still swallows clicks: {msgs:?}"
-    );
-}
-
-#[test]
-fn dialog_paints_scrim_thick_card_and_blocks_dismiss_on_card() {
-    let mut text = TextEngine::new();
-    let mut dl = DrawList::default();
-    let mut interaction = InteractionState::default();
-    let theme = Theme::dark();
-
-    let frame = paint(
-        dialog(
-            &theme,
-            Dialog {
-                key: "delete".into(),
-                title: Some("Delete items?".into()),
-                body: Some("They can be restored for 30 days.".into()),
-                actions: vec![
-                    action_button("cancel", "Cancel", triton_kit::ButtonTone::Text, "cancel"),
-                    action_button(
-                        "del",
-                        "Delete",
-                        triton_kit::ButtonTone::Destructive,
-                        "delete",
-                    ),
-                ],
-                on_dismiss: Some(Box::new(|| Msg::Dismiss)),
-                ..Default::default()
-            },
-        ),
+            )),
         (600.0, 400.0),
         1.0,
         &interaction,
@@ -510,63 +441,30 @@ fn dialog_paints_scrim_thick_card_and_blocks_dismiss_on_card() {
     );
 
     let qs = quads(&dl);
-    assert!(
-        qs.iter().any(|q| q
-            .2
-            .fill
+    assert_eq!(frame.blur_rects.len(), 1, "Thick card blur region");
+    let card_rect = frame.blur_rects[0].rect;
+    assert!((card_rect.w - metric::dialog::WIDTH).abs() < EPS);
+    assert!(qs.iter().any(|q| q.2.misc[0] == KIND_TOP_HIGHLIGHT));
+    assert!(glyph_count(&dl) > 0, "title/body/action glyphs");
+    // No scrim of its own: the host brings it.
+    assert!(!qs.iter().any(|q| {
+        q.2.fill
             .iter()
             .zip([0.0, 0.0, 0.0, 0.45])
-            .all(|(a, e)| (a - e).abs() < EPS)),
-        "scrim quad"
-    );
-    assert_eq!(frame.blur_rects.len(), 1, "Thick card blur region");
-    assert!(qs.iter().any(|q| q.2.misc[0] == KIND_TOP_HIGHLIGHT));
-    assert!(
-        qs.iter()
-            .any(|q| (q.2.misc[0] - KIND_SHADOW).abs() < EPS && (q.2.misc[2] - 80.0).abs() < 0.5)
-    );
-    assert!(glyph_count(&dl) > 0, "title/body/action glyphs");
+            .all(|(a, e)| (a - e).abs() < EPS)
+    }));
 
-    // Click on the scrim (corner) → Dismiss; click on the Thick card dead area → nothing.
-    let card_rect = frame.blur_rects[0].rect;
-    frame.dispatch_event(
-        &InputEvent::PointerDown {
-            x: 5.0,
-            y: 5.0,
-            button: 272,
-        },
-        &mut interaction,
-    );
-    let (m, _) = frame.dispatch_event(
-        &InputEvent::PointerUp {
-            x: 5.0,
-            y: 5.0,
-            button: 272,
-        },
-        &mut interaction,
-    );
-    assert_eq!(m, vec![Msg::Dismiss]);
-    let cx = card_rect.x + 4.0;
-    let cy = card_rect.y + 4.0;
-    frame.dispatch_event(
-        &InputEvent::PointerDown {
-            x: cx,
-            y: cy,
-            button: 272,
-        },
-        &mut interaction,
-    );
-    let (m2, _) = frame.dispatch_event(
-        &InputEvent::PointerUp {
-            x: cx,
-            y: cy,
-            button: 272,
-        },
-        &mut interaction,
-    );
-    assert!(
-        m2.is_empty(),
-        "card is input-opaque: dead card area must not dismiss"
+    // Dead card area never reaches what lies behind; outside it does.
+    let click = |x: f32, y: f32, interaction: &mut InteractionState| {
+        frame.dispatch_event(&InputEvent::PointerDown { x, y, button: 272 }, interaction);
+        frame
+            .dispatch_event(&InputEvent::PointerUp { x, y, button: 272 }, interaction)
+            .0
+    };
+    assert!(click(card_rect.x + 4.0, card_rect.y + 4.0, &mut interaction).is_empty());
+    assert_eq!(
+        click(card_rect.x + card_rect.w + 10.0, 5.0, &mut interaction),
+        vec![Msg::Dismiss]
     );
 }
 

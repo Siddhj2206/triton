@@ -2,7 +2,7 @@
 //!
 //! Organized by component family:
 //! - [`surface`]: [`panel`] & [`island`] (materials, top highlight, blur reporting,
-//!   [`shadow_gutter`]), [`card`], [`scrim`], [`dialog`], [`divider`],
+//!   [`shadow_gutter`]), [`card`], [`scrim`], [`dialog_card`], [`divider`],
 //!   [`empty_state`], [`list_group`] + [`list_row`], [`scroll_area`].
 //! - [`button`]: [`button`], [`icon_button`], [`chip`], [`toggle_tile`],
 //!   [`segmented`], and their spec structs.
@@ -54,7 +54,7 @@ pub use picker::{PickerRow, picker_disc, picker_row};
 pub use power_menu::{PowerCellTone, PowerItem, power_menu};
 pub use progress::{MeterMode, Progress, level_meter, wavy_progress, wavy_ring, wavy_slider};
 pub use surface::{
-    Dialog, DividerStyle, ListFill, Orientation, ScrollAreaOptions, card, dialog, divider,
+    DialogCard, DividerStyle, ListFill, Orientation, ScrollAreaOptions, card, dialog_card, divider,
     empty_state, island, list_group, list_row, list_row_text, panel, row_inks, scrim, scroll_area,
     shadow_gutter,
 };

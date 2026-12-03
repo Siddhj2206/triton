@@ -1,17 +1,13 @@
 //! The prompt, for polkit, `NetworkManager` and Bluetooth pairing. The shell only
 //! collects the answer; whoever asked decides whether it is good.
 
-use triton_design::icon::{Icon, IconStyle};
-use triton_design::material::Material;
-use triton_design::metric::{auth as m, launcher};
-use triton_design::shape::{RADII, SIZE};
+use triton_design::icon::Icon;
+use triton_design::metric::launcher;
 use triton_design::typography::TypeStyle;
-use triton_engine::{
-    Element, NodeKey, Rgba, SubtreeTransform, ViewContext, box_, col, icon, row, text,
-};
+use triton_engine::{Element, NodeKey, Rgba, SubtreeTransform, ViewContext, box_, row, text};
 use triton_kit::{
-    Button, ButtonTone, PasswordField, TextInputAction, TextInputState, button, panel,
-    password_field,
+    Button, ButtonTone, DialogCard, PasswordField, TextInputAction, TextInputState, button,
+    dialog_card, password_field,
 };
 use triton_services::{Asker, AuthRequest, Command, PromptId, PromptKind, Secret};
 
@@ -175,20 +171,7 @@ fn dialog(
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
     let s = &state.theme.scheme;
-    let strong = Rgba::from_color(s.on_surface);
     let muted = Rgba::from_color(s.on_surface_variant);
-    let disc = box_()
-        .size(m::DISC, m::DISC)
-        .items_center()
-        .justify_center()
-        .wave()
-        .bg(Rgba::from_color(s.tertiary_container))
-        .child(icon(
-            Icon::Key,
-            IconStyle::Filled,
-            SIZE.icon_l,
-            Rgba::from_color(s.on_tertiary_container),
-        ));
     // Only polkit asks who you are.
     let (title, who) = if let Some(title) = &request.title {
         (title.as_str(), None)
@@ -204,19 +187,6 @@ fn dialog(
             Some(format!("as {}", request.user)),
         )
     };
-    let header = row()
-        .w_full()
-        .gap(m::HEADER_GAP)
-        .items_center()
-        .child(disc)
-        .child(
-            col()
-                .flex_grow(1.0)
-                .min_w(0.0)
-                .child(text(title, TypeStyle::TITLE_M, strong).truncate())
-                .child_opt(who.map(|who| text(who, TypeStyle::BODY_S, muted).truncate())),
-        );
-    let body = text(request.message.clone(), TypeStyle::BODY_M, muted).text_wrap();
     let info = request
         .info
         .clone()
@@ -246,7 +216,7 @@ fn dialog(
             Some(row().w_full().justify_center().child(text(
                 code.clone(),
                 TypeStyle::HEADLINE_L,
-                strong,
+                Rgba::from_color(s.on_surface),
             )))
         }
         PromptKind::Confirm(None) => None,
@@ -270,23 +240,18 @@ fn dialog(
             },
         )
     });
-    panel(Material::Thick, RADII.xl, &state.theme)
-        .id(NodeKey::named("auth"))
-        .w(m::WIDTH)
-        .p(m::PAD)
-        .gap(m::GAP)
-        .child(header)
-        .child(body)
-        .child_opt(field)
-        .child_opt(info)
-        .child(
-            row()
-                .w_full()
-                .gap(m::HEADER_GAP)
-                .justify_end()
-                .child(cancel)
-                .child_opt(confirm),
-        )
+    dialog_card(
+        &state.theme,
+        DialogCard {
+            key: NodeKey::named("auth"),
+            icon: Some(Icon::Key),
+            title: title.to_owned(),
+            subtitle: who,
+            body: Some(request.message.clone()),
+            content: field.into_iter().chain(info).collect(),
+            actions: std::iter::once(cancel).chain(confirm).collect(),
+        },
+    )
 }
 
 pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Card {

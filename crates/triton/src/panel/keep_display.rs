@@ -1,12 +1,8 @@
 //! "Keep these display settings?", with the time left before they revert.
 
-use triton_design::icon::{Icon, IconStyle};
-use triton_design::material::Material;
-use triton_design::metric::{auth, keep_display as m};
-use triton_design::shape::{RADII, SIZE};
-use triton_design::typography::TypeStyle;
-use triton_engine::{Element, Key, NodeKey, Rgba, ViewContext, box_, col, icon, row, text};
-use triton_kit::{Button, ButtonTone, button, panel};
+use triton_design::icon::Icon;
+use triton_engine::{Element, Key, NodeKey, ViewContext, col};
+use triton_kit::{Button, ButtonTone, DialogCard, button, dialog_card};
 
 use super::{Card, Placement};
 use crate::keys::KeyPress;
@@ -30,45 +26,11 @@ fn dialog(
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
-    let s = &state.theme.scheme;
     let left = REVERT_AFTER.saturating_sub(ctx.now.saturating_duration_since(since));
     let seconds = left.as_millis().div_ceil(1000).max(1);
     let plural = if seconds == 1 { "" } else { "s" };
     // The count is read while it runs.
     ctx.anim.request_continuous_frame();
-    let disc = box_()
-        .size(auth::DISC, auth::DISC)
-        .items_center()
-        .justify_center()
-        .wave()
-        .bg(Rgba::from_color(s.tertiary_container))
-        .child(icon(
-            Icon::Monitor,
-            IconStyle::Filled,
-            SIZE.icon_l,
-            Rgba::from_color(s.on_tertiary_container),
-        ));
-    let header = row()
-        .w_full()
-        .gap(auth::HEADER_GAP)
-        .items_center()
-        .child(disc)
-        .child(
-            row().flex_1().min_w(0.0).child(
-                text(
-                    "Keep these display settings?",
-                    TypeStyle::TITLE_M,
-                    Rgba::from_color(s.on_surface),
-                )
-                .text_wrap(),
-            ),
-        );
-    let body = text(
-        format!("Settings changes will revert in {seconds} second{plural}"),
-        TypeStyle::BODY_M,
-        Rgba::from_color(s.on_surface_variant),
-    )
-    .text_wrap();
     let mut answer = |key: &str, label: &str, tone, msg| {
         button(
             &state.theme,
@@ -83,30 +45,33 @@ fn dialog(
             },
         )
     };
-    let actions = row()
-        .w_full()
-        .justify_end()
-        .gap(auth::GAP)
-        .child(answer(
+    let actions = vec![
+        answer(
             "display-revert",
             "Revert settings",
             ButtonTone::Tonal,
             TrialMsg::Revert,
-        ))
-        .child(answer(
+        ),
+        answer(
             "display-keep",
             "Keep changes",
             ButtonTone::Filled,
             TrialMsg::Keep,
-        ));
-    panel(Material::Thick, RADII.xl, &state.theme)
-        .id(NodeKey::named("keep-display"))
-        .w(m::WIDTH)
-        .p(auth::PAD)
-        .gap(auth::GAP)
-        .child(header)
-        .child(body)
-        .child(actions)
+        ),
+    ];
+    dialog_card(
+        &state.theme,
+        DialogCard {
+            key: NodeKey::named("keep-display"),
+            icon: Some(Icon::Monitor),
+            title: "Keep these display settings?".to_owned(),
+            body: Some(format!(
+                "Settings changes will revert in {seconds} second{plural}"
+            )),
+            actions,
+            ..DialogCard::default()
+        },
+    )
 }
 
 pub(crate) fn card(state: &ShellState, ctx: &mut ViewContext<'_>) -> Card {
@@ -115,7 +80,7 @@ pub(crate) fn card(state: &ShellState, ctx: &mut ViewContext<'_>) -> Card {
     let body = state
         .display_trial
         .as_ref()
-        .map(|trial| dialog(trial.since, state, ctx).input_opaque());
+        .map(|trial| dialog(trial.since, state, ctx));
     let element: Element<ShellMessage> = col()
         .id(NodeKey::named("keep-display-root"))
         .size(width as f32, height as f32)

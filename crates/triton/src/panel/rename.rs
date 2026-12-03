@@ -1,14 +1,12 @@
 //! "Rename workspace": a name for the focused workspace, given to niri. An
 //! empty name takes the name away, as dux-shell does.
 
-use triton_design::icon::{Icon, IconStyle};
-use triton_design::material::Material;
-use triton_design::metric::{auth as m, launcher};
-use triton_design::shape::{RADII, SIZE};
-use triton_design::typography::TypeStyle;
-use triton_engine::{Element, NodeKey, Rgba, ViewContext, box_, col, icon, row, text};
+use triton_design::icon::Icon;
+use triton_design::metric::launcher;
+use triton_engine::{Element, NodeKey, ViewContext};
 use triton_kit::{
-    Button, ButtonTone, TextInput, TextInputAction, TextInputState, button, panel, text_input,
+    Button, ButtonTone, DialogCard, TextInput, TextInputAction, TextInputState, button,
+    dialog_card, text_input,
 };
 
 use super::{Card, Effect, Placement};
@@ -29,8 +27,6 @@ pub enum RenameMsg {
     Key(KeyPress),
     Submit,
     Cancel,
-    /// A click beside the card.
-    Ignore,
 }
 
 pub fn field_key() -> NodeKey {
@@ -54,7 +50,6 @@ impl State {
             },
             RenameMsg::Submit => self.submit(),
             RenameMsg::Cancel => vec![Effect::Close],
-            RenameMsg::Ignore => Vec::new(),
         }
     }
 
@@ -76,40 +71,6 @@ fn send(message: RenameMsg) -> Box<dyn Fn() -> ShellMessage> {
 }
 
 fn dialog(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
-    let s = &state.theme.scheme;
-    let disc = box_()
-        .size(m::DISC, m::DISC)
-        .items_center()
-        .justify_center()
-        .wave()
-        .bg(Rgba::from_color(s.tertiary_container))
-        .child(icon(
-            Icon::Edit,
-            IconStyle::Filled,
-            SIZE.icon_l,
-            Rgba::from_color(s.on_tertiary_container),
-        ));
-    let header = row()
-        .w_full()
-        .gap(m::HEADER_GAP)
-        .items_center()
-        .child(disc)
-        .child(
-            col().flex_grow(1.0).min_w(0.0).child(
-                text(
-                    "Rename workspace",
-                    TypeStyle::TITLE_M,
-                    Rgba::from_color(s.on_surface),
-                )
-                .truncate(),
-            ),
-        );
-    let body = text(
-        "Leave it empty to take the name away.",
-        TypeStyle::BODY_M,
-        Rgba::from_color(s.on_surface_variant),
-    )
-    .text_wrap();
     let field = text_input(
         &view.input,
         TextInput {
@@ -138,31 +99,32 @@ fn dialog(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Elemen
             },
         )
     };
-    let actions = row()
-        .w_full()
-        .gap(m::HEADER_GAP)
-        .justify_end()
-        .child(answer(
+    let actions = vec![
+        answer(
             "rename-cancel",
             "Cancel",
             ButtonTone::Tonal,
             RenameMsg::Cancel,
-        ))
-        .child(answer(
+        ),
+        answer(
             "rename-confirm",
             "Rename",
             ButtonTone::Filled,
             RenameMsg::Submit,
-        ));
-    panel(Material::Thick, RADII.xl, &state.theme)
-        .id(NodeKey::named("rename"))
-        .w(m::WIDTH)
-        .p(m::PAD)
-        .gap(m::GAP)
-        .child(header)
-        .child(body)
-        .child(field)
-        .child(actions)
+        ),
+    ];
+    dialog_card(
+        &state.theme,
+        DialogCard {
+            key: NodeKey::named("rename"),
+            icon: Some(Icon::Edit),
+            title: "Rename workspace".to_owned(),
+            body: Some("Leave it empty to take the name away.".to_owned()),
+            content: vec![field],
+            actions,
+            ..DialogCard::default()
+        },
+    )
 }
 
 pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Card {
