@@ -821,7 +821,8 @@ impl<M> Element<M> {
     }
 
     /// Full drag gesture: [`DragPhase::Start`] on press, `Move` while held
-    /// (even outside the element) and `End` on release, each carrying where
+    /// (even outside the element) and `End` on release, or `Cancel` if the
+    /// pointer leaves the surface before it is released, each carrying where
     /// the press began. Return `None` to ignore a step. If the element also
     /// has [`Self::on_click`], a release within 4 px of the press is a click
     /// as well (after `End`), so a swipeable card stays clickable.

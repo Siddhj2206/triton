@@ -111,6 +111,32 @@ fn drag_gesture_reports_origin_and_release_and_stays_clickable() {
 }
 
 #[test]
+fn a_drag_the_pointer_leaves_mid_hold_is_cancelled() {
+    let mut s = HeadlessSession::<Msg>::new((300.0, 100.0), 1.0);
+    s.render(|_| {
+        card("cell", 200.0, 60.0)
+            .on_click(|| Msg::Click("cell"))
+            .on_drag_gesture(|e: DragEvent| Some(Msg::Drag(e.phase, e.origin, e.pos)))
+    });
+    let start = s.dispatch(&InputEvent::PointerDown {
+        x: 50.0,
+        y: 30.0,
+        button: 272,
+    });
+    assert_eq!(
+        start,
+        vec![Msg::Drag(DragPhase::Start, (50.0, 30.0), (50.0, 30.0))]
+    );
+    assert_eq!(
+        s.dispatch(&InputEvent::PointerLeave),
+        vec![Msg::Drag(DragPhase::Cancel, (50.0, 30.0), (50.0, 30.0))]
+    );
+    // The drag is over: coming back moves nothing.
+    let back = s.dispatch(&InputEvent::PointerMove { x: 120.0, y: 30.0 });
+    assert_eq!(back, vec![]);
+}
+
+#[test]
 fn on_hover_reports_enter_and_leave_per_element() {
     let mut s = HeadlessSession::<Msg>::new((200.0, 100.0), 1.0);
     s.render(|_| {

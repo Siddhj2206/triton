@@ -991,7 +991,7 @@ pub fn power_menu<M: 'static>(
         if let Some(hold) = item.on_hold {
             cell = cell.on_drag_gesture(move |drag| match drag.phase {
                 DragPhase::Start => Some(hold(true)),
-                DragPhase::End => Some(hold(false)),
+                DragPhase::End | DragPhase::Cancel => Some(hold(false)),
                 DragPhase::Move => None,
             });
         } else if let Some(click) = item.on_click {

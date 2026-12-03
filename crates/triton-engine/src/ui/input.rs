@@ -121,6 +121,10 @@ pub enum DragPhase {
     Move,
     /// The button was released (`pos` is where it was let go).
     End,
+    /// The pointer left the surface while held (the compositor took it, so
+    /// the release will go elsewhere): the drag is over without a release
+    /// and no click follows. `pos` is the last place it was seen.
+    Cancel,
 }
 
 /// One step of a drag gesture (see [`Element::on_drag_gesture`]).

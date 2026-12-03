@@ -372,7 +372,7 @@ fn arrangement(
                         let (dx, dy) = event.delta();
                         DisplayMsg::Drag(dx, dy)
                     }
-                    DragPhase::End => DisplayMsg::Drop,
+                    DragPhase::End | DragPhase::Cancel => DisplayMsg::Drop,
                 };
                 Some(ShellMessage::Settings(SettingsMsg::Display(msg)))
             });

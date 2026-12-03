@@ -396,7 +396,30 @@ impl<M> BuiltFrame<M> {
                 }
             }
             InputEvent::PointerLeave => {
-                interaction.pointer_pos = None;
+                let last = interaction.pointer_pos.take();
+                if interaction.scrollbar_dragging.take().is_some() {
+                    interaction.pressed_button = None;
+                    dirty = true;
+                }
+                if let Some(drag_key) = interaction.dragging.take() {
+                    interaction.pressed = None;
+                    interaction.pressed_button = None;
+                    let origin = interaction.drag_origin.take();
+                    if let Some(entry) = self.drag_entry(drag_key)
+                        && let Some(on_gesture) = &entry.on_drag_gesture
+                    {
+                        let origin = origin.or(last).unwrap_or_default();
+                        if let Some(m) = on_gesture(DragEvent {
+                            phase: DragPhase::Cancel,
+                            origin,
+                            pos: last.unwrap_or(origin),
+                            rect: entry.rect,
+                        }) {
+                            msgs.push(m);
+                        }
+                    }
+                    dirty = true;
+                }
                 if interaction.hovered.is_some() {
                     interaction.hovered = None;
                     dirty = true;
