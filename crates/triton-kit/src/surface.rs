@@ -455,7 +455,11 @@ pub fn scroll_area<M>(
     let base = Rgba::from_color(theme.scheme.on_surface);
     let color = anim.color(
         key.child("sb color"),
-        base.with_alpha(if active { 0.75 } else { 0.5 }),
+        base.with_alpha(if active {
+            metric::scrollbar::THUMB_ACTIVE
+        } else {
+            metric::scrollbar::THUMB_REST
+        }),
         Spring::EFFECTS,
     );
 

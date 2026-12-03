@@ -15,3 +15,8 @@ The wallpaper crossfade (`crates/triton/src/wallpaper.rs`, `Crossfade { start, d
 ## Charts that fit the box they get
 
 `polyline` takes points in surface pixels, so the System Monitor charts (`crates/triton/src/system_monitor/pages.rs`) work out their width from the page (`width - 2.0 * ROW_PAD`, `cell - 2.0 * ROW_PAD`) and break when a padding token changes. Paths already have `.view_box(w, h)` and scale to their laid-out box; polylines do not. Needed: a polyline in a view box that scales to its box (`.view_box` on a polyline, or `polyline(..).fit()`), so a chart can be `.w_full()` and the arithmetic goes. Meanwhile the pages size charts by hand.
+
+## A scroller's own scrollbar gutter
+
+`scroll_area` (`crates/triton-kit/src/surface.rs`) keeps its scrollbar out of the rows by reaching into its parent's right padding with a negative margin (`ScrollAreaOptions::bleed`), so the parent must be a column at least that padded, which nothing checks. A parent with less padding clips the thumb or overflows. The engine could reserve a gutter for the scrollbar inside the scroll container (content laid out `width - gutter` wide, the thumb drawn in the gutter), which would let `bleed` go. The same pass could let a scroller fill its parent's height instead of taking a fixed `height`.
+
