@@ -4,9 +4,10 @@ use taffy::LayoutOutput;
 use taffy::prelude::*;
 
 use super::paint::{Inherited, PaintCtx, paint_node};
-use super::{BuiltFrame, Element, ElementContent, FontSpec, InteractionState};
+use super::{BuiltFrame, Element, ElementContent, InteractionState};
 use crate::gpu::DrawList;
 use crate::image::ImageStore;
+use crate::style::FontSpec;
 use crate::text::TextEngine;
 
 /// Retained per-surface Taffy layout tree.

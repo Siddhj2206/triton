@@ -2,9 +2,10 @@
 
 use super::{
     BlurRect, ClickHandler, DragEvent, DragGestureHandler, DragHandler, DragPhase, HoverHandler,
-    InputEvent, InteractionState, KeyHandler, NodeKey, PointerButton, Rect, ScrollDelta,
-    ScrollHandler, ScrollbarStyle,
+    InputEvent, InteractionState, KeyHandler, NodeKey, PointerButton, ScrollDelta, ScrollHandler,
+    ScrollbarStyle,
 };
+use crate::style::Rect;
 
 /// A release this close (logical px) to its press still counts as a click on
 /// an element with both [`super::Element::on_drag_gesture`] and `on_click`.

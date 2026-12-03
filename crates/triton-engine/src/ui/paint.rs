@@ -4,12 +4,12 @@
 use taffy::prelude::*;
 use triton_design::shape::Point;
 
+use super::element::BLUR_OPACITY_THRESHOLD;
 use super::frame::compute_scrollbar_geometry;
 use super::layout::TextMeasureContext;
 use super::{
-    BLUR_OPACITY_THRESHOLD, BlurRect, BuiltFrame, Element, ElementContent, HitEntry,
-    InteractionState, NodeFlags, NodeInfo, NodeKey, NodeKind, PathContent, ScrollAlign,
-    ScrollUpdate, TextAlign, TextOverflow,
+    BlurRect, BuiltFrame, Element, ElementContent, HitEntry, InteractionState, NodeFlags, NodeInfo,
+    NodeKey, NodeKind, PathContent, ScrollAlign, ScrollUpdate, TextAlign, TextOverflow,
 };
 use crate::gpu::{
     DrawList, EdgeFade, GlyphInstance, IMAGE_CLIP_ROUNDED, IMAGE_CLIP_WAVE, ImageInstance,
