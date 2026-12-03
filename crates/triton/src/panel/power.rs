@@ -669,6 +669,7 @@ fn countdown(
             key: NodeKey::named("power-cancel"),
             label: "Cancel".to_owned(),
             lead_icon: None,
+            trail_icon: None,
             tone: ButtonTone::Veil,
             size: ButtonSize::L,
             disabled: false,

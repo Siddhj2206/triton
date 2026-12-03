@@ -323,6 +323,7 @@ fn device_details(
                 key: NodeKey::named("qs-device-forget"),
                 label: "Forget this device".to_owned(),
                 lead_icon: Some(Icon::Delete),
+                trail_icon: None,
                 tone: ButtonTone::Destructive,
                 size: ButtonSize::S,
                 disabled: false,

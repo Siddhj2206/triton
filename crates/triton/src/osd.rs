@@ -538,6 +538,7 @@ fn battery_content(
             key: NodeKey::named("osd-saver"),
             label: label.to_owned(),
             lead_icon: None,
+            trail_icon: None,
             tone: ButtonTone::Filled,
             size: ButtonSize::S,
             disabled: false,

@@ -165,6 +165,8 @@ pub struct Button<M> {
     pub label: String,
     /// Optional leading icon before the label.
     pub lead_icon: Option<Icon>,
+    /// Optional icon after the label, such as the chevron of a picker.
+    pub trail_icon: Option<Icon>,
     pub tone: ButtonTone,
     pub size: ButtonSize,
     /// Emits no clicks and paints the M3 disabled alphas.
@@ -178,6 +180,7 @@ impl<M> Default for Button<M> {
             key: crate::unkeyed(),
             label: String::new(),
             lead_icon: None,
+            trail_icon: None,
             tone: ButtonTone::Filled,
             size: ButtonSize::M,
             disabled: false,
@@ -192,6 +195,7 @@ impl<M> std::fmt::Debug for Button<M> {
             .field("key", &self.key)
             .field("label", &self.label)
             .field("lead_icon", &self.lead_icon)
+            .field("trail_icon", &self.trail_icon)
             .field("tone", &self.tone)
             .field("size", &self.size)
             .field("disabled", &self.disabled)
@@ -256,7 +260,11 @@ pub fn button<M: 'static>(
             spec.lead_icon
                 .map(|ic| icon(ic, IconStyle::Outlined, spec.size.lead_icon(), fg)),
         )
-        .child(text(spec.label, spec.size.font(), fg));
+        .child(text(spec.label, spec.size.font(), fg))
+        .child_opt(
+            spec.trail_icon
+                .map(|ic| icon(ic, IconStyle::Outlined, spec.size.lead_icon(), fg)),
+        );
 
     if let Some(outline) = border {
         el = el.border(1.0, outline);

@@ -148,6 +148,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
                     .and_then(|end| crate::panel::until_label(end, state.twelve_hour))
                     .unwrap_or_else(|| "DND".to_owned()),
                 lead_icon: Some(Icon::Bedtime),
+                trail_icon: None,
                 tone: if dnd {
                     ButtonTone::Filled
                 } else {
@@ -385,6 +386,7 @@ fn text_button(
             key: NodeKey::named(key),
             label,
             lead_icon: None,
+            trail_icon: None,
             tone: ButtonTone::Text,
             size: ButtonSize::S,
             disabled: false,

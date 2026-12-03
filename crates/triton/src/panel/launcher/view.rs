@@ -165,6 +165,7 @@ fn calc(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<
                 key: NodeKey::named("launcher-copy"),
                 label: "Copy".to_owned(),
                 lead_icon: Some(Icon::ContentCopy),
+                trail_icon: None,
                 tone: ButtonTone::Filled,
                 size: ButtonSize::L,
                 disabled: result.is_none(),
@@ -293,6 +294,7 @@ fn action_button(
             lead_icon: None,
             tone,
             size,
+            trail_icon: None,
             disabled: false,
             on_click: Some(send(LauncherMsg::Run {
                 row: row_index,
