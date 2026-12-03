@@ -11,7 +11,8 @@ use tokio::sync::mpsc;
 use tracing::warn;
 
 use crate::model::{Command, Update};
-use crate::runtime::{Event, Failure, Sink};
+use crate::model::{Event, Failure};
+use crate::runtime::Sink;
 
 /// `None` without a radio. On once each of them is blocked, by software or by a
 /// switch on the machine.

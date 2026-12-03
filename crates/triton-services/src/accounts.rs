@@ -14,7 +14,8 @@ use zbus::{Connection, MatchRule, MessageStream, message};
 use crate::autologin::AutoLogin;
 use crate::dbus::{self, Changes};
 use crate::model::{Account, Command, Enroll, Secret, Update};
-use crate::runtime::{Event, Failure, Shown, Sink};
+use crate::model::{Event, Failure};
+use crate::runtime::{Shown, Sink};
 
 const ACCOUNTS: &str = "org.freedesktop.Accounts";
 const USER: &str = "org.freedesktop.Accounts.User";

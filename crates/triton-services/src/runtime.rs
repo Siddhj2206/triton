@@ -13,9 +13,9 @@ use zbus::connection::Builder;
 
 use crate::autologin::AutoLogin;
 use crate::charge::ChargeControl;
-use crate::idle::{self, Idle, IdleTimes};
+use crate::idle::{self, IdleTimes};
 use crate::model::Asker;
-use crate::model::{Command, Notification, SessionAction, Update};
+use crate::model::{Command, Event, Update};
 use crate::printers::CupsTools;
 use crate::sysmon::MonitorTools;
 use crate::weather::WeatherSource;
@@ -29,112 +29,6 @@ use crate::{
 const QUEUE: usize = 64;
 /// How long a bus that is not up yet is waited for.
 const CONNECT_PATIENCE: Duration = Duration::from_secs(10);
-
-/// What did not happen.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Failure {
-    Session(SessionAction),
-    /// Connecting the Bluetooth device of this name.
-    BluetoothConnect(String),
-    /// Changing the name or picture.
-    Account,
-    Fingerprint,
-    /// Setting the time zone or network time.
-    Time,
-    /// Renaming the device.
-    DeviceName,
-    /// Changing a printer or a print job.
-    Printer,
-    Process,
-    Location,
-    Drive,
-    /// Switching Wi-Fi or a VPN, or changing a saved network.
-    Network,
-    /// Adding a VPN from a file.
-    VpnImport,
-    Proxy,
-    /// Turning Bluetooth on or off, or changing a device.
-    BluetoothSwitch,
-    Airplane,
-    Sound,
-    PowerProfile,
-    ChargeLimit,
-    Brightness,
-    /// Enrolling a Thunderbolt device.
-    Thunderbolt,
-    /// Telling a media player to play, seek or the like.
-    Media,
-    /// Clicking a background app's icon or menu.
-    Tray,
-}
-
-/// A place on Earth, in degrees.
-#[derive(Debug, Clone, Copy)]
-pub struct Coordinates {
-    pub latitude: f64,
-    pub longitude: f64,
-}
-
-// Compared bit for bit, so events can be told apart exactly.
-impl PartialEq for Coordinates {
-    fn eq(&self, other: &Self) -> bool {
-        self.latitude.to_bits() == other.latitude.to_bits()
-            && self.longitude.to_bits() == other.longitude.to_bits()
-    }
-}
-
-impl Eq for Coordinates {}
-
-/// Something the services tell the shell.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Event {
-    Update(Update),
-    /// A notification arrived, or replaced one with the same id.
-    Notified(Box<Notification>),
-    /// The sender took its notification back.
-    NotificationWithdrawn(u32),
-    /// The user asked to end the session; the compositor does that.
-    LogOut,
-    /// Something the user asked for did not happen.
-    Failed(Failure),
-    /// logind asked for the session to be locked.
-    LockRequested,
-    /// The machine is about to sleep, and waits (briefly) for
-    /// [`Command::Locked`].
-    SleepPending,
-    /// It woke up again.
-    Woke,
-    /// The user stopped, or started again, using the machine.
-    Idle(Idle),
-    /// Whether the password was changed.
-    PasswordChanged(bool),
-    /// Where the machine is.
-    Located(Coordinates),
-    /// A filesystem on a removable drive appeared.
-    DriveAdded {
-        path: String,
-        label: String,
-    },
-    DriveRemoved(String),
-    /// Where [`Command::OpenDrive`] mounted it.
-    DriveMounted(String),
-    /// [`Command::EjectDrive`] could not unmount it: these applications have
-    /// files open on it.
-    DriveBusy {
-        path: String,
-        apps: Vec<String>,
-    },
-    /// A Thunderbolt device arrived waiting for authorisation; `allowed`
-    /// when polkit lets the user enroll it without a password.
-    ThunderboltAdded {
-        uid: String,
-        name: String,
-        allowed: bool,
-    },
-    /// The microphone's level, from 0 to 100, while
-    /// [`Command::WatchMicLevel`] is on.
-    MicLevel(u8),
-}
 
 /// Where events are delivered. Cheap to clone into every task.
 #[derive(Clone)]

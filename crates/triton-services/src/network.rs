@@ -15,8 +15,9 @@ use crate::model::{
     AccessPoint, Command, Link, LinkSettings, LinkState, Network, Secret, Update, Vpn, WifiDetails,
     WifiSecurity, WifiShare,
 };
+use crate::model::{Event, Failure};
 use crate::proxy;
-use crate::runtime::{Event, Failure, Sink};
+use crate::runtime::Sink;
 
 const SERVICE: &str = "org.freedesktop.NetworkManager";
 const PATH: &str = "/org/freedesktop/NetworkManager";

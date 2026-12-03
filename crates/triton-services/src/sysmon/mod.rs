@@ -19,7 +19,8 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use tracing::{debug, warn};
 
-use crate::runtime::{Event, Failure, Sink};
+use crate::model::{Event, Failure};
+use crate::runtime::Sink;
 use crate::{Command, Update};
 
 pub use procs::users;

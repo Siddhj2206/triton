@@ -7,7 +7,8 @@ use zbus::Connection;
 
 use crate::dbus::{self, Changes};
 use crate::model::{Command, Host, Update};
-use crate::runtime::{Event, Failure, Shown, Sink};
+use crate::model::{Event, Failure};
+use crate::runtime::{Shown, Sink};
 
 const HOSTNAME: &str = "org.freedesktop.hostname1";
 const PATH: &str = "/org/freedesktop/hostname1";

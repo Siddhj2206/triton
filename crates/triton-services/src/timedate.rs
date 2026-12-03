@@ -10,7 +10,8 @@ use zbus::{Connection, MatchRule, MessageStream, Variant, message};
 
 use crate::dbus::{self, Changes};
 use crate::model::{Command, TimeState, Update};
-use crate::runtime::{Coordinates, Event, Failure, Shown, Sink};
+use crate::model::{Coordinates, Event, Failure};
+use crate::runtime::{Shown, Sink};
 
 const TIMEDATE: &str = "org.freedesktop.timedate1";
 const PATH: &str = "/org/freedesktop/timedate1";

@@ -9,7 +9,7 @@ use triton_kit::{
     Button, ButtonSize, ButtonTone, PasswordField, SearchField, SearchMode, TextInputState, button,
     password_field, search_field,
 };
-use triton_services::{Family, IpMethod, Link, LinkState, Metered, ProxyMode};
+use triton_services::{Family, IpMethod, IpProblem, Link, LinkState, Metered, ProxyMode};
 
 use super::network::{Details, ProxyDraft};
 use super::pages::{Elements, Setting, choice, group, send, toggle};
@@ -310,7 +310,7 @@ fn link(
         .child(ip_form(details, Family::V4, state, ctx))
         .child(ip_form(details, Family::V6, state, ctx));
     match details.settings().problem() {
-        Some(problem) => below = below.child(error(problem, state)),
+        Some(problem) => below = below.child(error(problem_text(problem), state)),
         None => {
             below = below.child(action(
                 "settings-link-save",
@@ -531,3 +531,15 @@ const VPN_SWITCHES: [&str; 8] = [
     "settings-vpn-6",
     "settings-vpn-7",
 ];
+
+/// Why the address settings cannot be saved, in words.
+fn problem_text(problem: IpProblem) -> &'static str {
+    match problem {
+        IpProblem::Address(Family::V4) => "The IPv4 address should read like 192.168.1.20/24",
+        IpProblem::Address(Family::V6) => "The IPv6 address should read like fd00::20/64",
+        IpProblem::Gateway(Family::V4) => "The IPv4 gateway is not an address",
+        IpProblem::Gateway(Family::V6) => "The IPv6 gateway is not an address",
+        IpProblem::NameServer(Family::V4) => "An IPv4 name server is not an address",
+        IpProblem::NameServer(Family::V6) => "An IPv6 name server is not an address",
+    }
+}

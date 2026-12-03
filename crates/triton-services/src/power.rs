@@ -8,7 +8,8 @@ use zbus::{OwnedVariant, Variant};
 use crate::charge::ChargeControl;
 use crate::dbus::{self, Changes, Props};
 use crate::model::{Battery, Command, KeyboardLight, Power, PowerProfile, Update};
-use crate::runtime::{Event, Failure, Sink, drain_latest};
+use crate::model::{Event, Failure};
+use crate::runtime::{Sink, drain_latest};
 
 const UPOWER: &str = "org.freedesktop.UPower";
 const KBD_PATH: &str = "/org/freedesktop/UPower/KbdBacklight";

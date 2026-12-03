@@ -9,7 +9,8 @@ use tokio::sync::mpsc;
 use tracing::{debug, warn};
 
 use crate::model::{Command, Monitor, Update};
-use crate::runtime::{Event, Failure, Sink, drain_latest};
+use crate::model::{Event, Failure};
+use crate::runtime::{Sink, drain_latest};
 
 /// VCP feature 0x10 is brightness.
 const BRIGHTNESS: &str = "10";

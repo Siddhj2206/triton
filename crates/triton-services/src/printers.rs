@@ -12,7 +12,8 @@ use zbus::Connection;
 
 use crate::dbus;
 use crate::model::{Command, FoundPrinter, PrintJob, Printer, PrinterState, Printers, Update};
-use crate::runtime::{Event, Failure, Sink};
+use crate::model::{Event, Failure};
+use crate::runtime::Sink;
 
 const HELPER: &str = "org.opensuse.CupsPkHelper.Mechanism";
 const HELPER_PATH: &str = "/";

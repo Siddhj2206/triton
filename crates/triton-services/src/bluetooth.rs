@@ -10,7 +10,8 @@ use zbus::Connection;
 use crate::bluetooth_agent::{self, Pairing};
 use crate::dbus::{self, Changes, Objects};
 use crate::model::{Bluetooth, BluetoothDevice, Command, DeviceKind, LinkState, Update};
-use crate::runtime::{Event, Failure, Sink};
+use crate::model::{Event, Failure};
+use crate::runtime::Sink;
 
 const SERVICE: &str = "org.bluez";
 const ADAPTER: &str = "org.bluez.Adapter1";

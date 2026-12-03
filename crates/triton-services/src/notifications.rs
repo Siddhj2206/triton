@@ -14,10 +14,11 @@ use zbus::object_server::SignalEmitter;
 use zbus::{Connection, OwnedVariant, interface};
 
 use crate::dbus;
+use crate::model::Event;
 use crate::model::{
     CloseReason, Command, Notification, NotificationImage, NotificationTimeout, Urgency,
 };
-use crate::runtime::{Event, Sink};
+use crate::runtime::Sink;
 
 const NAME: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";

@@ -16,7 +16,8 @@ use crate::model::{
     Audio, AudioCard, AudioDevice, AudioPort, AudioStream, CardProfile, ComboJack, Command,
     JackUse, Update,
 };
-use crate::runtime::{Event, Failure, Sink, drain_latest};
+use crate::model::{Event, Failure};
+use crate::runtime::{Sink, drain_latest};
 
 /// `PulseAudio`'s 100 % volume value.
 const NORM: f64 = 65_536.0;

@@ -14,7 +14,8 @@ use zbus::{OwnedObjectPath, Variant};
 
 use crate::dbus;
 use crate::model::{Asker, AuthRequest, Command, PromptId, PromptKind, Update};
-use crate::runtime::{Event, Failure, Sink};
+use crate::model::{Event, Failure};
+use crate::runtime::Sink;
 
 const UDISKS: &str = "org.freedesktop.UDisks2";
 const ROOT: &str = "/org/freedesktop/UDisks2";

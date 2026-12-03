@@ -15,7 +15,8 @@ use zbus::{Connection, MatchRule, MessageStream, OwnedVariant, Variant, interfac
 
 use crate::dbus::{self, Props};
 use crate::model::{Command, NotificationImage, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update};
-use crate::runtime::{Event, Failure, Sink};
+use crate::model::{Event, Failure};
+use crate::runtime::Sink;
 
 const WATCHER: &str = "org.kde.StatusNotifierWatcher";
 const WATCHER_PATH: &str = "/StatusNotifierWatcher";

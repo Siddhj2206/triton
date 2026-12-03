@@ -15,7 +15,8 @@ use crate::dbus;
 use crate::model::{
     Command, Inhibitor, RestartInto, RestartTarget, SessionAction, SessionCaps, Update,
 };
-use crate::runtime::{Event, Failure, Shown, Sink, drain_latest};
+use crate::model::{Event, Failure};
+use crate::runtime::{Shown, Sink, drain_latest};
 
 const SERVICE: &str = "org.freedesktop.login1";
 const PATH: &str = "/org/freedesktop/login1";

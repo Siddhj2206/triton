@@ -12,7 +12,8 @@ use wayland_protocols::ext::idle_notify::v1::client::{
     ext_idle_notifier_v1::ExtIdleNotifierV1,
 };
 
-use crate::runtime::{Event, Sink};
+use crate::model::Event;
+use crate::runtime::Sink;
 use crate::wire::{Failure, Wire};
 
 /// How long without input before each wait is reported.

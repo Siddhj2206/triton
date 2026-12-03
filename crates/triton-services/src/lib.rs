@@ -66,18 +66,18 @@ pub use idle::{Idle, IdleTimes};
 pub use model::{
     AccessPoint, Account, Asker, Audio, AudioCard, AudioDevice, AudioPort, AudioStream,
     AuthRequest, Battery, Bluetooth, BluetoothDevice, Calendar, CalendarEvent, CalendarState,
-    CardProfile, CloseReason, ComboJack, Command, DayWeather, DeviceKind, Enroll, EventTime,
-    Family, FoundPrinter, Host, HourWeather, Inhibitor, IpConfig, IpMethod, JackUse, KeyboardLight,
-    Link, LinkSettings, LinkState, Locks, MediaAction, MediaPlayer, Metered, Monitor, Network,
-    Notification, NotificationImage, NotificationTimeout, Orientation, Place, Places, Power,
-    PowerProfile, PrintJob, Printer, PrinterState, Printers, PromptId, PromptKind, Proxy,
-    ProxyMode, Repeat, RestartInto, RestartTarget, Secret, SessionAction, SessionCaps, SystemState,
-    TimeState, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update, Urgency, Vpn, Weather, WeatherNow,
-    WifiDetails, WifiSecurity, WifiShare,
+    CardProfile, CloseReason, ComboJack, Command, Coordinates, DayWeather, DeviceKind, Enroll,
+    Event, EventTime, Failure, Family, FoundPrinter, Host, HourWeather, Inhibitor, IpConfig,
+    IpMethod, IpProblem, JackUse, KeyboardLight, Link, LinkSettings, LinkState, Locks, MediaAction,
+    MediaPlayer, Metered, Monitor, Network, Notification, NotificationImage, NotificationTimeout,
+    Orientation, Place, Places, Power, PowerProfile, PrintJob, Printer, PrinterState, Printers,
+    PromptId, PromptKind, Proxy, ProxyMode, Repeat, RestartInto, RestartTarget, Secret,
+    SessionAction, SessionCaps, SystemState, TimeState, TrayEntry, TrayIcon, TrayItem, TrayMenu,
+    Update, Urgency, Vpn, Weather, WeatherNow, WifiDetails, WifiSecurity, WifiShare,
 };
 pub use night_light::wayland_socket_from_env;
 pub use polkit::Helper as PolkitHelper;
-pub use runtime::{Config, Coordinates, Event, Failure, ServiceHandle, spawn};
+pub use runtime::{Config, ServiceHandle, spawn};
 pub use sysmon::{DriveHealth, Process, ProcessDetail, Signal, Stats};
 pub use watch::watch_files;
 pub use weather::WeatherSource;

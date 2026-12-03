@@ -10,7 +10,8 @@ use zbus::{Connection, MatchRule, MessageStream, message};
 
 use crate::dbus::{self, Props};
 use crate::model::{Command, MediaAction, MediaPlayer, Repeat, Update};
-use crate::runtime::{Event, Failure, Sink, drain_latest};
+use crate::model::{Event, Failure};
+use crate::runtime::{Sink, drain_latest};
 
 const PREFIX: &str = "org.mpris.MediaPlayer2.";
 const PATH: &str = "/org/mpris/MediaPlayer2";

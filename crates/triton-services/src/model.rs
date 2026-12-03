@@ -7,6 +7,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::history::ClipEntry;
+use crate::idle::Idle;
 use crate::sysmon::{DriveHealth, Process, ProcessDetail, Signal, Stats};
 
 /// A string that must never reach a log (Wi-Fi keys, passwords).
@@ -144,7 +145,7 @@ pub struct LinkSettings {
 
 impl LinkSettings {
     /// What is wrong with it, if it cannot be saved as it is.
-    pub fn problem(&self) -> Option<&'static str> {
+    pub fn problem(&self) -> Option<IpProblem> {
         self.ipv4
             .problem(Family::V4)
             .or_else(|| self.ipv6.problem(Family::V6))
@@ -207,9 +208,18 @@ fn is_ip(text: &str, family: Family) -> bool {
     }
 }
 
+/// Why an address setting cannot be saved; the shell words it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IpProblem {
+    /// The address, with its prefix length.
+    Address(Family),
+    Gateway(Family),
+    NameServer(Family),
+}
+
 impl IpConfig {
     /// What is wrong with it, if anything.
-    pub fn problem(&self, family: Family) -> Option<&'static str> {
+    pub fn problem(&self, family: Family) -> Option<IpProblem> {
         let bits = match family {
             Family::V4 => 32,
             Family::V6 => 128,
@@ -221,24 +231,15 @@ impl IpConfig {
                 .parse::<u8>()
                 .is_ok_and(|p| (1..=bits).contains(&p));
             if !is_ip(address.trim(), family) || !prefix_ok {
-                return Some(match family {
-                    Family::V4 => "The IPv4 address should read like 192.168.1.20/24",
-                    Family::V6 => "The IPv6 address should read like fd00::20/64",
-                });
+                return Some(IpProblem::Address(family));
             }
             let gateway = self.gateway.trim();
             if !gateway.is_empty() && !is_ip(gateway, family) {
-                return Some(match family {
-                    Family::V4 => "The IPv4 gateway is not an address",
-                    Family::V6 => "The IPv6 gateway is not an address",
-                });
+                return Some(IpProblem::Gateway(family));
             }
         }
         if self.method != IpMethod::Disabled && self.dns.iter().any(|d| !is_ip(d, family)) {
-            return Some(match family {
-                Family::V4 => "An IPv4 name server is not an address",
-                Family::V6 => "An IPv6 name server is not an address",
-            });
+            return Some(IpProblem::NameServer(family));
         }
         None
     }
@@ -1636,6 +1637,112 @@ pub enum Command {
     AuthRespond(PromptId, Secret),
     /// Dismiss it.
     AuthCancel(PromptId),
+}
+
+/// What did not happen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Failure {
+    Session(SessionAction),
+    /// Connecting the Bluetooth device of this name.
+    BluetoothConnect(String),
+    /// Changing the name or picture.
+    Account,
+    Fingerprint,
+    /// Setting the time zone or network time.
+    Time,
+    /// Renaming the device.
+    DeviceName,
+    /// Changing a printer or a print job.
+    Printer,
+    Process,
+    Location,
+    Drive,
+    /// Switching Wi-Fi or a VPN, or changing a saved network.
+    Network,
+    /// Adding a VPN from a file.
+    VpnImport,
+    Proxy,
+    /// Turning Bluetooth on or off, or changing a device.
+    BluetoothSwitch,
+    Airplane,
+    Sound,
+    PowerProfile,
+    ChargeLimit,
+    Brightness,
+    /// Enrolling a Thunderbolt device.
+    Thunderbolt,
+    /// Telling a media player to play, seek or the like.
+    Media,
+    /// Clicking a background app's icon or menu.
+    Tray,
+}
+
+/// A place on Earth, in degrees.
+#[derive(Debug, Clone, Copy)]
+pub struct Coordinates {
+    pub latitude: f64,
+    pub longitude: f64,
+}
+
+// Compared bit for bit, so events can be told apart exactly.
+impl PartialEq for Coordinates {
+    fn eq(&self, other: &Self) -> bool {
+        self.latitude.to_bits() == other.latitude.to_bits()
+            && self.longitude.to_bits() == other.longitude.to_bits()
+    }
+}
+
+impl Eq for Coordinates {}
+
+/// Something the services tell the shell.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Event {
+    Update(Update),
+    /// A notification arrived, or replaced one with the same id.
+    Notified(Box<Notification>),
+    /// The sender took its notification back.
+    NotificationWithdrawn(u32),
+    /// The user asked to end the session; the compositor does that.
+    LogOut,
+    /// Something the user asked for did not happen.
+    Failed(Failure),
+    /// logind asked for the session to be locked.
+    LockRequested,
+    /// The machine is about to sleep, and waits (briefly) for
+    /// [`Command::Locked`].
+    SleepPending,
+    /// It woke up again.
+    Woke,
+    /// The user stopped, or started again, using the machine.
+    Idle(Idle),
+    /// Whether the password was changed.
+    PasswordChanged(bool),
+    /// Where the machine is.
+    Located(Coordinates),
+    /// A filesystem on a removable drive appeared.
+    DriveAdded {
+        path: String,
+        label: String,
+    },
+    DriveRemoved(String),
+    /// Where [`Command::OpenDrive`] mounted it.
+    DriveMounted(String),
+    /// [`Command::EjectDrive`] could not unmount it: these applications have
+    /// files open on it.
+    DriveBusy {
+        path: String,
+        apps: Vec<String>,
+    },
+    /// A Thunderbolt device arrived waiting for authorisation; `allowed`
+    /// when polkit lets the user enroll it without a password.
+    ThunderboltAdded {
+        uid: String,
+        name: String,
+        allowed: bool,
+    },
+    /// The microphone's level, from 0 to 100, while
+    /// [`Command::WatchMicLevel`] is on.
+    MicLevel(u8),
 }
 
 #[cfg(test)]
