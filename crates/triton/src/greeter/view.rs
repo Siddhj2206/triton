@@ -77,6 +77,7 @@ fn field(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Element<GreeterMsg> {
             on_event: Some(Box::new(|event| {
                 KeyPress::from_event(event).map(GreeterMsg::Key)
             })),
+            ..PasswordField::default()
         },
         &app.theme,
         ctx.interaction,

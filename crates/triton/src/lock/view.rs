@@ -2,23 +2,24 @@
 //! pill at the middle of the screen, what the machine is doing along the top
 //! right and the power button bottom left.
 
-use std::f32::consts::TAU;
 use std::sync::OnceLock;
 
 use triton_design::fonts::CLOCK_DIGITS;
 use triton_design::icon::{Icon, IconStyle};
-use triton_design::material::{Material, ShadowToken};
+use triton_design::material::Material;
 use triton_design::metric::bar::{CRITICAL_BATTERY, LOW_BATTERY};
 use triton_design::metric::lock as m;
 use triton_design::shape::SIZE;
 use triton_design::swatch;
 use triton_design::typography::{TypeStyle, Weight};
 use triton_engine::{
-    Edges, Element, FontSpec, NodeKey, Path, Rgba, SubtreeTransform, ViewContext, box_, col, icon,
-    path, row, text,
+    Element, FontSpec, NodeKey, Path, Rgba, ViewContext, box_, col, icon, path, row, text,
 };
 use triton_kit::MaterialExt;
-use triton_kit::{Menu, MenuEntry, MenuItem, menu, wave_avatar, wavy_ring};
+use triton_kit::{
+    CapsHint, Menu, MenuEntry, MenuItem, PasswordField, PasswordStatus, PasswordStyle,
+    TextInputState, caps_lock_chip, menu, password_field, wave_avatar,
+};
 use triton_services::{LinkState, MediaAction, SessionAction};
 
 use super::{LockApp, LockMsg, field_key};
@@ -171,28 +172,11 @@ fn under(app: &LockApp, ctx: &ViewContext<'_>) -> Part {
         .items_center()
         .justify_center();
     if ctx.interaction.caps_lock() {
-        let s = &app.theme.scheme;
-        let ink = rgba(s.on_tertiary_container);
-        return line.child(
-            row()
-                .h(m::LINE_HEIGHT)
-                .px(8.0)
-                .gap(4.0)
-                .items_center()
-                .rounded(m::LINE_HEIGHT / 2.0)
-                .smoothing(0.0)
-                .bg(rgba(s.tertiary_container))
-                .child(icon(Icon::KeyboardCapslock, IconStyle::Outlined, 14.0, ink))
-                .child(text(
-                    "Caps Lock is on".to_owned(),
-                    FontSpec::ui(12.0).weight(Weight::Semibold),
-                    ink,
-                )),
-        );
+        return line.child(caps_lock_chip(NodeKey::named("lock-caps"), &app.theme));
     }
     let (says, tone, weight) = words(app);
     line.child(
-        text(says, FontSpec::ui(12.0).weight(weight), tone)
+        text(says, FontSpec::from(TypeStyle::BODY_S).weight(weight), tone)
             .max_w(m::LINE_WIDTH)
             .truncate(),
     )
@@ -212,146 +196,54 @@ fn round(key: &str, size: f32, glyph: Part, msg: LockMsg, hover: Rgba) -> Part {
         .on_click(move || msg.clone())
 }
 
-/// The dots, or the text itself once asked for, with the caret.
-fn typed(app: &LockApp, ctx: &mut ViewContext<'_>) -> Part {
-    let s = &app.theme.scheme;
-    let strip = row().flex_1().h(m::LINE_HEIGHT).items_center().clip();
-    let caret = || box_().size(2.0, 18.0).bg(rgba(s.primary));
-    let dot = || {
-        box_()
-            .size(m::DOT, m::DOT)
-            .rounded(m::DOT / 2.0)
-            .smoothing(0.0)
-            .bg(rgba(s.on_surface))
-    };
-    if app.busy {
-        let dots = row()
-            .gap(m::DOT_GAP)
-            .items_center()
-            .children((0..app.sent).map(|_| dot()))
-            .opacity(0.6);
-        return strip.child(dots);
-    }
-    let value = &app.input.value;
-    if value.is_empty() {
-        return strip.child(text(
-            "Password".to_owned(),
-            FontSpec::ui(14.0),
-            rgba(s.on_surface_variant),
-        ));
-    }
-    let cursor = app.input.cursor.min(value.len());
-    if app.revealed {
-        let font = FontSpec::ui(16.0);
-        let x = ctx.text.measure_caret_x(value, cursor, &font);
-        return strip
-            .child(text(value.clone(), font, rgba(s.on_surface)))
-            .caret(x + 1.0, 18.0, rgba(s.primary));
-    }
-    let before = value.get(..cursor).map_or(0, |head| head.chars().count());
-    let after = value.chars().count() - before;
-    strip.child(
-        row()
-            .gap(m::DOT_GAP)
-            .items_center()
-            .children((0..before).map(|_| dot()))
-            .child(caret())
-            .children((0..after).map(|_| dot())),
-    )
-}
-
+/// The password in one Glass pill: what reads the finger or locks, the
+/// dots, the eye and submit, which turns while PAM answers.
 fn pill(app: &LockApp, ctx: &mut ViewContext<'_>) -> Part {
-    let theme = &app.theme;
-    let s = &theme.scheme;
-    let soft = rgba(s.on_surface_variant);
-    let has_text = !app.input.value.is_empty();
-
-    let (glyph, style, tone) = if app.missed {
-        (Icon::Fingerprint, IconStyle::Filled, rgba(s.tertiary))
-    } else if app.error.is_some() && !app.busy {
-        (Icon::Error, IconStyle::Outlined, rgba(s.error))
-    } else {
-        let glyph = if app.has_reader() {
-            Icon::Fingerprint
-        } else {
-            Icon::Lock
-        };
-        let tone = if has_text && !app.busy {
-            rgba(s.primary)
-        } else {
-            soft
-        };
-        (glyph, IconStyle::Outlined, tone)
-    };
-    let ring = if app.missed {
-        Some(s.tertiary)
-    } else if app.busy {
-        None
+    let status = if app.missed {
+        PasswordStatus::Unrecognised
     } else if app.error.is_some() {
-        Some(s.error)
+        PasswordStatus::Wrong
     } else {
-        has_text.then_some(s.primary)
+        PasswordStatus::Idle
     };
-
-    let strip = typed(app, ctx);
-    let eye = (has_text && !app.busy).then(|| {
-        let glyph = if app.revealed {
-            Icon::VisibilityOff
-        } else {
-            Icon::Visibility
-        };
-        let glyph = icon(glyph, IconStyle::Outlined, 18.0, soft);
-        round("lock-eye", m::EYE, glyph, LockMsg::Reveal, theme.veil_hi())
-    });
-    let submit = if app.busy {
-        let turn = ctx.anim.elapsed_secs() * TAU * 0.8;
-        ctx.anim.request_continuous_frame();
-        box_()
-            .size(m::SUBMIT, m::SUBMIT)
-            .items_center()
-            .justify_center()
-            .child(
-                wavy_ring(24.0, 3.0, 0.7, theme, ctx.anim)
-                    .transform(SubtreeTransform::rotation(turn % TAU)),
-            )
+    let lead = if app.error.is_some() && !app.missed && !app.busy {
+        Icon::Error
+    } else if app.has_reader() {
+        Icon::Fingerprint
     } else {
-        let (fill, ink) = if has_text {
-            (rgba(s.primary), rgba(s.on_primary))
-        } else {
-            (theme.veil(), rgba(s.on_surface).with_alpha(0.38))
-        };
-        let glyph = icon(Icon::ArrowForward, IconStyle::Outlined, 20.0, ink);
-        let button = round("lock-submit", m::SUBMIT, glyph, LockMsg::Submit, fill);
-        button.bg(fill)
+        Icon::Lock
     };
-
-    // A child, because the glass keeps its own highlight where a border goes.
-    let ring = ring.map(|tone| {
-        box_()
-            .absolute()
-            .inset_xy(0.0, 0.0)
-            .size(m::PILL, m::PILL_HEIGHT)
-            .rounded(m::PILL_HEIGHT / 2.0)
-            .smoothing(0.0)
-            .border(2.0, rgba(tone))
-    });
-    let field = row()
-        .id(field_key())
-        .size(m::PILL, m::PILL_HEIGHT)
-        .p(Edges::new(0.0, 4.0, 0.0, 14.0))
-        .gap(10.0)
-        .items_center()
-        .material(Material::Glass, theme)
-        .rounded(m::PILL_HEIGHT / 2.0)
-        .smoothing(0.0)
-        .shadow(ShadowToken::FLOATING)
-        .focusable()
-        .on_key(|event| KeyPress::from_event(event).map(LockMsg::Key))
-        .child_opt(ring)
-        .child(icon(glyph, style, 20.0, tone))
-        .child(strip)
-        .child_opt(eye)
-        .child(submit);
+    // While PAM answers, what was sent stays, dimmed.
+    let sent;
+    let state = if app.busy {
+        sent = TextInputState::new("•".repeat(app.sent));
+        &sent
+    } else {
+        &app.input
+    };
+    let field = password_field(
+        state,
+        PasswordField {
+            key: field_key(),
+            style: PasswordStyle::Pill { width: m::PILL },
+            status,
+            busy: app.busy,
+            lead_icon: Some(lead),
+            caps_lock: CapsHint::Hidden,
+            placeholder: "Password".to_owned(),
+            revealed: app.revealed,
+            on_toggle_reveal: Some(Box::new(|| LockMsg::Reveal)),
+            on_submit: Some(Box::new(|| LockMsg::Submit)),
+            on_event: Some(Box::new(|event| {
+                KeyPress::from_event(event).map(LockMsg::Key)
+            })),
+            ..PasswordField::default()
+        },
+        &app.theme,
+        ctx.interaction,
+        ctx.anim,
+        ctx.text,
+    );
     signin::shaken(field, app.failures, ctx)
 }
 

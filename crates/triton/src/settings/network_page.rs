@@ -138,6 +138,7 @@ fn other(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Mes
                 on_toggle_reveal: Some(Box::new(send(msg(NetworkMsg::Reveal)))),
                 on_submit: Some(Box::new(send(msg(NetworkMsg::Join)))),
                 on_event: Some(Box::new(|event| typed(NetField::Password, event))),
+                ..PasswordField::default()
             },
             &state.theme,
             ctx.interaction,

@@ -152,6 +152,7 @@ fn field(
             on_event: Some(Box::new(|event| {
                 KeyPress::from_event(event).map(|press| ShellMessage::Auth(AuthMsg::Key(press)))
             })),
+            ..PasswordField::default()
         },
         &state.theme,
         ctx.interaction,

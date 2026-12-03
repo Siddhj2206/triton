@@ -319,6 +319,7 @@ fn sign_in(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> E
                     on_toggle_reveal: Some(Box::new(send(system(SystemMsg::Reveal)))),
                     on_submit: Some(Box::new(send(system(SystemMsg::ChangePassword)))),
                     on_event: Some(Box::new(move |event| typed(field, event))),
+                    ..PasswordField::default()
                 },
                 &state.theme,
                 ctx.interaction,

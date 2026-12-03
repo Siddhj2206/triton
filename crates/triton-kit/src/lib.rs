@@ -45,9 +45,9 @@ pub use chrome::{
 };
 pub use control::{SliderMode, SliderOptions, SliderSurface, slider, switch};
 pub use input::{
-    PASSWORD_SHAKE_AMPLITUDE, PasswordField, SearchField, SearchHeader, SearchMode, TextInput,
-    TextInputAction, TextInputState, password_field, search_field, search_header, text_input,
-    trigger_password_shake,
+    CapsHint, PASSWORD_SHAKE_AMPLITUDE, PasswordField, PasswordStatus, PasswordStyle, SearchField,
+    SearchHeader, SearchMode, TextInput, TextInputAction, TextInputState, caps_lock_chip,
+    password_field, search_field, search_header, text_input, trigger_password_shake,
 };
 pub use overlay::{Menu, MenuEntry, MenuItem, menu};
 pub use picker::{PickerRow, picker_disc, picker_row};

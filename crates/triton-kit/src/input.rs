@@ -8,9 +8,10 @@
 //! focused (`error` when an error is present), and a subtle `outline_variant`
 //! hairline at rest.
 
-use crate::Theme;
 use crate::theme::StateLayerExt;
+use crate::{MaterialExt, Theme};
 use triton_design::icon::{Icon, IconStyle};
+use triton_design::material::{Material, ShadowToken};
 use triton_design::metric;
 use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE};
 use triton_design::typography::TypeStyle;
@@ -655,13 +656,51 @@ pub fn search_header<M: 'static>(
 /// Wrong-password horizontal shake amplitude (a brisk ~8px nudge, ~300ms).
 pub const PASSWORD_SHAKE_AMPLITUDE: f32 = metric::shake::AMPLITUDE;
 
-/// Bullet used to mask each character of a [`password_field`] value.
-const MASK: char = '•';
+/// How a [`password_field`] is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum PasswordStyle {
+    /// A veil field that fills its row, for dialogs and forms.
+    #[default]
+    Field,
+    /// The lock screen's free-standing Glass pill, `width` wide: no hairline
+    /// at rest, a ring only once there is something to say, and the eye
+    /// only once there is text.
+    Pill { width: f32 },
+}
+
+/// What the last attempt said, shown by the ring and the leading glyph.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PasswordStatus {
+    #[default]
+    Idle,
+    /// The password was refused: `error`.
+    Wrong,
+    /// A finger was not recognised: `tertiary`.
+    Unrecognised,
+}
+
+/// Where a [`password_field`] says Caps Lock is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CapsHint {
+    /// A [`caps_lock_chip`] under the field.
+    #[default]
+    Below,
+    /// Nowhere: the caller says it itself (with [`caps_lock_chip`]).
+    Hidden,
+}
 
 /// Content and behavior of a [`password_field`].
 pub struct PasswordField<M> {
     /// Hit-test, focus, key-routing, and shake key.
     pub key: NodeKey,
+    pub style: PasswordStyle,
+    pub status: PasswordStatus,
+    /// The answer is being checked: what was sent is dimmed, the eye goes and
+    /// the submit disc becomes a turning [`crate::wavy_ring`].
+    pub busy: bool,
+    /// A glyph before the text (a lock, a fingerprint), toned by `status`.
+    pub lead_icon: Option<Icon>,
+    pub caps_lock: CapsHint,
     /// Ghost text shown while the value is empty.
     pub placeholder: String,
     /// `true` reveals the plaintext; `false` (default) masks every character
@@ -688,6 +727,11 @@ impl<M> Default for PasswordField<M> {
     fn default() -> Self {
         Self {
             key: crate::unkeyed(),
+            style: PasswordStyle::Field,
+            status: PasswordStatus::Idle,
+            busy: false,
+            lead_icon: None,
+            caps_lock: CapsHint::Below,
             placeholder: String::new(),
             revealed: false,
             error: None,
@@ -703,6 +747,11 @@ impl<M> std::fmt::Debug for PasswordField<M> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PasswordField")
             .field("key", &self.key)
+            .field("style", &self.style)
+            .field("status", &self.status)
+            .field("busy", &self.busy)
+            .field("lead_icon", &self.lead_icon)
+            .field("caps_lock", &self.caps_lock)
             .field("placeholder", &self.placeholder)
             .field("revealed", &self.revealed)
             .field("error", &self.error)
@@ -721,16 +770,43 @@ pub fn trigger_password_shake(anim: &mut Animator, key: impl Into<NodeKey>) {
     anim.trigger_shake(key.into().child("shake"), PASSWORD_SHAKE_AMPLITUDE);
 }
 
-/// Masked display string and the byte offset of `cursor` within it: one `•`
-/// per character keeps the caret measurement at the exact visual position.
-fn masked_view(value: &str, cursor: usize) -> (String, usize) {
-    let cursor = cursor.min(value.len());
-    let head = value.get(..cursor).unwrap_or_default();
-    let chars_before = head.chars().count();
-    (
-        MASK.to_string().repeat(value.chars().count()),
-        chars_before * MASK.len_utf8(),
-    )
+/// A masked password: one round dot per character, with the caret between
+/// the dots at the cursor while focused. Nothing of the text's shape shows.
+fn masked_dots<M>(state: &TextInputState, focused: bool, theme: &Theme) -> Element<M> {
+    let ink = Rgba::from_color(theme.scheme.on_surface);
+    let dot = || {
+        box_()
+            .size(metric::field::DOT, metric::field::DOT)
+            .flex_shrink(0.0)
+            .rounded(metric::field::DOT / 2.0)
+            .smoothing(0.0)
+            .bg(ink)
+    };
+    let cursor = state.cursor.min(state.value.len());
+    let before = state
+        .value
+        .get(..cursor)
+        .map_or(0, |head| head.chars().count());
+    let after = state.value.chars().count() - before;
+    let caret = (focused && state.caret_visible).then(|| {
+        box_()
+            .size(metric::field::CARET, metric::field::CARET_HEIGHT)
+            .flex_shrink(0.0)
+            .bg(Rgba::from_color(theme.scheme.primary))
+    });
+    box_()
+        .flex_1()
+        .h(metric::field::CARET_HEIGHT)
+        .items_center()
+        .clip()
+        .child(
+            row()
+                .gap(metric::field::DOT_GAP)
+                .items_center()
+                .children((0..before).map(|_| dot()))
+                .child_opt(caret)
+                .children((0..after).map(|_| dot())),
+        )
 }
 
 /// Trailing controls for [`password_field`]: the eye reveal toggle (depicts
@@ -790,11 +866,28 @@ fn password_trailing<M: 'static>(
     (eye, submit)
 }
 
-/// The Lock-board password pill: veil background, `2px` `primary`
-/// focus ring (`error` on error), `•`-masked dots with a live caret, trailing
-/// eye reveal toggle + `arrow_forward` submit disc, a Caps Lock warning
-/// [`chip`], optional inline error text, and the wrong-password shake driven
-/// through `anim` (see [`trigger_password_shake`]).
+/// The warm "Caps Lock" status chip a [`password_field`] shows under itself,
+/// for callers that say it elsewhere.
+pub fn caps_lock_chip<M: 'static>(key: impl Into<NodeKey>, theme: &Theme) -> Element<M> {
+    chip(
+        theme,
+        Chip::<M> {
+            key: key.into(),
+            label: "Caps Lock".to_owned(),
+            icon: Some(Icon::KeyboardCapslock),
+            kind: ChipKind::StatusWarm,
+            ..Default::default()
+        },
+    )
+}
+
+/// A password field: `•`-masked text with a live caret, an optional leading
+/// glyph, the eye reveal toggle and the `arrow_forward` submit disc (a
+/// turning ring while `busy`), a Caps Lock [`caps_lock_chip`], optional inline
+/// error text, and the wrong-password shake driven through `anim` (see
+/// [`trigger_password_shake`]). [`PasswordStyle::Field`] is a veil field with
+/// the focus ring grammar; [`PasswordStyle::Pill`] is the lock screen's Glass
+/// pill, ringed only by what there is to say.
 pub fn password_field<M: 'static>(
     state: &TextInputState,
     spec: PasswordField<M>,
@@ -804,33 +897,90 @@ pub fn password_field<M: 'static>(
     text_engine: &mut TextEngine,
 ) -> Element<M> {
     crate::require_key(spec.key, "password_field");
+    let s = &theme.scheme;
     let focused = interaction.is_focused(spec.key);
-    let (border_w, border_col) = field_border(focused, spec.error.is_some(), theme);
-
-    let masked = !spec.revealed;
-    let (shown, caret_byte) = if masked && !state.value.is_empty() {
-        masked_view(&state.value, state.cursor)
-    } else if state.value.is_empty() {
-        (spec.placeholder.clone(), state.cursor)
+    let empty = state.value.is_empty();
+    let pill = match spec.style {
+        PasswordStyle::Pill { width } => Some(width),
+        PasswordStyle::Field => None,
+    };
+    let status = if spec.error.is_some() && spec.status == PasswordStatus::Idle {
+        PasswordStatus::Wrong
     } else {
-        (state.value.clone(), state.cursor)
+        spec.status
     };
 
+    let masked = !spec.revealed;
+
     let shake = anim.shake_offset(spec.key.child("shake"));
+    // The eye stands for what is typed; a pill has none until there is text.
+    let on_toggle_reveal = spec
+        .on_toggle_reveal
+        .filter(|_| !spec.busy && !(pill.is_some() && empty));
     let (eye, submit) = password_trailing(
         spec.key,
         masked,
-        state.value.is_empty(),
-        spec.on_toggle_reveal,
-        spec.on_submit,
+        empty,
+        on_toggle_reveal,
+        if spec.busy { None } else { spec.on_submit },
         theme,
         interaction,
         anim,
     );
+    let submit = if spec.busy {
+        let turn = anim.elapsed_secs() * std::f32::consts::TAU * metric::field::BUSY_TURNS;
+        anim.request_continuous_frame();
+        Some(
+            box_()
+                .size(SIZE.control_m, SIZE.control_m)
+                .items_center()
+                .justify_center()
+                .child(
+                    crate::wavy_ring(
+                        metric::field::BUSY_RING,
+                        metric::field::BUSY_STROKE,
+                        metric::field::BUSY_SHARE,
+                        theme,
+                        anim,
+                    )
+                    .transform(SubtreeTransform::rotation(turn % std::f32::consts::TAU)),
+                ),
+        )
+    } else {
+        submit
+    };
+
+    let lead = spec.lead_icon.map(|glyph| {
+        let (style, tone) = match status {
+            PasswordStatus::Unrecognised => (IconStyle::Filled, s.tertiary),
+            PasswordStatus::Wrong if !spec.busy => (IconStyle::Outlined, s.error),
+            _ if !empty && !spec.busy => (IconStyle::Outlined, s.primary),
+            _ => (IconStyle::Outlined, s.on_surface_variant),
+        };
+        icon(glyph, style, SIZE.icon_l, Rgba::from_color(tone))
+    });
+
+    let caret = focused && !spec.busy;
+    let mut text_strip = if empty {
+        field_text(
+            state,
+            &spec.placeholder,
+            state.cursor,
+            caret,
+            theme,
+            text_engine,
+        )
+    } else if masked {
+        masked_dots(state, caret, theme)
+    } else {
+        field_text(state, &state.value, state.cursor, caret, theme, text_engine)
+    };
+    if spec.busy {
+        text_strip = text_strip.opacity(metric::field::BUSY_TEXT);
+    }
 
     let mut field = row()
         .id(spec.key)
-        .w_full()
         .h(SIZE.control_xl)
         .p(Edges::new(
             0.0,
@@ -841,23 +991,53 @@ pub fn password_field<M: 'static>(
         .gap(metric::field::GAP)
         .items_center()
         .rounded(RADII.full)
-        .smoothing(0.0)
-        .bg(theme.veil())
-        .hover_bg(theme.veil_hi())
-        .border(border_w, border_col)
+        .smoothing(0.0);
+    field = match pill {
+        Some(width) => {
+            // A child, because the glass keeps its own highlight where a
+            // border goes.
+            let ring = match status {
+                PasswordStatus::Unrecognised => Some(s.tertiary),
+                _ if spec.busy => None,
+                PasswordStatus::Wrong => Some(s.error),
+                PasswordStatus::Idle => (!empty).then_some(s.primary),
+            };
+            field
+                .w(width)
+                .material(Material::Glass, theme)
+                .shadow(ShadowToken::FLOATING)
+                .child_opt(ring.map(|tone| {
+                    box_()
+                        .absolute()
+                        .inset_all(0.0)
+                        .rounded(RADII.full)
+                        .smoothing(0.0)
+                        .border(metric::field::RING, Rgba::from_color(tone))
+                }))
+        }
+        None => {
+            let (border_w, border_col) =
+                field_border(focused, status != PasswordStatus::Idle, theme);
+            let border_col = if status == PasswordStatus::Unrecognised {
+                Rgba::from_color(s.tertiary)
+            } else {
+                border_col
+            };
+            field
+                .w_full()
+                .bg(theme.veil())
+                .hover_bg(theme.veil_hi())
+                .border(border_w, border_col)
+        }
+    };
+    let mut field = field
         .transform(SubtreeTransform {
             translate_x: shake,
             ..SubtreeTransform::IDENTITY
         })
         .focusable()
-        .child(field_text(
-            state,
-            &shown,
-            caret_byte,
-            focused,
-            theme,
-            text_engine,
-        ))
+        .child_opt(lead)
+        .child(text_strip)
         .child_opt(eye)
         .child_opt(submit);
 
@@ -866,24 +1046,20 @@ pub fn password_field<M: 'static>(
     }
 
     // Under-field row: Caps Lock chip (warm status) and/or inline error text.
-    let caps_on = spec
-        .caps_lock_override
-        .unwrap_or_else(|| interaction.caps_lock());
-    let chip_el = caps_on.then(|| {
-        chip(
-            theme,
-            Chip::<M> {
-                key: spec.key.child("caps"),
-                label: "Caps Lock".to_owned(),
-                icon: Some(Icon::KeyboardCapslock),
-                kind: ChipKind::StatusWarm,
-                ..Default::default()
-            },
-        )
-    });
+    let caps_on = spec.caps_lock == CapsHint::Below
+        && spec
+            .caps_lock_override
+            .unwrap_or_else(|| interaction.caps_lock());
+    let chip_el = caps_on.then(|| caps_lock_chip(spec.key.child("caps"), theme));
     let error_el = spec.error.map(|e| error_text(&e, theme));
 
-    let mut root = col().w_full().gap(metric::field::SUPPORT_GAP).child(field);
+    if chip_el.is_none() && error_el.is_none() && pill.is_some() {
+        return field;
+    }
+    let mut root = col().gap(metric::field::SUPPORT_GAP).child(field);
+    if pill.is_none() {
+        root = root.w_full();
+    }
     if chip_el.is_some() || error_el.is_some() {
         root = root.child(
             row()

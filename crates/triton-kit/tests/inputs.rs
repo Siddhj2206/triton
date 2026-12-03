@@ -20,8 +20,9 @@ use triton_engine::ui::{
 };
 use triton_kit::Theme;
 use triton_kit::{
-    PasswordField, SearchField, SearchMode, TextInput, TextInputAction, TextInputState,
-    password_field, search_field, text_input, trigger_password_shake,
+    PasswordField, PasswordStatus, PasswordStyle, SearchField, SearchMode, TextInput,
+    TextInputAction, TextInputState, password_field, search_field, text_input,
+    trigger_password_shake,
 };
 
 const EPS: f32 = 1e-3;
@@ -684,15 +685,23 @@ fn glyph_sigs_eq(a: &[(f32, [f32; 4])], b: &[(f32, [f32; 4])]) -> bool {
 }
 
 #[test]
-fn password_field_masks_with_bullets_and_reveals_cleanly() {
+fn password_field_masks_with_dots_and_reveals_cleanly() {
     let mut text = TextEngine::new();
     let mut anim = Animator::new();
     let interaction = InteractionState::default();
     let theme = Theme::dark();
     anim.begin_frame(Instant::now(), false);
     let state = TextInputState::new("abc");
+    let dot = metric::field::DOT;
+    let dots = |dl: &DrawList| -> Vec<[f32; 4]> {
+        quads(dl)
+            .into_iter()
+            .filter(|q| (q.dst[2] - dot).abs() < EPS && (q.dst[3] - dot).abs() < EPS)
+            .map(|q| q.dst)
+            .collect()
+    };
 
-    // Masked: three identical bullet glyphs, caret measured on the dots.
+    // Masked: one dot per character and no glyphs of the text.
     let mut dl = DrawList::default();
     let frame = pw_frame(
         &state,
@@ -706,9 +715,10 @@ fn password_field_masks_with_bullets_and_reveals_cleanly() {
     );
     let rect = hit_rect(&frame, "pw");
     assert!((rect.h - PASSWORD_H).abs() < EPS, "password pill height");
-    let masked_abc = value_glyphs(&dl, 3);
+    let masked_abc = dots(&dl);
+    assert_eq!(masked_abc.len(), 3);
 
-    // A different value paints the same bullet shapes when masked.
+    // A different value paints the same dots.
     let other = TextInputState::new("xyz");
     let mut dl = DrawList::default();
     pw_frame(
@@ -721,12 +731,9 @@ fn password_field_masks_with_bullets_and_reveals_cleanly() {
         &mut dl,
         (440.0, 90.0),
     );
-    assert!(
-        glyph_sigs_eq(&masked_abc, &value_glyphs(&dl, 3)),
-        "masked values paint identical ••• dots"
-    );
+    assert_eq!(masked_abc, dots(&dl), "masked values paint identical dots");
 
-    // Focus and check the caret lands at the end of the masked strip.
+    // Focus and check the caret lands after the three dots.
     let mut interaction = InteractionState::default();
     click(&frame, &mut interaction, 120.0, 28.0);
     let mut dl = DrawList::default();
@@ -741,13 +748,11 @@ fn password_field_masks_with_bullets_and_reveals_cleanly() {
         (440.0, 90.0),
     );
     let caret = caret_quad(&dl, 1.0).expect("caret");
-    let font = FontSpec::from(TypeStyle::LABEL_M);
-    let dots = "•".repeat(3);
     // Password pills pad 14 on the left.
-    let expected = 14.0 + text.measure_caret_x(&dots, dots.len(), &font) + 1.0;
+    let expected = 14.0 + 3.0 * (dot + metric::field::DOT_GAP);
     assert!(
         (caret.dst[0] - expected).abs() < 0.5,
-        "caret measured on masked dots: got {}, want {expected}",
+        "caret after the dots: got {}, want {expected}",
         caret.dst[0]
     );
 
@@ -1070,4 +1075,86 @@ fn password_field_error_ring_and_text() {
         glyphs(&dl).iter().filter(|g| rgba_eq(g.color, err)).count() >= 10,
         "error copy below the field"
     );
+}
+
+#[test]
+fn a_pill_rings_by_status_and_turns_while_busy() {
+    let mut text = TextEngine::new();
+    let mut anim = Animator::new();
+    let interaction = InteractionState::default();
+    let theme = Theme::dark();
+    anim.begin_frame(Instant::now(), false);
+    let pill = |status, busy| PasswordField {
+        style: PasswordStyle::Pill { width: 320.0 },
+        status,
+        busy,
+        lead_icon: Some(Icon::Lock),
+        ..pw_spec()
+    };
+    let ringed = |dl: &DrawList, tone: triton_design::color::Color| {
+        let want = Rgba::from_color(tone).to_array();
+        quads(dl)
+            .iter()
+            .any(|q| q.misc[2] >= metric::field::RING - EPS && rgba_eq(q.border, want))
+    };
+
+    // Empty and idle: no ring, no eye.
+    let mut dl = DrawList::default();
+    let frame = pw_frame(
+        &TextInputState::default(),
+        pill(PasswordStatus::Idle, false),
+        &theme,
+        &interaction,
+        &mut anim,
+        &mut text,
+        &mut dl,
+        (400.0, 90.0),
+    );
+    assert!((hit_rect(&frame, "pw").w - 320.0).abs() < EPS);
+    assert!(!ringed(&dl, theme.scheme.primary));
+    assert!(click_hits(&frame).is_empty(), "no eye, submit disabled");
+
+    // Typed: the eye and submit, ringed primary.
+    let mut dl = DrawList::default();
+    let frame = pw_frame(
+        &TextInputState::new("abc"),
+        pill(PasswordStatus::Idle, false),
+        &theme,
+        &interaction,
+        &mut anim,
+        &mut text,
+        &mut dl,
+        (400.0, 90.0),
+    );
+    assert_eq!(click_hits(&frame).len(), 2, "eye and submit");
+    assert!(ringed(&dl, theme.scheme.primary));
+
+    // A finger not known rings tertiary.
+    let mut dl = DrawList::default();
+    pw_frame(
+        &TextInputState::default(),
+        pill(PasswordStatus::Unrecognised, false),
+        &theme,
+        &interaction,
+        &mut anim,
+        &mut text,
+        &mut dl,
+        (400.0, 90.0),
+    );
+    assert!(ringed(&dl, theme.scheme.tertiary));
+
+    // Checking: nothing to click, and no ring for the wrong one before.
+    let mut dl = DrawList::default();
+    let frame = pw_frame(
+        &TextInputState::new("abc"),
+        pill(PasswordStatus::Wrong, true),
+        &theme,
+        &interaction,
+        &mut anim,
+        &mut text,
+        &mut dl,
+        (400.0, 90.0),
+    );
+    assert!(click_hits(&frame).is_empty());
+    assert!(!ringed(&dl, theme.scheme.error));
 }

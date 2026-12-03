@@ -1081,6 +1081,7 @@ fn join_row(
                 KeyPress::from_event(event)
                     .map(|press| ShellMessage::QuickSettings(QsMessage::JoinKey(press)))
             })),
+            ..PasswordField::default()
         },
         theme,
         ctx.interaction,
