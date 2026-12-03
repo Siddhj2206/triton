@@ -60,3 +60,16 @@ pub use surface::{
     shadow_gutter,
 };
 pub use theme::{MaterialExt, StateLayerExt, Theme};
+
+use triton_engine::ui::NodeKey;
+
+/// The key a spec's `Default` carries. A widget built with it would share its
+/// hover, press, focus and animation channels with every other widget that
+/// forgot its key, so building one is a bug, caught in debug builds and tests.
+fn unkeyed() -> NodeKey {
+    NodeKey::named("triton-kit: unkeyed")
+}
+
+fn require_key(key: NodeKey, widget: &str) {
+    debug_assert!(key != unkeyed(), "{widget} built without a key");
+}

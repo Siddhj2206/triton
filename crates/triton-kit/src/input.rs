@@ -296,7 +296,7 @@ pub struct TextInput<M> {
 impl<M> Default for TextInput<M> {
     fn default() -> Self {
         Self {
-            key: NodeKey::named("triton-text-input"),
+            key: crate::unkeyed(),
             placeholder: String::new(),
             lead_icon: None,
             radius: RADII.full,
@@ -334,6 +334,7 @@ pub fn text_input<M: 'static>(
     interaction: &InteractionState,
     text_engine: &mut TextEngine,
 ) -> Element<M> {
+    crate::require_key(spec.key, "text_input");
     let focused = interaction.is_focused(spec.key);
     let (border_w, border_col) = field_border(focused, spec.error.is_some(), theme);
 
@@ -457,7 +458,7 @@ pub struct SearchField<M> {
 impl<M> Default for SearchField<M> {
     fn default() -> Self {
         Self {
-            key: NodeKey::named("triton-search-field"),
+            key: crate::unkeyed(),
             placeholder: String::new(),
             mode: SearchMode::Search,
             keycap_hint: None,
@@ -490,6 +491,7 @@ pub fn search_field<M: 'static>(
     interaction: &InteractionState,
     text_engine: &mut TextEngine,
 ) -> Element<M> {
+    crate::require_key(spec.key, "search_field");
     let focused = interaction.is_focused(spec.key);
     let (border_w, border_col) = field_border(focused, false, theme);
     let (disc_bg, disc_fg) = spec.mode.colors(theme);
@@ -676,7 +678,7 @@ pub struct PasswordField<M> {
 impl<M> Default for PasswordField<M> {
     fn default() -> Self {
         Self {
-            key: NodeKey::named("triton-password-field"),
+            key: crate::unkeyed(),
             placeholder: String::new(),
             revealed: false,
             error: None,
@@ -792,6 +794,7 @@ pub fn password_field<M: 'static>(
     anim: &mut Animator,
     text_engine: &mut TextEngine,
 ) -> Element<M> {
+    crate::require_key(spec.key, "password_field");
     let focused = interaction.is_focused(spec.key);
     let (border_w, border_col) = field_border(focused, spec.error.is_some(), theme);
 

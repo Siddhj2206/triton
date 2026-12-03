@@ -165,7 +165,7 @@ pub struct Button<M> {
 impl<M> Default for Button<M> {
     fn default() -> Self {
         Self {
-            key: NodeKey::named("triton-button"),
+            key: crate::unkeyed(),
             label: String::new(),
             lead_icon: None,
             tone: ButtonTone::Filled,
@@ -199,6 +199,7 @@ pub fn button<M: 'static>(
     anim: &mut Animator,
     spec: Button<M>,
 ) -> Element<M> {
+    crate::require_key(spec.key, "button");
     let h = spec.size.height();
     let interactive = !spec.disabled && spec.on_click.is_some();
 
@@ -278,7 +279,7 @@ pub struct IconButton<M> {
 impl<M> Default for IconButton<M> {
     fn default() -> Self {
         Self {
-            key: NodeKey::named("triton-icon-button"),
+            key: crate::unkeyed(),
             icon: Icon::Settings,
             toggled: false,
             tone: ButtonTone::Text,
@@ -315,6 +316,7 @@ pub fn icon_button<M: 'static>(
     anim: &mut Animator,
     spec: IconButton<M>,
 ) -> Element<M> {
+    crate::require_key(spec.key, "icon_button");
     let d = spec.size.height();
     let p = anim.spring(
         spec.key.child("toggle"),
@@ -421,7 +423,7 @@ pub struct Chip<M> {
 impl<M> Default for Chip<M> {
     fn default() -> Self {
         Self {
-            key: NodeKey::named("triton-chip"),
+            key: crate::unkeyed(),
             label: String::new(),
             icon: None,
             kind: ChipKind::Filter,
@@ -451,6 +453,7 @@ impl<M> std::fmt::Debug for Chip<M> {
 /// chips are read-only container fills. `on_dismiss` adds a trailing `close`
 /// hit area (`input` chips).
 pub fn chip<M: 'static>(theme: &Theme, spec: Chip<M>) -> Element<M> {
+    crate::require_key(spec.key, "chip");
     let s = &theme.scheme;
     let selectable =
         matches!(spec.kind, ChipKind::Filter | ChipKind::Tag) && spec.on_click.is_some();
@@ -557,7 +560,7 @@ pub struct ToggleTile<M> {
 impl<M> Default for ToggleTile<M> {
     fn default() -> Self {
         Self {
-            key: NodeKey::named("triton-toggle-tile"),
+            key: crate::unkeyed(),
             icon: Icon::Wifi,
             title: String::new(),
             subtitle: None,
@@ -591,6 +594,7 @@ pub fn toggle_tile<M: 'static>(
     anim: &mut Animator,
     spec: ToggleTile<M>,
 ) -> Element<M> {
+    crate::require_key(spec.key, "toggle_tile");
     let s = &theme.scheme;
     let h = metric::tile::HEIGHT;
     let (target_bg, target_fg, target_sub) = if spec.on {

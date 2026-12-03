@@ -1536,3 +1536,19 @@ fn power_menu_expansion_respects_reduce_motion() {
         cells[0].dst[2]
     );
 }
+
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "button built without a key")]
+fn a_button_without_a_key_is_caught() {
+    let mut anim = Animator::new();
+    let _: Element<Msg> = button(
+        &Theme::dark(),
+        &InteractionState::default(),
+        &mut anim,
+        Button {
+            label: "Shared".into(),
+            ..Default::default()
+        },
+    );
+}

@@ -428,6 +428,7 @@ fn dialog_without_dismiss_still_blocks_input_below() {
             dialog(
                 &theme,
                 Dialog {
+                    key: "working".into(),
                     title: Some("Working".into()),
                     on_dismiss: None,
                     ..Default::default()
@@ -485,6 +486,7 @@ fn dialog_paints_scrim_thick_card_and_blocks_dismiss_on_card() {
         dialog(
             &theme,
             Dialog {
+                key: "delete".into(),
                 title: Some("Delete items?".into()),
                 body: Some("They can be restored for 30 days.".into()),
                 actions: vec![

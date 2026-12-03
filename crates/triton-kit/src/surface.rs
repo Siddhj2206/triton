@@ -119,7 +119,7 @@ pub struct Dialog<M> {
 impl<M> Default for Dialog<M> {
     fn default() -> Self {
         Self {
-            key: NodeKey::named("triton-dialog"),
+            key: crate::unkeyed(),
             icon: None,
             title: None,
             body: None,
@@ -148,6 +148,7 @@ impl<M> std::fmt::Debug for Dialog<M> {
 /// The card is hit-opaque: clicks on it never reach the dismiss scrim, and
 /// wheel events cannot scroll content painted beneath.
 pub fn dialog<M: 'static>(theme: &Theme, spec: Dialog<M>) -> Element<M> {
+    crate::require_key(spec.key, "dialog");
     let mut scrim_el = scrim().absolute().inset_all(0.0);
     if let Some(dismiss) = spec.on_dismiss {
         scrim_el = scrim_el.on_click(dismiss);

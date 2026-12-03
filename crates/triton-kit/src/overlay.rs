@@ -51,7 +51,7 @@ pub struct Menu<M> {
 impl<M> Default for Menu<M> {
     fn default() -> Self {
         Self {
-            key: NodeKey::named("triton-menu"),
+            key: crate::unkeyed(),
             width: metric::menu::WIDTH,
             entries: Vec::new(),
             open_submenu: None,
@@ -113,7 +113,7 @@ pub struct MenuItem<M> {
 impl<M> Default for MenuItem<M> {
     fn default() -> Self {
         Self {
-            key: NodeKey::named("triton-menu-item"),
+            key: crate::unkeyed(),
             icon: None,
             label: String::new(),
             shortcut: None,
@@ -150,6 +150,7 @@ impl<M> std::fmt::Debug for MenuItem<M> {
 /// [`Menu::open_submenu`] — the secondary panel is the same widget, so submenus
 /// compose to any depth.
 pub fn menu<M: 'static>(theme: &Theme, spec: Menu<M>) -> Element<M> {
+    crate::require_key(spec.key, "menu");
     let row_radius = nested(metric::menu::RADIUS, MENU_PAD);
     let width = spec.width;
     let open = spec.open_submenu;
@@ -185,6 +186,7 @@ fn menu_row<M: 'static>(
         submenu,
         on_click,
     } = item;
+    crate::require_key(key, "menu item");
     let s = &theme.scheme;
     let has_submenu = submenu.is_some();
     let is_open = has_submenu && open_submenu == Some(key);
@@ -348,7 +350,7 @@ pub struct ToastAction<M> {
 impl<M> Default for ToastAction<M> {
     fn default() -> Self {
         Self {
-            key: NodeKey::named("triton-toast-action"),
+            key: crate::unkeyed(),
             label: String::new(),
             icon: None,
             tone: ToastActionTone::Primary,
@@ -407,7 +409,7 @@ pub struct ToastCard<M> {
 impl<M> Default for ToastCard<M> {
     fn default() -> Self {
         Self {
-            key: NodeKey::named("triton-toast"),
+            key: crate::unkeyed(),
             width: metric::toast::WIDTH,
             variant: ToastVariant::Standard,
             identity: None,
@@ -495,6 +497,7 @@ pub fn toast_card<M: 'static>(
     anim: &mut Animator,
     spec: ToastCard<M>,
 ) -> Element<M> {
+    crate::require_key(spec.key, "toast_card");
     let s = &theme.scheme;
     let critical = matches!(spec.variant, ToastVariant::Critical);
     let (content, muted) = if critical {
