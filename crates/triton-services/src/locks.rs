@@ -1,7 +1,12 @@
 //! Caps Lock and Num Lock, from the keyboard lights the kernel keeps in
 //! `/sys/class/leds` (dux-shell's `capsLockState`). The lights carry no
-//! change events, so they are read a few times a second.
+//! change events (no `sysfs_notify`, no inotify), niri's IPC carries no lock
+//! state, and the shell hears `wl_keyboard.modifiers` only while it has the
+//! keyboard, so the lights are read a few times a second: from files opened
+//! once, without listing the directory each time.
 
+use std::fs::File;
+use std::os::unix::fs::FileExt as _;
 use std::path::Path;
 use std::time::Duration;
 
@@ -12,39 +17,81 @@ const LEDS: &str = "/sys/class/leds";
 
 /// Quick enough to answer the key, slow enough to cost nothing.
 const EVERY: Duration = Duration::from_millis(250);
+/// How often to look for keyboards plugged in or out.
+const RESCAN: u32 = 40;
 
-/// Whether any keyboard has the `kind` light (`capslock`, `numlock`) on;
-/// `None` when no keyboard has one.
-fn lit(dir: &Path, kind: &str) -> Option<bool> {
-    let suffix = format!("::{kind}");
-    let mut seen = None;
-    for entry in std::fs::read_dir(dir).ok()?.flatten() {
-        let name = entry.file_name();
-        if !name.to_string_lossy().ends_with(&suffix) {
-            continue;
-        }
-        let on = std::fs::read_to_string(entry.path().join("brightness"))
-            .is_ok_and(|v| v.trim().parse::<u32>().is_ok_and(|b| b > 0));
-        seen = Some(seen.unwrap_or(false) || on);
+/// The `brightness` file of each keyboard's lights of one kind.
+#[derive(Debug, Default)]
+struct Lights(Vec<File>);
+
+impl Lights {
+    /// The `kind` lights (`capslock`, `numlock`) of every keyboard.
+    fn find(dir: &Path, kind: &str) -> Self {
+        let suffix = format!("::{kind}");
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return Self::default();
+        };
+        Self(
+            entries
+                .flatten()
+                .filter(|e| e.file_name().to_string_lossy().ends_with(&suffix))
+                .filter_map(|e| File::open(e.path().join("brightness")).ok())
+                .collect(),
+        )
     }
-    seen
+
+    /// Whether any is on; `None` when there is none.
+    fn lit(&self) -> Option<bool> {
+        if self.0.is_empty() {
+            return None;
+        }
+        Some(self.0.iter().any(|file| {
+            let mut buf = [0_u8; 8];
+            let read = file.read_at(&mut buf, 0).unwrap_or(0);
+            std::str::from_utf8(&buf[..read])
+                .ok()
+                .and_then(|v| v.trim().parse::<u32>().ok())
+                .is_some_and(|b| b > 0)
+        }))
+    }
 }
 
-pub(crate) fn read(dir: &Path) -> Locks {
-    Locks {
-        caps: lit(dir, "capslock"),
-        num: lit(dir, "numlock"),
+/// The lights of every keyboard.
+struct Keyboards {
+    caps: Lights,
+    num: Lights,
+}
+
+impl Keyboards {
+    fn find(dir: &Path) -> Self {
+        Self {
+            caps: Lights::find(dir, "capslock"),
+            num: Lights::find(dir, "numlock"),
+        }
+    }
+
+    fn read(&self) -> Locks {
+        Locks {
+            caps: self.caps.lit(),
+            num: self.num.lit(),
+        }
     }
 }
 
 pub(crate) async fn watch(sink: Sink) {
     let dir = Path::new(LEDS);
+    let mut keyboards = Keyboards::find(dir);
     let mut last = None;
     let mut tick = tokio::time::interval(EVERY);
-    loop {
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    for turn in 1_u32.. {
         tick.tick().await;
-        let now = read(dir);
-        if now.caps.is_none() && now.num.is_none() {
+        if turn.is_multiple_of(RESCAN) {
+            keyboards = Keyboards::find(dir);
+        }
+        let now = keyboards.read();
+        if now.caps.is_none() && now.num.is_none() && last.is_none() {
+            // No keyboard lights at all: a machine without them.
             return;
         }
         if last != Some(now) {
@@ -71,13 +118,20 @@ mod tests {
             std::fs::create_dir(&led).expect("led");
             std::fs::write(led.join("brightness"), value).expect("brightness");
         }
+        let keyboards = Keyboards::find(dir.path());
         assert_eq!(
-            read(dir.path()),
+            keyboards.read(),
             Locks {
                 caps: Some(true),
                 num: Some(false)
             }
         );
-        assert_eq!(lit(dir.path(), "scrolllock"), None);
+        std::fs::write(dir.path().join("input10::capslock/brightness"), "0").expect("write");
+        assert_eq!(
+            keyboards.read().caps,
+            Some(false),
+            "read again from the open file"
+        );
+        assert_eq!(Lights::find(dir.path(), "scrolllock").lit(), None);
     }
 }
