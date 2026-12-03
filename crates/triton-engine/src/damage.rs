@@ -20,6 +20,14 @@ pub struct DamageRect {
 }
 
 impl DamageRect {
+    /// Everything: clamped to whatever surface it is used on.
+    pub const EVERYTHING: Self = Self {
+        x: 0,
+        y: 0,
+        w: i32::MAX,
+        h: i32::MAX,
+    };
+
     /// Returns `true` if the rectangle has zero or negative area.
     #[must_use]
     pub const fn is_empty(self) -> bool {
@@ -129,11 +137,19 @@ impl DamageTracker {
         self.full_damage_pending = true;
     }
 
-    /// Push this frame's dirty rect into the history ring and clear `full_damage_pending`.
+    /// Push what this presented frame changed into the history ring and
+    /// clear `full_damage_pending`. A frame painted in full because of
+    /// [`mark_full`](Self::mark_full) is recorded as changing everything: what
+    /// forced it (an image updated in place, a new spec) is invisible to the
+    /// draw-list diff, so older buffers must be repainted whole too.
     pub fn record_frame(&mut self, dirty: Option<DamageRect>) {
         self.history[2] = self.history[1];
         self.history[1] = self.history[0];
-        self.history[0] = dirty;
+        self.history[0] = if self.full_damage_pending {
+            Some(DamageRect::EVERYTHING)
+        } else {
+            dirty
+        };
         self.full_damage_pending = false;
     }
 
@@ -353,6 +369,33 @@ mod tests {
             tracker.compute_damage(Some(1), Some(current), SURFACE),
             Some(current)
         );
+    }
+
+    #[test]
+    fn a_full_repaint_reaches_the_older_buffers_too() {
+        // An image changed in place: the draw list is the same, so the diff
+        // is empty, but every buffer still shows the old picture.
+        let mut tracker = DamageTracker::new();
+        tracker.record_frame(None);
+        tracker.mark_full();
+        tracker.record_frame(None);
+        let clock = DamageRect {
+            x: 10,
+            y: 10,
+            w: 20,
+            h: 20,
+        };
+        let full = Some(DamageRect {
+            x: 0,
+            y: 0,
+            w: 1920,
+            h: 1080,
+        });
+        assert_eq!(tracker.compute_damage(Some(2), Some(clock), SURFACE), full);
+        tracker.record_frame(Some(clock));
+        assert_eq!(tracker.compute_damage(Some(3), None, SURFACE), full);
+        tracker.record_frame(None);
+        assert_eq!(tracker.compute_damage(Some(3), None, SURFACE), Some(clock));
     }
 
     #[test]
