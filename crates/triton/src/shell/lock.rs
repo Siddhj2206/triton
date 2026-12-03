@@ -114,10 +114,10 @@ impl TritonShell {
             LockerEvent::Locked => {
                 self.lock.locked();
                 // Nothing to switch to behind a lock.
-                self.close_switcher(now);
+                let cmds = self.close_switcher(now);
                 self.tell(Command::Locked(true));
                 self.tell_lock_screen();
-                Vec::new()
+                cmds
             }
             LockerEvent::Exited(code) => match self.lock.exited(code, now) {
                 After::Unlocked => {

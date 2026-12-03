@@ -109,9 +109,9 @@ pub enum ShellMessage {
     NotificationBellClicked,
     /// User clicked the Bar launcher button.
     LauncherClicked,
-    /// User clicked the Bar's background apps button.
     /// The pointer is at the very top of an output.
     BarEdge(OutputKey),
+    /// User clicked the Bar's background apps button.
     TrayClicked,
     /// What opens a popout was pressed here: its output and its middle.
     Anchor(PanelKind, String, f32),

@@ -188,3 +188,13 @@ fn windows_that_close_leave_the_row() {
     rig.event(ShellEvent::WindowsUpdated(Vec::new()));
     assert_eq!(rig.surface(), None);
 }
+
+#[test]
+fn locking_closes_it_and_redraws() {
+    let mut rig = Rig::new();
+    rig.step(SwitcherStep::Next);
+    rig.modifiers(ALT);
+    let cmds = rig.event(ShellEvent::Locker(triton::locker::LockerEvent::Locked));
+    assert!(cmds.contains(&AppCommand::RedrawAll), "{cmds:?}");
+    assert!(rig.shell.state().switcher.as_ref().is_none_or(|s| !s.open));
+}
