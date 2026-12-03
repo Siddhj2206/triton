@@ -805,8 +805,10 @@ impl TritonShell {
         }
     }
 
-    /// Decode any picture newly needed: on a worker when there is an event
-    /// loop to report to, inline for headless runs.
+    /// Decode any picture newly needed: on the [`Decoders`] when there is an
+    /// event loop to report to, inline for headless runs.
+    ///
+    /// [`Decoders`]: crate::pictures::Decoders
     pub(super) fn refresh_pictures(&mut self) {
         let wanted = self.wanted_pictures();
         let mut new = self.state.pictures.retain(wanted);
@@ -824,13 +826,17 @@ impl TritonShell {
                 self.state.pictures.finish(load());
                 continue;
             };
-            let spawned = thread::Builder::new()
-                .name("triton-picture".to_owned())
-                .spawn(move || {
+            if self.decoders.is_none() {
+                self.decoders = crate::pictures::Decoders::start();
+            }
+            let queued = self.decoders.as_ref().is_some_and(|decoders| {
+                decoders.run(move || {
                     let _ = sender.send(ShellEvent::PictureReady(load()));
-                });
-            if let Err(err) = spawned {
-                warn!(%err, "failed to spawn picture decode");
+                })
+            });
+            if !queued {
+                warn!("no picture decoder is running; a picture stays undrawn");
+                self.decoders = None;
             }
         }
     }

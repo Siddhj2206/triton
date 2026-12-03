@@ -4,6 +4,10 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread;
+
+use tracing::warn;
 
 use triton_engine::{ImageData, ImageId, ImageStore};
 use triton_services::{NotificationImage, TrayIcon, TrayItem, icons};
@@ -338,9 +342,81 @@ pub(crate) fn from_pixels(key: PictureKey, image: &NotificationImage) -> Decoded
     Decoded { key, data }
 }
 
+/// How many pictures decode at once.
+const DECODERS: usize = 2;
+
+type Job = Box<dyn FnOnce() + Send>;
+
+/// A couple of threads that decode pictures in turn, so a burst of
+/// notification or launcher icons queues rather than starting a thread each.
+/// The threads end when this is dropped.
+#[derive(Debug)]
+pub(crate) struct Decoders {
+    jobs: mpsc::Sender<Job>,
+}
+
+impl Decoders {
+    /// `None` when no thread could be started.
+    pub(crate) fn start() -> Option<Self> {
+        let (jobs, queue) = mpsc::channel::<Job>();
+        let queue = Arc::new(Mutex::new(queue));
+        let mut started = 0;
+        for _ in 0..DECODERS {
+            let queue = Arc::clone(&queue);
+            let spawned = thread::Builder::new()
+                .name("triton-picture".to_owned())
+                .spawn(move || {
+                    loop {
+                        // The lock is held only while waiting for a job.
+                        let job = match queue.lock() {
+                            Ok(queue) => queue.recv(),
+                            Err(_) => return,
+                        };
+                        match job {
+                            Ok(job) => job(),
+                            Err(_) => return,
+                        }
+                    }
+                });
+            match spawned {
+                Ok(_) => started += 1,
+                Err(err) => warn!(%err, "failed to start a picture decoder"),
+            }
+        }
+        (started > 0).then_some(Self { jobs })
+    }
+
+    /// Queue `job`; `false` when every decoder has gone.
+    pub(crate) fn run(&self, job: impl FnOnce() + Send + 'static) -> bool {
+        self.jobs.send(Box::new(job)).is_ok()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_burst_of_pictures_shares_two_decoders() {
+        let decoders = Decoders::start().expect("decoders");
+        let (done, finished) = mpsc::channel();
+        for n in 0..20 {
+            let done = done.clone();
+            assert!(decoders.run(move || {
+                let me = thread::current();
+                let _ = done.send((n, me.id(), me.name().map(str::to_owned)));
+            }));
+        }
+        drop(done);
+        let ran: Vec<_> = finished.iter().collect();
+        assert_eq!(ran.len(), 20);
+        assert!(
+            ran.iter()
+                .all(|(_, _, name)| name.as_deref() == Some("triton-picture"))
+        );
+        let threads: HashSet<_> = ran.iter().map(|(_, id, _)| *id).collect();
+        assert!(threads.len() <= DECODERS, "{threads:?}");
+    }
 
     fn key(name: &str) -> PictureKey {
         PictureKey::File(PathBuf::from(name))

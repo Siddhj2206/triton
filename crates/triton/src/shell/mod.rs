@@ -170,6 +170,8 @@ pub struct TritonShell {
     next_output_key: u32,
     wallpapers: WallpaperSet,
     event_sender: Option<EventSender<ShellEvent>>,
+    /// Decode pictures off the event loop, started with the first one.
+    decoders: Option<crate::pictures::Decoders>,
     /// Writes the shell's files off the event loop, once there is an event
     /// sender.
     writes: writes::Writes,
@@ -270,6 +272,7 @@ impl TritonShell {
             next_output_key: 1,
             wallpapers: WallpaperSet::default(),
             event_sender: None,
+            decoders: None,
             writes: writes::Writes::default(),
             niri_sink: None,
             services: None,
