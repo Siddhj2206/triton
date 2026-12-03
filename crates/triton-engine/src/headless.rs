@@ -505,10 +505,10 @@ impl<M> HeadlessSession<M> {
         self.dispatch(&InputEvent::KeyDown {
             key,
             utf8: utf8.map(str::to_owned),
-            ctrl: false,
-            shift: false,
-            alt: false,
-            caps_lock: self.interaction.caps_lock,
+            modifiers: Modifiers {
+                caps_lock: self.interaction.caps_lock,
+                ..Modifiers::default()
+            },
         })
     }
 
@@ -638,10 +638,13 @@ impl<M> HeadlessSession<M> {
             } => Ok(self.dispatch_dirty(&InputEvent::KeyDown {
                 key: *key,
                 utf8: utf8.clone(),
-                ctrl: *ctrl,
-                shift: *shift,
-                alt: *alt,
-                caps_lock: caps_lock.unwrap_or(self.interaction.caps_lock),
+                modifiers: Modifiers {
+                    ctrl: *ctrl,
+                    shift: *shift,
+                    alt: *alt,
+                    logo: false,
+                    caps_lock: caps_lock.unwrap_or(self.interaction.caps_lock),
+                },
             })),
             ScriptEventKind::Mark { .. } => Ok((Vec::new(), false)),
         }

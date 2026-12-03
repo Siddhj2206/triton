@@ -114,13 +114,12 @@ pub enum InputEvent {
         y: f32,
         delta_x: f32,
     },
+    /// A key was pressed or repeats. `modifiers` is what is held with it,
+    /// Super and Caps Lock included.
     KeyDown {
         key: Key,
         utf8: Option<String>,
-        ctrl: bool,
-        shift: bool,
-        alt: bool,
-        caps_lock: bool,
+        modifiers: Modifiers,
     },
     /// A key was let go. Delivered like [`Self::KeyDown`]: to the focused
     /// handler, then [`Element::on_surface_key`], then any `on_key`.

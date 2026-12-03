@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use triton::{
     BackendMode, PanelCommand, PanelKind, ShellEvent, ShellMessage, SurfaceRole, TritonShell,
 };
-use triton_engine::{AppCommand, HeadlessSession, InputEvent, Key, ShellApp};
+use triton_engine::{AppCommand, HeadlessSession, InputEvent, Key, Modifiers, ShellApp};
 
 const PICKER: SurfaceRole = SurfaceRole::Panel(PanelKind::Wallpapers);
 
@@ -47,10 +47,12 @@ impl Rig {
         let messages = self.session.dispatch(&InputEvent::KeyDown {
             key,
             utf8: None,
-            ctrl: false,
-            shift: false,
-            alt: false,
-            caps_lock: false,
+            modifiers: Modifiers {
+                ctrl: false,
+                shift: false,
+                alt: false,
+                ..Modifiers::default()
+            },
         });
         for message in messages {
             for command in self.shell.update(id, message, self.session.now()) {

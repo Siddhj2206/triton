@@ -52,10 +52,11 @@ impl Rig {
         let messages = self.session.dispatch(&InputEvent::KeyDown {
             key,
             utf8,
-            ctrl,
-            shift,
-            alt: false,
-            caps_lock: false,
+            modifiers: Modifiers {
+                ctrl,
+                shift,
+                ..Modifiers::default()
+            },
         });
         messages
             .into_iter()

@@ -9,8 +9,8 @@ use triton::{
 };
 use triton_design::color::Variant;
 use triton_engine::{
-    AppCommand, HeadlessSession, InputEvent, Key, ShellApp, SurfaceKeyboard, SurfaceSize,
-    SurfaceSpec,
+    AppCommand, HeadlessSession, InputEvent, Key, Modifiers, ShellApp, SurfaceKeyboard,
+    SurfaceSize, SurfaceSpec,
 };
 use triton_services::{Command, Secret};
 
@@ -91,10 +91,12 @@ impl Rig {
         let messages = self.session.dispatch(&InputEvent::KeyDown {
             key,
             utf8: None,
-            ctrl: true,
-            shift: false,
-            alt: false,
-            caps_lock: false,
+            modifiers: Modifiers {
+                ctrl: true,
+                shift: false,
+                alt: false,
+                ..Modifiers::default()
+            },
         });
         self.deliver(messages);
         self.render();

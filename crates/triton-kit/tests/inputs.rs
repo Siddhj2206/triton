@@ -15,7 +15,7 @@ use triton_engine::image::ImageStore;
 use triton_engine::style::{FontSpec, Rect, Rgba, Theme};
 use triton_engine::text::TextEngine;
 use triton_engine::ui::{
-    BuiltFrame, Element, InputEvent, InteractionState, Key, NodeKey, layout_and_paint,
+    BuiltFrame, Element, InputEvent, InteractionState, Key, Modifiers, NodeKey, layout_and_paint,
 };
 use triton_kit::{
     PasswordField, SearchField, SearchMode, TextInput, TextInputAction, TextInputState,
@@ -115,10 +115,10 @@ fn key_event(key: Key, utf8: Option<&str>, caps_lock: bool) -> InputEvent {
     InputEvent::KeyDown {
         key,
         utf8: utf8.map(str::to_owned),
-        ctrl: false,
-        shift: false,
-        alt: false,
-        caps_lock,
+        modifiers: Modifiers {
+            caps_lock,
+            ..Modifiers::default()
+        },
     }
 }
 

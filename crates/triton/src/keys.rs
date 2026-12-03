@@ -1,6 +1,6 @@
 //! A key press carried in a message, so text editing happens in `update`.
 
-use triton_engine::{InputEvent, Key};
+use triton_engine::{InputEvent, Key, Modifiers};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeyPress {
@@ -17,14 +17,12 @@ impl KeyPress {
             InputEvent::KeyDown {
                 key,
                 utf8,
-                ctrl,
-                shift,
-                ..
+                modifiers,
             } => Some(Self {
                 key: *key,
                 utf8: utf8.clone(),
-                ctrl: *ctrl,
-                shift: *shift,
+                ctrl: modifiers.ctrl,
+                shift: modifiers.shift,
             }),
             _ => None,
         }
@@ -35,10 +33,11 @@ impl KeyPress {
         InputEvent::KeyDown {
             key: self.key,
             utf8: self.utf8.clone(),
-            ctrl: self.ctrl,
-            shift: self.shift,
-            alt: false,
-            caps_lock: false,
+            modifiers: Modifiers {
+                ctrl: self.ctrl,
+                shift: self.shift,
+                ..Modifiers::default()
+            },
         }
     }
 }

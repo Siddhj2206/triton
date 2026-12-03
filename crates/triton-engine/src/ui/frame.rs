@@ -534,12 +534,12 @@ impl<M> BuiltFrame<M> {
                     interaction,
                 );
             }
-            InputEvent::KeyDown { caps_lock, .. } => {
-                if interaction.caps_lock != caps_lock {
-                    interaction.caps_lock = caps_lock;
-                    interaction.modifiers.caps_lock = caps_lock;
+            InputEvent::KeyDown { modifiers, .. } => {
+                if interaction.caps_lock != modifiers.caps_lock {
+                    interaction.caps_lock = modifiers.caps_lock;
                     dirty = true;
                 }
+                interaction.modifiers = modifiers;
                 if let Some(m) = self.route_key(event, interaction) {
                     msgs.push(m);
                     dirty = true;

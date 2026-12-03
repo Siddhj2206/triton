@@ -436,10 +436,7 @@ impl<A: ShellApp> Runtime<A> {
         let ev = InputEvent::KeyDown {
             key,
             utf8: event.utf8,
-            ctrl: self.modifiers.ctrl,
-            shift: self.modifiers.shift,
-            alt: self.modifiers.alt,
-            caps_lock: self.modifiers.caps_lock,
+            modifiers: to_modifiers(self.modifiers),
         };
         self.dispatch_ui_event(id, &ev, qh);
     }
@@ -717,10 +714,11 @@ impl<A: ShellApp> Dispatch2<ZwpTextInputV3, Runtime<A>> for GlobalData {
                 let ev = InputEvent::KeyDown {
                     key: crate::ui::Key::Char(first),
                     utf8: Some(text),
-                    ctrl: false,
-                    shift: false,
-                    alt: false,
-                    caps_lock: false,
+                    // Typed through the input method: no shortcut is meant.
+                    modifiers: crate::ui::Modifiers {
+                        caps_lock: rt.modifiers.caps_lock,
+                        ..crate::ui::Modifiers::default()
+                    },
                 };
                 rt.dispatch_ui_event(id, &ev, qh);
             }

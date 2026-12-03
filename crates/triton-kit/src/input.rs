@@ -127,16 +127,19 @@ impl TextInputState {
     /// Apply a keyboard [`InputEvent`], returning what happened if handled.
     pub fn apply_key(&mut self, event: &InputEvent) -> Option<TextInputAction> {
         let InputEvent::KeyDown {
-            key, utf8, ctrl, ..
+            key,
+            utf8,
+            modifiers,
         } = event
         else {
             return None;
         };
+        let ctrl = modifiers.ctrl;
         match key {
             Key::Escape => Some(TextInputAction::Escape),
             Key::Enter => Some(TextInputAction::Submit),
             Key::BackSpace => {
-                if *ctrl {
+                if ctrl {
                     self.clear();
                     Some(TextInputAction::Changed)
                 } else if self.backspace() {
@@ -163,7 +166,7 @@ impl TextInputState {
                 Some(TextInputAction::Changed)
             }
             _ => {
-                if *ctrl {
+                if ctrl {
                     return None;
                 }
                 if let Some(text) = utf8

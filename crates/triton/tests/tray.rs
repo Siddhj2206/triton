@@ -4,7 +4,7 @@ use triton::{
     BackendMode, BarMode, PanelCommand, PanelKind, PanelView, ShellEvent, ShellMessage,
     SurfaceRole, TritonShell,
 };
-use triton_engine::{HeadlessSession, InputEvent, Key, PointerButton, ShellApp};
+use triton_engine::{HeadlessSession, InputEvent, Key, Modifiers, PointerButton, ShellApp};
 use triton_services::Command;
 
 const TRAY: SurfaceRole = SurfaceRole::Popout;
@@ -41,10 +41,10 @@ impl Rig {
         let messages = self.session.dispatch(&InputEvent::KeyDown {
             key,
             utf8: None,
-            ctrl: false,
-            shift,
-            alt: false,
-            caps_lock: false,
+            modifiers: Modifiers {
+                shift,
+                ..Modifiers::default()
+            },
         });
         for message in messages {
             let _ = self.shell.update(id, message, self.session.now());

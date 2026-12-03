@@ -17,8 +17,8 @@ use triton_engine::image::{ImageData, ImageFit, ImageId, ImageStore, ImageStyle}
 use triton_engine::style::{DropShadow, Edges, FontSpec, Rect, Rgba, SubtreeTransform, Theme};
 use triton_engine::text::TextEngine;
 use triton_engine::ui::{
-    Element, InputEvent, InteractionState, Key, NodeKey, ScrollbarStyle, box_, col, image,
-    layout_and_paint, polyline, row, text,
+    Element, InputEvent, InteractionState, Key, Modifiers, NodeKey, ScrollbarStyle, box_, col,
+    image, layout_and_paint, polyline, row, text,
 };
 
 const EPS: f32 = 1e-3;
@@ -2360,10 +2360,10 @@ fn keydown_syncs_caps_lock_to_interaction_state() {
         &InputEvent::KeyDown {
             key: Key::Char('A'),
             utf8: Some("A".to_string()),
-            ctrl: false,
-            shift: false,
-            alt: false,
-            caps_lock: true,
+            modifiers: Modifiers {
+                caps_lock: true,
+                ..Modifiers::default()
+            },
         },
         &mut interaction,
     );
@@ -2374,15 +2374,50 @@ fn keydown_syncs_caps_lock_to_interaction_state() {
         &InputEvent::KeyDown {
             key: Key::Char('a'),
             utf8: Some("a".to_string()),
-            ctrl: false,
-            shift: false,
-            alt: false,
-            caps_lock: false,
+            modifiers: Modifiers {
+                caps_lock: false,
+                ..Modifiers::default()
+            },
         },
         &mut interaction,
     );
     assert!(dirty_off);
     assert!(!interaction.caps_lock());
+}
+
+#[test]
+fn keydown_carries_super_to_the_handler_and_interaction_state() {
+    let mut text = TextEngine::new();
+    let mut draw_list = DrawList::default();
+    let mut interaction = InteractionState::default();
+    let frame = layout_and_paint(
+        box_::<bool>()
+            .w(100.0)
+            .h(40.0)
+            .on_surface_key(|ev| match ev {
+                InputEvent::KeyDown { modifiers, .. } => Some(modifiers.logo),
+                _ => None,
+            }),
+        (Some(100.0), Some(40.0)),
+        1.0,
+        &interaction,
+        &mut text,
+        &ImageStore::new(),
+        &mut draw_list,
+    );
+    let (msgs, _) = frame.dispatch_event(
+        &InputEvent::KeyDown {
+            key: Key::Char('l'),
+            utf8: Some("l".to_string()),
+            modifiers: Modifiers {
+                logo: true,
+                ..Modifiers::default()
+            },
+        },
+        &mut interaction,
+    );
+    assert_eq!(msgs, vec![true]);
+    assert!(interaction.modifiers.logo);
 }
 
 #[test]
