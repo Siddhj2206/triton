@@ -264,8 +264,8 @@ struct SurfaceHost<A: ShellApp> {
     last_blur: Vec<BlurRect>,
     /// Input region last sent; `None` forces the next frame to send it.
     last_input: Option<Vec<BlurRect>>,
-    /// Intervals between consecutive animation frames (ms).
-    intervals: Vec<f64>,
+    /// Intervals between the latest animation frames.
+    intervals: FrameIntervals,
     last_frame: Option<Instant>,
     frames: u64,
     /// Buffer-age damage history for partial-damage swaps.
@@ -354,6 +354,8 @@ struct Runtime<A: ShellApp> {
     timers: TimerScheduler<A::Timer>,
     /// The single armed calloop timer (earliest deadline), if any.
     timer_token: Option<RegistrationToken>,
+    /// The timer that reaps lingering surfaces, and when it fires.
+    linger_timer: Option<(Instant, RegistrationToken)>,
     /// Global reduced-motion flag forwarded to every surface's `Animator`.
     reduce_motion: bool,
     /// True once initial startup roundtrips complete and `on_outputs_changed` can fire.
@@ -469,6 +471,7 @@ impl<A: ShellApp> Runtime<A> {
             signal,
             timers: TimerScheduler::new(),
             timer_token: None,
+            linger_timer: None,
             reduce_motion: false,
             started: false,
             last_outputs: Vec::new(),
@@ -635,7 +638,6 @@ impl<A: ShellApp> Runtime<A> {
                     host.interaction.dragging = None;
                     host.last_input = None;
                     redraw(host, qh);
-                    self.arm_linger_check(qh);
                 }
                 continue;
             }
@@ -702,24 +704,43 @@ impl<A: ShellApp> Runtime<A> {
             .values()
             .any(|h| h.spec.kind == SurfaceKind::Lock);
         self.sync_lock(want_lock, qh);
+        self.rearm_linger(qh);
         Ok(())
     }
 
-    /// Re-run `sync_surfaces` once [`MAX_LINGER`] has passed, so a lingering
-    /// surface whose view stopped animating without exiting is still reaped.
-    fn arm_linger_check(&self, qh: &QueueHandle<Self>) {
+    /// Keep one timer at the end of the oldest linger, so a lingering surface
+    /// whose view stopped animating without exiting is still reaped. Revived
+    /// or removed surfaces move or cancel it.
+    fn rearm_linger(&mut self, qh: &QueueHandle<Self>) {
+        let due = self
+            .hosts
+            .values()
+            .filter_map(|h| h.retiring)
+            .min()
+            .map(|since| since + MAX_LINGER);
+        if self.linger_timer.as_ref().map(|(at, _)| *at) == due {
+            return;
+        }
+        if let Some((_, token)) = self.linger_timer.take() {
+            self.loop_handle.remove(token);
+        }
+        let Some(due) = due else {
+            return;
+        };
         let qh = qh.clone();
-        let timer = Timer::from_duration(MAX_LINGER + Duration::from_millis(50));
-        let inserted = self
-            .loop_handle
-            .insert_source(timer, move |_, (), rt: &mut Runtime<A>| {
+        let inserted = self.loop_handle.insert_source(
+            Timer::from_deadline(due),
+            move |_, (), rt: &mut Runtime<A>| {
+                rt.linger_timer = None;
                 if let Err(e) = rt.sync_surfaces(&qh) {
                     tracing::error!(%e, "sync_surfaces failed");
                 }
                 TimeoutAction::Drop
-            });
-        if let Err(e) = inserted {
-            tracing::error!(?e, "insert linger timer failed");
+            },
+        );
+        match inserted {
+            Ok(token) => self.linger_timer = Some((due, token)),
+            Err(e) => tracing::error!(?e, "insert linger timer failed"),
         }
     }
 
@@ -914,7 +935,7 @@ impl<A: ShellApp> Runtime<A> {
                 built: BuiltFrame::default(),
                 last_blur: Vec::new(),
                 last_input: Some(Vec::new()),
-                intervals: Vec::new(),
+                intervals: FrameIntervals::default(),
                 last_frame: None,
                 frames: 0,
                 damage: {
@@ -1464,21 +1485,7 @@ impl<A: ShellApp> Runtime<A> {
         self.hosts
             .iter()
             .map(|(&id, h)| {
-                let mut iv = h.intervals.clone();
-                iv.sort_by(f64::total_cmp);
-                let pct = |q: f64| {
-                    if iv.is_empty() {
-                        0.0
-                    } else {
-                        let idx = ((iv.len() - 1) as f64 * q).round() as usize;
-                        iv[idx]
-                    }
-                };
-                let mean = if iv.is_empty() {
-                    0.0
-                } else {
-                    iv.iter().sum::<f64>() / iv.len() as f64
-                };
+                let (mean, p50, p95, max) = h.intervals.summary();
                 (
                     id,
                     SurfaceMetrics {
@@ -1487,9 +1494,9 @@ impl<A: ShellApp> Runtime<A> {
                         buffer_size: h.buffer,
                         scale: h.scale,
                         interval_ms_mean: mean,
-                        interval_ms_p50: pct(0.50),
-                        interval_ms_p95: pct(0.95),
-                        interval_ms_max: pct(1.0),
+                        interval_ms_p50: p50,
+                        interval_ms_p95: p95,
+                        interval_ms_max: max,
                     },
                 )
             })
@@ -1501,6 +1508,41 @@ impl<A: ShellApp> Runtime<A> {
         for id in ids {
             self.destroy_surface(id);
         }
+    }
+}
+
+/// The intervals between a surface's latest animation frames, in ms. Only the
+/// last [`FrameIntervals::KEEP`] are kept: the bar animates all session.
+#[derive(Default)]
+struct FrameIntervals(std::collections::VecDeque<f64>);
+
+impl FrameIntervals {
+    const KEEP: usize = 1024;
+
+    fn push(&mut self, ms: f64) {
+        if self.0.len() == Self::KEEP {
+            self.0.pop_front();
+        }
+        self.0.push_back(ms);
+    }
+
+    /// Mean, median, 95th percentile and maximum; zeros when empty.
+    fn summary(&self) -> (f64, f64, f64, f64) {
+        let mut iv: Vec<f64> = self.0.iter().copied().collect();
+        iv.sort_by(f64::total_cmp);
+        let pct = |q: f64| {
+            if iv.is_empty() {
+                0.0
+            } else {
+                iv[((iv.len() - 1) as f64 * q).round() as usize]
+            }
+        };
+        let mean = if iv.is_empty() {
+            0.0
+        } else {
+            iv.iter().sum::<f64>() / iv.len() as f64
+        };
+        (mean, pct(0.5), pct(0.95), pct(1.0))
     }
 }
 
@@ -1670,6 +1712,20 @@ mod tests {
         sender_thread.join().expect("sender thread joins");
 
         assert_eq!(received, vec!["niri-workspace", "triton-msg"]);
+    }
+
+    #[test]
+    fn frame_intervals_keep_only_the_latest() {
+        let mut intervals = FrameIntervals::default();
+        assert_eq!(intervals.summary(), (0.0, 0.0, 0.0, 0.0));
+        for _ in 0..FrameIntervals::KEEP {
+            intervals.push(100.0);
+        }
+        for _ in 0..FrameIntervals::KEEP {
+            intervals.push(16.0);
+        }
+        assert_eq!(intervals.0.len(), FrameIntervals::KEEP);
+        assert_eq!(intervals.summary(), (16.0, 16.0, 16.0, 16.0));
     }
 
     #[test]
