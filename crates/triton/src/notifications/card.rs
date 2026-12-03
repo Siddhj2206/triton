@@ -6,8 +6,8 @@ use triton_design::icon::Icon;
 use triton_design::metric;
 use triton_engine::{Element, ImageStyle, InputEvent, NodeKey, ViewContext, row};
 use triton_kit::{
-    ButtonSize, ButtonTone, IconButton, TextInput, TextInputState, ToastAction, ToastActionTone,
-    ToastCard, ToastIdentity, ToastVariant, icon_button, text_input, toast_card,
+    Button, ButtonSize, ButtonTone, IconButton, TextInput, TextInputState, ToastCard,
+    ToastIdentity, ToastVariant, icon_button, text_input, toast_card,
 };
 use triton_services::{Notification, NotificationImage, apps};
 
@@ -192,46 +192,47 @@ fn initials(name: &str) -> String {
 }
 
 /// How a call's button looks, going by what the sender named it.
-fn call_answer(key: &str) -> Option<(ToastActionTone, Icon)> {
+fn call_answer(key: &str) -> Option<(ButtonTone, Icon)> {
     let key = key.to_ascii_lowercase();
     if ["decline", "reject", "hangup", "hang-up"]
         .iter()
         .any(|word| key.contains(word))
     {
-        Some((ToastActionTone::Destructive, Icon::CallEnd))
+        Some((ButtonTone::Destructive, Icon::CallEnd))
     } else if ["accept", "answer"].iter().any(|word| key.contains(word)) {
-        Some((ToastActionTone::Accept, Icon::Call))
+        Some((ButtonTone::Accept, Icon::Call))
     } else {
         None
     }
 }
 
-fn actions(entry: &Entry) -> Vec<ToastAction<ShellMessage>> {
+fn actions(entry: &Entry) -> Vec<Button<ShellMessage>> {
     let note = &entry.note;
     let mut ordered: Vec<_> = note.actions.iter().enumerate().collect();
     // Decline sits on the left, whatever order the sender used.
     if entry.call() {
         ordered.sort_by_key(|(_, (key, _))| {
-            !matches!(call_answer(key), Some((ToastActionTone::Destructive, _)))
+            !matches!(call_answer(key), Some((ButtonTone::Destructive, _)))
         });
     }
     ordered
         .into_iter()
         .map(|(index, (key, label))| {
             let answer = call_answer(key).filter(|_| entry.call());
-            ToastAction {
+            Button {
                 key: NodeKey::named(&format!("note-action-{}-{index}", note.id)),
                 label: label.clone(),
-                icon: answer.map(|(_, icon)| icon),
+                lead_icon: answer.map(|(_, icon)| icon),
                 tone: answer.map_or(
                     if index == 0 {
-                        ToastActionTone::Primary
+                        ButtonTone::Filled
                     } else {
-                        ToastActionTone::Tonal
+                        ButtonTone::Veil
                     },
                     |(tone, _)| tone,
                 ),
                 on_click: Some(send(NotifyMsg::Act(note.id, key.clone()))),
+                ..Default::default()
             }
         })
         .collect()
@@ -337,6 +338,7 @@ pub(crate) fn card(
     let extra = reply_field(note, state, ctx);
     toast_card(
         &state.theme,
+        ctx.interaction,
         ctx.anim,
         ToastCard {
             key,

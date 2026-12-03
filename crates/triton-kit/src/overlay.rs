@@ -18,6 +18,7 @@ use triton_engine::ui::{
     ClickHandler, Element, InteractionState, NodeKey, box_, col, icon, image, row, text,
 };
 
+use crate::button::{Button, ButtonTone, button};
 use crate::chrome::{icon_disc_styled, wave_avatar, wave_avatar_image};
 use crate::progress::{Progress, wavy_progress};
 use crate::surface::{DividerStyle, Orientation, divider, panel};
@@ -320,57 +321,6 @@ pub enum ToastIdentity {
     ),
 }
 
-/// Emphasis of a [`ToastAction`] button (`.b.pf` / `.b.pt` / `.b.pe` / `.b.pg`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum ToastActionTone {
-    /// `primary`/`on_primary` — the high-emphasis reply/accept action.
-    #[default]
-    Primary,
-    /// Translucent `veil_hi` layer with the card's own content color — quiet
-    /// actions like "Dismiss" that must work on Glass *and* on
-    /// `error_container`.
-    Tonal,
-    /// `error_container`/`on_error_container` — destructive actions.
-    Destructive,
-    /// `tertiary`/`on_tertiary` — the call-accept action (board `.b.pg`).
-    Accept,
-}
-
-/// A pill action button in a [`toast_card`] (`.b`).
-pub struct ToastAction<M> {
-    /// Hit-test key.
-    pub key: NodeKey,
-    pub label: String,
-    /// Optional leading glyph.
-    pub icon: Option<Icon>,
-    pub tone: ToastActionTone,
-    pub on_click: Option<ClickHandler<M>>,
-}
-
-impl<M> Default for ToastAction<M> {
-    fn default() -> Self {
-        Self {
-            key: crate::unkeyed(),
-            label: String::new(),
-            icon: None,
-            tone: ToastActionTone::Primary,
-            on_click: None,
-        }
-    }
-}
-
-impl<M> std::fmt::Debug for ToastAction<M> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ToastAction")
-            .field("key", &self.key)
-            .field("label", &self.label)
-            .field("icon", &self.icon)
-            .field("tone", &self.tone)
-            .field("on_click", &self.on_click.is_some())
-            .finish()
-    }
-}
-
 /// Content and behavior of a [`toast_card`] notification (`.nc`).
 pub struct ToastCard<M> {
     /// Hit-test + hover-pause key; the card is marked [`Element::hoverable`]
@@ -386,8 +336,10 @@ pub struct ToastCard<M> {
     pub timestamp: Option<String>,
     /// `on_surface_variant` body copy (`.nc .bd`, wraps).
     pub body: Option<String>,
-    /// Right-to-left trailing action row of [`ToastAction`] buttons.
-    pub actions: Vec<ToastAction<M>>,
+    /// The action row: ordinary [`button`]s at size `M`. On a critical card
+    /// a `Filled` action is drawn `Inverse`; an `Accept` among them shares
+    /// the row's width with the others (a call's answers).
+    pub actions: Vec<Button<M>>,
     /// Renders the dedicated `close` button in the header; its click
     /// emits this message without triggering `on_activate`.
     pub on_dismiss: Option<ClickHandler<M>>,
@@ -494,6 +446,7 @@ fn toast_header<M: 'static>(
 /// pointer is over the dismiss or action buttons.
 pub fn toast_card<M: 'static>(
     theme: &Theme,
+    interaction: &InteractionState,
     anim: &mut Animator,
     spec: ToastCard<M>,
 ) -> Element<M> {
@@ -598,7 +551,13 @@ pub fn toast_card<M: 'static>(
 
     tx = tx.child_opt(spec.extra);
     if !spec.actions.is_empty() {
-        tx = tx.child(toast_actions(spec.actions, content, critical, theme));
+        tx = tx.child(toast_actions(
+            spec.actions,
+            critical,
+            theme,
+            interaction,
+            anim,
+        ));
     }
 
     card.child(tx)
@@ -631,72 +590,27 @@ fn toast_identity<M>(identity: ToastIdentity, critical: bool, theme: &Theme) -> 
 }
 
 fn toast_actions<M: 'static>(
-    actions: Vec<ToastAction<M>>,
-    content: Rgba,
+    actions: Vec<Button<M>>,
     critical: bool,
     theme: &Theme,
+    interaction: &InteractionState,
+    anim: &mut Animator,
 ) -> Element<M> {
     // A call's two answers share the width between them.
-    let split = actions.iter().any(|a| a.tone == ToastActionTone::Accept);
-    row()
+    let split = actions.iter().any(|a| a.tone == ButtonTone::Accept);
+    let mut row_el = row()
         .w_full()
-        .gap(8.0)
+        .gap(metric::toast::GAP_ACTIONS)
         .items_center()
-        .m(Edges::new(8.0, 0.0, 0.0, 0.0))
-        .children(actions.into_iter().map(|a| {
-            let pill = toast_action(a, content, critical, theme);
-            if split { pill.flex_1() } else { pill }
-        }))
-}
-
-/// `.b` toast action pill. `Tonal` paints the
-/// card's own content color so it reads on Glass and `error_container` alike.
-fn toast_action<M: 'static>(
-    action: ToastAction<M>,
-    content: Rgba,
-    critical: bool,
-    theme: &Theme,
-) -> Element<M> {
-    let s = &theme.scheme;
-    let (bg, fg) = match action.tone {
-        ToastActionTone::Primary if critical => (
-            Rgba::from_color(s.on_error_container),
-            Rgba::from_color(s.error_container),
-        ),
-        ToastActionTone::Primary => (Rgba::from_color(s.primary), Rgba::from_color(s.on_primary)),
-        ToastActionTone::Tonal => (theme.veil_hi(), content),
-        ToastActionTone::Destructive => (
-            Rgba::from_color(s.error_container),
-            Rgba::from_color(s.on_error_container),
-        ),
-        ToastActionTone::Accept => (
-            Rgba::from_color(s.tertiary),
-            Rgba::from_color(s.on_tertiary),
-        ),
-    };
-
-    let mut el = row()
-        .id(action.key)
-        .h(metric::toast::ACTION)
-        .px(metric::toast::ACTION_PAD)
-        .gap(metric::button::GAP)
-        .items_center()
-        .justify_center()
-        .pill(metric::toast::ACTION)
-        .bg(bg)
-        .child_opt(
-            action
-                .icon
-                .map(|g| icon(g, IconStyle::Outlined, SIZE.icon_s, fg)),
-        )
-        .child(text(action.label, TypeStyle::LABEL_L, fg));
-    if action.on_click.is_some() {
-        el = el.state_layers(bg, fg);
+        .m(Edges::new(metric::toast::GAP_ACTIONS, 0.0, 0.0, 0.0));
+    for mut action in actions {
+        if critical && action.tone == ButtonTone::Filled {
+            action.tone = ButtonTone::Inverse;
+        }
+        let el = button(theme, interaction, anim, action);
+        row_el = row_el.child(if split { el.flex_1() } else { el });
     }
-    if let Some(click) = action.on_click {
-        el = el.on_click(click);
-    }
-    el
+    row_el
 }
 
 /// Whether the pointer is anywhere inside the toast keyed by `key` — including

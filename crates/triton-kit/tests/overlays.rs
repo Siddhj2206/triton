@@ -19,8 +19,8 @@ use triton_engine::ui::{
 };
 use triton_kit::Theme;
 use triton_kit::{
-    Menu, MenuEntry, MenuItem, ToastAction, ToastActionTone, ToastCard, ToastIdentity,
-    ToastVariant, menu, toast_card, toast_is_hovered, tooltip,
+    Button, Menu, MenuEntry, MenuItem, ToastCard, ToastIdentity, ToastVariant, menu, toast_card,
+    toast_is_hovered, tooltip,
 };
 
 const EPS: f32 = 1e-3;
@@ -549,7 +549,12 @@ fn toast_standard_paints_asymmetric_glass_card_with_wave_identity() {
         let theme = Theme::dark();
         anim.begin_frame(t0, false);
         let frame = paint::<Msg>(
-            toast_card(&theme, &mut anim, standard_toast("toast")),
+            toast_card(
+                &theme,
+                &InteractionState::default(),
+                &mut anim,
+                standard_toast("toast"),
+            ),
             (420.0, 200.0),
             scale,
             &InteractionState::default(),
@@ -608,7 +613,7 @@ fn toast_critical_fill_and_content_differ_from_standard() {
             ..standard_toast("toast")
         };
         paint::<Msg>(
-            toast_card(&theme, &mut anim, spec),
+            toast_card(&theme, &InteractionState::default(), &mut anim, spec),
             (420.0, 200.0),
             1.0,
             &InteractionState::default(),
@@ -657,7 +662,7 @@ fn toast_progress_variant_emits_wavy_capsules_and_percent() {
         ..standard_toast("toast")
     };
     paint::<Msg>(
-        toast_card(&theme, &mut anim, spec),
+        toast_card(&theme, &InteractionState::default(), &mut anim, spec),
         (420.0, 200.0),
         1.0,
         &InteractionState::default(),
@@ -686,19 +691,18 @@ fn toast_action_dismiss_and_activate_route_distinct_messages() {
     let mut dl = DrawList::default();
     let mut interaction = InteractionState::default();
     let spec = ToastCard {
-        actions: vec![ToastAction {
+        actions: vec![Button {
             key: NodeKey::named("reply"),
             label: "Reply".to_owned(),
-            icon: None,
-            tone: ToastActionTone::Primary,
             on_click: Some(Box::new(|| Msg::Action("reply"))),
+            ..Default::default()
         }],
         on_dismiss: Some(Box::new(|| Msg::Dismiss)),
         on_activate: Some(Box::new(|| Msg::Activate("toast"))),
         ..standard_toast("toast")
     };
     let frame = paint::<Msg>(
-        toast_card(&theme, &mut anim, spec),
+        toast_card(&theme, &InteractionState::default(), &mut anim, spec),
         (420.0, 200.0),
         1.0,
         &interaction,
@@ -746,18 +750,17 @@ fn toast_is_hovered_stays_true_over_dismiss_and_action_children() {
     let mut interaction = InteractionState::default();
     let key = NodeKey::named("toast");
     let spec = ToastCard {
-        actions: vec![ToastAction {
+        actions: vec![Button {
             key: NodeKey::named("reply"),
             label: "Reply".to_owned(),
-            icon: None,
-            tone: ToastActionTone::Primary,
             on_click: Some(Box::new(|| Msg::Action("reply"))),
+            ..Default::default()
         }],
         on_dismiss: Some(Box::new(|| Msg::Dismiss)),
         ..standard_toast("toast")
     };
     let frame = paint::<Msg>(
-        toast_card(&theme, &mut anim, spec),
+        toast_card(&theme, &InteractionState::default(), &mut anim, spec),
         (420.0, 200.0),
         1.0,
         &interaction,
@@ -814,4 +817,45 @@ fn toast_is_hovered_stays_true_over_dismiss_and_action_children() {
         &mut interaction,
     );
     assert!(!toast_is_hovered(key, &interaction), "outside the card");
+}
+
+#[test]
+fn a_critical_toast_draws_its_filled_action_inverse() {
+    let mut text = TextEngine::new();
+    let mut anim = Animator::new();
+    let theme = Theme::dark();
+    anim.begin_frame(Instant::now(), false);
+    let mut dl = DrawList::default();
+    let interaction = InteractionState::default();
+    let spec = ToastCard {
+        variant: ToastVariant::Critical,
+        actions: vec![Button {
+            key: NodeKey::named("open"),
+            label: "Open".to_owned(),
+            on_click: Some(Box::new(|| Msg::Action("open"))),
+            ..Default::default()
+        }],
+        ..standard_toast("toast")
+    };
+    let frame = paint::<Msg>(
+        toast_card(&theme, &interaction, &mut anim, spec),
+        (420.0, 200.0),
+        1.0,
+        &interaction,
+        &mut text,
+        &mut dl,
+    );
+    let r = hit_rect(&frame, NodeKey::named("open"));
+    let fill = quads(&dl)
+        .into_iter()
+        .find(|q| {
+            q.misc[0] == KIND_FILL && (q.dst[0] - r.x).abs() < 0.5 && (q.dst[3] - r.h).abs() < 0.5
+        })
+        .expect("action fill");
+    let ink = theme.scheme.on_error_container;
+    assert!(
+        (fill.fill[0] - ink.r).abs() < EPS && (fill.fill[1] - ink.g).abs() < EPS,
+        "{:?}",
+        fill.fill
+    );
 }

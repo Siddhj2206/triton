@@ -45,6 +45,11 @@ pub enum ButtonTone {
     /// `error_container`/`on_error_container` — the only tone for destructive
     /// actions (dialogs, "Move to Trash"), never `Filled` primary.
     Destructive,
+    /// `tertiary`/`on_tertiary` — answering a call.
+    Accept,
+    /// `on_error_container`/`error_container` — the high-emphasis action on
+    /// an error container, where `Filled` would clash (a critical toast).
+    Inverse,
 }
 
 /// Triton control height token for [`button`] and [`icon_button`] (`SIZE.control_*`).
@@ -115,6 +120,14 @@ fn tone_colors(tone: ButtonTone, theme: &Theme) -> (Rgba, Rgba) {
         ButtonTone::Destructive => (
             Rgba::from_color(s.error_container),
             Rgba::from_color(s.on_error_container),
+        ),
+        ButtonTone::Accept => (
+            Rgba::from_color(s.tertiary),
+            Rgba::from_color(s.on_tertiary),
+        ),
+        ButtonTone::Inverse => (
+            Rgba::from_color(s.on_error_container),
+            Rgba::from_color(s.error_container),
         ),
     }
 }

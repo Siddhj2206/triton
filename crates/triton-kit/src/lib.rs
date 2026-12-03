@@ -49,8 +49,8 @@ pub use input::{
     trigger_password_shake,
 };
 pub use overlay::{
-    Menu, MenuEntry, MenuItem, ToastAction, ToastActionTone, ToastCard, ToastIdentity,
-    ToastVariant, menu, toast_card, toast_is_hovered, tooltip,
+    Menu, MenuEntry, MenuItem, ToastCard, ToastIdentity, ToastVariant, menu, toast_card,
+    toast_is_hovered, tooltip,
 };
 pub use picker::{PickerRow, picker_disc, picker_inks, picker_row};
 pub use progress::{MeterMode, Progress, level_meter, wavy_progress, wavy_ring, wavy_slider};
