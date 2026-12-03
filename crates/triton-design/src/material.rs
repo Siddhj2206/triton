@@ -2,8 +2,9 @@
 //! `ext-background-effect-v1` and layer/window rules generated from [`MaterialSpec`],
 //! so the two can never disagree.
 //!
-//! Rules from the canvas: no glass on glass; if text drops under 4.5:1, go solid;
-//! Mica falls back to Solid on battery saver.
+//! Rules from the canvas: no glass on glass; Mica is a step more opaque over a
+//! bright wallpaper ([`Material::fill_adaptive`]). The canvas also asks for Solid
+//! when text drops under 4.5:1 and for Mica on battery saver; neither is built.
 
 use crate::color::{Color, Scheme, Variant, with_alpha};
 use crate::tokens;

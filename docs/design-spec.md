@@ -83,7 +83,7 @@ Type, as size/line: display `36/44`, headline `28/32` and `22/26`, title `15/20`
 
 ## Materials
 
-Rules: no glass on glass; Mica falls back to Solid on battery saver; Mica uses `xray: true` (samples wallpaper only), Glass and Thick Glass blur the windows below. Translucent materials raise their alpha in `0.01` steps until text reaches 4.5:1 over the wallpaper, recomputed on wallpaper change; if no alpha does, they fall back to Solid.
+Rules: no glass on glass; Mica uses `xray: true` (samples wallpaper only), Glass and Thick Glass blur the windows below. Over a bright wallpaper (mean luminance above `0.6`) Mica's alpha goes up by a fixed step (`+0.08` dark, `+0.06` light) so bar text stays readable, recomputed on wallpaper change; Glass and Thick keep their alpha. Not built: stepping the alpha until text reaches 4.5:1, the fall back to Solid when no alpha does, and Mica falling back to Solid on battery saver.
 
 | Material | Base Fill | Dark (alpha / blur / sat / bright) | Light (alpha / blur / sat / bright) | `xray` | Highlight & Shadow | Use |
 |---|---|---|---|---|---|---|
