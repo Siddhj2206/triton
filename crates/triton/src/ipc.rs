@@ -4,7 +4,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -33,6 +33,10 @@ const SOCKET_IO_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Maximum time the IPC thread waits for the main `ShellApp` loop to reply.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Connections served at once, each on its own thread, so a client that
+/// stalls holds up only itself. More are turned away until one ends.
+const MAX_CONNECTIONS: usize = 16;
 
 /// Errors returned by the IPC socket server or client.
 #[derive(Debug, Error)]
@@ -373,16 +377,13 @@ impl Drop for IpcServer {
 }
 
 fn serve_loop(listener: &UnixListener, sender: &EventSender<ShellEvent>, shutdown: &AtomicBool) {
+    let open = Arc::new(AtomicUsize::new(0));
     for incoming in listener.incoming() {
         if shutdown.load(Ordering::Acquire) {
             break;
         }
         match incoming {
-            Ok(stream) => {
-                if let Err(err) = handle_connection(stream, sender) {
-                    debug!("triton IPC connection error: {err}");
-                }
-            }
+            Ok(stream) => serve(stream, sender, &open),
             Err(err) => {
                 if shutdown.load(Ordering::Acquire) {
                     break;
@@ -390,6 +391,29 @@ fn serve_loop(listener: &UnixListener, sender: &EventSender<ShellEvent>, shutdow
                 warn!("triton IPC accept error: {err}");
             }
         }
+    }
+}
+
+/// Answer `stream` on a thread of its own, unless too many are open.
+fn serve(stream: UnixStream, sender: &EventSender<ShellEvent>, open: &Arc<AtomicUsize>) {
+    if open.fetch_add(1, Ordering::AcqRel) >= MAX_CONNECTIONS {
+        open.fetch_sub(1, Ordering::AcqRel);
+        warn!("triton IPC: too many connections at once; one turned away");
+        return;
+    }
+    let sender = sender.clone();
+    let done = Arc::clone(open);
+    let spawned = thread::Builder::new()
+        .name("triton-ipc-client".to_owned())
+        .spawn(move || {
+            if let Err(err) = handle_connection(stream, &sender) {
+                debug!("triton IPC connection error: {err}");
+            }
+            done.fetch_sub(1, Ordering::AcqRel);
+        });
+    if let Err(err) = spawned {
+        open.fetch_sub(1, Ordering::AcqRel);
+        warn!("triton IPC: cannot start a connection thread: {err}");
     }
 }
 

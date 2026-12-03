@@ -230,3 +230,29 @@ fn resolve_socket_path_prefers_explicit_override() {
     let resolved = resolve_socket_path(Some(&explicit)).expect("override always resolves");
     assert_eq!(resolved, explicit);
 }
+
+/// A client that connects and says nothing holds up only itself.
+#[test]
+fn a_stalled_client_does_not_hold_up_the_next() {
+    let runtime = TempRuntimeDir::new("ipc-stalled");
+    let socket_path = runtime.socket_path();
+    let (tx, rx) = event_channel::<ShellEvent>();
+    let _server = IpcServer::bind(socket_path.clone(), tx).expect("bind IPC server");
+    let mut shell = TritonShell::new(BackendMode::Fake);
+    let mut session = HeadlessSession::<ShellMessage>::new((1920.0, 1080.0), 1.0);
+
+    let _stalled = std::os::unix::net::UnixStream::connect(&socket_path).expect("connect");
+    let started = Instant::now();
+    let (resp, _) = dispatch_one(
+        &socket_path,
+        &IpcCommand::Status,
+        &mut shell,
+        &mut session,
+        &rx,
+    );
+    assert!(matches!(resp, IpcResponse::Ok { .. }));
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "answered at once"
+    );
+}
