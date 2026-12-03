@@ -249,7 +249,7 @@ struct SurfaceHost<A: ShellApp> {
     window: EglWindow,
     egl_surface: EglSurface,
     viewport: Option<wp_viewport::WpViewport>,
-    _fs: Option<wp_fractional_scale_v1::WpFractionalScaleV1>,
+    fractional: Option<wp_fractional_scale_v1::WpFractionalScaleV1>,
     effect: Option<ExtBackgroundEffectSurfaceV1>,
     logical: (u32, u32),
     buffer: (u32, u32),
@@ -279,6 +279,23 @@ struct SurfaceHost<A: ShellApp> {
 impl<A: ShellApp> SurfaceHost<A> {
     fn wl_surface(&self) -> &wl_surface::WlSurface {
         self.role.wl_surface()
+    }
+}
+
+/// A proxy sends nothing when dropped: the objects added to the surface are
+/// destroyed here, before the role takes the `wl_surface` with it, or each
+/// surface opened and closed would leave them alive in the compositor.
+impl<A: ShellApp> Drop for SurfaceHost<A> {
+    fn drop(&mut self) {
+        if let Some(effect) = self.effect.take() {
+            effect.destroy();
+        }
+        if let Some(viewport) = self.viewport.take() {
+            viewport.destroy();
+        }
+        if let Some(fractional) = self.fractional.take() {
+            fractional.destroy();
+        }
     }
 }
 
@@ -348,15 +365,13 @@ struct Runtime<A: ShellApp> {
     unplaced: HashSet<A::SurfaceId>,
 }
 
-/// Fields drop in order, and `egl` and `wl_egl` (the loaded libraries) come
-/// before `hosts` and `gpu`: tear down the surfaces and GL objects first, while
-/// the libraries they call into are still loaded.
+/// Fields drop in declaration order, so `egl` and `wl_egl` (the loaded
+/// libraries) would go before `hosts` and `gpu`, which call into them. This
+/// tears the surfaces and GL objects down first, while the libraries are
+/// still loaded.
 impl<A: ShellApp> Drop for Runtime<A> {
     fn drop(&mut self) {
-        let ids: Vec<A::SurfaceId> = self.hosts.keys().copied().collect();
-        for id in ids {
-            self.destroy_surface(id);
-        }
+        self.destroy_all_surfaces();
         let _ = self.egl.make_current(None);
         drop(self.gpu.take());
     }
@@ -851,7 +866,7 @@ impl<A: ShellApp> Runtime<A> {
             .create_window(&surface, initial_logical.0, initial_logical.1)?;
         let egl_surface = self.egl.create_surface(&window)?;
         let tag = SurfaceTag(id);
-        let fs = self
+        let fractional = self
             .fs_manager
             .as_ref()
             .map(|m| m.get_fractional_scale(&surface, qh, tag));
@@ -881,7 +896,7 @@ impl<A: ShellApp> Runtime<A> {
                 window,
                 egl_surface,
                 viewport,
-                _fs: fs,
+                fractional,
                 effect,
                 logical: initial_logical,
                 buffer: initial_logical,
@@ -1482,9 +1497,9 @@ impl<A: ShellApp> Runtime<A> {
     }
 
     fn destroy_all_surfaces(&mut self) {
-        let _ = self.egl.make_current(None);
-        for (_, host) in self.hosts.drain() {
-            self.egl.destroy_surface(host.egl_surface);
+        let ids: Vec<A::SurfaceId> = self.hosts.keys().copied().collect();
+        for id in ids {
+            self.destroy_surface(id);
         }
     }
 }

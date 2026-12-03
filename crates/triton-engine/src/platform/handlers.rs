@@ -12,7 +12,7 @@ use smithay_client_toolkit::output::{OutputHandler, OutputState};
 use smithay_client_toolkit::reexports::client::protocol::{
     wl_keyboard, wl_output, wl_pointer, wl_seat, wl_surface,
 };
-use smithay_client_toolkit::reexports::client::{Connection, QueueHandle};
+use smithay_client_toolkit::reexports::client::{Connection, Proxy as _, QueueHandle};
 use smithay_client_toolkit::reexports::protocols::wp::fractional_scale::v1::client::{
     wp_fractional_scale_manager_v1, wp_fractional_scale_v1,
 };
@@ -239,9 +239,30 @@ impl<A: ShellApp> SeatHandler for Runtime<A> {
         _seat: wl_seat::WlSeat,
         capability: Capability,
     ) {
+        // A proxy sends nothing when dropped: release the devices (version
+        // 3 and up), and forget what the keyboard was doing.
         match capability {
-            Capability::Keyboard => drop(self.keyboard.take()),
-            Capability::Pointer => drop(self.pointer.take()),
+            Capability::Keyboard => {
+                if let Some(keyboard) = self.keyboard.take()
+                    && keyboard.version() >= 3
+                {
+                    keyboard.release();
+                }
+                if let Some(input) = self.text_input.take() {
+                    input.destroy();
+                }
+                self.ime_commit = None;
+                self.keyboard_surface = None;
+                self.report_modifiers_on_enter = false;
+                self.modifiers = XkbModifiers::default();
+            }
+            Capability::Pointer => {
+                if let Some(pointer) = self.pointer.take()
+                    && pointer.version() >= 3
+                {
+                    pointer.release();
+                }
+            }
             _ => {}
         }
     }
