@@ -145,10 +145,10 @@ d=$(dirname "$0")
 case "$*" in
   subscribe) rm "$d/server-restarts" 2>/dev/null && exit 1
              exec tail -n +1 -F "$d/events" ;;
-  "-f json list sinks") cat "$d/sinks" ;;
+  "-f json list sinks") echo sinks >> "$d/reads"; cat "$d/sinks" ;;
   "-f json list sources") echo '[{"index":2,"name":"mic","mute":false,"volume":{}}]' ;;
   "-f json list source-outputs") echo '[]' ;;
-  "-f json list sink-inputs") echo '[]' ;;
+  "-f json list sink-inputs") echo players >> "$d/reads"; echo '[]' ;;
   "-f json list cards") echo '[]' ;;
   get-default-sink) echo speakers ;;
   get-default-source) echo mic ;;
@@ -181,9 +181,26 @@ fn audio_follows_events_and_writes_commands() {
     seen.until("volume", |s| s.audio.volume == 40);
     assert_eq!(seen.state.audio.default_output().unwrap().label, "Speakers");
 
+    // A stream starting reads the streams, not the outputs.
+    let reads = |what: &str| {
+        std::fs::read_to_string(dir.join("reads"))
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| *l == what)
+            .count()
+    };
+    let (outputs, streams) = (reads("sinks"), reads("players"));
+    std::fs::write(dir.join("events"), "Event 'new' on sink-input #3\n").unwrap();
+    eventually("the streams read", || reads("players") > streams);
+
     std::fs::write(dir.join("sinks"), sinks(70)).unwrap();
     std::fs::write(dir.join("events"), "Event 'change' on sink #1\n").unwrap();
     seen.until("the event", |s| s.audio.volume == 70);
+    assert_eq!(
+        reads("sinks"),
+        outputs + 1,
+        "outputs read only for their own event"
+    );
 
     services.send(Command::SetVolume(55));
     services.send(Command::SetMuted(true));

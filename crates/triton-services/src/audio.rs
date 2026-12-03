@@ -668,30 +668,109 @@ async fn run_pactl(pactl: &Path, args: &[&str]) -> std::io::Result<Vec<u8>> {
     }
 }
 
-async fn read(pactl: &Path) -> Audio {
-    let read = async {
-        let sinks = run_pactl(pactl, &["-f", "json", "list", "sinks"]).await?;
-        let sources = run_pactl(pactl, &["-f", "json", "list", "sources"]).await?;
-        let recorders = run_pactl(pactl, &["-f", "json", "list", "source-outputs"]).await?;
-        let players = run_pactl(pactl, &["-f", "json", "list", "sink-inputs"]).await?;
-        let cards = run_pactl(pactl, &["-f", "json", "list", "cards"]).await?;
-        let default_sink = run_pactl(pactl, &["get-default-sink"]).await?;
-        let default_source = run_pactl(pactl, &["get-default-source"]).await?;
-        parse(&Listing {
-            sinks: &sinks,
-            sources: &sources,
-            recorders: &recorders,
-            players: &players,
-            cards: &cards,
-            default_sink: String::from_utf8_lossy(&default_sink).trim(),
-            default_source: String::from_utf8_lossy(&default_source).trim(),
+/// One `pactl` list (or default) as last read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum List {
+    Sinks,
+    Sources,
+    Recorders,
+    Players,
+    Cards,
+    DefaultSink,
+    DefaultSource,
+}
+
+impl List {
+    const ALL: [Self; 7] = [
+        Self::Sinks,
+        Self::Sources,
+        Self::Recorders,
+        Self::Players,
+        Self::Cards,
+        Self::DefaultSink,
+        Self::DefaultSource,
+    ];
+
+    fn args(self) -> &'static [&'static str] {
+        match self {
+            Self::Sinks => &["-f", "json", "list", "sinks"],
+            Self::Sources => &["-f", "json", "list", "sources"],
+            Self::Recorders => &["-f", "json", "list", "source-outputs"],
+            Self::Players => &["-f", "json", "list", "sink-inputs"],
+            Self::Cards => &["-f", "json", "list", "cards"],
+            Self::DefaultSink => &["get-default-sink"],
+            Self::DefaultSource => &["get-default-source"],
+        }
+    }
+
+    /// What a `pactl subscribe` line says changed; nothing for clients,
+    /// modules and samples, which are not shown.
+    fn named_by(line: &str) -> &'static [Self] {
+        if line.contains(" on sink-input ") {
+            &[Self::Players]
+        } else if line.contains(" on sink ") {
+            &[Self::Sinks]
+        } else if line.contains(" on source-output ") {
+            &[Self::Recorders]
+        } else if line.contains(" on source ") {
+            &[Self::Sources]
+        } else if line.contains(" on card ") {
+            &[Self::Cards]
+        } else if line.contains(" on server") {
+            &[Self::DefaultSink, Self::DefaultSource]
+        } else {
+            &[]
+        }
+    }
+}
+
+/// What `pactl` said, each list kept until an event names it: a stream
+/// starting costs one `pactl` call, not seven.
+#[derive(Debug, Default)]
+struct Lists {
+    held: [Option<Vec<u8>>; 7],
+}
+
+impl Lists {
+    fn forget(&mut self, list: List) {
+        self.held[list as usize] = None;
+    }
+
+    fn forget_all(&mut self) {
+        self.held = Default::default();
+    }
+
+    async fn read(&mut self, pactl: &Path) -> Audio {
+        for list in List::ALL {
+            if self.held[list as usize].is_some() {
+                continue;
+            }
+            match run_pactl(pactl, list.args()).await {
+                Ok(out) => self.held[list as usize] = Some(out),
+                Err(err) => {
+                    debug!(%err, "audio unavailable");
+                    self.forget_all();
+                    return Audio::default();
+                }
+            }
+        }
+        let get = |list: List| self.held[list as usize].as_deref().unwrap_or_default();
+        let text = |list| String::from_utf8_lossy(get(list)).trim().to_owned();
+        let parsed = parse(&Listing {
+            sinks: get(List::Sinks),
+            sources: get(List::Sources),
+            recorders: get(List::Recorders),
+            players: get(List::Players),
+            cards: get(List::Cards),
+            default_sink: &text(List::DefaultSink),
+            default_source: &text(List::DefaultSource),
+        });
+        parsed.unwrap_or_else(|err| {
+            debug!(%err, "audio unreadable");
+            self.forget_all();
+            Audio::default()
         })
-        .map_err(std::io::Error::other)
-    };
-    read.await.unwrap_or_else(|err: std::io::Error| {
-        debug!(%err, "audio unavailable");
-        Audio::default()
-    })
+    }
 }
 
 fn arguments(command: &Command) -> Option<[String; 3]> {
@@ -836,28 +915,17 @@ fn subscribe(pactl: &Path) -> std::io::Result<Subscription> {
     })
 }
 
-/// `true` for events that can change what is shown.
-fn is_relevant(line: &str) -> bool {
-    [
-        " on sink ",
-        " on sink-input ",
-        " on source",
-        " on server",
-        " on card ",
-    ]
-    .iter()
-    .any(|what| line.contains(what))
-}
-
-/// Next relevant event; `None` once the subscription ends.
-async fn next_event(subscription: &mut Option<Subscription>) -> Option<()> {
+/// The lists the next event that matters names; `None` once the
+/// subscription ends.
+async fn next_event(subscription: &mut Option<Subscription>) -> Option<&'static [List]> {
     let Some(sub) = subscription else {
         return std::future::pending().await;
     };
     loop {
         let line = sub.lines.next_line().await.ok()??;
-        if is_relevant(&line) {
-            return Some(());
+        let named = List::named_by(&line);
+        if !named.is_empty() {
+            return Some(named);
         }
     }
 }
@@ -871,6 +939,7 @@ pub(crate) async fn run(pactl: PathBuf, mut commands: mpsc::Receiver<Command>, s
     let mut retry = RETRY_FIRST;
     let mut retry_at = Some(tokio::time::Instant::now());
     let mut state: Option<Audio> = None;
+    let mut lists = Lists::default();
     let mut alert_volume = None;
     let mut meter = None;
     let mut metering = false;
@@ -882,7 +951,10 @@ pub(crate) async fn run(pactl: PathBuf, mut commands: mpsc::Receiver<Command>, s
             {
                 retry_at = None;
                 match subscribe(&pactl) {
-                    Ok(sub) => subscription = Some(sub),
+                    Ok(sub) => {
+                        subscription = Some(sub);
+                        lists.forget_all();
+                    }
                     // Not installed: asking again will not help.
                     Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
                         warn!(%err, "pactl is not installed; no audio");
@@ -895,19 +967,23 @@ pub(crate) async fn run(pactl: PathBuf, mut commands: mpsc::Receiver<Command>, s
                 }
             }
             event = next_event(&mut subscription) => {
-                if event.is_none() {
+                let Some(named) = event else {
                     // The sound server went away or restarted.
                     warn!(?retry, "pactl subscribe ended; trying again");
                     subscription = None;
                     alert_volume = None;
                     retry_at = Some(tokio::time::Instant::now() + retry);
                     retry = (retry * 2).min(RETRY_MAX);
-                } else {
-                    retry = RETRY_FIRST;
-                    let deadline = tokio::time::Instant::now() + dbus::SETTLE;
-                    while let Ok(Some(())) =
-                        tokio::time::timeout_at(deadline, next_event(&mut subscription)).await
-                    {}
+                    lists.forget_all();
+                    continue;
+                };
+                retry = RETRY_FIRST;
+                named.iter().for_each(|list| lists.forget(*list));
+                let deadline = tokio::time::Instant::now() + dbus::SETTLE;
+                while let Ok(Some(named)) =
+                    tokio::time::timeout_at(deadline, next_event(&mut subscription)).await
+                {
+                    named.iter().for_each(|list| lists.forget(*list));
                 }
             }
             reading = next_level(&mut meter) => {
@@ -943,7 +1019,9 @@ pub(crate) async fn run(pactl: PathBuf, mut commands: mpsc::Receiver<Command>, s
         } else if !metering {
             meter = None;
         }
-        let mut next = read(&pactl).await;
+        // A command's own change comes back as an event; until then what
+        // was read stands.
+        let mut next = lists.read(&pactl).await;
         if next.available {
             // Read once, and again after it is set: no event says it changed.
             let alert = match alert_volume {
@@ -1168,10 +1246,24 @@ mod tests {
     }
 
     #[test]
-    fn events_that_matter() {
-        assert!(is_relevant("Event 'change' on sink #54"));
-        assert!(is_relevant("Event 'new' on source-output #6"));
-        assert!(is_relevant("Event 'change' on server #-1"));
-        assert!(!is_relevant("Event 'new' on client #627"));
+    fn an_event_names_only_what_it_changed() {
+        assert_eq!(List::named_by("Event 'change' on sink #54"), [List::Sinks]);
+        assert_eq!(
+            List::named_by("Event 'new' on source-output #6"),
+            [List::Recorders]
+        );
+        assert_eq!(
+            List::named_by("Event 'remove' on source #6"),
+            [List::Sources]
+        );
+        assert_eq!(
+            List::named_by("Event 'change' on sink-input #9"),
+            [List::Players]
+        );
+        assert_eq!(
+            List::named_by("Event 'change' on server #-1"),
+            [List::DefaultSink, List::DefaultSource]
+        );
+        assert_eq!(List::named_by("Event 'new' on client #627"), []);
     }
 }
