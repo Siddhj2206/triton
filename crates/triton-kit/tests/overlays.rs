@@ -7,13 +7,13 @@
 use std::time::Instant;
 
 use triton_design::metric;
+use triton_engine::TextEngine;
 use triton_engine::anim::Animator;
-use triton_engine::gpu::{
+use triton_engine::draw::{
     DrawBatch, DrawList, KIND_CAPSULE, KIND_FILL, KIND_SHADOW, KIND_TOP_HIGHLIGHT, QuadInstance,
 };
 use triton_engine::image::ImageStore;
 use triton_engine::style::{Rgba, Theme};
-use triton_engine::text::TextEngine;
 use triton_engine::ui::{
     BuiltFrame, Element, InputEvent, InteractionState, NodeKey, box_, layout_and_paint,
 };
@@ -587,7 +587,7 @@ fn toast_standard_paints_asymmetric_glass_card_with_wave_identity() {
         assert!(
             quads(&dl)
                 .iter()
-                .any(|q| q.misc[0] == triton_engine::gpu::KIND_WAVE
+                .any(|q| q.misc[0] == triton_engine::draw::KIND_WAVE
                     && (q.dst[2] - metric::toast::IDENTITY * scale).abs() < EPS),
             "wave avatar at {scale}x"
         );

@@ -97,7 +97,7 @@ The repo builds dependencies at `opt-level = 2` even in dev (`[profile.dev.packa
 ## 10. Concurrency
 
 - **Never block the Wayland/calloop thread.** Blocking work (file I/O, image decode, subprocesses, sockets) goes on a named thread (`std::thread::Builder::name`) and reports back through the event channel.
-- **No polling timers.** Wait on an event; timers go through `TimerScheduler` with a deadline. Why: idle CPU is a product goal.
+- **No polling timers.** Wait on an event; timers are `AppCommand::ScheduleTimer` with a deadline (the engine's one `TimerScheduler` arms a single calloop timer). Why: idle CPU is a product goal.
 - **Use bounded queues; coalesce latest-wins state at the sender.** Why: a growing queue is a memory leak.
 - **Files we own are written atomically** (temp file in the same directory, then rename). Why: niri and our own watchers reload whatever they see.
 

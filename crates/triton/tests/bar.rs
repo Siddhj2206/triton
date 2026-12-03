@@ -13,7 +13,7 @@ use triton::{
 };
 use triton_design::color::{Scheme, Variant};
 use triton_design::material::Material;
-use triton_engine::gpu::DrawBatch;
+use triton_engine::draw::DrawBatch;
 use triton_engine::{
     AppCommand, HeadlessSession, OutputInfo, ShellApp, SurfaceSize, event_channel,
 };

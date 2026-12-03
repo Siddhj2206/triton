@@ -87,17 +87,20 @@ impl<K: Copy + Eq + Hash> TimerScheduler<K> {
     }
 
     /// Returns `true` if a timer for `key` is scheduled (running or paused).
+    #[cfg(test)]
     pub fn is_active(&self, key: K) -> bool {
         self.entries.contains_key(&key)
     }
 
     /// Returns `true` if a timer for `key` is scheduled and currently paused.
+    #[cfg(test)]
     pub fn is_paused(&self, key: K) -> bool {
         matches!(self.entries.get(&key), Some(TimerEntry::Paused { .. }))
     }
 
     /// Returns the remaining duration for `key` (whether running or paused), or
     /// `None` if no timer is scheduled for `key`.
+    #[cfg(test)]
     pub fn remaining(&self, key: K, now: Instant) -> Option<Duration> {
         self.entries.get(&key).map(|entry| match *entry {
             TimerEntry::Running { deadline } => deadline.saturating_duration_since(now),

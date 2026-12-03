@@ -361,23 +361,6 @@ impl Gpu {
         unsafe { self.gl.disable(glow::SCISSOR_TEST) };
     }
 
-    /// Render `draw_list` into an offscreen `RGBA8` FBO of physical size
-    /// `(width, height)`, cleared to transparent, and read back straight
-    /// (un-premultiplied) `RGBA8` pixels in top-to-bottom row order.
-    ///
-    /// Requires a current GLES3 context on the calling thread (for example via
-    /// `Egl::headless`).
-    pub fn render_to_rgba(
-        &mut self,
-        width: u32,
-        height: u32,
-        draw_list: &DrawList,
-        text: &mut TextEngine,
-        images: &mut ImageStore,
-    ) -> Result<Vec<u8>, EngineError> {
-        self.render_to_rgba_with_backdrop(width, height, Rgba::TRANSPARENT, draw_list, text, images)
-    }
-
     /// Render `draw_list` into an offscreen `RGBA8` FBO cleared to `backdrop`
     /// and read back straight (un-premultiplied) `RGBA8` pixels in top-to-bottom
     /// row order.

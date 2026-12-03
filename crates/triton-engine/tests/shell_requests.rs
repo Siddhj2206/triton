@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use triton_engine::text::TextEngine;
+use triton_engine::TextEngine;
 
 use triton_engine::{
     CompositeLayer, DragEvent, DragPhase, Element, FontSpec, HeadlessSession, InputEvent, Key,

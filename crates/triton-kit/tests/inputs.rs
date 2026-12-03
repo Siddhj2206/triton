@@ -9,11 +9,11 @@ use std::time::{Duration, Instant};
 use triton_design::icon::Icon;
 use triton_design::metric;
 use triton_design::shape::SIZE;
+use triton_engine::TextEngine;
 use triton_engine::anim::Animator;
-use triton_engine::gpu::{DrawBatch, DrawList, GlyphInstance, KIND_FILL, KIND_WAVE, QuadInstance};
+use triton_engine::draw::{DrawBatch, DrawList, GlyphInstance, KIND_FILL, KIND_WAVE, QuadInstance};
 use triton_engine::image::ImageStore;
 use triton_engine::style::{FontSpec, Rect, Rgba, Theme};
-use triton_engine::text::TextEngine;
 use triton_engine::ui::{
     BuiltFrame, Element, InputEvent, InteractionState, Key, Modifiers, NodeKey, layout_and_paint,
 };

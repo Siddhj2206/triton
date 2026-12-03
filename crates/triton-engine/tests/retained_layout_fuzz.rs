@@ -10,8 +10,8 @@
 //! place every node in the same spot.
 
 use taffy::{Display, FlexDirection};
-use triton_engine::gpu::DrawList;
-use triton_engine::text::TextEngine;
+use triton_engine::TextEngine;
+use triton_engine::draw::DrawList;
 use triton_engine::ui::{LayoutTree, layout_and_paint};
 use triton_engine::{
     BuiltFrame, Element, FontSpec, ImageId, ImageStore, ImageStyle, InteractionState, Rgba, box_,

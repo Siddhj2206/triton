@@ -94,7 +94,7 @@ fn image_batches(session: &HeadlessSession<ShellMessage>) -> Vec<(ImageId, Optio
         .batches
         .iter()
         .filter_map(|b| match b {
-            triton_engine::gpu::DrawBatch::Images {
+            triton_engine::draw::DrawBatch::Images {
                 image_id,
                 crossfade_to,
                 instances,
@@ -437,7 +437,7 @@ fn pinned_bar_fill_alpha(
         .batches
         .iter()
         .find_map(|b| match b {
-            triton_engine::gpu::DrawBatch::Quads { instances, .. } => {
+            triton_engine::draw::DrawBatch::Quads { instances, .. } => {
                 instances.first().map(|q| q.fill[3])
             }
             _ => None,

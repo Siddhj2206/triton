@@ -618,7 +618,7 @@ fn l1_scroll_aware_and_nested_edge_fade() {
     session.render(build);
     let mut saw_inner_fade = None;
     for batch in &session.draw_list().batches {
-        if let triton_engine::gpu::DrawBatch::Quads {
+        if let triton_engine::draw::DrawBatch::Quads {
             edge_fade,
             instances,
             ..
@@ -649,7 +649,7 @@ fn l1_scroll_aware_and_nested_edge_fade() {
         .batches
         .iter()
         .find_map(|b| match b {
-            triton_engine::gpu::DrawBatch::Quads { edge_fade, .. } if edge_fade.is_some() => {
+            triton_engine::draw::DrawBatch::Quads { edge_fade, .. } if edge_fade.is_some() => {
                 *edge_fade
             }
             _ => None,

@@ -283,7 +283,7 @@ fn wallpaper_load_and_theme_toggle_update_live_shell_scheme_and_redraw() {
             .batches
             .iter()
             .filter_map(|b| match b {
-                triton_engine::gpu::DrawBatch::Quads { instances, .. } => Some(instances),
+                triton_engine::draw::DrawBatch::Quads { instances, .. } => Some(instances),
                 _ => None,
             })
             .flat_map(|instances| instances.iter().map(|q| q.fill))

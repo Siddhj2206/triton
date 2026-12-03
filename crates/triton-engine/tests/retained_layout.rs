@@ -2,8 +2,8 @@
 //! would, across frames that add, remove, reorder-by-kind, restyle and retext
 //! nodes.
 
-use triton_engine::gpu::DrawList;
-use triton_engine::text::TextEngine;
+use triton_engine::TextEngine;
+use triton_engine::draw::DrawList;
 use triton_engine::ui::{LayoutTree, layout_and_paint};
 use triton_engine::{
     Element, FontSpec, ImageId, ImageStore, ImageStyle, InteractionState, Rgba, box_, col, image,

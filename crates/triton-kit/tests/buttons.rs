@@ -11,13 +11,13 @@ use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric;
 use triton_design::motion::PRESS_SCALE;
 use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE};
+use triton_engine::TextEngine;
 use triton_engine::anim::Animator;
-use triton_engine::gpu::{
+use triton_engine::draw::{
     DrawBatch, DrawList, EdgeFade, KIND_FILL, KIND_SHADOW, QuadInstance, ScissorRect,
 };
 use triton_engine::image::ImageStore;
 use triton_engine::style::{Rgba, Theme};
-use triton_engine::text::TextEngine;
 use triton_engine::ui::{
     BuiltFrame, Element, ElementContent, InputEvent, InteractionState, NodeKey, layout_and_paint,
 };

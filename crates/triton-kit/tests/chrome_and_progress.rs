@@ -8,13 +8,13 @@ use std::time::{Duration, Instant};
 use triton_design::icon::Icon;
 use triton_design::metric;
 use triton_design::shape::SIZE;
+use triton_engine::TextEngine;
 use triton_engine::anim::Animator;
-use triton_engine::gpu::{
+use triton_engine::draw::{
     DrawBatch, DrawList, IMAGE_CLIP_WAVE, KIND_CAPSULE, KIND_FILL, KIND_WAVE, QuadInstance,
 };
 use triton_engine::image::{ImageData, ImageStore};
 use triton_engine::style::{Rgba, Theme};
-use triton_engine::text::TextEngine;
 use triton_engine::ui::{
     BuiltFrame, Element, InputEvent, InteractionState, NodeKey, box_, col, layout_and_paint,
 };

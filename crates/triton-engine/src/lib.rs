@@ -1,11 +1,11 @@
 //! `triton-engine`: Triton's owned Wayland + GLES3 UI toolkit.
 //!
 //! Architecture:
-//! - [`platform`]: SCTK 0.21 + calloop + dynamic EGL/`wl_egl` multi-surface layer-shell host.
-//! - [`gpu`]: GLES3 (`glow`) SDF uber-quad renderer (smooth corners, per-corner radii,
+//! - `platform`: SCTK 0.21 + calloop + dynamic EGL/`wl_egl` multi-surface layer-shell host.
+//! - `gpu`: GLES3 (`glow`) SDF uber-quad renderer (smooth corners, per-corner radii,
 //!   inner borders, Glass 1px top highlight, soft drop shadows, scissor clipping, premultiplied alpha)
 //!   plus instanced glyph rendering and `EGL_BUFFER_AGE_KHR` partial damage.
-//! - [`mod@text`]: `cosmic-text` + `swash` shaping and resettable/LRU shelf glyph atlas.
+//! - `text`: `cosmic-text` + `swash` shaping and resettable/LRU shelf glyph atlas.
 //! - [`ui`]: 100% safe declarative element builder API (`col`, `row`, `box_`, `text`, `icon`,
 //!   `image`, `path`) backed by a retained Taffy layout tree, automatic (rotation-aware)
 //!   hit-testing, hover/press/drag/focus/scroll, blur-region reporting, and a subtree transform
@@ -19,6 +19,10 @@
 //! `platform/wl_egl.rs` (EGL and `wl_egl_window`), `gpu/mod.rs` and `gpu/offscreen.rs`
 //! (GL calls, and the instance structs handed to GL as bytes), and `text/mod.rs` and
 //! `text/ramp.rs` (atlas texture uploads). Everything else is safe.
+//!
+//! `platform`, `gpu`, `text`, `damage` and `timer` are private: the runtime is
+//! reached through [`run`] and [`ShellApp`], text through [`TextEngine`], and
+//! what a frame draws through [`draw`], for tests.
 //!
 //! **Start with `docs/engine-guide.md`** (compiled as doctests) for usage.
 //!
@@ -40,20 +44,20 @@
 pub struct EngineGuide;
 
 pub mod anim;
-pub mod damage;
+mod damage;
+pub mod draw;
 pub mod error;
-pub mod gpu;
+mod gpu;
 pub mod headless;
 pub mod image;
-pub mod platform;
+mod platform;
 pub mod style;
-pub mod text;
-pub mod timer;
+mod text;
+mod timer;
 pub mod ui;
 pub mod vector;
 
 pub use anim::{Animatable, Animator, Direction, Keyframes, Presence, Repeat, Transition};
-pub use damage::{DamageRect, DamageTracker};
 pub use error::EngineError;
 pub use headless::{
     CompositeLayer, HeadlessRenderer, HeadlessSession, Script, ScriptEvent, ScriptEventKind,
@@ -66,7 +70,7 @@ pub use platform::{
     SurfaceSpec, ViewContext, WindowSpec, event_channel, run, run_with_events,
 };
 pub use style::{Corners, DropShadow, Edges, FontSpec, Rect, Rgba, SubtreeTransform, Theme};
-pub use timer::TimerScheduler;
+pub use text::TextEngine;
 pub use triton_design::motion::{Easing, Motion, Spring};
 pub use ui::{
     BlurRect, BuiltFrame, Chord, DragEvent, DragPhase, Element, InputEvent, InteractionState, Key,

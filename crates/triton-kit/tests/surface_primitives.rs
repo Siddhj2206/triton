@@ -9,14 +9,14 @@ use triton_design::color::STATE_LAYER;
 use triton_design::material::{Material, ShadowToken};
 use triton_design::metric;
 use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE};
+use triton_engine::TextEngine;
 use triton_engine::anim::Animator;
-use triton_engine::gpu::{
+use triton_engine::draw::{
     DrawBatch, DrawList, EdgeFade, KIND_FILL, KIND_SHADOW, KIND_TOP_HIGHLIGHT, QuadInstance,
     ScissorRect,
 };
 use triton_engine::image::ImageStore;
 use triton_engine::style::{DropShadow, Edges, Rgba, Theme};
-use triton_engine::text::TextEngine;
 use triton_engine::ui::{
     BuiltFrame, Element, InputEvent, InteractionState, NodeKey, box_, col, layout_and_paint,
 };

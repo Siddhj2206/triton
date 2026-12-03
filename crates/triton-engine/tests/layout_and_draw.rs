@@ -7,15 +7,15 @@
 use triton_design::material::Material;
 use triton_design::shape::Point;
 use triton_design::wave::{wavy_line, wavy_ring};
-use triton_engine::damage::DamageRect;
-use triton_engine::gpu::{
+use triton_engine::TextEngine;
+use triton_engine::draw::DamageRect;
+use triton_engine::draw::{
     DrawBatch, DrawList, EdgeFade, IMAGE_CLIP_ROUNDED, IMAGE_CLIP_WAVE, ImageInstance,
     KIND_CAPSULE, KIND_FILL, KIND_SHADOW, KIND_TOP_HIGHLIGHT, KIND_WAVE, QuadInstance, RoundClip,
     ScissorRect,
 };
 use triton_engine::image::{ImageData, ImageFit, ImageId, ImageStore, ImageStyle};
 use triton_engine::style::{DropShadow, Edges, FontSpec, Rect, Rgba, SubtreeTransform, Theme};
-use triton_engine::text::TextEngine;
 use triton_engine::ui::{
     Element, InputEvent, InteractionState, Key, Modifiers, NodeKey, ScrollbarStyle, box_, col,
     image, layout_and_paint, polyline, row, text,

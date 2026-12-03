@@ -13,9 +13,9 @@ use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric;
 use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE};
 use triton_design::typography::TypeStyle;
+use triton_engine::TextEngine;
 use triton_engine::anim::Animator;
 use triton_engine::style::{Edges, FontSpec, Rgba, SubtreeTransform, Theme};
-use triton_engine::text::TextEngine;
 use triton_engine::ui::{
     ClickHandler, Element, InputEvent, InteractionState, Key, KeyHandler, NodeKey, box_, col, icon,
     row, text,
@@ -28,9 +28,8 @@ use crate::chrome::{KeycapStyle, keycap};
 
 /// Single-line text input state with byte-safe UTF-8 cursor editing.
 ///
-/// IME hook point: when `zwp_text_input_v3` is wired into
-/// `triton_engine::platform`, preedit strings attach to `preedit` and
-/// committed strings call [`Self::insert_str`].
+/// Text an input method commits arrives as a key press carrying the text,
+/// like typing; what it is still composing is not shown.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TextInputState {
     pub value: String,
