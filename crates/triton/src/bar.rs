@@ -32,7 +32,8 @@ use triton_engine::{
 use triton_kit::Theme;
 use triton_kit::{
     Badge, Button, ButtonSize, ButtonTone, DividerStyle, IconButton, Orientation, PillStatus,
-    badged, button, divider, icon_button, island, panel, pill, shadow_gutter, status_pill,
+    badged, button, divider, icon_button, island, panel, shadow_gutter, status_pill,
+    workspace_pill,
 };
 use triton_services::apps;
 
@@ -1036,7 +1037,7 @@ fn view_workspaces(
         let label = ws.name.clone().unwrap_or_else(|| ws.idx.to_string());
         let ws_id = ws.id;
         let key = NodeKey::named(&format!("bar-ws-{output_name}-{ws_id}"));
-        let mut el = pill(key, label, ws.is_active, theme, ctx.anim, move || {
+        let mut el = workspace_pill(key, label, ws.is_active, theme, ctx.anim, move || {
             ShellMessage::FocusWorkspace(ws_id)
         })
         .on_hover(move |inside| ShellMessage::Preview(PreviewMsg::Pill(ws_id, inside)));

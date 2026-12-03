@@ -21,8 +21,8 @@ use triton_engine::ui::{
 use triton_kit::Theme;
 use triton_kit::{
     Badge, CapPart, KeyHint, KeycapStyle, MeterMode, PillStatus, Progress, badge, badged,
-    hint_strip, keycap, level_meter, overflow_pill, pill, status_pill, wave_avatar,
-    wave_avatar_image, wavy_progress, wavy_ring,
+    hint_strip, keycap, level_meter, overflow_pill, status_pill, wave_avatar, wave_avatar_image,
+    wavy_progress, wavy_ring, workspace_pill,
 };
 
 const EPS: f32 = 1e-3;
@@ -104,7 +104,7 @@ fn pill_spring_morphs_to_active_and_dispatches_click() {
         // Idle pill: a bare number; its fill is see-through.
         anim.begin_frame(t0, false);
         let frame = paint(
-            pill("ws", "1", false, &theme, &mut anim, || Msg::Select),
+            workspace_pill("ws", "1", false, &theme, &mut anim, || Msg::Select),
             (200.0, 80.0),
             scale,
             &interaction,
@@ -141,7 +141,7 @@ fn pill_spring_morphs_to_active_and_dispatches_click() {
         let t_act = t0 + Duration::from_millis(100);
         anim.begin_frame(t_act, false);
         paint(
-            pill("ws", "1", true, &theme, &mut anim, || Msg::Select),
+            workspace_pill("ws", "1", true, &theme, &mut anim, || Msg::Select),
             (200.0, 80.0),
             scale,
             &interaction,
@@ -156,7 +156,7 @@ fn pill_spring_morphs_to_active_and_dispatches_click() {
 
         anim.begin_frame(t_act + Duration::from_millis(80), false);
         paint(
-            pill("ws", "1", true, &theme, &mut anim, || Msg::Select),
+            workspace_pill("ws", "1", true, &theme, &mut anim, || Msg::Select),
             (200.0, 80.0),
             scale,
             &interaction,
@@ -171,7 +171,7 @@ fn pill_spring_morphs_to_active_and_dispatches_click() {
 
         anim.begin_frame(t_act + Duration::from_secs(2), false);
         paint(
-            pill("ws", "1", true, &theme, &mut anim, || Msg::Select),
+            workspace_pill("ws", "1", true, &theme, &mut anim, || Msg::Select),
             (200.0, 80.0),
             scale,
             &interaction,
@@ -205,7 +205,7 @@ fn pill_reduce_motion_fades_to_active() {
 
     anim.begin_frame(t0, true);
     paint(
-        pill::<Msg>("ws", "1", false, &theme, &mut anim, || Msg::Select),
+        workspace_pill::<Msg>("ws", "1", false, &theme, &mut anim, || Msg::Select),
         (200.0, 80.0),
         1.0,
         &InteractionState::default(),
@@ -216,7 +216,7 @@ fn pill_reduce_motion_fades_to_active() {
 
     anim.begin_frame(t0 + Duration::from_millis(100), true);
     paint(
-        pill::<Msg>("ws", "1", true, &theme, &mut anim, || Msg::Select),
+        workspace_pill::<Msg>("ws", "1", true, &theme, &mut anim, || Msg::Select),
         (200.0, 80.0),
         1.0,
         &InteractionState::default(),
@@ -226,7 +226,7 @@ fn pill_reduce_motion_fades_to_active() {
     // 120ms fade: after another 200ms the morph is complete.
     anim.begin_frame(t0 + Duration::from_millis(400), true);
     paint(
-        pill::<Msg>("ws", "1", true, &theme, &mut anim, || Msg::Select),
+        workspace_pill::<Msg>("ws", "1", true, &theme, &mut anim, || Msg::Select),
         (200.0, 80.0),
         1.0,
         &InteractionState::default(),

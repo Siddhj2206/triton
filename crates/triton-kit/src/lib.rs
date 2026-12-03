@@ -5,15 +5,17 @@
 //!   [`shadow_gutter`]), [`card`], [`scrim`], [`dialog`], [`divider`],
 //!   [`empty_state`], [`list_group`] + [`list_row`], [`scroll_area`].
 //! - [`button`]: [`button`], [`icon_button`], [`chip`], [`toggle_tile`],
-//!   [`segmented`], [`power_menu`], and their spec structs.
+//!   [`segmented`], and their spec structs.
+//! - [`power_menu`]: the power menu's expanding, holdable cells.
 //! - [`control`]: [`switch`], [`slider`] (`Animator`-driven).
 //! - [`input`]: [`TextInputState`] + [`text_input`], [`search_field`]
 //!   (mode-aware Wave disc), and [`password_field`] (masked dots, reveal
 //!   toggle, submit disc, Caps Lock chip, [`trigger_password_shake`]).
-//! - [`chrome`]: [`pill`], [`status_pill`], [`overflow_pill`],
+//! - [`chrome`]: [`workspace_pill`], [`status_pill`], [`overflow_pill`],
 //!   [`wave_avatar`], [`badge`], [`keycap`], [`hint_strip`].
 //! - [`progress`]: [`wavy_progress`], [`wavy_slider`], [`wavy_ring`], [`level_meter`].
-//! - [`overlay`]: [`menu`], [`toast_card`].
+//! - [`overlay`]: the concentric [`menu`].
+//! - [`toast`]: the notification [`toast_card`].
 //!
 //! Depends only on `triton-design` and `triton-engine`: no D-Bus, tokio, or IPC.
 
@@ -26,19 +28,20 @@ mod control;
 mod input;
 mod overlay;
 mod picker;
+mod power_menu;
 mod progress;
 mod surface;
 mod theme;
+mod toast;
 
 pub use button::{
-    Button, ButtonSize, ButtonTone, Chip, ChipKind, IconButton, PowerCellTone, PowerItem,
-    SegmentedItem, SegmentedStyle, ToggleTile, button, chip, icon_button, power_menu, segmented,
-    toggle_tile,
+    Button, ButtonSize, ButtonTone, Chip, ChipKind, IconButton, SegmentedItem, SegmentedStyle,
+    ToggleTile, button, chip, icon_button, segmented, toggle_tile,
 };
 pub use chart::{area_chart, chart_card};
 pub use chrome::{
     Badge, CapPart, KeyHint, KeycapStyle, PillStatus, badge, badged, hint_strip, keycap,
-    overflow_pill, pill, status_pill, wave_avatar, wave_avatar_image,
+    overflow_pill, status_pill, wave_avatar, wave_avatar_image, workspace_pill,
 };
 pub use control::{SliderMode, SliderOptions, SliderSurface, slider, switch};
 pub use input::{
@@ -46,10 +49,9 @@ pub use input::{
     TextInputAction, TextInputState, password_field, search_field, search_header, text_input,
     trigger_password_shake,
 };
-pub use overlay::{
-    Menu, MenuEntry, MenuItem, ToastCard, ToastIdentity, ToastVariant, menu, toast_card,
-};
+pub use overlay::{Menu, MenuEntry, MenuItem, menu};
 pub use picker::{PickerRow, picker_disc, picker_row};
+pub use power_menu::{PowerCellTone, PowerItem, power_menu};
 pub use progress::{MeterMode, Progress, level_meter, wavy_progress, wavy_ring, wavy_slider};
 pub use surface::{
     Dialog, DividerStyle, ListFill, Orientation, ScrollAreaOptions, card, dialog, divider,
@@ -57,6 +59,7 @@ pub use surface::{
     shadow_gutter,
 };
 pub use theme::{MaterialExt, StateLayerExt, Theme};
+pub use toast::{ToastCard, ToastIdentity, ToastVariant, toast_card};
 
 use triton_engine::ui::NodeKey;
 

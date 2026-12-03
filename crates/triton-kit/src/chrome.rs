@@ -27,7 +27,7 @@ use triton_engine::ui::{ClickHandler, Element, NodeKey, box_, col, icon, image, 
 /// colors must not).
 ///
 /// The label is the Jost `WORKSPACE` numeral role.
-pub fn pill<M: 'static>(
+pub fn workspace_pill<M: 'static>(
     key: impl Into<NodeKey>,
     label: impl Into<String>,
     active: bool,
