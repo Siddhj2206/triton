@@ -910,6 +910,14 @@ pub fn apply(current: &SystemState, command: &Command, now: SystemTime) -> Vec<U
                     label: "Windows Boot Manager".to_owned(),
                     into: crate::RestartInto::Efi("0002".to_owned()),
                 },
+                crate::RestartTarget {
+                    label: "CD/DVD Drive".to_owned(),
+                    into: crate::RestartInto::Efi("0003".to_owned()),
+                },
+                crate::RestartTarget {
+                    label: "Removable Device".to_owned(),
+                    into: crate::RestartInto::Efi("0004".to_owned()),
+                },
             ];
         }
         Command::WatchStats(on) => next.stats = on.then(|| Box::new(stats())),

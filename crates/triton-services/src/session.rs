@@ -256,6 +256,12 @@ fn efi_entries(listing: &str) -> Vec<RestartTarget> {
         // efibootmgr 18 and later put the device path after a tab.
         let label = label.trim_start_matches('*').trim_start();
         let label = label.split('\t').next().unwrap_or_default().trim();
+        // Firmware names its own entries "UEFI:Removable Device" and the like.
+        let label = label
+            .strip_prefix("UEFI:")
+            .or_else(|| label.strip_prefix("UEFI "))
+            .unwrap_or(label)
+            .trim();
         if !label.is_empty() {
             entries.push((id.to_uppercase(), label.to_owned()));
         }
@@ -647,7 +653,9 @@ mod tests {
             Boot0001* Fedora\tHD(1,GPT)/\\EFI\\FEDORA\\SHIM.EFI\n\
             Boot0002* Windows Boot Manager\tHD(2,GPT)\n\
             Boot0003  USB\tBBS(130,,0x0)\n\
-            Boot0004* USB\tBBS(131,,0x0)\n";
+            Boot0004* USB\tBBS(131,,0x0)\n\
+            Boot0005* UEFI:CD/DVD Drive\tBBS(129,,0x0)\n\
+            Boot0006* UEFI Removable Device\tBBS(130,,0x0)\n";
         let labels: Vec<(String, RestartInto)> = efi_entries(listing)
             .into_iter()
             .map(|t| (t.label, t.into))
@@ -661,6 +669,14 @@ mod tests {
                 ),
                 ("USB (0003)".to_owned(), RestartInto::Efi("0003".to_owned())),
                 ("USB (0004)".to_owned(), RestartInto::Efi("0004".to_owned())),
+                (
+                    "CD/DVD Drive".to_owned(),
+                    RestartInto::Efi("0005".to_owned())
+                ),
+                (
+                    "Removable Device".to_owned(),
+                    RestartInto::Efi("0006".to_owned())
+                ),
             ]
         );
     }

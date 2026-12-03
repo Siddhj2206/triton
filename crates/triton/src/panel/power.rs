@@ -620,7 +620,8 @@ fn targets(
                 TypeStyle::LABEL_L,
                 Rgba::from_color(theme.scheme.on_surface_variant),
             ))
-            .child(row().w(m::NOTE_MAX).child(group.flex_1())),
+            // As wide as its targets, centred even when wider than the screen.
+            .child(row().flex_shrink(0.0).child(group)),
     )
 }
 
