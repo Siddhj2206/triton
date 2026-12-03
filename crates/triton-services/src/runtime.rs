@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread;
+use std::time::Duration;
 
 use tokio::sync::mpsc;
 use tracing::{debug, warn};
@@ -26,6 +27,8 @@ use crate::{
 
 /// Commands queued per domain before new ones are dropped.
 const QUEUE: usize = 64;
+/// How long a bus that is not up yet is waited for.
+const CONNECT_PATIENCE: Duration = Duration::from_secs(10);
 
 /// What did not happen.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -413,25 +416,41 @@ pub(crate) fn drain_latest(first: Command, queue: &mut mpsc::Receiver<Command>) 
     batch
 }
 
+/// Connect to a bus. The session's own bus may not be up yet when the shell
+/// starts early, so that one is tried again for a while (100 ms doubling to
+/// 2 s, about 10 s in all) before its services are given up for the session.
+/// A bus named by address is tried once.
 async fn connect(address: Option<&str>, system: bool) -> Option<Connection> {
-    let result = async {
+    let mut wait = Duration::from_millis(100);
+    let mut waited = Duration::ZERO;
+    loop {
         let builder = match address {
             Some(address) => Builder::address(address),
             None if system => Builder::system(),
             None => Builder::session(),
         };
-        builder.build().await
+        match builder.build().await {
+            Ok(conn) => return Some(conn),
+            Err(err) if address.is_none() && waited < CONNECT_PATIENCE => {
+                debug!(%err, system, ?wait, "D-Bus not up yet; trying again");
+            }
+            Err(err) => {
+                warn!(%err, system, "D-Bus unavailable");
+                return None;
+            }
+        }
+        tokio::time::sleep(wait).await;
+        waited += wait;
+        wait = (wait * 2).min(Duration::from_secs(2));
     }
-    .await;
-    result
-        .inspect_err(|err| warn!(%err, system, "D-Bus unavailable"))
-        .ok()
 }
 
 /// Run every domain until the command channel closes.
 async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink) {
-    let system = connect(config.system_bus.as_deref(), true).await;
-    let session_bus = connect(config.session_bus.as_deref(), false).await;
+    let (system, session_bus) = tokio::join!(
+        connect(config.system_bus.as_deref(), true),
+        connect(config.session_bus.as_deref(), false)
+    );
     let mut routes: Vec<(Domain, mpsc::Sender<Command>)> = Vec::new();
     let mut route = |domain| {
         let (tx, rx) = mpsc::channel(QUEUE);
