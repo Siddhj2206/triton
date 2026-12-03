@@ -186,11 +186,9 @@ pub struct TritonShell {
     lock_pid_file: Option<PathBuf>,
     /// What the light and dark schedule last said.
     was_day: Option<bool>,
-    /// What the fake backend was asked to do, for tests and scripts.
-    sent_commands: Vec<Command>,
-    sent_actions: Vec<NiriAction>,
-    /// Event sounds asked for, oldest first; only played on the real backend.
-    sounds_played: Vec<crate::sounds::Sound>,
+    /// What no real service or niri took, and the sounds asked for, for
+    /// tests and scripts. Bounded, so a long session never grows it.
+    recorded: Recorder,
     /// Scroll left over from the Bar's wheel targets.
     workspace_wheel: wheel::Wheel,
     volume_wheel: wheel::Wheel,
@@ -280,9 +278,7 @@ impl TritonShell {
             lock: locker::Watch::default(),
             lock_pid_file: None,
             was_day: None,
-            sent_commands: Vec::new(),
-            sent_actions: Vec::new(),
-            sounds_played: Vec::new(),
+            recorded: Recorder::default(),
             workspace_wheel: wheel::Wheel::default(),
             volume_wheel: wheel::Wheel::default(),
             brightness_wheel: wheel::Wheel::default(),
@@ -412,17 +408,17 @@ impl TritonShell {
 
     /// Service commands the fake backend received, oldest first.
     pub fn sent_commands(&self) -> &[Command] {
-        &self.sent_commands
+        &self.recorded.commands
     }
 
     /// Compositor actions the fake backend received, oldest first.
     pub fn sent_actions(&self) -> &[NiriAction] {
-        &self.sent_actions
+        &self.recorded.actions
     }
 
     /// Event sounds asked for, oldest first.
     pub fn sounds_played(&self) -> &[crate::sounds::Sound] {
-        &self.sounds_played
+        &self.recorded.sounds
     }
 
     /// Play `sound` if its switch is on, at the alert volume.
@@ -430,7 +426,7 @@ impl TritonShell {
         if !self.state.sounds.allows(sound) {
             return;
         }
-        self.sounds_played.push(sound);
+        Recorder::keep(&mut self.recorded.sounds, sound);
         self.tell(triton_services::Command::PlaySound {
             sound: triton_services::SoundSource::Theme(
                 sound.names().iter().map(|n| (*n).to_owned()).collect(),
@@ -1137,5 +1133,42 @@ impl ShellApp for TritonShell {
         let mut cmds = self.dispatch_timer(tag, now);
         cmds.extend(self.say_failures(now));
         cmds
+    }
+}
+
+/// How many of each kind [`Recorder`] keeps; the oldest half goes when full.
+const RECORDED: usize = 512;
+
+/// What the shell sent where nothing real listened (the fake backend, a
+/// simulated session, niri absent) and the sounds it asked for, newest last.
+/// Tests and `--script` runs read it; in a long real session it stays bounded.
+#[derive(Debug, Default)]
+struct Recorder {
+    commands: Vec<Command>,
+    actions: Vec<NiriAction>,
+    sounds: Vec<crate::sounds::Sound>,
+}
+
+impl Recorder {
+    fn keep<T>(list: &mut Vec<T>, item: T) {
+        if list.len() >= RECORDED {
+            list.drain(..RECORDED / 2);
+        }
+        list.push(item);
+    }
+}
+
+#[cfg(test)]
+mod recorder_tests {
+    use super::{RECORDED, Recorder};
+
+    #[test]
+    fn the_recorder_keeps_only_the_latest() {
+        let mut list = Vec::new();
+        for i in 0..RECORDED * 3 {
+            Recorder::keep(&mut list, i);
+        }
+        assert!(list.len() <= RECORDED);
+        assert_eq!(list.last(), Some(&(RECORDED * 3 - 1)));
     }
 }

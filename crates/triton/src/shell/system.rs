@@ -18,7 +18,7 @@ use triton_services::{
 };
 
 use super::events::redraw;
-use super::{SurfaceId, TritonShell};
+use super::{Recorder, SurfaceId, TritonShell};
 use crate::media;
 use crate::niri::ipc::NiriAction;
 use crate::notifications::card;
@@ -195,7 +195,7 @@ impl TritonShell {
         }
         if self.simulated_services {
             let updates = fake::apply(&self.state.system, &command, SystemTime::now());
-            self.sent_commands.push(command);
+            Recorder::keep(&mut self.recorded.commands, command);
             return self.apply_updates(updates, now);
         }
         warn!(?command, "no services to run command");
@@ -214,7 +214,7 @@ impl TritonShell {
             {
                 display.setup = *setup;
             }
-            self.sent_actions.push(action);
+            Recorder::keep(&mut self.recorded.actions, action);
         }
     }
 
@@ -488,7 +488,7 @@ impl TritonShell {
         if let Some(services) = &self.services {
             services.send(command);
         } else if self.simulated_services {
-            self.sent_commands.push(command);
+            Recorder::keep(&mut self.recorded.commands, command);
         }
     }
 
