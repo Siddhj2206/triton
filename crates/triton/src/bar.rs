@@ -21,9 +21,10 @@ use jiff::Timestamp;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::{Material, ShadowToken};
 use triton_design::metric;
-use triton_design::motion::{Animated, Motion};
+use triton_design::motion::Motion;
 use triton_design::shape::{RADII, SIZE, SPACE};
 use triton_design::typography::TypeStyle;
+use triton_engine::anim::Animated;
 use triton_engine::{
     AppCommand, DragPhase, DropShadow, Edges, Element, FontSpec, ImageStyle, NodeKey, OutputInfo,
     Rgba, SubtreeTransform, SurfaceAnchor, SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec,

@@ -3,7 +3,7 @@
 //! Every transition runs through [`Animator`] springs keyed by [`NodeKey`] (each
 //! control's parts are [`NodeKey::child`] keys), so `reduce_motion` degrades
 //! them all to the standard 120 ms fade with zero per-widget opt-in — callers
-//! never store per-control `Animated` state.
+//! never store per-control `triton_engine::anim::Animated` state.
 
 use crate::Theme;
 use triton_design::color::STATE_LAYER;

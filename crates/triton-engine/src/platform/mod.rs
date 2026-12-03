@@ -21,6 +21,7 @@ mod handlers;
 mod keys;
 mod lock;
 mod present;
+mod region;
 mod surfaces;
 pub(crate) mod wl_egl;
 
@@ -83,7 +84,7 @@ use smithay_client_toolkit::shell::xdg::XdgShell;
 use smithay_client_toolkit::shell::xdg::window::{
     Window, WindowDecorations,
 };
-use triton_design::shape::rounded_rect_bands;
+use region::rounded_rect_bands;
 use xkbcommon::xkb;
 
 use crate::anim::Animator;

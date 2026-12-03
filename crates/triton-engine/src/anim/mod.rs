@@ -33,6 +33,7 @@
 
 #![forbid(unsafe_code)]
 
+mod animated;
 mod keyframes;
 mod value;
 
@@ -41,8 +42,9 @@ use std::collections::HashMap;
 use std::f32::consts::TAU;
 use std::time::{Duration, Instant};
 
-use triton_design::motion::{Animated, Easing, Motion, Spring};
+use triton_design::motion::{Easing, Motion, Spring};
 
+pub use animated::Animated;
 pub use keyframes::{Direction, Keyframes, Repeat};
 pub use value::{Animatable, MAX_CHANNELS};
 

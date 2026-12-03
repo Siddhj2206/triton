@@ -6,7 +6,8 @@
 
 use std::time::{Duration, Instant};
 
-use triton_design::motion::{Animated, Motion};
+use triton_design::motion::Motion;
+use triton_engine::anim::Animated;
 use triton_engine::{Transition, ViewContext};
 
 /// Re-check cadence while an exit morph is in flight.

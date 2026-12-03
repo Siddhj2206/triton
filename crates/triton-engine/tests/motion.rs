@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant};
 
-use triton_design::{Animated, Motion, Spring};
+use triton_design::{Motion, Spring};
+use triton_engine::anim::Animated;
 
 fn at(start: Instant, ms: u64) -> Instant {
     start + Duration::from_millis(ms)
