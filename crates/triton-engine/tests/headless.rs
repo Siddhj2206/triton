@@ -406,7 +406,11 @@ fn offscreen_gpu_renders_sdf_quad_shadow_text_and_valid_png() {
                 })
                 .items_center()
                 .justify_center()
-                .child(text("HI", FontSpec::ui(24.0).weight(700), Rgba::WHITE)),
+                .child(text(
+                    "HI",
+                    FontSpec::ui(24.0).weight(triton_design::Weight::Semibold),
+                    Rgba::WHITE,
+                )),
         )
     });
 

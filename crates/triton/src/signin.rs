@@ -27,11 +27,7 @@ pub(crate) fn heading<M>(clock: &Clock, now: Instant, theme: &Theme, height: f32
             TypeStyle::HEADLINE_M,
             ink,
         ))
-        .child(text(
-            clock.format_time(now),
-            FontSpec::display(size).weight(600),
-            ink,
-        ))
+        .child(text(clock.format_time(now), FontSpec::display(size), ink))
 }
 
 /// The avatar, the name (or a field for it), one line of news and the password.

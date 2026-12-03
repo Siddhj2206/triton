@@ -287,7 +287,9 @@ fn components(t: &Value, out: &mut String) {
 }
 
 fn type_scale(t: &Value, out: &mut String) {
+    let mut all = Vec::new();
     for (role, v) in object(t, "type.scale") {
+        all.push(format!("TYPE_{}", role.to_uppercase()));
         let a = v
             .as_array()
             .expect("type role is [size, line, weight, family]");
@@ -298,7 +300,6 @@ fn type_scale(t: &Value, out: &mut String) {
             500 => "Medium",
             600 => "Semibold",
             650 => "Emphatic",
-            700 => "Bold",
             w => panic!("tokens.json: type.scale.{role} has unsupported weight {w}"),
         };
         let desc = a[3].as_str().expect("family description");
@@ -327,6 +328,12 @@ fn type_scale(t: &Value, out: &mut String) {
         )
         .unwrap_or_default();
     }
+    writeln!(
+        out,
+        "pub(crate) const TYPE_ALL: &[TypeStyle] = &[{}];",
+        all.join(", ")
+    )
+    .unwrap_or_default();
     out.push('\n');
 }
 

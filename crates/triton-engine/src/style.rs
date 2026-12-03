@@ -2,7 +2,7 @@
 
 use triton_design::color::{Color, over};
 use triton_design::material::ShadowToken;
-use triton_design::typography::{Family, TypeStyle};
+use triton_design::typography::{Family, TypeStyle, Weight};
 
 /// RGBA color in straight (non-premultiplied) 0.0..=1.0 float channels.
 #[must_use]
@@ -254,8 +254,9 @@ impl FontSpec {
         }
     }
 
-    pub const fn weight(mut self, weight: u16) -> Self {
-        self.weight = weight;
+    /// Only shipped weights can be asked for (see [`Weight`]).
+    pub const fn weight(mut self, weight: Weight) -> Self {
+        self.weight = weight.numeric();
         self
     }
 

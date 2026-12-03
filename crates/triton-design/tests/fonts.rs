@@ -109,18 +109,7 @@ fn family_names_match_the_files() {
 }
 
 fn weight_class(w: Weight) -> u16 {
-    match w {
-        Weight::Thin => 100,
-        Weight::ExtraLight => 200,
-        Weight::Light => 300,
-        Weight::Normal => 400,
-        Weight::Medium => 500,
-        Weight::Semibold => 600,
-        Weight::Emphatic => 650,
-        Weight::Bold => 700,
-        Weight::ExtraBold => 800,
-        Weight::Black => 900,
-    }
+    w.numeric()
 }
 
 fn weights(files: &[&[u8]]) -> BTreeSet<u16> {
@@ -140,22 +129,7 @@ fn weights(files: &[&[u8]]) -> BTreeSet<u16> {
 /// to another family.
 #[test]
 fn every_requested_weight_has_an_exact_face() {
-    let roles = [
-        TypeStyle::DISPLAY,
-        TypeStyle::HEADLINE_L,
-        TypeStyle::HEADLINE_M,
-        TypeStyle::TITLE_L,
-        TypeStyle::TITLE_M,
-        TypeStyle::BODY_L,
-        TypeStyle::BODY_M,
-        TypeStyle::BODY_S,
-        TypeStyle::LABEL_L,
-        TypeStyle::LABEL_S,
-        TypeStyle::MONO,
-        TypeStyle::CLOCK,
-        TypeStyle::CLOCK_DATE,
-    ];
-    for role in roles {
+    for &role in TypeStyle::ALL {
         let files: &[&[u8]] = match role.family {
             Family::Display => &fonts::JOST,
             Family::Ui => &fonts::GOOGLE_SANS_FLEX,
@@ -173,6 +147,15 @@ fn every_requested_weight_has_an_exact_face() {
         BTreeSet::from([400, 500, 600, 650])
     );
     assert!(weights(&fonts::JETBRAINS_MONO).contains(&600));
+    // Every weight a view can ask for has a Flex face.
+    for w in [
+        Weight::Normal,
+        Weight::Medium,
+        Weight::Semibold,
+        Weight::Emphatic,
+    ] {
+        assert!(weights(&fonts::GOOGLE_SANS_FLEX).contains(&w.numeric()));
+    }
     // Icons are drawn at 500.
     let icon = Weight::Medium.numeric();
     assert_eq!(

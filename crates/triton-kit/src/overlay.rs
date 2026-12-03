@@ -13,7 +13,7 @@ use triton_design::metric;
 use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE, nested};
 use triton_design::typography::TypeStyle;
 use triton_engine::anim::Animator;
-use triton_engine::style::{Corners, DropShadow, Edges, FontSpec, Rgba};
+use triton_engine::style::{Corners, DropShadow, Edges, Rgba};
 use triton_engine::ui::{
     ClickHandler, Element, InteractionState, NodeKey, box_, col, icon, image, row, text,
 };
@@ -212,7 +212,7 @@ fn menu_row<M: 'static>(
         .rounded(row_radius)
         .smoothing(0.0) // full-pill rows keep true semicircular ends
         .child_opt(lead.map(|g| icon(g, IconStyle::Outlined, SIZE.icon_m, detail_c)))
-        .child(text(label, FontSpec::ui(13.0).weight(500), label_c))
+        .child(text(label, TypeStyle::LABEL_M, label_c))
         .child(box_().flex_1())
         .child_opt(shortcut.map(|sc| text(sc, TypeStyle::MONO, detail_c)))
         .child_opt(
@@ -271,7 +271,7 @@ pub fn tooltip<M>(label: impl Into<String>, theme: &Theme) -> Element<M> {
         .shadow(DropShadow::from(ShadowToken::RAISED))
         .child(text(
             label,
-            FontSpec::ui(12.0).weight(500),
+            TypeStyle::LABEL_XS,
             Rgba::from_color(theme.scheme.on_surface),
         ))
 }

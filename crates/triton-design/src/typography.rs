@@ -3,37 +3,27 @@
 
 use crate::tokens;
 
-/// CSS/OpenType font weight.
+/// Font weight: only the weights the bundled faces ship. cosmic-text picks a
+/// face only on an exact weight, so any other weight would fall back to
+/// another family.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Weight {
-    Thin,
-    ExtraLight,
-    Light,
     #[default]
     Normal,
     Medium,
     Semibold,
     /// 650: the bar clock's time.
     Emphatic,
-    Bold,
-    ExtraBold,
-    Black,
 }
 
 impl Weight {
-    /// Numeric OpenType weight (100..=900).
+    /// Numeric OpenType weight.
     pub const fn numeric(self) -> u16 {
         match self {
-            Weight::Thin => 100,
-            Weight::ExtraLight => 200,
-            Weight::Light => 300,
             Weight::Normal => 400,
             Weight::Medium => 500,
             Weight::Semibold => 600,
             Weight::Emphatic => 650,
-            Weight::Bold => 700,
-            Weight::ExtraBold => 800,
-            Weight::Black => 900,
         }
     }
 }
@@ -79,8 +69,16 @@ impl TypeStyle {
     pub const BODY_M: TypeStyle = tokens::TYPE_BODY_M;
     pub const BODY_S: TypeStyle = tokens::TYPE_BODY_S;
     pub const LABEL_L: TypeStyle = tokens::TYPE_LABEL_L;
+    /// Field text and menu rows.
+    pub const LABEL_M: TypeStyle = tokens::TYPE_LABEL_M;
     pub const LABEL_S: TypeStyle = tokens::TYPE_LABEL_S;
+    /// Supporting lines: field errors, tooltips.
+    pub const LABEL_XS: TypeStyle = tokens::TYPE_LABEL_XS;
+    /// Counts in badges and words on key hints.
+    pub const CAPTION: TypeStyle = tokens::TYPE_CAPTION;
     pub const MONO: TypeStyle = tokens::TYPE_MONO;
+    /// Key caps.
+    pub const KEYCAP: TypeStyle = tokens::TYPE_KEYCAP;
     /// The bar clock's time and date.
     pub const CLOCK: TypeStyle = tokens::TYPE_CLOCK;
     pub const CLOCK_DATE: TypeStyle = tokens::TYPE_CLOCK_DATE;
@@ -89,6 +87,9 @@ impl TypeStyle {
     pub const NUMERAL: TypeStyle = tokens::TYPE_NUMERAL;
     /// The weather view's temperature now.
     pub const TEMPERATURE: TypeStyle = tokens::TYPE_TEMPERATURE;
+
+    /// Every role in the scale.
+    pub const ALL: &[TypeStyle] = tokens::TYPE_ALL;
 
     /// Line height as a multiple of the size.
     pub fn line_height_relative(self) -> f32 {

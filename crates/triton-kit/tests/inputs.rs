@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use triton_design::icon::Icon;
 use triton_design::metric;
 use triton_design::shape::SIZE;
+use triton_design::typography::TypeStyle;
 use triton_engine::TextEngine;
 use triton_engine::anim::Animator;
 use triton_engine::draw::{DrawBatch, DrawList, GlyphInstance, KIND_FILL, KIND_WAVE, QuadInstance};
@@ -307,7 +308,7 @@ fn text_input_keyboard_routes_events_and_caret_tracks_cursor() {
     );
     let caret = caret_quad(&dl, 1.0).expect("caret");
     // The text box starts after the field padding; caret offset = measured 'é' advance + 1.
-    let font = FontSpec::ui(metric::field::TEXT).weight(500);
+    let font = FontSpec::from(TypeStyle::LABEL_M);
     let expected = FIELD_PAD + text.measure_caret_x(&state.value, state.cursor, &font) + 1.0;
     assert!(
         (caret.dst[0] - expected).abs() < 0.5,
@@ -740,7 +741,7 @@ fn password_field_masks_with_bullets_and_reveals_cleanly() {
         (440.0, 90.0),
     );
     let caret = caret_quad(&dl, 1.0).expect("caret");
-    let font = FontSpec::ui(metric::field::TEXT).weight(500);
+    let font = FontSpec::from(TypeStyle::LABEL_M);
     let dots = "•".repeat(3);
     // Password pills pad 14 on the left.
     let expected = 14.0 + text.measure_caret_x(&dots, dots.len(), &font) + 1.0;

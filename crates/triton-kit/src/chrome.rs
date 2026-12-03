@@ -218,7 +218,7 @@ pub fn wave_avatar<M>(initials: impl Into<String>, diameter: f32, theme: &Theme)
         .bg(Rgba::from_color(theme.scheme.tertiary_container))
         .child(text(
             initials,
-            FontSpec::display(diameter * 0.375).weight(600),
+            FontSpec::display(diameter * 0.375),
             Rgba::from_color(theme.scheme.on_tertiary_container),
         ))
 }
@@ -267,7 +267,7 @@ pub fn badge<M>(kind: Badge, theme: &Theme) -> Element<M> {
                 .bg(tertiary)
                 .child(text(
                     label,
-                    FontSpec::ui(11.0).weight(700),
+                    TypeStyle::CAPTION,
                     Rgba::from_color(theme.scheme.on_tertiary),
                 ))
         }
@@ -318,11 +318,7 @@ pub fn keycap<M>(label: impl Into<String>, style: KeycapStyle, theme: &Theme) ->
             .rounded(metric::keycap::RADIUS)
             .smoothing(CORNER_SMOOTHING)
             .border(1.0, on_surface.with_alpha(metric::ink::KEYCAP_OUTLINE))
-            .child(text(
-                label,
-                FontSpec::mono(metric::keycap::FONT).weight(600),
-                on_surface,
-            )),
+            .child(text(label, TypeStyle::KEYCAP, on_surface)),
         KeycapStyle::Raised => col()
             .min_w(metric::keycap::SIZE_RAISED)
             .h(metric::keycap::SIZE_RAISED)
@@ -336,11 +332,7 @@ pub fn keycap<M>(label: impl Into<String>, style: KeycapStyle, theme: &Theme) ->
                     .px(metric::keycap::PAD)
                     .items_center()
                     .justify_center()
-                    .child(text(
-                        label,
-                        FontSpec::mono(metric::keycap::FONT).weight(500),
-                        on_surface,
-                    )),
+                    .child(text(label, TypeStyle::KEYCAP, on_surface)),
             )
             .child(
                 box_()
@@ -396,7 +388,7 @@ pub fn hint_strip<M>(hints: &[KeyHint], theme: &Theme) -> Element<M> {
         for part in parts {
             cap = cap.child(match *part {
                 CapPart::Glyph(which) => icon(which, IconStyle::Outlined, m::GLYPH, ink),
-                CapPart::Word(word) => text(word, FontSpec::ui(m::FONT).weight(600), ink),
+                CapPart::Word(word) => text(word, TypeStyle::CAPTION, ink),
             });
         }
         cap

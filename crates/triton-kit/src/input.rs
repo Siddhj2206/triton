@@ -211,9 +211,7 @@ fn next_char_boundary(s: &str, mut idx: usize) -> usize {
 
 /// Field body type (the `.t-field` query grammar).
 fn field_font() -> FontSpec {
-    FontSpec::ui(metric::field::TEXT)
-        .weight(500)
-        .line_height(18.0)
+    FontSpec::from(TypeStyle::LABEL_M)
 }
 
 /// The field border grammar: `2px` `primary` while focused, `error` whenever
@@ -269,7 +267,7 @@ fn field_text<M>(
 fn error_text<M>(message: &str, theme: &Theme) -> Element<M> {
     text(
         message.to_owned(),
-        FontSpec::ui(12.0).weight(500),
+        TypeStyle::LABEL_XS,
         Rgba::from_color(theme.scheme.error),
     )
 }

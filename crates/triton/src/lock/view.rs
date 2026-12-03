@@ -12,7 +12,7 @@ use triton_design::metric::bar::{CRITICAL_BATTERY, LOW_BATTERY};
 use triton_design::metric::lock as m;
 use triton_design::shape::SIZE;
 use triton_design::swatch;
-use triton_design::typography::TypeStyle;
+use triton_design::typography::{TypeStyle, Weight};
 use triton_engine::{
     Edges, Element, FontSpec, NodeKey, Path, Rgba, SubtreeTransform, ViewContext, box_, col, icon,
     path, row, text,
@@ -126,11 +126,15 @@ fn clock(app: &LockApp, ctx: &ViewContext<'_>) -> Part {
 }
 
 /// What the line under the pill says, and in which tone and weight.
-fn words(app: &LockApp) -> (String, Rgba, u16) {
+fn words(app: &LockApp) -> (String, Rgba, Weight) {
     let s = &app.theme.scheme;
     if app.busy {
         let says = app.says.clone();
-        return (says.unwrap_or_else(|| "Checking…".to_owned()), INK, 400);
+        return (
+            says.unwrap_or_else(|| "Checking…".to_owned()),
+            INK,
+            Weight::Normal,
+        );
     }
     if app.missed {
         let next = if app.waiting_finger {
@@ -138,7 +142,11 @@ fn words(app: &LockApp) -> (String, Rgba, u16) {
         } else {
             "Use your password"
         };
-        return (format!("Not recognised. {next}"), rgba(s.tertiary), 600);
+        return (
+            format!("Not recognised. {next}"),
+            rgba(s.tertiary),
+            Weight::Semibold,
+        );
     }
     if let Some(error) = &app.error {
         let next = match (&app.says, app.refused_last) {
@@ -147,14 +155,14 @@ fn words(app: &LockApp) -> (String, Rgba, u16) {
             (_, true) => format!("{error}. Try again"),
             _ => error.clone(),
         };
-        return (next, rgba(s.error), 600);
+        return (next, rgba(s.error), Weight::Semibold);
     }
     let hint = if app.has_reader() {
         "Type your password or touch the sensor"
     } else {
         "Type your password"
     };
-    (hint.to_owned(), INK, 400)
+    (hint.to_owned(), INK, Weight::Normal)
 }
 
 fn under(app: &LockApp, ctx: &ViewContext<'_>) -> Part {
@@ -177,7 +185,7 @@ fn under(app: &LockApp, ctx: &ViewContext<'_>) -> Part {
                 .child(icon(Icon::KeyboardCapslock, IconStyle::Outlined, 14.0, ink))
                 .child(text(
                     "Caps Lock is on".to_owned(),
-                    FontSpec::ui(12.0).weight(600),
+                    FontSpec::ui(12.0).weight(Weight::Semibold),
                     ink,
                 )),
         );
@@ -374,13 +382,9 @@ fn waiting(app: &LockApp) -> Option<Part> {
                 rgba(s.on_surface_variant),
             ))
             .child(
-                text(
-                    name.clone(),
-                    FontSpec::ui(13.0).weight(500),
-                    rgba(s.on_surface),
-                )
-                .max_w(160.0)
-                .truncate(),
+                text(name.clone(), TypeStyle::LABEL_M, rgba(s.on_surface))
+                    .max_w(160.0)
+                    .truncate(),
             );
         if few {
             one = one.child(
@@ -395,7 +399,7 @@ fn waiting(app: &LockApp) -> Option<Part> {
                     .bg(theme.veil_hi())
                     .child(text(
                         count.to_string(),
-                        FontSpec::ui(11.0).weight(600),
+                        TypeStyle::CAPTION,
                         rgba(s.on_surface),
                     )),
             );
@@ -405,7 +409,7 @@ fn waiting(app: &LockApp) -> Option<Part> {
     if !few {
         pill = pill.child(text(
             format!("+{}", app.notes.len() - 3),
-            FontSpec::ui(13.0).weight(500),
+            TypeStyle::LABEL_M,
             rgba(s.on_surface_variant),
         ));
     }
@@ -453,7 +457,7 @@ fn player(app: &LockApp) -> Option<Part> {
             .items_center()
             .child(glyph(Icon::MusicNote, INK))
             .child(
-                text(title, FontSpec::ui(13.0).weight(600), INK)
+                text(title, TypeStyle::LABEL_L, INK)
                     .max_w(m::STATUS_TITLE)
                     .truncate(),
             )
@@ -522,7 +526,7 @@ fn battery(app: &LockApp) -> Option<Part> {
             .child(glyph(which, tone))
             .child(text(
                 format!("{}%", battery.percent),
-                FontSpec::ui(13.0).weight(600),
+                TypeStyle::LABEL_L,
                 tone,
             )),
     )
@@ -541,11 +545,7 @@ fn status(app: &LockApp) -> Part {
     if app.layouts.len() > 1
         && let Some(name) = app.layouts.get(app.layout)
     {
-        line = line.child(text(
-            Rules::system().short(name),
-            FontSpec::ui(13.0).weight(600),
-            INK,
-        ));
+        line = line.child(text(Rules::system().short(name), TypeStyle::LABEL_L, INK));
     }
     for (n, group) in groups.into_iter().filter(|g| !g.is_empty()).enumerate() {
         if n > 0 {
@@ -640,7 +640,7 @@ pub(super) fn screen(app: &LockApp, ctx: &mut ViewContext<'_>) -> Part {
     let face = wave_avatar(app.user.initials(), m::FACE, &app.theme);
     let date = text(
         app.clock.format_short_date(ctx.now),
-        FontSpec::ui(20.0).weight(500),
+        FontSpec::ui(20.0).weight(Weight::Medium),
         INK,
     );
     let field = pill(app, ctx);
