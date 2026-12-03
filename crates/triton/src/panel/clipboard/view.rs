@@ -225,6 +225,7 @@ fn entry_row(
             .then(|| icon(Icon::PushPin, IconStyle::Filled, SIZE.icon_s, ink))
     };
     picker_row(
+        theme,
         PickerRow {
             key: NodeKey::named(&format!("clipboard-entry-{}", clip.id)),
             leading,
@@ -234,7 +235,6 @@ fn entry_row(
             trailing,
             on_click: Some(send(ClipMsg::Select(at))),
         },
-        theme,
     )
 }
 

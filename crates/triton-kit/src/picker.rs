@@ -48,7 +48,7 @@ impl<M> std::fmt::Debug for PickerRow<M> {
 /// One result of a picker: the bare style of the kit's selectable row, where
 /// [`list_row`](crate::list_row) is the grouped one. Bare at rest; the
 /// selection is filled. Inks come from [`row_inks`].
-pub fn picker_row<M: 'static>(spec: PickerRow<M>, theme: &Theme) -> Element<M> {
+pub fn picker_row<M: 'static>(theme: &Theme, spec: PickerRow<M>) -> Element<M> {
     let (ink, _) = row_inks(spec.selected, theme);
     let fill = if spec.selected {
         Rgba::from_color(theme.scheme.secondary_container)

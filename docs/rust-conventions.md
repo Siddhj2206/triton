@@ -101,3 +101,13 @@ The repo builds dependencies at `opt-level = 2` even in dev (`[profile.dev.packa
 - **Use bounded queues; coalesce latest-wins state at the sender.** Why: a growing queue is a memory leak.
 - **Files we own are written atomically** (temp file in the same directory, then rename). Why: niri and our own watchers reload whatever they see.
 
+## 11. Kit widgets
+
+A kit widget is a function returning an `Element<M>`, in one of two shapes. Why: a caller can guess a widget's arguments without opening it.
+
+- **A widget with more than a few settings takes a spec struct**, context first and the spec last: `button(theme, interaction, anim, Button { key, label, ..Default::default() })`. Context is always in the order `theme`, `interaction`, `anim`, `text_engine`, each only if the widget needs it.
+- **A small widget is positional**: key, then its data, then the same context, then its callback: `switch(key, checked, disabled, theme, interaction, anim, on_toggle)`.
+- **Callbacks:** a spec field is `Option<ClickHandler<M>>`; a positional callback is `impl Fn() -> M` when the widget is useless without it, `Option<ClickHandler<M>>` when it may be inert.
+- **Every widget has its own key.** A spec's `Default` key is the kit's unkeyed sentinel, which fails a debug assertion when built, so two widgets never share hover, press and animation.
+- Not yet converted: the field family (`text_input`, `search_field`, `password_field`, `search_header`) takes `(state, spec, theme, interaction, text_engine)`. Move it to context-first when it is next changed.
+

@@ -420,6 +420,7 @@ fn result_row(
             .then(|| text(result.subtitle.clone(), TypeStyle::BODY_S, sub).truncate()),
     };
     picker_row(
+        theme,
         PickerRow {
             key: NodeKey::named(&format!("launcher-result-{at}")),
             leading: result_icon(result, picker::DISC, ink, state),
@@ -430,7 +431,6 @@ fn result_row(
                 .then(|| keycap("Enter", KeycapStyle::Flat, theme)),
             on_click: Some(send(LauncherMsg::Run { row: at, action: 0 })),
         },
-        theme,
     )
 }
 

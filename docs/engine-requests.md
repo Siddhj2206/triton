@@ -20,3 +20,7 @@ The wallpaper crossfade (`crates/triton/src/wallpaper.rs`, `Crossfade { start, d
 
 `scroll_area` (`crates/triton-kit/src/surface.rs`) keeps its scrollbar out of the rows by reaching into its parent's right padding with a negative margin (`ScrollAreaOptions::bleed`), so the parent must be a column at least that padded, which nothing checks. A parent with less padding clips the thumb or overflows. The engine could reserve a gutter for the scrollbar inside the scroll container (content laid out `width - gutter` wide, the thumb drawn in the gutter), which would let `bleed` go. The same pass could let a scroller fill its parent's height instead of taking a fixed `height`.
 
+## Click handlers that print
+
+`ClickHandler<M>` is a bare `Box<dyn Fn() -> M>`, so every kit spec struct that holds one writes its `Debug` by hand (about fifteen of them, `crates/triton-kit/src/*.rs`). A newtype in the engine with a `Debug` that prints `ClickHandler` (and `From<F: Fn() -> M>`) would let them derive it.
+
