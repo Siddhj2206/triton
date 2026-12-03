@@ -215,9 +215,13 @@ impl Egl {
         })
     }
 
-    /// Create a `glow::Context` resolving GLES3 entry points via `eglGetProcAddress`.
+    /// Create a `glow::Context` resolving GLES3 entry points via
+    /// `eglGetProcAddress`. Calling GL through it needs this context current
+    /// (see [`crate::gpu::Gpu`]).
     pub fn glow(&self) -> glow::Context {
-        // SAFETY: Caller ensures an EGL surface/context is current before calling GL functions.
+        // SAFETY: the loader must give, for each name, null or a pointer to
+        // that GL function. EGL 1.5's `eglGetProcAddress` does so for core and
+        // extension functions alike, with or without a current context.
         unsafe {
             glow::Context::from_loader_function(|name| {
                 self.instance

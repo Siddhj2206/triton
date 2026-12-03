@@ -39,6 +39,10 @@ struct ImageTexture {
 }
 
 /// GLES3 shader programs and streaming instance buffers.
+///
+/// Every method calls into GL, so its context must be current on the calling
+/// thread: the runtime and [`crate::HeadlessRenderer`] make it current before
+/// each call and only ever use it from the thread that made it.
 #[derive(Debug)]
 pub struct Gpu {
     gl: glow::Context,
@@ -886,7 +890,38 @@ unsafe fn compile_program(
     }
 }
 
-fn as_bytes<T>(slice: &[T]) -> &[u8] {
-    // SAFETY: Used strictly for `#[repr(C)]` plain-old-data f32 structs/arrays with no padding.
+/// Types whose bytes can be handed to GL as they are.
+///
+/// # Safety
+/// Implementors are `Copy`, have no padding and no pointers, and every byte
+/// pattern of them is initialised: plain `f32`s, or `#[repr(C)]` structs of
+/// `[f32; 4]` fields only.
+unsafe trait Pod: Copy {}
+
+// SAFETY: a plain float.
+unsafe impl Pod for f32 {}
+// SAFETY: `#[repr(C)]`, six `[f32; 4]` fields, no padding.
+unsafe impl Pod for QuadInstance {}
+// SAFETY: `#[repr(C)]`, four `[f32; 4]` fields, no padding.
+unsafe impl Pod for GlyphInstance {}
+// SAFETY: `#[repr(C)]`, eight `[f32; 4]` fields, no padding.
+unsafe impl Pod for ImageInstance {}
+
+fn as_bytes<T: Pod>(slice: &[T]) -> &[u8] {
+    // SAFETY: `T: Pod` has no padding and every byte is initialised, and the
+    // byte slice covers exactly the same memory for the same lifetime.
     unsafe { std::slice::from_raw_parts(slice.as_ptr().cast::<u8>(), std::mem::size_of_val(slice)) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn instances_are_whole_vec4s() {
+        // The `Pod` promise and the attribute layout (one vec4 per attribute).
+        assert_eq!(std::mem::size_of::<QuadInstance>(), 6 * 16);
+        assert_eq!(std::mem::size_of::<GlyphInstance>(), 4 * 16);
+        assert_eq!(std::mem::size_of::<ImageInstance>(), 8 * 16);
+    }
 }

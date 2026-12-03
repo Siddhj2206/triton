@@ -1,14 +1,11 @@
 //! `triton-engine`: Triton's owned Wayland + GLES3 UI toolkit.
 //!
 //! Architecture:
-//! - [`platform`]: SCTK 0.21 + calloop + dynamic EGL/`wl_egl` multi-surface layer-shell host
-//!   (`unsafe` quarantined strictly inside `platform/wl_egl.rs` and `platform/egl.rs`).
+//! - [`platform`]: SCTK 0.21 + calloop + dynamic EGL/`wl_egl` multi-surface layer-shell host.
 //! - [`gpu`]: GLES3 (`glow`) SDF uber-quad renderer (smooth corners, per-corner radii,
 //!   inner borders, Glass 1px top highlight, soft drop shadows, scissor clipping, premultiplied alpha)
-//!   plus instanced glyph rendering and
-//!   `EGL_BUFFER_AGE_KHR` partial damage (`unsafe` quarantined in `gpu/mod.rs`).
-//! - [`mod@text`]: `cosmic-text` + `swash` shaping and resettable/LRU shelf glyph atlas
-//!   (`unsafe` quarantined in `text/mod.rs` for texture upload).
+//!   plus instanced glyph rendering and `EGL_BUFFER_AGE_KHR` partial damage.
+//! - [`mod@text`]: `cosmic-text` + `swash` shaping and resettable/LRU shelf glyph atlas.
 //! - [`ui`]: 100% safe declarative element builder API (`col`, `row`, `box_`, `text`, `icon`,
 //!   `image`, `path`) backed by a retained Taffy layout tree, automatic (rotation-aware)
 //!   hit-testing, hover/press/drag/focus/scroll, blur-region reporting, and a subtree transform
@@ -17,6 +14,11 @@
 //!   shakes over any [`Animatable`] value.
 //! - [`vector`]: Bézier [`Path`]s (SVG data, trim, morph, motion along a path) and
 //!   linear / radial / conic [`Gradient`]s, rasterized into cached coverage masks.
+//!
+//! `unsafe` is FFI only, each module allowing it on its own: `platform/egl.rs` and
+//! `platform/wl_egl.rs` (EGL and `wl_egl_window`), `gpu/mod.rs` and `gpu/offscreen.rs`
+//! (GL calls, and the instance structs handed to GL as bytes), and `text/mod.rs` and
+//! `text/ramp.rs` (atlas texture uploads). Everything else is safe.
 //!
 //! **Start with `docs/engine-guide.md`** (compiled as doctests) for usage.
 //!
