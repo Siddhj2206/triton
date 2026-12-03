@@ -9,7 +9,7 @@ use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::{Material, ShadowToken};
 use triton_design::metric;
 use triton_design::motion::Spring;
-use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE, list_corners, nested};
+use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE, list_corners};
 use triton_design::typography::TypeStyle;
 use triton_engine::anim::Animator;
 use triton_engine::style::{Corners, DropShadow, Edges, Rgba};
@@ -52,11 +52,6 @@ pub fn island<M>(theme: &Theme) -> Element<M> {
         .rounded(RADII.full)
         .smoothing(0.0) // full pill uses true semicircular endcaps
         .shadow(ShadowToken::FLOATING)
-}
-
-/// Helper to compute concentric inner radius: `outer - inset` (never negative).
-pub fn concentric_inner(outer_radius: f32, padding: f32) -> f32 {
-    nested(outer_radius, padding)
 }
 
 /// Wrap a floating element in transparent padding sized from its drop shadow so

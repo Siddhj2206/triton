@@ -10,16 +10,16 @@ use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::{Material, ShadowToken};
 use triton_design::metric;
-use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE, nested};
+use triton_design::shape::{CORNER_SMOOTHING, SIZE, nested};
 use triton_design::typography::TypeStyle;
 use triton_engine::anim::Animator;
-use triton_engine::style::{Corners, DropShadow, Edges, Rgba};
+use triton_engine::style::{Corners, Edges, Rgba};
 use triton_engine::ui::{
     ClickHandler, Element, InteractionState, NodeKey, box_, col, icon, image, row, text,
 };
 
 use crate::button::{Button, ButtonTone, button};
-use crate::chrome::{icon_disc_styled, wave_avatar, wave_avatar_image};
+use crate::chrome::{icon_disc, wave_avatar, wave_avatar_image};
 use crate::progress::{Progress, wavy_progress};
 use crate::surface::{DividerStyle, Orientation, divider, panel};
 
@@ -254,31 +254,6 @@ fn menu_row<M: 'static>(
     el
 }
 
-// ── Tooltip ──────────────────────────────────────────────────────────────────
-
-/// "tooltip · glass" floating label: an `RADII.sm` pill in
-/// [`Material::Glass`] (tint, 1px top highlight, hairline, compositor blur),
-/// small medium-weight text, and the board's subtle raised shadow
-/// (`0 6 16 #000@.4`).
-///
-/// Wrap in [`crate::shadow_gutter`] when the pill sits near a layer-surface
-/// edge so the shadow can reach zero alpha without clipping.
-pub fn tooltip<M>(label: impl Into<String>, theme: &Theme) -> Element<M> {
-    row()
-        .h(metric::tooltip::HEIGHT)
-        .px(metric::tooltip::PAD)
-        .items_center()
-        .material(Material::Glass, theme)
-        .rounded(RADII.sm)
-        .smoothing(0.0) // pill reads as a pure radius, matching niri corners
-        .shadow(DropShadow::from(ShadowToken::RAISED))
-        .child(text(
-            label,
-            TypeStyle::LABEL_XS,
-            Rgba::from_color(theme.scheme.on_surface),
-        ))
-}
-
 // ── Toast card ───────────────────────────────────────────────────────────────
 
 /// Board `.nc` translucency for a critical card: `error_container` at 78%
@@ -324,7 +299,8 @@ pub enum ToastIdentity {
 /// Content and behavior of a [`toast_card`] notification (`.nc`).
 pub struct ToastCard<M> {
     /// Hit-test + hover-pause key; the card is marked [`Element::hoverable`]
-    /// so [`toast_is_hovered`] stays true over its child buttons.
+    /// so `InteractionState::is_hovered_within(key)` stays true over its child
+    /// buttons.
     pub key: NodeKey,
     /// Fixed card width in logical px.
     pub width: f32,
@@ -442,7 +418,7 @@ fn toast_header<M: 'static>(
 ///
 /// The card is [`Element::input_opaque`] (a press on the card can never
 /// release onto surfaces beneath) and `hoverable`, so
-/// [`toast_is_hovered`] can pause the auto-dismiss timer even while the
+/// `InteractionState::is_hovered_within` can pause the auto-dismiss timer even while the
 /// pointer is over the dismiss or action buttons.
 pub fn toast_card<M: 'static>(
     theme: &Theme,
@@ -575,7 +551,7 @@ fn toast_identity<M>(identity: ToastIdentity, critical: bool, theme: &Theme) -> 
             } else {
                 (s.secondary_container, s.on_secondary_container)
             };
-            icon_disc_styled(glyph, size, disc, ink)
+            icon_disc(glyph, size, disc, ink)
         }
         ToastIdentity::Image(id, style) => wave_avatar_image(id, style, size),
         ToastIdentity::AppImage(id, style) => box_()
@@ -611,12 +587,4 @@ fn toast_actions<M: 'static>(
         row_el = row_el.child(if split { el.flex_1() } else { el });
     }
     row_el
-}
-
-/// Whether the pointer is anywhere inside the toast keyed by `key` — including
-/// over its dismiss and action buttons — so the caller can drive
-/// `AppCommand::PauseTimer` / `ResumeTimer` without the timer racing while the
-/// user reaches for a button (Notifications board: "hover pauses the timer").
-pub fn toast_is_hovered(key: impl Into<NodeKey>, interaction: &InteractionState) -> bool {
-    interaction.is_hovered_within(key.into())
 }

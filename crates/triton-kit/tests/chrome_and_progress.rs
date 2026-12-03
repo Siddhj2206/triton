@@ -21,8 +21,8 @@ use triton_engine::ui::{
 use triton_kit::Theme;
 use triton_kit::{
     Badge, CapPart, KeyHint, KeycapStyle, MeterMode, PillStatus, Progress, badge, badged,
-    hint_strip, icon_disc, icon_disc_styled, keycap, level_meter, overflow_pill, pill, status_pill,
-    wave_avatar, wave_avatar_image, wavy_progress, wavy_ring,
+    hint_strip, keycap, level_meter, overflow_pill, pill, status_pill, wave_avatar,
+    wave_avatar_image, wavy_progress, wavy_ring,
 };
 
 const EPS: f32 = 1e-3;
@@ -390,67 +390,6 @@ fn overflow_pill_shows_icon_count_and_clicks() {
         &mut interaction,
     );
     assert_eq!(msgs, vec![Msg::Open]);
-}
-
-// ── icon_disc ────────────────────────────────────────────────────────────────
-
-#[test]
-fn icon_disc_is_smoothing_zero_circle() {
-    let mut text = TextEngine::new();
-    for theme in [Theme::dark(), Theme::light()] {
-        for scale in [1.0_f32, 1.75] {
-            let mut dl = DrawList::default();
-            paint::<Msg>(
-                icon_disc(triton_design::icon::Icon::Wifi, &theme),
-                (100.0, 100.0),
-                scale,
-                &InteractionState::default(),
-                &mut text,
-                &mut dl,
-            );
-            let q = fill_quad(&dl);
-            assert!(
-                (q.dst[2] - metric::disc::SIZE * scale).abs() < EPS,
-                "disc size"
-            );
-            assert!((q.dst[3] - metric::disc::SIZE * scale).abs() < EPS);
-            for r in q.radii {
-                assert!(
-                    (r - metric::disc::SIZE * 0.5 * scale).abs() < EPS,
-                    "circular radius"
-                );
-            }
-            assert!(q.misc[1].abs() < EPS, "smoothing 0");
-            assert_eq!(
-                q.fill,
-                Rgba::from_color(theme.scheme.secondary_container).to_array()
-            );
-            assert!(glyph_count(&dl) > 0, "icon glyph painted");
-        }
-    }
-}
-
-#[test]
-fn icon_disc_styled_uses_custom_size_and_colors() {
-    let mut text = TextEngine::new();
-    let mut dl = DrawList::default();
-    paint::<Msg>(
-        icon_disc_styled(
-            triton_design::icon::Icon::Wifi,
-            48.0,
-            Rgba::new(0.5, 0.1, 0.2, 1.0),
-            Rgba::WHITE,
-        ),
-        (100.0, 100.0),
-        1.0,
-        &InteractionState::default(),
-        &mut text,
-        &mut dl,
-    );
-    let q = fill_quad(&dl);
-    assert!((q.dst[2] - 48.0).abs() < EPS && (q.dst[3] - 48.0).abs() < EPS);
-    assert!(q.radii.iter().all(|&r| (r - 24.0).abs() < EPS));
-    assert_eq!(q.fill, [0.5, 0.1, 0.2, 1.0]);
 }
 
 // ── wave_avatar ──────────────────────────────────────────────────────────────

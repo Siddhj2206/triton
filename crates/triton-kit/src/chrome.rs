@@ -171,20 +171,9 @@ pub fn overflow_pill<M: 'static>(
 
 // ── Icon disc ────────────────────────────────────────────────────────────────
 
-/// `.t-ic` icon disc: `secondary_container` circle with an
-/// `on_secondary_container` glyph — the standard list-row leading icon.
-pub fn icon_disc<M>(glyph: Icon, theme: &Theme) -> Element<M> {
-    icon_disc_styled(
-        glyph,
-        metric::disc::SIZE,
-        theme.scheme.secondary_container,
-        theme.scheme.on_secondary_container,
-    )
-}
-
-/// [`icon_disc`] with a custom diameter and colors (e.g. call-toast accept
-/// disc, app-icon swatch). The glyph scales with the disc.
-pub fn icon_disc_styled<M>(
+/// A glyph on a plain disc of `diameter` (a toast's app icon). The glyph
+/// scales with the disc.
+pub(crate) fn icon_disc<M>(
     glyph: Icon,
     diameter: f32,
     bg: impl Into<Rgba>,

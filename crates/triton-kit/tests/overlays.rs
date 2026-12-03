@@ -20,7 +20,6 @@ use triton_engine::ui::{
 use triton_kit::Theme;
 use triton_kit::{
     Button, Menu, MenuEntry, MenuItem, ToastCard, ToastIdentity, ToastVariant, menu, toast_card,
-    toast_is_hovered, tooltip,
 };
 
 const EPS: f32 = 1e-3;
@@ -474,57 +473,6 @@ fn menu_open_submenu_parent_row_keeps_full_width() {
     );
 }
 
-// ── tooltip ──────────────────────────────────────────────────────────────────
-
-#[test]
-fn tooltip_is_a_small_glass_pill_with_blur_and_shadow() {
-    let mut text = TextEngine::new();
-    for theme in [Theme::dark(), Theme::light()] {
-        for scale in [1.0_f32, 1.75] {
-            let mut dl = DrawList::default();
-            let frame = paint::<Msg>(
-                tooltip("Copy path", &theme),
-                (200.0, 100.0),
-                scale,
-                &InteractionState::default(),
-                &mut text,
-                &mut dl,
-            );
-
-            // Glass blur region with the pill's r12 corner.
-            assert_eq!(frame.blur_rects.len(), 1, "tooltip blur at {scale}x");
-            assert!((frame.blur_rects[0].radii[0] - 12.0).abs() < EPS);
-
-            // Material quad: fill + top highlight, tooltip height, r12.
-            let pill = quads(&dl)
-                .into_iter()
-                .find(|q| q.misc[0] == KIND_TOP_HIGHLIGHT)
-                .expect("glass pill quad");
-            assert!(
-                (pill.dst[3] - metric::tooltip::HEIGHT * scale).abs() < EPS,
-                "height at {scale}x"
-            );
-            for r in pill.radii {
-                assert!((r - 12.0 * scale).abs() < EPS, "r12 at {scale}x");
-            }
-            assert!(pill.misc[1].abs() < EPS, "pill smoothing 0");
-            assert_eq!(
-                pill.fill,
-                theme
-                    .material_fill(triton_design::material::Material::Glass)
-                    .to_array()
-            );
-
-            // Subtle raised shadow underneath.
-            assert!(
-                quads(&dl).iter().any(|q| q.misc[0] == KIND_SHADOW),
-                "floating shadow at {scale}x"
-            );
-            assert!(glyph_count(&dl) >= 1, "label glyphs paint");
-        }
-    }
-}
-
 // ── toast_card ───────────────────────────────────────────────────────────────
 
 fn standard_toast(key: &str) -> ToastCard<Msg> {
@@ -741,7 +689,7 @@ fn toast_action_dismiss_and_activate_route_distinct_messages() {
 }
 
 #[test]
-fn toast_is_hovered_stays_true_over_dismiss_and_action_children() {
+fn a_toast_stays_hovered_over_dismiss_and_action_children() {
     let mut text = TextEngine::new();
     let mut anim = Animator::new();
     let theme = Theme::dark();
@@ -768,7 +716,7 @@ fn toast_is_hovered_stays_true_over_dismiss_and_action_children() {
         &mut dl,
     );
 
-    assert!(!toast_is_hovered(key, &interaction));
+    assert!(!interaction.is_hovered_within(key));
 
     // Over the card body → hovered within.
     let c = hit_rect(&frame, key);
@@ -779,7 +727,7 @@ fn toast_is_hovered_stays_true_over_dismiss_and_action_children() {
         },
         &mut interaction,
     );
-    assert!(toast_is_hovered(key, &interaction), "over card body");
+    assert!(interaction.is_hovered_within(key), "over card body");
 
     // Over the dismiss button → still within the toast (timer stays paused).
     let d = frame
@@ -795,7 +743,7 @@ fn toast_is_hovered_stays_true_over_dismiss_and_action_children() {
         },
         &mut interaction,
     );
-    assert!(toast_is_hovered(key, &interaction), "over dismiss button");
+    assert!(interaction.is_hovered_within(key), "over dismiss button");
 
     // Over an action button → still within.
     let a = hit_rect(&frame, NodeKey::named("reply"));
@@ -806,7 +754,7 @@ fn toast_is_hovered_stays_true_over_dismiss_and_action_children() {
         },
         &mut interaction,
     );
-    assert!(toast_is_hovered(key, &interaction), "over action button");
+    assert!(interaction.is_hovered_within(key), "over action button");
 
     // Outside the card rect → cleared.
     frame.dispatch_event(
@@ -816,7 +764,7 @@ fn toast_is_hovered_stays_true_over_dismiss_and_action_children() {
         },
         &mut interaction,
     );
-    assert!(!toast_is_hovered(key, &interaction), "outside the card");
+    assert!(!interaction.is_hovered_within(key), "outside the card");
 }
 
 #[test]
