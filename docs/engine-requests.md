@@ -6,4 +6,12 @@ The shell has moved to everything from the 2026-11-29 engine pass that it has a 
 
 ## Hover and press that ease
 
-`hover_bg`, `press_bg` and `press_scale` are applied in paint the moment the pointer state changes (`ui/paint.rs`), so a hover fill blinks on and a pressed control jumps to its smaller size and back. The motion rules want both eased: state layers in and out over about `80 ms` on `OUT_STRONG`, the press scale down on a fast spatial spring and back on the same, interruptible. Paint has no animator, so this needs the interaction state to carry a progress per key (or the build pass to resolve it through `Animator`). Meanwhile kit controls that matter (toggle tiles, switches, segmented buttons) drive their fills through `Animator::color` themselves, and plain rows and buttons snap.
+`hover_bg`, `press_bg` and `press_scale` are applied in paint the moment the pointer state changes (`ui/paint/`), so a hover fill blinks on and a pressed control jumps to its smaller size and back. The motion rules want both eased: state layers in and out over about `80 ms` on `OUT_STRONG`, the press scale down on a fast spatial spring and back on the same, interruptible. Paint has no animator, so this needs the interaction state to carry a progress per key (or the build pass to resolve it through `Animator`). Meanwhile kit controls that matter (toggle tiles, switches, segmented buttons) drive their fills through `Animator::color` themselves, and plain rows and buttons snap.
+
+## Tweens the shell keeps itself
+
+The wallpaper crossfade (`crates/triton/src/wallpaper.rs`, `Crossfade { start, duration }`) works out its own progress and settling, so it has no reduced motion and the shell has to answer `ShellApp::is_animating` for that surface by hand. The engine's `Animator` already runs tweens with reduced motion and keeps frames coming. Needed: a tween on `Animator` the wallpaper can drive an image's opacity with (a keyed `Animator::value` towards 1.0 from the moment the new image is ready would do), so the crossfade and the per-role `is_animating` go. Meanwhile the shell keeps `Crossfade`.
+
+## Charts that fit the box they get
+
+`polyline` takes points in surface pixels, so the System Monitor charts (`crates/triton/src/system_monitor/pages.rs`) work out their width from the page (`width - 2.0 * ROW_PAD`, `cell - 2.0 * ROW_PAD`) and break when a padding token changes. Paths already have `.view_box(w, h)` and scale to their laid-out box; polylines do not. Needed: a polyline in a view box that scales to its box (`.view_box` on a polyline, or `polyline(..).fit()`), so a chart can be `.w_full()` and the arithmetic goes. Meanwhile the pages size charts by hand.
