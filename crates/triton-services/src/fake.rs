@@ -1020,7 +1020,7 @@ pub fn apply(current: &SystemState, command: &Command, now: SystemTime) -> Vec<U
         | Command::SetPort { .. }
         | Command::UseJack { .. }
         | Command::SetBalance(..)
-        | Command::SetAlertVolume(..) => audio(&mut next.audio, command),
+        | Command::SetAlertVolume(..) => next.audio.take(command),
         // The pretend machine has no speakers to hear or microphone to meter.
         Command::TestSpeaker(_) | Command::WatchMicLevel(_) => {}
         Command::SetBrightness(percent) => {
@@ -1068,16 +1068,7 @@ pub fn apply(current: &SystemState, command: &Command, now: SystemTime) -> Vec<U
         | Command::EjectDrive(_)
         | Command::ForceEjectDrive(_)
         | Command::EnrollThunderbolt(_) => {}
-        Command::SetStreamVolume(index, volume) => {
-            if let Some(s) = next.audio.streams.iter_mut().find(|s| s.index == *index) {
-                s.volume = *volume;
-            }
-        }
-        Command::SetStreamMuted(index, muted) => {
-            if let Some(s) = next.audio.streams.iter_mut().find(|s| s.index == *index) {
-                s.muted = *muted;
-            }
-        }
+        Command::SetStreamVolume(..) | Command::SetStreamMuted(..) => next.audio.take(command),
         Command::SetRealName(name) => {
             if let Some(account) = &mut next.account {
                 account.name.clone_from(name);
@@ -1176,102 +1167,94 @@ pub fn apply(current: &SystemState, command: &Command, now: SystemTime) -> Vec<U
     diff(current, next)
 }
 
+/// Every part of `new` that differs from `old`. Every field is named, so a
+/// new one cannot be forgotten.
 fn diff(old: &SystemState, new: SystemState) -> Vec<Update> {
-    let mut updates = Vec::new();
-    if old.network != new.network {
-        updates.push(Update::Network(Box::new(new.network)));
-    }
-    if old.bluetooth != new.bluetooth {
-        updates.push(Update::Bluetooth(new.bluetooth));
-    }
-    if old.audio != new.audio {
-        updates.push(Update::Audio(new.audio));
-    }
-    if old.power != new.power {
-        updates.push(Update::Power(new.power));
-    }
-    if old.brightness != new.brightness {
-        updates.push(Update::Brightness(new.brightness));
-    }
-    if old.monitors != new.monitors {
-        updates.push(Update::Monitors(new.monitors));
-    }
-    if old.media != new.media {
-        updates.push(Update::Media(new.media));
-    }
-    if old.night_light != new.night_light {
-        updates.push(Update::NightLight(new.night_light));
-    }
-    if old.airplane != new.airplane {
-        updates.push(Update::Airplane(new.airplane));
-    }
-    if old.account != new.account {
-        updates.push(Update::Account(new.account));
-    }
-    if old.weather != new.weather {
-        updates.push(Update::Weather(new.weather));
-    }
-    if old.places != new.places {
-        updates.push(Update::Places(new.places));
-    }
-    if old.calendars != new.calendars {
-        updates.push(Update::Calendars(new.calendars));
-    }
-    if old.time != new.time {
-        updates.push(Update::Time(new.time));
-    }
-    if old.host != new.host {
-        updates.push(Update::Host(new.host));
-    }
-    if old.stats != new.stats {
-        updates.push(Update::Stats(new.stats));
-    }
-    if old.processes != new.processes {
-        updates.push(Update::Processes(new.processes));
-    }
-    if old.process_detail != new.process_detail {
-        updates.push(Update::ProcessDetail(new.process_detail));
-    }
-    if old.wifi_share != new.wifi_share {
-        updates.push(Update::WifiShare(new.wifi_share));
-    }
-    if old.restart_targets != new.restart_targets {
-        updates.push(Update::RestartTargets(new.restart_targets));
-    }
-    if old.drive_health != new.drive_health {
-        updates.push(Update::DriveHealth(new.drive_health));
-    }
-    if old.printers != new.printers {
-        updates.push(Update::Printers(new.printers));
-    }
-    if old.tray != new.tray {
-        updates.push(Update::Tray(new.tray));
-    }
-    if old.tray_menu != new.tray_menu {
-        updates.push(Update::TrayMenu(new.tray_menu));
-    }
-    if old.network_auth != new.network_auth {
-        updates.push(Update::NetworkAuth(new.network_auth));
-    }
-    if old.drive_auth != new.drive_auth {
-        updates.push(Update::DriveAuth(new.drive_auth.clone()));
-    }
-    if old.orientation != new.orientation {
-        updates.push(Update::Orientation(new.orientation));
-    }
-    if old.keyring_auth != new.keyring_auth {
-        updates.push(Update::KeyringAuth(new.keyring_auth.clone()));
-    }
-    if old.bluetooth_auth != new.bluetooth_auth {
-        updates.push(Update::BluetoothAuth(new.bluetooth_auth));
-    }
-    if old.auth != new.auth {
-        updates.push(Update::Auth(new.auth));
-    }
-    if old.clipboard != new.clipboard {
-        updates.push(Update::Clipboard(new.clipboard));
-    }
-    updates
+    let SystemState {
+        network,
+        bluetooth,
+        audio,
+        power,
+        brightness,
+        monitors,
+        media,
+        session,
+        night_light,
+        airplane,
+        clipboard,
+        tray,
+        tray_menu,
+        auth,
+        network_auth,
+        bluetooth_auth,
+        drive_auth,
+        keyring_auth,
+        orientation,
+        blockers,
+        kept_awake,
+        others,
+        restart_targets,
+        camera_in_use,
+        location_in_use,
+        locks,
+        wifi_share,
+        account,
+        enroll,
+        time,
+        host,
+        printers,
+        stats,
+        processes,
+        process_detail,
+        drive_health,
+        calendars,
+        weather,
+        places,
+    } = new;
+    [
+        Update::Network(Box::new(network)),
+        Update::Bluetooth(bluetooth),
+        Update::Audio(audio),
+        Update::Power(power),
+        Update::Brightness(brightness),
+        Update::Monitors(monitors),
+        Update::Media(media),
+        Update::Session(session),
+        Update::NightLight(night_light),
+        Update::Airplane(airplane),
+        Update::Clipboard(clipboard),
+        Update::Tray(tray),
+        Update::TrayMenu(tray_menu),
+        Update::Auth(auth),
+        Update::NetworkAuth(network_auth),
+        Update::BluetoothAuth(bluetooth_auth),
+        Update::DriveAuth(drive_auth),
+        Update::KeyringAuth(keyring_auth),
+        Update::Orientation(orientation),
+        Update::Blockers(blockers),
+        Update::KeptAwake(kept_awake),
+        Update::Others(others),
+        Update::RestartTargets(restart_targets),
+        Update::Camera(camera_in_use),
+        Update::Location(location_in_use),
+        Update::Locks(locks),
+        Update::WifiShare(wifi_share),
+        Update::Account(account),
+        Update::Enroll(enroll),
+        Update::Time(time),
+        Update::Host(host),
+        Update::Printers(printers),
+        Update::Stats(stats),
+        Update::Processes(processes),
+        Update::ProcessDetail(process_detail),
+        Update::DriveHealth(drive_health),
+        Update::Calendars(calendars),
+        Update::Weather(weather),
+        Update::Places(places),
+    ]
+    .into_iter()
+    .filter(|update| old.differs(update))
+    .collect()
 }
 
 fn network(net: &mut Network, command: &Command) {
@@ -1409,53 +1392,6 @@ fn bluetooth(bt: &mut Bluetooth, command: &Command) {
         _ => {}
     }
     bt.sort();
-}
-
-fn audio(audio: &mut Audio, command: &Command) {
-    match command {
-        Command::SetVolume(percent) => {
-            audio.volume = (*percent).min(150);
-            audio.muted = false;
-        }
-        Command::SetMuted(muted) => audio.muted = *muted,
-        Command::SetMicVolume(percent) => {
-            audio.mic_volume = (*percent).min(150);
-            audio.mic_muted = false;
-        }
-        Command::SetMicMuted(muted) => audio.mic_muted = *muted,
-        Command::SetBalance(balance) => audio.balance = (*balance).clamp(-100, 100),
-        Command::SetAlertVolume(percent) => audio.alert_volume = (*percent).min(100),
-        Command::SetOutput(id) => {
-            for device in &mut audio.outputs {
-                device.is_default = device.id == *id;
-            }
-        }
-        Command::SetInput(id) => {
-            for device in &mut audio.inputs {
-                device.is_default = device.id == *id;
-            }
-        }
-        Command::SetCardProfile { card, profile } => {
-            for c in audio.cards.iter_mut().filter(|c| c.name == *card) {
-                c.active.clone_from(profile);
-            }
-        }
-        Command::SetPort {
-            input,
-            device,
-            port,
-        } => {
-            let devices = if *input {
-                &mut audio.inputs
-            } else {
-                &mut audio.outputs
-            };
-            for d in devices.iter_mut().filter(|d| d.id == *device) {
-                d.port = Some(port.clone());
-            }
-        }
-        _ => {}
-    }
 }
 
 fn player<'a>(players: &'a mut [MediaPlayer], id: &str) -> Option<&'a mut MediaPlayer> {

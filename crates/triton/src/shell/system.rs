@@ -38,26 +38,6 @@ const BATTERY_WARNINGS: [u8; 3] = [5, 10, 20];
 /// `UPower`'s low battery, where GNOME turns power saver on.
 const LOW_BATTERY: u8 = 20;
 
-/// Commands whose outcome is certain enough to show before the service
-/// confirms it, so sliders and switches follow the finger.
-fn is_optimistic(command: &Command) -> bool {
-    matches!(
-        command,
-        Command::SetVolume(_)
-            | Command::SetMuted(_)
-            | Command::SetMicVolume(_)
-            | Command::SetMicMuted(_)
-            | Command::SetBrightness(_)
-            | Command::SetPowerProfile(_)
-            | Command::SetOutput(_)
-            | Command::SetInput(_)
-            | Command::SetStreamVolume(..)
-            | Command::SetStreamMuted(..)
-            | Command::SetBalance(_)
-            | Command::SetAlertVolume(_)
-    )
-}
-
 /// The OSD worth showing for the difference between `old` and `new`. Values
 /// appearing for the first time are not news.
 fn announcement(old: &SystemState, new: &SystemState) -> Option<OsdPayload> {
@@ -208,11 +188,8 @@ impl TritonShell {
             return Vec::new();
         }
         if let Some(services) = self.services.clone() {
-            let updates = if is_optimistic(&command) {
-                fake::apply(&self.state.system, &command, SystemTime::now())
-            } else {
-                Vec::new()
-            };
+            // Sliders and switches follow the finger.
+            let updates = self.state.system.predict(&command);
             services.send(command);
             return self.apply_updates(updates, now);
         }

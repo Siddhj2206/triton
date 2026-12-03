@@ -484,6 +484,68 @@ pub struct Audio {
 }
 
 impl Audio {
+    pub fn default_output(&self) -> Option<&AudioDevice> {
+        self.outputs.iter().find(|d| d.is_default)
+    }
+
+    /// Take in what `command` asks of the sound server, as it will answer.
+    pub(crate) fn take(&mut self, command: &Command) {
+        match command {
+            Command::SetVolume(percent) => {
+                self.volume = (*percent).min(150);
+                self.muted = false;
+            }
+            Command::SetMuted(muted) => self.muted = *muted,
+            Command::SetMicVolume(percent) => {
+                self.mic_volume = (*percent).min(150);
+                self.mic_muted = false;
+            }
+            Command::SetMicMuted(muted) => self.mic_muted = *muted,
+            Command::SetBalance(balance) => self.balance = (*balance).clamp(-100, 100),
+            Command::SetAlertVolume(percent) => self.alert_volume = (*percent).min(100),
+            Command::SetOutput(id) => {
+                for device in &mut self.outputs {
+                    device.is_default = device.id == *id;
+                }
+            }
+            Command::SetInput(id) => {
+                for device in &mut self.inputs {
+                    device.is_default = device.id == *id;
+                }
+            }
+            Command::SetStreamVolume(index, volume) => {
+                if let Some(s) = self.streams.iter_mut().find(|s| s.index == *index) {
+                    s.volume = *volume;
+                }
+            }
+            Command::SetStreamMuted(index, muted) => {
+                if let Some(s) = self.streams.iter_mut().find(|s| s.index == *index) {
+                    s.muted = *muted;
+                }
+            }
+            Command::SetCardProfile { card, profile } => {
+                for c in self.cards.iter_mut().filter(|c| c.name == *card) {
+                    c.active.clone_from(profile);
+                }
+            }
+            Command::SetPort {
+                input,
+                device,
+                port,
+            } => {
+                let devices = if *input {
+                    &mut self.inputs
+                } else {
+                    &mut self.outputs
+                };
+                for d in devices.iter_mut().filter(|d| d.id == *device) {
+                    d.port = Some(port.clone());
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// The card a device belongs to.
     pub fn card_of(&self, device: &AudioDevice) -> Option<&AudioCard> {
         let name = device.card.as_ref()?;
@@ -602,12 +664,6 @@ pub struct TimeState {
     /// Set from the network.
     pub ntp: bool,
     pub can_ntp: bool,
-}
-
-impl Audio {
-    pub fn default_output(&self) -> Option<&AudioDevice> {
-        self.outputs.iter().find(|d| d.is_default)
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -979,6 +1035,46 @@ pub struct PromptId {
 }
 
 impl SystemState {
+    /// What the system will say after `command`, for the commands whose
+    /// outcome is certain enough to show before it does: sliders and
+    /// switches follow the finger. Only the part touched is copied.
+    pub fn predict(&self, command: &Command) -> Vec<Update> {
+        match command {
+            Command::SetVolume(_)
+            | Command::SetMuted(_)
+            | Command::SetMicVolume(_)
+            | Command::SetMicMuted(_)
+            | Command::SetOutput(_)
+            | Command::SetInput(_)
+            | Command::SetStreamVolume(..)
+            | Command::SetStreamMuted(..)
+            | Command::SetBalance(_)
+            | Command::SetAlertVolume(_) => {
+                let mut audio = self.audio.clone();
+                audio.take(command);
+                if audio == self.audio {
+                    Vec::new()
+                } else {
+                    vec![Update::Audio(audio)]
+                }
+            }
+            Command::SetBrightness(percent) => {
+                let next = self.brightness.map(|_| (*percent).min(100));
+                if next == self.brightness {
+                    Vec::new()
+                } else {
+                    vec![Update::Brightness(next)]
+                }
+            }
+            Command::SetPowerProfile(profile) if self.power.active_profile != Some(*profile) => {
+                let mut power = self.power.clone();
+                power.active_profile = Some(*profile);
+                vec![Update::Power(power)]
+            }
+            _ => Vec::new(),
+        }
+    }
+
     /// The password prompt that should be on screen.
     pub fn prompt(&self) -> Option<&AuthRequest> {
         self.auth
@@ -1119,6 +1215,51 @@ impl SystemState {
             Update::Location(v) => set(&mut self.location_in_use, v),
             Update::Locks(v) => set(&mut self.locks, v),
             Update::RestartTargets(v) => set(&mut self.restart_targets, v),
+        }
+    }
+
+    /// Whether `update` would change anything.
+    pub(crate) fn differs(&self, update: &Update) -> bool {
+        match update {
+            Update::Account(v) => *v != self.account,
+            Update::Enroll(v) => *v != self.enroll,
+            Update::Time(v) => *v != self.time,
+            Update::Host(v) => *v != self.host,
+            Update::Printers(v) => *v != self.printers,
+            Update::Stats(v) => *v != self.stats,
+            Update::Processes(v) => *v != self.processes,
+            Update::ProcessDetail(v) => *v != self.process_detail,
+            Update::DriveHealth(v) => *v != self.drive_health,
+            Update::Calendars(v) => *v != self.calendars,
+            Update::Weather(v) => *v != self.weather,
+            Update::Places(v) => *v != self.places,
+            Update::Network(v) => **v != self.network,
+            Update::Bluetooth(v) => *v != self.bluetooth,
+            Update::Audio(v) => *v != self.audio,
+            Update::Power(v) => *v != self.power,
+            Update::Brightness(v) => *v != self.brightness,
+            Update::Monitors(v) => *v != self.monitors,
+            Update::Media(v) => *v != self.media,
+            Update::Session(v) => *v != self.session,
+            Update::NightLight(v) => *v != self.night_light,
+            Update::Airplane(v) => *v != self.airplane,
+            Update::Clipboard(v) => *v != self.clipboard,
+            Update::Tray(v) => *v != self.tray,
+            Update::TrayMenu(v) => *v != self.tray_menu,
+            Update::Auth(v) => *v != self.auth,
+            Update::NetworkAuth(v) => *v != self.network_auth,
+            Update::BluetoothAuth(v) => *v != self.bluetooth_auth,
+            Update::DriveAuth(v) => *v != self.drive_auth,
+            Update::KeyringAuth(v) => *v != self.keyring_auth,
+            Update::Orientation(v) => *v != self.orientation,
+            Update::Blockers(v) => *v != self.blockers,
+            Update::KeptAwake(v) => *v != self.kept_awake,
+            Update::Others(v) => *v != self.others,
+            Update::WifiShare(v) => *v != self.wifi_share,
+            Update::Camera(v) => *v != self.camera_in_use,
+            Update::Location(v) => *v != self.location_in_use,
+            Update::Locks(v) => *v != self.locks,
+            Update::RestartTargets(v) => *v != self.restart_targets,
         }
     }
 }
@@ -1498,8 +1639,23 @@ pub enum Command {
 }
 
 #[cfg(test)]
-mod wifi_share_tests {
+mod tests {
     use super::*;
+
+    #[test]
+    fn a_slider_is_predicted_and_a_switch_waits() {
+        let state = crate::fake::state();
+        let updates = state.predict(&Command::SetVolume(13));
+        let [Update::Audio(audio)] = updates.as_slice() else {
+            panic!("{updates:?}");
+        };
+        assert_eq!((audio.volume, audio.muted), (13, false));
+        assert_eq!(
+            state.predict(&Command::SetVolume(state.audio.volume)).len(),
+            usize::from(state.audio.muted)
+        );
+        assert!(state.predict(&Command::SetWifi(false)).is_empty());
+    }
 
     #[test]
     fn shared_networks_read_as_phones_expect() {
