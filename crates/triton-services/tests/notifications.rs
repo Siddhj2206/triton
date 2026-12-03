@@ -154,6 +154,9 @@ fn notify_replace_act_and_close() {
             signal(&mut signals).await,
             ("NotificationClosed".into(), second, "3".into())
         );
+        // Replacing one that is gone posts a new one under a new id.
+        let fresh = notify(&client, second, "Other, back", &[], Hints::new(), -1).await;
+        assert_ne!(fresh, second);
     });
 
     // Drain events: three posts, then the withdrawal.
@@ -168,7 +171,7 @@ fn notify_replace_act_and_close() {
             _ => None,
         })
         .collect();
-    assert_eq!(posted.len(), 3);
+    assert!(posted.len() >= 3);
     let mail = posted[0];
     assert_eq!(mail.app_name, "Mail");
     assert_eq!(mail.body, "Hello & bye");

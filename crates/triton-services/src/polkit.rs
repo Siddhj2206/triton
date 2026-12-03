@@ -4,7 +4,7 @@
 
 // zbus names every parameter it is handed, and its macro reads the unused ones.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -85,8 +85,9 @@ enum Answer {
 struct Shared {
     /// The prompt on screen: its serial, polkit's cookie, and its inbox.
     current: Option<(PromptId, String, mpsc::Sender<Answer>)>,
-    /// Requests polkit withdrew while they waited their turn.
-    withdrawn: HashSet<String>,
+    /// Requests waiting their turn, by cookie: `true` once polkit withdrew
+    /// one. A cookie is here only while its request waits, so nothing piles up.
+    waiting: HashMap<String, bool>,
 }
 
 struct Agent {
@@ -307,20 +308,6 @@ impl Agent {
         // Answering without an authorisation is a refusal to polkit.
         Ok(())
     }
-
-    /// Only polkit itself may put a password prompt on screen.
-    async fn from_authority(conn: &Connection, header: &Header<'_>) -> bool {
-        let owner: zbus::Result<String> = dbus::call(
-            conn,
-            "org.freedesktop.DBus",
-            "/org/freedesktop/DBus",
-            "org.freedesktop.DBus",
-            "GetNameOwner",
-            &(AUTHORITY,),
-        )
-        .await;
-        matches!((owner, header.sender()), (Ok(owner), Some(sender)) if sender.as_str() == owner)
-    }
 }
 
 // zbus names the parameters it is handed, used or not.
@@ -341,7 +328,8 @@ impl Agent {
         #[zbus(connection)] conn: &Connection,
         #[zbus(header)] header: Header<'_>,
     ) -> Result<(), AgentError> {
-        if !Self::from_authority(conn, &header).await {
+        // Only polkit itself may put a password prompt on screen.
+        if !dbus::from_owner(conn, &header, AUTHORITY).await {
             return Err(AgentError::Failed("not polkit".to_owned()));
         }
         let user = match choose(&identities) {
@@ -352,6 +340,7 @@ impl Agent {
             return Err(AgentError::Failed("no user to authenticate as".to_owned()));
         };
 
+        lock(&self.shared).waiting.insert(cookie.clone(), false);
         let _turn = self.turn.lock().await;
         // A person answers one prompt at a time; more queued is a stuck key.
         let (tx, answers) = mpsc::channel(ANSWERS);
@@ -361,7 +350,7 @@ impl Agent {
         };
         {
             let mut shared = lock(&self.shared);
-            if shared.withdrawn.remove(&cookie) {
+            if shared.waiting.remove(&cookie) == Some(true) {
                 return Err(AgentError::Cancelled("withdrawn".to_owned()));
             }
             shared.current = Some((serial, cookie.clone(), tx));
@@ -393,7 +382,9 @@ impl Agent {
                 let _ = tx.try_send(Answer::Cancel);
             }
             _ => {
-                shared.withdrawn.insert(cookie);
+                if let Some(withdrawn) = shared.waiting.get_mut(&cookie) {
+                    *withdrawn = true;
+                }
             }
         }
     }

@@ -233,8 +233,10 @@ impl Server {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    /// `replaces` while that notification is open; otherwise a new id, as
+    /// the specification says.
     fn allocate(&self, replaces: u32) -> u32 {
-        if replaces != 0 {
+        if replaces != 0 && self.open().contains(&replaces) {
             return replaces;
         }
         loop {
