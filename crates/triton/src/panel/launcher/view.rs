@@ -12,8 +12,8 @@ use triton_engine::{
 use triton_kit::Theme;
 use triton_kit::{
     Button, ButtonSize, ButtonTone, CapPart, Chip, ChipKind, DividerStyle, KeyHint, KeycapStyle,
-    Orientation, PickerRow, ScrollAreaOptions, SearchHeader, button, chip, divider, keycap, panel,
-    picker_disc, picker_row, row_inks, scroll_area, search_header,
+    Orientation, PickerRow, ScrollAreaOptions, ScrollExtent, SearchHeader, button, chip, divider,
+    keycap, panel, picker_disc, picker_row, row_inks, scroll_area, search_header,
 };
 
 use super::results::{self, Mode, Row, RowIcon};
@@ -23,9 +23,6 @@ use crate::panel::{Card, Placement};
 use crate::pictures::PictureKey;
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
-
-/// Height of the list inside the body, with its breathing room taken off.
-const LIST: f32 = m::BODY - 2.0 * m::ACTIONS_GAP;
 
 fn send(message: LauncherMsg) -> Box<dyn Fn() -> ShellMessage> {
     Box::new(move || ShellMessage::Launcher(message.clone()))
@@ -228,7 +225,7 @@ fn list_body(
     }
     let results = scroll_area(
         NodeKey::named("launcher-list"),
-        LIST,
+        ScrollExtent::Fill,
         ScrollAreaOptions {
             bleed: m::PAD,
             ..ScrollAreaOptions::default()

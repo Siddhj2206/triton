@@ -14,8 +14,8 @@ use triton_engine::{
 use triton_kit::Theme;
 use triton_kit::{
     Button, ButtonSize, ButtonTone, CapPart, Chip, ChipKind, IconButton, KeyHint, PickerRow,
-    ScrollAreaOptions, SearchField, SearchMode, button, chip, icon_button, panel, picker_disc,
-    picker_row, row_inks, scroll_area, search_field, wavy_ring,
+    ScrollAreaOptions, ScrollExtent, SearchField, SearchMode, button, chip, icon_button, panel,
+    picker_disc, picker_row, row_inks, scroll_area, search_field, wavy_ring,
 };
 use triton_services::{ClipContent, ClipEntry, SECRET_TTL};
 
@@ -31,8 +31,6 @@ use crate::state::ShellState;
 const PREVIEW: usize = 1200;
 /// Height under the header, above the hints.
 const BODY: f32 = m::HEIGHT;
-/// Height of the list under the search field and chips.
-const LIST: f32 = BODY - 2.0 * m::PAD - m::SEARCH - m::CHIPS - 2.0 * m::GAP;
 const PREVIEW_WIDTH: f32 = m::WIDTH - m::LIST - 3.0 * m::PAD;
 
 fn send(message: ClipMsg) -> Box<dyn Fn() -> ShellMessage> {
@@ -184,7 +182,7 @@ fn list(
     }
     scroll_area(
         NodeKey::named("clipboard-list"),
-        LIST,
+        ScrollExtent::Fill,
         // The thumb sits in the gap before the preview.
         ScrollAreaOptions {
             bleed: m::PAD,

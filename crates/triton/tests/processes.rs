@@ -151,3 +151,45 @@ fn the_window_opens_on_a_named_page_and_ctrl_digits_switch_it() {
     key(&mut shell, Key::Char('7'), true, false, now);
     assert_eq!(page(&shell), Some(triton::MonitorPage::System));
 }
+
+#[test]
+fn a_long_list_leaves_the_picked_process_whole_at_the_foot() {
+    let mut session = triton_engine::HeadlessSession::<ShellMessage>::new((1920.0, 1080.0), 1.0);
+    let now = session.now();
+    let mut shell = TritonShell::new(BackendMode::Fake);
+    open(&mut shell, Some("processes"), now);
+    // Far more than fit, each the user's own.
+    let one = triton_services::fake::processes()
+        .into_iter()
+        .find(|p| p.mine)
+        .expect("one of the user's");
+    shell.state_mut().system.processes = Some(
+        (0..200)
+            .map(|i| triton_services::Process {
+                pid: 10_000 + i,
+                ppid: 1,
+                ..one.clone()
+            })
+            .collect(),
+    );
+    send(&mut shell, MonitorMsg::Select(10_005), now);
+    let (id, spec) = shell
+        .surfaces()
+        .into_iter()
+        .find(|(id, _)| id.role == SurfaceRole::Monitor)
+        .expect("window open");
+    session.render_surface(&mut shell, id, spec.sizing);
+    let (_, height) = session.size();
+    let actions = session
+        .hit_rect("monitor-pause")
+        .expect("the actions are shown");
+    // The card's own padding under them, then the window's.
+    let m = (
+        triton_design::metric::system_monitor::CARD_PAD,
+        triton_design::metric::system_monitor::PAD,
+    );
+    assert!(
+        actions.y + actions.h + m.0 <= height - m.1 + 0.5,
+        "{actions:?} runs past the window ({height})"
+    );
+}

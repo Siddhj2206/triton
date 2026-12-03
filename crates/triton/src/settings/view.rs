@@ -9,8 +9,8 @@ use triton_engine::{
 };
 use triton_kit::StateLayerExt;
 use triton_kit::{
-    ButtonSize, ButtonTone, IconButton, ScrollAreaOptions, SearchField, SearchMode, empty_state,
-    icon_button, list_group, list_row, list_row_text, scroll_area, search_field,
+    ButtonSize, ButtonTone, IconButton, ScrollAreaOptions, ScrollExtent, SearchField, SearchMode,
+    empty_state, icon_button, list_group, list_row, list_row_text, scroll_area, search_field,
 };
 
 use super::{Page, SettingsMsg, State, pages, search, search_key};
@@ -43,7 +43,7 @@ pub(crate) fn view(
     let browsing = narrow && settings.browsing;
     if !narrow || browsing {
         let side = if narrow { width } else { m::SIDEBAR };
-        root = root.child(sidebar(settings, narrow, side, height, state, ctx));
+        root = root.child(sidebar(settings, narrow, side, state, ctx));
     }
     if !browsing {
         let pane = if narrow { width } else { width - m::SIDEBAR };
@@ -56,7 +56,6 @@ fn sidebar(
     settings: &State,
     narrow: bool,
     width: f32,
-    height: f32,
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
@@ -102,7 +101,7 @@ fn sidebar(
     }
     let nav = scroll_area(
         NodeKey::named("settings-nav"),
-        height - 3.0 * m::PAD_SIDE - SIZE.search_field,
+        ScrollExtent::Fill,
         ScrollAreaOptions {
             bleed: m::PAD_SIDE,
             ..ScrollAreaOptions::default()
@@ -200,7 +199,7 @@ fn pane_view(
     // Each page keeps its own place.
     scroll_area(
         NodeKey::named(&key),
-        height,
+        ScrollExtent::Fixed(height),
         ScrollAreaOptions {
             padding: Edges::all(m::PAD),
             ..ScrollAreaOptions::default()

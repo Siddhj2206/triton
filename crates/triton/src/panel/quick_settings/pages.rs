@@ -9,9 +9,9 @@ use triton_engine::{Element, NodeKey, Rgba, SubtreeTransform, ViewContext, col, 
 use triton_kit::Theme;
 use triton_kit::{
     Button, ButtonSize, ButtonTone, IconButton, ListFill, PasswordField, ScrollAreaOptions,
-    SearchField, SearchMode, SegmentedItem, SegmentedStyle, SliderOptions, SliderSurface, button,
-    empty_state, icon_button, list_group, list_row, list_row_text, password_field, scroll_area,
-    search_field, segmented, slider, switch,
+    ScrollExtent, SearchField, SearchMode, SegmentedItem, SegmentedStyle, SliderOptions,
+    SliderSurface, button, empty_state, icon_button, list_group, list_row, list_row_text,
+    password_field, scroll_area, search_field, segmented, slider, switch,
 };
 use triton_services::{
     AccessPoint, AudioCard, AudioDevice, BluetoothDevice, CardProfile, DeviceKind, LinkState,
@@ -739,14 +739,13 @@ fn list(
     theme: &Theme,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
-    let estimate = rows.len() as f32 * SIZE.list_row_min;
     let group = list_group(host.fill, theme, rows);
-    if !host.scrolls || estimate <= m::LIST_MAX {
+    if !host.scrolls {
         return group;
     }
     scroll_area(
         NodeKey::named(key),
-        m::LIST_MAX,
+        ScrollExtent::AtMost(m::LIST_MAX),
         ScrollAreaOptions {
             bleed: m::PAD,
             ..ScrollAreaOptions::default()

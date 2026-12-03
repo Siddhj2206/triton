@@ -12,7 +12,9 @@ use triton_engine::{
     Edges, Element, ImageStyle, Key, NodeKey, Rgba, ViewContext, box_, col, icon, image, row, text,
 };
 use triton_kit::StateLayerExt;
-use triton_kit::{ButtonSize, ButtonTone, IconButton, ScrollAreaOptions, icon_button, scroll_area};
+use triton_kit::{
+    ButtonSize, ButtonTone, IconButton, ScrollAreaOptions, ScrollExtent, icon_button, scroll_area,
+};
 use triton_services::{Command, TrayEntry, TrayItem};
 
 use super::{Card, Effect, Placement};
@@ -449,10 +451,9 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         .child_opt(head)
         .child(scroll_area(
             NodeKey::named("tray-body"),
-            m::LIST_MAX,
+            ScrollExtent::AtMost(m::LIST_MAX),
             ScrollAreaOptions {
                 bleed: m::PAD,
-                shrink: true,
                 ..ScrollAreaOptions::default()
             },
             &state.theme,

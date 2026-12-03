@@ -311,12 +311,7 @@ impl State {
     }
 }
 
-fn sidebar(
-    view: &State,
-    state: &ShellState,
-    height: f32,
-    ctx: &mut ViewContext<'_>,
-) -> Element<ShellMessage> {
+fn sidebar(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
     let theme = &state.theme;
     let title = text(
         "System Monitor",
@@ -328,7 +323,6 @@ fn sidebar(
         .into_iter()
         .map(|page| pages::nav_item(&page, page == current, state))
         .collect();
-    let head = SIZE.search_field + m::SMALL_GAP;
     col()
         .w(m::SIDEBAR)
         .h_full()
@@ -344,7 +338,7 @@ fn sidebar(
         )
         .child(triton_kit::scroll_area(
             NodeKey::named("monitor-nav"),
-            (height - head - 2.0 * sm::PAD_SIDE).max(m::NAV),
+            triton_kit::ScrollExtent::Fill,
             triton_kit::ScrollAreaOptions {
                 gap: m::SMALL_GAP / 2.0,
                 ..triton_kit::ScrollAreaOptions::default()
@@ -361,13 +355,12 @@ pub(crate) fn view(
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
-    let (width, height) = (ctx.logical_size.0 as f32, ctx.logical_size.1 as f32);
+    let width = ctx.logical_size.0 as f32;
     let theme = &state.theme;
     let content = (width - m::SIDEBAR - 2.0 * m::PAD).max(240.0);
-    let inner = height - 2.0 * m::PAD;
     let pane = match open.page.resolved(state) {
-        Page::Processes => processes::page(open, state, content, inner, ctx),
-        page => pages::device(&page, state, content, inner, ctx),
+        Page::Processes => processes::page(open, state, content, ctx),
+        page => pages::device(&page, state, content, ctx),
     };
     row()
         .id(NodeKey::named("system-monitor"))
@@ -378,7 +371,7 @@ pub(crate) fn view(
             let press = KeyPress::from_event(event)?;
             Some(ShellMessage::Monitor(MonitorMsg::Key(press)))
         })
-        .child(sidebar(open, state, height, ctx))
+        .child(sidebar(open, state, ctx))
         .child(
             col()
                 .flex_1()

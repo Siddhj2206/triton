@@ -13,11 +13,11 @@ use triton_engine::{
     Edges, Element, FontSpec, NodeKey, Rgba, ViewContext, box_, col, icon, row, text,
 };
 use triton_kit::StateLayerExt;
-use triton_kit::Theme;
 use triton_kit::{
     Button, ButtonSize, ButtonTone, ListFill, ScrollAreaOptions, button, chart_card, list_group,
     scroll_area,
 };
+use triton_kit::{ScrollExtent, Theme};
 use triton_services::sysmon::{Disk, Network, SensorKind};
 use triton_services::{DriveHealth, Stats};
 
@@ -904,7 +904,6 @@ pub(super) fn device(
     page: &Page,
     state: &ShellState,
     width: f32,
-    height: f32,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
     let theme = &state.theme;
@@ -921,14 +920,14 @@ pub(super) fn device(
         let (_, muted) = ink(theme);
         return col()
             .w_full()
-            .h(height)
+            .flex_1()
             .items_center()
             .justify_center()
             .child(text("Reading…", TypeStyle::BODY_M, muted));
     }
     scroll_area(
         NodeKey::named("monitor-page"),
-        height,
+        ScrollExtent::Fill,
         ScrollAreaOptions {
             gap: m::SECTION_GAP,
             bleed: m::PAD,

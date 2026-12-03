@@ -15,8 +15,8 @@ use triton_engine::{
 };
 use triton_kit::Theme;
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, ListFill, ScrollAreaOptions, button, empty_state, list_group,
-    scroll_area,
+    Button, ButtonSize, ButtonTone, ListFill, ScrollAreaOptions, ScrollExtent, button, empty_state,
+    list_group, scroll_area,
 };
 use triton_services::{Calendar, CalendarEvent, CalendarState, EventTime};
 
@@ -275,14 +275,10 @@ pub(super) fn view(
     let failed = calendars
         .iter()
         .find(|c| matches!(c.state, CalendarState::Failed | CalendarState::NotPublic));
-    let room = centre::HEIGHT - 2.0 * centre::PAD - failed.map_or(0.0, |_| m::FAILED);
     let list = scroll_area(
         NodeKey::named("calendar-events"),
-        room,
-        ScrollAreaOptions {
-            shrink: true,
-            ..ScrollAreaOptions::default()
-        },
+        ScrollExtent::Fill,
+        ScrollAreaOptions::default(),
         theme,
         ctx.interaction,
         ctx.anim,
@@ -291,7 +287,6 @@ pub(super) fn view(
     col()
         .h_full()
         .child(list)
-        .child(box_().flex_1())
         .child_opt(failed.map(|failed| failure(failed, theme)))
 }
 

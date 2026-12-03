@@ -21,9 +21,9 @@ use triton_engine::ui::{
     BuiltFrame, Element, InputEvent, InteractionState, NodeKey, box_, col, layout_and_paint, row,
 };
 use triton_kit::{
-    DialogCard, DividerStyle, ListFill, Orientation, ScrollAreaOptions, card, dialog_card, divider,
-    empty_state, island, list_group, list_row, list_row_text, panel, scrim, scroll_area,
-    shadow_gutter,
+    DialogCard, DividerStyle, ListFill, Orientation, ScrollAreaOptions, ScrollExtent, card,
+    dialog_card, divider, empty_state, island, list_group, list_row, list_row_text, panel, scrim,
+    scroll_area, shadow_gutter,
 };
 use triton_kit::{MaterialExt, Theme};
 
@@ -339,7 +339,7 @@ fn scrim_blocks_clicks_scrolls_and_hover_below() {
     );
     let scroller = scroll_area::<Msg>(
         "sa-below",
-        120.0,
+        ScrollExtent::Fixed(120.0),
         ScrollAreaOptions::default(),
         &theme,
         &interaction,
@@ -699,7 +699,7 @@ fn scroll_frame(
     paint(
         scroll_area::<Msg>(
             "sa",
-            100.0,
+            ScrollExtent::Fixed(100.0),
             ScrollAreaOptions {
                 gap: 0.0,
                 padding: Edges::ZERO,
@@ -717,6 +717,85 @@ fn scroll_frame(
         text,
         dl,
     )
+}
+
+#[test]
+fn a_filling_scroll_area_takes_what_its_column_has_left() {
+    let mut text = TextEngine::new();
+    let mut dl = DrawList::default();
+    let interaction = InteractionState::default();
+    let mut anim = Animator::new();
+    let theme = Theme::dark();
+    anim.begin_frame(Instant::now(), false);
+    let list = |extent| {
+        scroll_area::<Msg>(
+            "sa",
+            extent,
+            ScrollAreaOptions::default(),
+            &theme,
+            &interaction,
+            &mut Animator::new(),
+            (0..20).map(|_| box_().w(160.0).h(40.0).bg(Rgba::WHITE)),
+        )
+    };
+    // 300 tall: a 50 header, the list, a 70 footer.
+    let column = col()
+        .h(300.0)
+        .w(160.0)
+        .child(box_().h(50.0).w_full())
+        .child(list(ScrollExtent::Fill))
+        .child(box_().id(NodeKey::named("footer")).h(70.0).w_full());
+    paint(
+        column,
+        (160.0, 300.0),
+        1.0,
+        &interaction,
+        &mut text,
+        &mut dl,
+    );
+    let qs = quads(&dl);
+    assert!(
+        qs.iter().any(|q| q.0
+            == Some(ScissorRect {
+                x: 0,
+                y: 50,
+                w: 160,
+                h: 180
+            })),
+        "the list is clipped to the 180 between header and footer"
+    );
+
+    // Short content under `AtMost` keeps its own height.
+    let mut dl = DrawList::default();
+    let short = scroll_area::<Msg>(
+        "short",
+        ScrollExtent::AtMost(200.0),
+        ScrollAreaOptions::default(),
+        &theme,
+        &interaction,
+        &mut anim,
+        (0..2).map(|_| box_().w(160.0).h(40.0).bg(Rgba::WHITE)),
+    );
+    let column = col().h(300.0).w(160.0).child(short).child(
+        box_()
+            .h(10.0)
+            .w_full()
+            .bg(Rgba::from_color(theme.scheme.primary)),
+    );
+    paint(
+        column,
+        (160.0, 300.0),
+        1.0,
+        &interaction,
+        &mut text,
+        &mut dl,
+    );
+    let primary = Rgba::from_color(theme.scheme.primary).to_array();
+    let marker = quads(&dl)
+        .into_iter()
+        .find(|q| q.2.fill == primary)
+        .expect("marker");
+    assert!((marker.2.dst[1] - 80.0).abs() < EPS, "{:?}", marker.2.dst);
 }
 
 #[test]

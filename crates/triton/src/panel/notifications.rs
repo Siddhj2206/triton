@@ -195,24 +195,9 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
             items,
         )
     });
-    let menu_height = if menu.is_some() {
-        metric::segmented::HEIGHT + m::GAP
-    } else {
-        0.0
-    };
-    let list_height = (height - 2.0 * m::PAD - SIZE.control_m - m::GAP - menu_height).max(0.0);
     let groups = state.inbox.groups();
     let body = if groups.is_empty() {
-        col()
-            .h(list_height)
-            .items_center()
-            .justify_center()
-            .child(triton_kit::empty_state(
-                Some(Icon::Notifications),
-                "Nothing new",
-                None,
-                theme,
-            ))
+        triton_kit::empty_state(Some(Icon::Notifications), "Nothing new", None, theme)
     } else {
         let rendered: Vec<Element<ShellMessage>> = groups
             .iter()
@@ -220,7 +205,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
             .collect();
         scroll_area(
             NodeKey::named("notes-scroll"),
-            list_height,
+            triton_kit::ScrollExtent::Fill,
             ScrollAreaOptions {
                 bleed: m::PAD,
                 ..ScrollAreaOptions::default()

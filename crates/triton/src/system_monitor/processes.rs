@@ -16,8 +16,8 @@ use triton_engine::{
 };
 use triton_kit::Theme;
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, Chip, ChipKind, ScrollAreaOptions, SearchField, SearchMode,
-    button, chip, scroll_area, search_field,
+    Button, ButtonSize, ButtonTone, Chip, ChipKind, ScrollAreaOptions, ScrollExtent, SearchField,
+    SearchMode, button, chip, scroll_area, search_field,
 };
 use triton_services::sysmon::ProcState;
 use triton_services::{Process, ProcessDetail, Signal};
@@ -530,7 +530,6 @@ pub(super) fn page(
     view: &State,
     state: &ShellState,
     width: f32,
-    height: f32,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
     let theme = &state.theme;
@@ -566,23 +565,16 @@ pub(super) fn page(
         .flatten()
         .map(|p| p.ppid)
         .collect();
-    let above = SIZE.search_field + m::HEADER + 12.0 + 2.0 * m::GAP;
-    let below = if detail_el.is_some() {
-        m::DETAIL + m::GAP
-    } else {
-        0.0
-    };
-    let list_height = (height - above - below).max(m::ROW * 3.0);
     let list: Element<ShellMessage> = if state.system.processes.is_none() {
         col()
-            .h(list_height)
+            .flex_1()
             .w_full()
             .items_center()
             .justify_center()
             .child(text("Reading…", TypeStyle::BODY_M, muted))
     } else if shown.is_empty() {
         col()
-            .h(list_height)
+            .flex_1()
             .w_full()
             .items_center()
             .justify_center()
@@ -607,7 +599,7 @@ pub(super) fn page(
         }
         scroll_area(
             NodeKey::named("monitor-list"),
-            list_height,
+            ScrollExtent::Fill,
             ScrollAreaOptions {
                 bleed: m::PAD,
                 ..ScrollAreaOptions::default()
@@ -623,7 +615,15 @@ pub(super) fn page(
         .h_full()
         .gap(m::GAP)
         .child(top)
-        .child(col().w_full().child(header(view, state)).child(list))
+        // The list takes what the details leave.
+        .child(
+            col()
+                .w_full()
+                .flex_1()
+                .min_h(0.0)
+                .child(header(view, state))
+                .child(list),
+        )
         .child_opt(detail_el)
 }
 

@@ -403,6 +403,18 @@ pub fn list_row_text<M>(
 
 // ── Scroll area ──────────────────────────────────────────────────────────────
 
+/// How tall a [`scroll_area`]'s viewport is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ScrollExtent {
+    /// Exactly this tall.
+    Fixed(f32),
+    /// As tall as its content, up to this, then it scrolls.
+    AtMost(f32),
+    /// Whatever its parent column has left once its siblings are placed. The
+    /// parent must have a height of its own (a fixed one, or a flex share).
+    Fill,
+}
+
 /// Layout options for [`scroll_area`].
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ScrollAreaOptions {
@@ -417,8 +429,6 @@ pub struct ScrollAreaOptions {
     /// the content stays as wide as its neighbours. The parent must be a column
     /// at least this padded.
     pub bleed: f32,
-    /// Take `height` as the most, for a list that may be shorter.
-    pub shrink: bool,
 }
 
 /// Clipped vertical scroll container with wheel scrolling, an optional edge
@@ -430,7 +440,7 @@ pub struct ScrollAreaOptions {
 /// degrades it to the standard 120ms fade automatically.
 pub fn scroll_area<M>(
     key: impl Into<NodeKey>,
-    height: f32,
+    extent: ScrollExtent,
     options: ScrollAreaOptions,
     theme: &Theme,
     interaction: &InteractionState,
@@ -471,10 +481,11 @@ pub fn scroll_area<M>(
     } else {
         el.w_full()
     };
-    let el = if options.shrink {
-        el.max_h(height)
-    } else {
-        el.h(height)
+    let el = match extent {
+        ScrollExtent::Fixed(height) => el.h(height),
+        ScrollExtent::AtMost(height) => el.max_h(height),
+        // A scroller's automatic minimum is its content; zero lets it shrink.
+        ScrollExtent::Fill => el.flex_1().min_h(0.0),
     };
     let mut el = el
         .p(padding)

@@ -9,8 +9,9 @@ use triton_design::typography::TypeStyle;
 use triton_engine::{Edges, Element, Key, NodeKey, Rgba, ViewContext, box_, col, icon, row, text};
 use triton_kit::StateLayerExt;
 use triton_kit::{
-    ButtonSize, ButtonTone, IconButton, ListFill, ScrollAreaOptions, SliderOptions, SliderSurface,
-    icon_button, list_group, list_row, list_row_text, scroll_area, slider, wavy_slider,
+    ButtonSize, ButtonTone, IconButton, ListFill, ScrollAreaOptions, ScrollExtent, SliderOptions,
+    SliderSurface, icon_button, list_group, list_row, list_row_text, scroll_area, slider,
+    wavy_slider,
 };
 use triton_services::{MediaAction, MediaPlayer, Repeat};
 
@@ -85,11 +86,8 @@ pub(super) fn view(
         let rows = players(player, state, ctx).flex_shrink(0.0);
         let list = scroll_area(
             NodeKey::named("media-players"),
-            m::LIST_MAX,
-            ScrollAreaOptions {
-                shrink: true,
-                ..ScrollAreaOptions::default()
-            },
+            ScrollExtent::AtMost(m::LIST_MAX),
+            ScrollAreaOptions::default(),
             &state.theme,
             ctx.interaction,
             ctx.anim,
