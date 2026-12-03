@@ -12,9 +12,9 @@ use zbus::OwnedObjectPath;
 use zbus::{Connection, MatchRule, MessageStream, message};
 
 use crate::autologin::AutoLogin;
-use crate::dbus;
+use crate::dbus::{self, Changes};
 use crate::model::{Account, Command, Enroll, Secret, Update};
-use crate::runtime::{Event, Failure, Sink};
+use crate::runtime::{Event, Failure, Shown, Sink};
 
 const ACCOUNTS: &str = "org.freedesktop.Accounts";
 const USER: &str = "org.freedesktop.Accounts.User";
@@ -58,29 +58,30 @@ impl User {
         .ok()
     }
 
-    async fn read(&self) -> Option<Account> {
+    /// The fingers enrolled; `None` without a reader. fprintd exits when
+    /// idle, so this is read only when they may have changed.
+    async fn fingerprints(&self) -> Option<Vec<String>> {
+        let reader = self.reader().await?;
+        // An empty name is the caller's own.
+        let listed = dbus::call(
+            &self.conn,
+            FPRINT,
+            reader.as_str(),
+            DEVICE,
+            "ListEnrolledFingers",
+            &("",),
+        )
+        .await;
+        // It is an error to have none.
+        Some(listed.unwrap_or_default())
+    }
+
+    async fn read(&self, fingerprints: Option<Vec<String>>) -> Option<Account> {
         let path = self.path().await.ok()?;
         let props = dbus::get_all(&self.conn, ACCOUNTS, path.as_str(), USER)
             .await
             .ok()?;
         let user = dbus::string(&props, "UserName")?;
-        let fingerprints = match self.reader().await {
-            // An empty name is the caller's own.
-            Some(reader) => Some(
-                dbus::call(
-                    &self.conn,
-                    FPRINT,
-                    reader.as_str(),
-                    DEVICE,
-                    "ListEnrolledFingers",
-                    &("",),
-                )
-                .await
-                // It is an error to have none.
-                .unwrap_or_default(),
-            ),
-            None => None,
-        };
         let icon = dbus::string(&props, "IconFile")
             .map(PathBuf::from)
             .filter(|p| p.is_file());
@@ -219,10 +220,27 @@ pub(crate) async fn run(
         passwd,
         auto_login,
     };
+    // Another tool changing the name or picture, or AccountsService
+    // starting again, comes as a signal.
+    let mut changes = match Changes::watch(&user.conn, ACCOUNTS).await {
+        Ok(changes) => changes,
+        Err(err) => {
+            warn!(%err, "cannot watch AccountsService");
+            return;
+        }
+    };
     let mut enrolling: Option<Enrolling> = None;
-    sink.update(Update::Account(user.read().await));
+    let mut fingerprints = user.fingerprints().await;
+    let mut shown = Shown::new(sink.clone(), Update::Account);
+    shown.show(user.read(fingerprints.clone()).await);
     loop {
         tokio::select! {
+            alive = changes.next() => {
+                if !alive {
+                    return;
+                }
+                shown.show(user.read(fingerprints.clone()).await);
+            }
             status = next_status(&mut enrolling) => {
                 let Some(e) = enrolling.as_mut() else { continue };
                 match status {
@@ -233,7 +251,8 @@ pub(crate) async fn run(
                 if e.at.done {
                     release(&user.conn, &e.reader).await;
                     enrolling = None;
-                    sink.update(Update::Account(user.read().await));
+                    fingerprints = user.fingerprints().await;
+                    shown.show(user.read(fingerprints.clone()).await);
                 }
             }
             command = commands.recv() => {
@@ -246,7 +265,7 @@ pub(crate) async fn run(
                         }
                     }
                     Command::SetAutoLogin(on) => {
-                        let name = user.read().await.map(|a| a.user);
+                        let name = user.read(None).await.map(|a| a.user);
                         let set = match name {
                             Some(name) => user.auto_login.write(&name, on).await,
                             None => false,
@@ -295,11 +314,11 @@ pub(crate) async fn run(
                                 sink.event(Event::Failed(Failure::Fingerprint));
                             }
                         }
+                        fingerprints = user.fingerprints().await;
                     }
-                    Command::Refresh => {}
                     other => debug!(?other, "not an account command"),
                 }
-                sink.update(Update::Account(user.read().await));
+                shown.show(user.read(fingerprints.clone()).await);
             }
         }
     }

@@ -5,12 +5,12 @@ use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 
 use futures_util::StreamExt;
 use tokio::sync::mpsc;
-use tracing::{debug, warn};
+use tracing::warn;
 use zbus::{Connection, MatchRule, MessageStream, message};
 
 use crate::dbus::{self, Props};
 use crate::model::{Command, MediaAction, MediaPlayer, Repeat, Update};
-use crate::runtime::{Sink, drain_latest};
+use crate::runtime::{Event, Failure, Sink, drain_latest};
 
 const PREFIX: &str = "org.mpris.MediaPlayer2.";
 const PATH: &str = "/org/mpris/MediaPlayer2";
@@ -248,7 +248,8 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
                 // A seek or volume drag becomes one call per player.
                 for command in drain_latest(command, &mut commands) {
                     if let Err(err) = run_command(&conn, command).await {
-                        debug!(%err, "media command failed");
+                        warn!(%err, "media command failed");
+                        sink.event(Event::Failed(Failure::Media));
                     }
                 }
             }

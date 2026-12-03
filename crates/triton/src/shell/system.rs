@@ -380,6 +380,8 @@ impl TritonShell {
             Failure::ChargeLimit => "Could not set the charge limit".to_owned(),
             Failure::Brightness => "Could not change the brightness".to_owned(),
             Failure::Thunderbolt => "Could not authorize the Thunderbolt device".to_owned(),
+            Failure::Media => "The player did not respond".to_owned(),
+            Failure::Tray => "The app did not respond".to_owned(),
         };
         self.system_note(summary, now)
     }

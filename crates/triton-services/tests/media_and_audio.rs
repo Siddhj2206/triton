@@ -10,7 +10,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::sync::{Arc, Mutex};
 
 use common::{Bus, eventually};
-use triton_services::{Command, MediaAction};
+use triton_services::{Command, Event, Failure, MediaAction};
 use zbus::connection::Builder;
 use zbus::object_server::SignalEmitter;
 use zbus::{Connection, OwnedObjectPath, Variant, interface};
@@ -122,7 +122,7 @@ fn a_player_appears_is_controlled_and_leaves() {
     services.send(Command::Media(media.id.clone(), MediaAction::PlayPause));
     seen.until("paused", |s| s.media.first().is_some_and(|m| !m.playing));
 
-    services.send(Command::SeekMedia(media.id, 42_000_000));
+    services.send(Command::SeekMedia(media.id.clone(), 42_000_000));
     eventually("seek", || {
         log.lock()
             .unwrap()
@@ -132,6 +132,9 @@ fn a_player_appears_is_controlled_and_leaves() {
 
     drop(player);
     seen.until("the player to leave", |s| s.media.is_empty());
+    // A click that reached nobody says so.
+    services.send(Command::Media(media.id, MediaAction::PlayPause));
+    seen.until_event("the failure", |e| *e == Event::Failed(Failure::Media));
 }
 
 /// A `pactl` that serves fixtures, records writes and streams `events`.

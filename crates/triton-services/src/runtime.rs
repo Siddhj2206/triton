@@ -59,6 +59,10 @@ pub enum Failure {
     Brightness,
     /// Enrolling a Thunderbolt device.
     Thunderbolt,
+    /// Telling a media player to play, seek or the like.
+    Media,
+    /// Clicking a background app's icon or menu.
+    Tray,
 }
 
 /// A place on Earth, in degrees.

@@ -1,7 +1,7 @@
 //! Background apps: the `StatusNotifierWatcher` they register with, the items
 //! themselves and their `DBusMenu` menus.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -15,7 +15,7 @@ use zbus::{Connection, MatchRule, MessageStream, OwnedVariant, Variant, interfac
 
 use crate::dbus::{self, Props};
 use crate::model::{Command, NotificationImage, TrayEntry, TrayIcon, TrayItem, TrayMenu, Update};
-use crate::runtime::Sink;
+use crate::runtime::{Event, Failure, Sink};
 
 const WATCHER: &str = "org.kde.StatusNotifierWatcher";
 const WATCHER_PATH: &str = "/StatusNotifierWatcher";
@@ -236,16 +236,38 @@ async fn props(conn: &Connection, address: &Address) -> zbus::Result<Props> {
     patiently(dbus::get_all(conn, &address.name, &address.path, ITEM)).await
 }
 
-async fn read_items(conn: &Connection, items: &Registry) -> Vec<TrayItem> {
-    let addresses = lock(items).clone();
-    let mut shown = Vec::new();
-    for address in addresses {
-        match props(conn, &address).await {
-            Ok(props) => shown.extend(item(&address, &props)),
-            Err(err) => debug!(%err, item = %address.id(), "tray item unreadable"),
+/// One item as last read, and who answers for it.
+#[derive(Debug)]
+struct Read {
+    /// The unique name its signals come from.
+    owner: String,
+    /// `None` while hidden or unreadable.
+    item: Option<TrayItem>,
+}
+
+async fn read_item(conn: &Connection, address: &Address) -> Read {
+    let owner = if address.name.starts_with(':') {
+        address.name.clone()
+    } else {
+        let owner: zbus::Result<String> = dbus::call(
+            conn,
+            "org.freedesktop.DBus",
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            "GetNameOwner",
+            &(address.name.as_str(),),
+        )
+        .await;
+        owner.unwrap_or_else(|_| address.name.clone())
+    };
+    let item = match props(conn, address).await {
+        Ok(props) => item(address, &props),
+        Err(err) => {
+            debug!(%err, item = %address.id(), "tray item unreadable");
+            None
         }
-    }
-    shown
+    };
+    Read { owner, item }
 }
 
 /// `(id, properties, children)`, each child being the same shape in a variant.
@@ -404,6 +426,8 @@ async fn call_item(
 struct Tray {
     conn: Connection,
     items: Registry,
+    /// Each item as last read, by id.
+    read: HashMap<String, Read>,
     open: Option<OpenMenu>,
     sink: Sink,
     shown: Vec<TrayItem>,
@@ -411,12 +435,45 @@ struct Tray {
 }
 
 impl Tray {
-    async fn refresh(&mut self) {
-        let shown = read_items(&self.conn, &self.items).await;
+    /// Read the items that are new, and those `owners` say changed.
+    async fn reread(&mut self, owners: &HashSet<String>) {
+        let addresses = lock(&self.items).clone();
+        self.read
+            .retain(|id, _| addresses.iter().any(|a| a.id() == *id));
+        for address in addresses {
+            let id = address.id();
+            let stale = self
+                .read
+                .get(&id)
+                .is_none_or(|read| owners.contains(&read.owner));
+            if stale {
+                let read = read_item(&self.conn, &address).await;
+                self.read.insert(id, read);
+            }
+        }
+        self.publish();
+    }
+
+    fn publish(&mut self) {
+        let shown: Vec<TrayItem> = lock(&self.items)
+            .iter()
+            .filter_map(|a| self.read.get(&a.id())?.item.clone())
+            .collect();
         if shown != self.shown {
             self.shown.clone_from(&shown);
             self.sink.update(Update::Tray(shown));
         }
+    }
+
+    /// Whether the open menu belongs to one of `owners`.
+    fn menu_of(&self, owners: &HashSet<String>) -> bool {
+        self.open
+            .as_ref()
+            .and_then(|open| self.read.get(&open.item.id()))
+            .is_some_and(|read| owners.contains(&read.owner))
+    }
+
+    async fn refresh_menu(&mut self) {
         let menu = match &self.open {
             Some(open) if self.shown.iter().any(|i| i.id == open.item.id()) => open
                 .read(&self.conn)
@@ -443,19 +500,19 @@ impl Tray {
                 if let Some(open) = &self.open {
                     open.about_to_show(&conn, 0).await;
                 }
-                self.refresh().await;
+                self.refresh_menu().await;
                 Ok(())
             }
             Command::TrayOpenSubmenu(item, id) => {
                 if let Some(open) = self.open.as_ref().filter(|o| o.item.id() == item) {
                     open.about_to_show(&conn, id).await;
-                    self.refresh().await;
+                    self.refresh_menu().await;
                 }
                 Ok(())
             }
             Command::TrayCloseMenu => {
                 self.open = None;
-                self.refresh().await;
+                self.refresh_menu().await;
                 Ok(())
             }
             Command::TrayClick(item, id) => {
@@ -467,7 +524,8 @@ impl Tray {
             _ => Ok(()),
         };
         if let Err(err) = result {
-            debug!(%err, "tray command failed");
+            warn!(%err, "tray command failed");
+            self.sink.event(Event::Failed(Failure::Tray));
         }
     }
 
@@ -505,10 +563,12 @@ async fn signals(conn: &Connection) -> zbus::Result<SelectAll<MessageStream>> {
             .interface(interface)
             .build()
     };
+    // Only names leaving: every short-lived client comes and goes.
     let owners = MatchRule::builder()
         .msg_type(message::Type::Signal)
         .sender("org.freedesktop.DBus")
         .member("NameOwnerChanged")
+        .arg(2, "")
         .build()?;
     Ok(select_all([
         MessageStream::for_match_rule(from(ITEM)?, conn, None).await?,
@@ -519,11 +579,7 @@ async fn signals(conn: &Connection) -> zbus::Result<SelectAll<MessageStream>> {
 
 /// The name that vanished, if that is what the message says.
 fn departed(message: &zbus::Message) -> Option<String> {
-    if message.header().member()?.as_str() != "NameOwnerChanged" {
-        return None;
-    }
-    let (name, _, new): (String, String, String) = message.body().deserialize().ok()?;
-    new.is_empty().then_some(name)
+    dbus::owner_changed(message).and_then(|(name, present)| (!present).then_some(name))
 }
 
 async fn serve(conn: &Connection, watcher: Watcher) -> zbus::Result<()> {
@@ -552,6 +608,7 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
     let mut tray = Tray {
         conn,
         items,
+        read: HashMap::new(),
         open: None,
         sink,
         shown: Vec::new(),
@@ -559,35 +616,49 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
     };
     loop {
         tokio::select! {
-            Some(()) = arrivals.recv() => tray.refresh().await,
+            Some(()) = arrivals.recv() => tray.reread(&HashSet::new()).await,
             message = changes.next() => {
                 let Some(message) = message else {
                     return;
                 };
-                // Take the whole burst before reading anything back.
+                // Take the whole burst before reading anything back: an icon
+                // that blinks costs a read of that item, not of every one.
                 let mut gone = Vec::new();
-                let mut relevant = false;
+                let mut items = HashSet::new();
+                let mut menus = HashSet::new();
                 let mut note = |message: zbus::Result<zbus::Message>| {
                     let Ok(message) = message else {
                         return;
                     };
                     if let Some(name) = departed(&message) {
                         gone.push(name);
-                    } else if message.header().member().is_some_and(|m| m.as_str() != "NameOwnerChanged") {
-                        relevant = true;
+                        return;
                     }
+                    let header = message.header();
+                    let Some(sender) = header.sender().map(ToString::to_string) else {
+                        return;
+                    };
+                    match header.interface().map(|i| i.as_str()) {
+                        Some(ITEM) => items.insert(sender),
+                        Some(MENU) => menus.insert(sender),
+                        _ => false,
+                    };
                 };
                 note(message);
                 dbus::settle(&mut changes, note).await;
+                let mut left = false;
                 for name in gone {
                     let known = lock(&tray.items).iter().any(|a| a.name == name);
                     if known {
                         tray.forget(&name).await;
-                        relevant = true;
+                        left = true;
                     }
                 }
-                if relevant {
-                    tray.refresh().await;
+                if left || !items.is_empty() {
+                    tray.reread(&items).await;
+                }
+                if left || tray.menu_of(&menus) || tray.menu_of(&items) {
+                    tray.refresh_menu().await;
                 }
             }
             command = commands.recv() => {
