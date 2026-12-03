@@ -35,9 +35,6 @@ use smithay_client_toolkit::seat::pointer::{
     AxisScroll, PointerEvent, PointerEventKind, PointerHandler,
 };
 use smithay_client_toolkit::seat::{Capability, SeatHandler, SeatState};
-use smithay_client_toolkit::session_lock::{
-    SessionLock, SessionLockHandler, SessionLockSurface, SessionLockSurfaceConfigure,
-};
 use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shell::wlr_layer::{
     LayerShellHandler, LayerSurface, LayerSurfaceConfigure,
@@ -48,10 +45,8 @@ use xkbcommon::xkb;
 
 use crate::ui::{Chord, InputEvent};
 
-use super::{
-    LockPhase, Role, Runtime, SessionLockEvent, ShellApp, SurfaceTag, map_keysym, queue_frame,
-    redraw, to_modifiers,
-};
+use super::keys::map_keysym;
+use super::{Role, Runtime, ShellApp, SurfaceTag, queue_frame, redraw, to_modifiers};
 
 // ── SCTK Handler Implementations ─────────────────────────────────────────────
 
@@ -394,29 +389,6 @@ impl<A: ShellApp> KeyboardHandler for Runtime<A> {
 }
 
 impl<A: ShellApp> Runtime<A> {
-    /// The name of what the key says unshifted, preferring a Latin layout as
-    /// niri does when it matches a shortcut.
-    fn base_key_name(&self, event: &KeyEvent) -> String {
-        let code = xkb::Keycode::new(event.raw_code + 8);
-        let base = self.keymap.as_ref().and_then(|keymap| {
-            let level_0 = |layout| {
-                keymap
-                    .key_get_syms_by_level(code, layout, 0)
-                    .first()
-                    .copied()
-            };
-            let current = level_0(self.layout);
-            let latin = |sym: &Keysym| sym.raw() < 0x80 || sym.raw() >= 0xfd00;
-            current.filter(latin).or_else(|| {
-                (0..keymap.num_layouts_for_key(code))
-                    .filter_map(level_0)
-                    .find(latin)
-                    .or(current)
-            })
-        });
-        xkb::keysym_get_name(base.unwrap_or(event.keysym))
-    }
-
     fn handle_key_event(&mut self, event: KeyEvent, qh: &QueueHandle<Self>) {
         let Some(id) = self.keyboard_surface else {
             return;
@@ -527,54 +499,6 @@ fn scroll_delta_px(axis: AxisScroll) -> f32 {
         axis.discrete as f32 * 36.0
     } else {
         0.0
-    }
-}
-
-impl<A: ShellApp> SessionLockHandler for Runtime<A> {
-    fn locked(&mut self, _conn: &Connection, qh: &QueueHandle<Self>, session_lock: SessionLock) {
-        tracing::debug!("session locked");
-        self.lock = LockPhase::Locked(session_lock);
-        let cmds = self
-            .app
-            .on_session_lock(SessionLockEvent::Locked, Instant::now());
-        // Creates the lock surfaces, or unlocks at once if none is wanted now.
-        self.flush_app_commands(cmds, qh, "session locked");
-    }
-
-    fn finished(&mut self, _conn: &Connection, qh: &QueueHandle<Self>, session_lock: SessionLock) {
-        // Denied, or a granted lock was ended by the compositor. Dropping the
-        // last handle destroys the lock object, as the protocol asks.
-        drop(session_lock);
-        self.lock = LockPhase::Refused;
-        let lock_hosts: Vec<A::SurfaceId> = self
-            .hosts
-            .iter()
-            .filter(|(_, h)| matches!(h.role, Role::Lock(..)))
-            .map(|(id, _)| *id)
-            .collect();
-        for id in lock_hosts {
-            self.destroy_surface(id);
-        }
-        let cmds = self
-            .app
-            .on_session_lock(SessionLockEvent::Denied, Instant::now());
-        self.apply_commands(cmds, qh);
-    }
-
-    fn configure(
-        &mut self,
-        _conn: &Connection,
-        qh: &QueueHandle<Self>,
-        surface: SessionLockSurface,
-        configure: SessionLockSurfaceConfigure,
-        _serial: u32,
-    ) {
-        let Some(id) = self.surface_id_for_wl(surface.wl_surface()) else {
-            return;
-        };
-        let (w, h) = configure.new_size;
-        self.resize_host(id, w, h);
-        self.present(id, qh);
     }
 }
 
