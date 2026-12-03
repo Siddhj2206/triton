@@ -6,7 +6,8 @@ use std::time::Instant;
 
 use tracing::warn;
 use triton_design::color::{Scheme, Variant};
-use triton_engine::{AppCommand, OutputInfo, Theme};
+use triton_engine::{AppCommand, OutputInfo};
+use triton_kit::Theme;
 
 use super::{SurfaceId, TritonShell};
 use crate::osd::{OsdPayload, OsdState};

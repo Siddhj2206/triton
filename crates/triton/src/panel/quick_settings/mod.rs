@@ -15,7 +15,8 @@ use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric::quick_settings as m;
 use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
-use triton_engine::{Edges, Element, NodeKey, Theme, ViewContext, box_, col, icon, row, text};
+use triton_engine::{Edges, Element, NodeKey, ViewContext, box_, col, icon, row, text};
+use triton_kit::Theme;
 use triton_kit::{
     ButtonSize, ButtonTone, IconButton, SliderOptions, SliderSurface, TextInputAction,
     TextInputState, ToggleTile, icon_button, slider, toggle_tile,

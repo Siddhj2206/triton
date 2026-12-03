@@ -4,8 +4,9 @@
 use triton_design::typography::TypeStyle;
 use triton_engine::{
     Edges, Element, Rgba, SurfaceAnchor, SurfaceKeyboard, SurfaceLayer, SurfaceMargin, SurfaceSize,
-    SurfaceSpec, Theme, box_, row, text,
+    SurfaceSpec, box_, row, text,
 };
+use triton_kit::Theme;
 
 use crate::displays::Display;
 use crate::shell::ShellMessage;

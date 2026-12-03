@@ -13,10 +13,11 @@ use triton_engine::TextEngine;
 use triton_engine::anim::Animator;
 use triton_engine::draw::{DrawBatch, DrawList, GlyphInstance, KIND_FILL, KIND_WAVE, QuadInstance};
 use triton_engine::image::ImageStore;
-use triton_engine::style::{FontSpec, Rect, Rgba, Theme};
+use triton_engine::style::{FontSpec, Rect, Rgba};
 use triton_engine::ui::{
     BuiltFrame, Element, InputEvent, InteractionState, Key, Modifiers, NodeKey, layout_and_paint,
 };
+use triton_kit::Theme;
 use triton_kit::{
     PasswordField, SearchField, SearchMode, TextInput, TextInputAction, TextInputState,
     password_field, search_field, text_input, trigger_password_shake,

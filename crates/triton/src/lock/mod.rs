@@ -22,8 +22,9 @@ use tracing::{error, info, warn};
 use triton_design::color::Variant;
 use triton_engine::{
     AppCommand, Element, EngineError, EventSender, ImageData, ImageStore, Key, NodeKey, OutputInfo,
-    SessionLockEvent, ShellApp, SurfaceSpec, Theme, ViewContext, event_channel, run_with_events,
+    SessionLockEvent, ShellApp, SurfaceSpec, ViewContext, event_channel, run_with_events,
 };
+use triton_kit::Theme;
 use triton_kit::{TextInputAction, TextInputState};
 use triton_services::{Command, MediaAction, Secret, SessionAction, SystemState, Update};
 

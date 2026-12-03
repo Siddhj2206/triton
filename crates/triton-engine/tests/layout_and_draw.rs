@@ -4,18 +4,16 @@
 //!
 //! Runs without Wayland, EGL, or a GLES3 context.
 
-use triton_design::material::Material;
 use triton_design::shape::Point;
 use triton_design::wave::{wavy_line, wavy_ring};
 use triton_engine::TextEngine;
 use triton_engine::draw::DamageRect;
 use triton_engine::draw::{
     DrawBatch, DrawList, EdgeFade, IMAGE_CLIP_ROUNDED, IMAGE_CLIP_WAVE, ImageInstance,
-    KIND_CAPSULE, KIND_FILL, KIND_SHADOW, KIND_TOP_HIGHLIGHT, KIND_WAVE, QuadInstance, RoundClip,
-    ScissorRect,
+    KIND_CAPSULE, KIND_FILL, KIND_SHADOW, KIND_WAVE, QuadInstance, RoundClip, ScissorRect,
 };
 use triton_engine::image::{ImageData, ImageFit, ImageId, ImageStore, ImageStyle};
-use triton_engine::style::{DropShadow, Edges, FontSpec, Rect, Rgba, SubtreeTransform, Theme};
+use triton_engine::style::{DropShadow, Edges, FontSpec, Rgba, SubtreeTransform};
 use triton_engine::ui::{
     Element, InputEvent, InteractionState, Key, Modifiers, NodeKey, ScrollbarStyle, box_, col,
     image, layout_and_paint, polyline, row, text,
@@ -532,79 +530,6 @@ fn hit_testing_hover_press_state_transitions_and_state_fills() {
 }
 
 // ── 6. blur_rects and input_rects collection for Glass / Thick / Solid ───────
-
-#[test]
-fn glass_and_thick_panels_collect_blur_and_input_rects_while_solid_only_collects_input() {
-    let mut text = TextEngine::new();
-    let mut draw_list = DrawList::default();
-    let interaction = InteractionState::default();
-    let theme = Theme::dark();
-
-    let make_panel = |material: Material, radius: f32| {
-        let mut el = col().material(material, &theme).rounded(radius);
-        if let Some(sh) = material.shadow() {
-            el = el.shadow(sh);
-        }
-        el
-    };
-
-    let root: Element<()> = row()
-        .w(400.0)
-        .h(120.0)
-        .p(12.0)
-        .gap(16.0)
-        .child(make_panel(Material::Glass, 20.0).w(100.0).h(80.0))
-        .child(make_panel(Material::Thick, 24.0).w(120.0).h(80.0))
-        .child(make_panel(Material::Solid, 12.0).w(80.0).h(80.0));
-
-    let frame = layout_and_paint(
-        root,
-        (Some(400.0), Some(120.0)),
-        1.75,
-        &interaction,
-        &mut text,
-        &ImageStore::new(),
-        &mut draw_list,
-    );
-
-    // Only Glass and Thick request compositor blur (Solid has no blur spec).
-    assert_eq!(frame.blur_rects.len(), 2);
-    assert_eq!(frame.blur_rects[0].rect, Rect::new(12.0, 12.0, 100.0, 80.0));
-    assert_approx(frame.blur_rects[0].radii[0], 20.0, "glass blur radius");
-
-    assert_eq!(
-        frame.blur_rects[1].rect,
-        Rect::new(128.0, 12.0, 120.0, 80.0)
-    );
-    assert_approx(frame.blur_rects[1].radii[0], 24.0, "thick blur radius");
-
-    // All three panels capture Wayland input regions (logical surface px).
-    assert_eq!(frame.input_rects.len(), 3);
-    assert_eq!(
-        frame.input_rects[2].rect,
-        Rect::new(264.0, 12.0, 80.0, 80.0)
-    );
-    assert_approx(frame.input_rects[2].radii[0], 12.0, "solid input radius");
-
-    // Glass and Thick also emit KIND_TOP_HIGHLIGHT quads; Solid emits KIND_FILL.
-    let quads = collect_quads(&draw_list);
-    let highlight_count = quads
-        .iter()
-        .filter(|(_, q)| (q.misc[0] - KIND_TOP_HIGHLIGHT).abs() < EPS)
-        .count();
-    let shadow_count = quads
-        .iter()
-        .filter(|(_, q)| (q.misc[0] - KIND_SHADOW).abs() < EPS)
-        .count();
-    let fill_count = quads
-        .iter()
-        .filter(|(_, q)| (q.misc[0] - KIND_FILL).abs() < EPS)
-        .count();
-
-    assert_eq!(highlight_count, 2, "Glass + Thick top highlight quads");
-    assert_eq!(shadow_count, 2, "Glass + Thick floating shadows");
-    assert_eq!(fill_count, 1, "Solid fill quad");
-}
 
 // ── 7. DropShadow cutout flag and gutter() calculation ───────────────────────
 

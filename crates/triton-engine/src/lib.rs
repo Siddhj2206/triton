@@ -69,7 +69,7 @@ pub use platform::{
     SurfaceKeyboard, SurfaceKind, SurfaceLayer, SurfaceMargin, SurfaceMetrics, SurfaceSize,
     SurfaceSpec, ViewContext, WindowSpec, event_channel, run, run_with_events,
 };
-pub use style::{Corners, DropShadow, Edges, FontSpec, Rect, Rgba, SubtreeTransform, Theme};
+pub use style::{Corners, DropShadow, Edges, FontSpec, Rect, Rgba, SubtreeTransform};
 pub use text::TextEngine;
 pub use triton_design::motion::{Easing, Motion, Spring};
 pub use ui::{

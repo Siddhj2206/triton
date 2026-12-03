@@ -6,14 +6,16 @@
 
 use std::time::{Duration, Instant};
 
-use triton_design::material::Material;
 use triton_design::shape::Point;
 use triton_engine::{
     AppCommand, DropShadow, Edges, Element, FontSpec, HeadlessRenderer, HeadlessSession, ImageData,
     ImageStore, ImageStyle, InputEvent, Key, NodeKey, NodeKind, Rect, Rgba, Script, ShellApp,
-    Spring, SubtreeTransform, SurfaceSize, SurfaceSpec, Theme, ViewContext, box_, col, encode_png,
-    image, polyline, row, text, write_png,
+    Spring, SubtreeTransform, SurfaceSize, SurfaceSpec, ViewContext, box_, col, encode_png, image,
+    polyline, row, text, write_png,
 };
+
+/// A translucent fill, as a blurred material has.
+const GLASS: Rgba = Rgba::new(0.2, 0.2, 0.25, 0.6);
 
 #[derive(Debug, Clone, PartialEq)]
 enum Msg {
@@ -493,7 +495,6 @@ fn headless_session_handles_missing_key_and_bad_script_cleanly() {
 
 #[test]
 fn b1_blur_rects_gated_on_opacity_and_clipped_to_viewport() {
-    let theme = Theme::dark();
     let mut session = HeadlessSession::<()>::new((300.0, 200.0), 1.0);
 
     // 1. Mid-fade (opacity 0.5 < 0.85) emits ZERO blur rects.
@@ -502,18 +503,13 @@ fn b1_blur_rects_gated_on_opacity_and_clipped_to_viewport() {
             .w(300.0)
             .h(200.0)
             .gap(10.0)
+            .child(box_().w(120.0).h(80.0).bg(GLASS).blur_behind().opacity(0.5))
             .child(
                 box_()
                     .w(120.0)
                     .h(80.0)
-                    .material(Material::Thick, &theme)
-                    .opacity(0.5),
-            )
-            .child(
-                box_()
-                    .w(120.0)
-                    .h(80.0)
-                    .material(Material::Glass, &theme)
+                    .bg(GLASS)
+                    .blur_behind()
                     .opacity(0.84),
             )
     });
@@ -524,13 +520,7 @@ fn b1_blur_rects_gated_on_opacity_and_clipped_to_viewport() {
     );
 
     // 2. Settled (>= 0.85) emits blur rects cleanly.
-    let settled = session.render(|_| {
-        box_()
-            .w(120.0)
-            .h(80.0)
-            .material(Material::Thick, &theme)
-            .opacity(0.9)
-    });
+    let settled = session.render(|_| box_().w(120.0).h(80.0).bg(GLASS).blur_behind().opacity(0.9));
     assert_eq!(settled.blur_rects.len(), 1);
 
     // 3. Clipped child inside a scroll viewport has its blur_rect (and input_rect)
@@ -543,8 +533,8 @@ fn b1_blur_rects_gated_on_opacity_and_clipped_to_viewport() {
             .clip()
             .scroll_y()
             .child(box_().w(200.0).h(80.0))
-            .child(box_().w(200.0).h(80.0).material(Material::Glass, &theme))
-            .child(box_().w(200.0).h(80.0).material(Material::Thick, &theme))
+            .child(box_().w(200.0).h(80.0).bg(GLASS).blur_behind())
+            .child(box_().w(200.0).h(80.0).bg(GLASS).blur_behind())
     });
     assert_eq!(
         clipped.blur_rects.len(),
@@ -561,7 +551,6 @@ fn b1_blur_rects_gated_on_opacity_and_clipped_to_viewport() {
 
 #[test]
 fn b2_blur_ancestor_deduplicates_nested_materials() {
-    let theme = Theme::dark();
     let mut session = HeadlessSession::<()>::new((300.0, 200.0), 1.0);
 
     let frame = session.render(|_| {
@@ -570,9 +559,10 @@ fn b2_blur_ancestor_deduplicates_nested_materials() {
             .h(200.0)
             .p(16.0)
             .gap(12.0)
-            .material(Material::Thick, &theme)
-            .child(box_().w(120.0).h(60.0).material(Material::Glass, &theme))
-            .child(box_().w(120.0).h(60.0).material(Material::Mica, &theme))
+            .bg(GLASS)
+            .blur_behind()
+            .child(box_().w(120.0).h(60.0).bg(GLASS).blur_behind())
+            .child(box_().w(120.0).h(60.0).bg(GLASS).blur_behind())
     });
 
     assert_eq!(

@@ -21,9 +21,10 @@ use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{
     DropShadow, Edges, Element, FontSpec, ImageId, ImageStyle, NodeKey, Rgba, SubtreeTransform,
-    SurfaceAnchor, SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec, Theme, ViewContext,
-    box_, col, icon, image, row, text,
+    SurfaceAnchor, SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, box_, col,
+    icon, image, row, text,
 };
+use triton_kit::Theme;
 use triton_kit::{
     Button, ButtonSize, ButtonTone, Progress, button, panel, shadow_gutter, wavy_progress,
 };

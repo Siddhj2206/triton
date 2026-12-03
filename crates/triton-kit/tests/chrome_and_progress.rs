@@ -14,10 +14,11 @@ use triton_engine::draw::{
     DrawBatch, DrawList, IMAGE_CLIP_WAVE, KIND_CAPSULE, KIND_FILL, KIND_WAVE, QuadInstance,
 };
 use triton_engine::image::{ImageData, ImageStore};
-use triton_engine::style::{Rgba, Theme};
+use triton_engine::style::Rgba;
 use triton_engine::ui::{
     BuiltFrame, Element, InputEvent, InteractionState, NodeKey, box_, col, layout_and_paint,
 };
+use triton_kit::Theme;
 use triton_kit::{
     Badge, CapPart, KeyHint, KeycapStyle, MeterMode, PillStatus, Progress, badge, badged,
     hint_strip, icon_disc, icon_disc_styled, keycap, level_meter, overflow_pill, pill, status_pill,

@@ -1,6 +1,8 @@
 //! Surface and layout primitives: material panels, islands, cards, scrims,
 //! dialogs, dividers, empty states, grouped lists, and scroll containers.
 
+use crate::MaterialExt;
+use crate::Theme;
 use triton_design::color::{Color, STATE_LAYER};
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::{Material, ShadowToken};
@@ -9,7 +11,7 @@ use triton_design::motion::Spring;
 use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE, list_corners, nested};
 use triton_design::typography::TypeStyle;
 use triton_engine::anim::Animator;
-use triton_engine::style::{Corners, DropShadow, Edges, Rgba, Theme};
+use triton_engine::style::{Corners, DropShadow, Edges, Rgba};
 use triton_engine::ui::{
     ClickHandler, Element, InteractionState, NodeKey, ScrollbarStyle, box_, col, icon, row, text,
 };

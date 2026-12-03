@@ -1,7 +1,7 @@
 //! Core geometry, color, typography, and material styling primitives.
 
-use triton_design::color::{Color, Scheme, Variant, over};
-use triton_design::material::{self, Material, ShadowToken};
+use triton_design::color::{Color, over};
+use triton_design::material::ShadowToken;
 use triton_design::typography::{Family, TypeStyle};
 
 /// RGBA color in straight (non-premultiplied) 0.0..=1.0 float channels.
@@ -310,64 +310,6 @@ impl From<ShadowToken> for DropShadow {
             spread: tok.spread,
             color: Rgba::from_color(tok.color),
         }
-    }
-}
-
-/// Active theme bundle passed down during view construction.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Theme {
-    pub scheme: Scheme,
-    pub variant: Variant,
-}
-
-impl Default for Theme {
-    fn default() -> Self {
-        Self::dark()
-    }
-}
-
-impl Theme {
-    pub const fn dark() -> Self {
-        Self {
-            scheme: Scheme::DARK,
-            variant: Variant::Dark,
-        }
-    }
-
-    pub const fn light() -> Self {
-        Self {
-            scheme: Scheme::LIGHT,
-            variant: Variant::Light,
-        }
-    }
-
-    /// Fill color for a Triton material (`Solid`, `Mica`, `Glass`, `Thick`).
-    pub fn material_fill(&self, material: Material) -> Rgba {
-        Rgba::from_color(material.fill(&self.scheme, self.variant))
-    }
-
-    /// 1px inner top highlight for `Glass` and `Thick` materials.
-    pub fn material_highlight(&self, material: Material) -> Option<Rgba> {
-        material
-            .floats()
-            .then(|| Rgba::from_color(material::highlight(self.variant)))
-    }
-
-    /// Standard subtle outer/inner hairline outline for floating surfaces.
-    pub fn material_border(&self, material: Material) -> Option<Rgba> {
-        material
-            .floats()
-            .then(|| Rgba::from_color(material::border(self.variant)))
-    }
-
-    /// Veil fill for controls sitting on Glass or Thick Glass.
-    pub fn veil(&self) -> Rgba {
-        Rgba::from_color(triton_design::material::veil(self.variant))
-    }
-
-    /// Emphasized veil fill (hover / pressed).
-    pub fn veil_hi(&self) -> Rgba {
-        Rgba::from_color(triton_design::material::veil_hi(self.variant))
     }
 }
 

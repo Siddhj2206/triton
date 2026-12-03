@@ -1,9 +1,10 @@
 //! Rows and discs shared by keyboard-driven pickers.
 
+use crate::Theme;
 use triton_design::color::STATE_LAYER;
 use triton_design::metric::picker as m;
 use triton_design::typography::TypeStyle;
-use triton_engine::{Element, NodeKey, Rgba, Theme, box_, col, row, text};
+use triton_engine::{Element, NodeKey, Rgba, box_, col, row, text};
 
 /// A round holder for an app icon, a picture or a glyph.
 pub fn picker_disc<M>(size: f32, content: Element<M>, theme: &Theme) -> Element<M> {

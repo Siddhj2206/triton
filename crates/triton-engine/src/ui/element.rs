@@ -6,11 +6,10 @@ use taffy::Overflow;
 use taffy::prelude::*;
 use taffy::style_helpers::{auto, length, percent};
 use triton_design::icon::{Icon, IconStyle};
-use triton_design::material::Material;
 use triton_design::shape::{CORNER_SMOOTHING, Point};
 
 use crate::image::{ImageId, ImageStyle};
-use crate::style::{Corners, DropShadow, Edges, FontSpec, Rect, Rgba, SubtreeTransform, Theme};
+use crate::style::{Corners, DropShadow, Edges, FontSpec, Rect, Rgba, SubtreeTransform};
 use crate::vector::{FillRule, Gradient, LineCap, LineJoin, Paint, Path, Stroke};
 
 /// How a single-line [`text`] leaf narrower than its content shows the overflow.
@@ -715,16 +714,11 @@ impl<M> Element<M> {
         self.rounded(short_side * 0.5).smoothing(0.0)
     }
 
-    /// Apply a Triton design material (`Solid`, `Mica`, `Glass`, `Thick`): sets
-    /// fill tint, top highlight, subtle hairline border, and compositor blur flag.
-    pub fn material(mut self, material: Material, theme: &Theme) -> Self {
-        self.visual.fill = Some(theme.material_fill(material));
-        self.visual.top_highlight = theme.material_highlight(material);
-        if let Some(border) = theme.material_border(material) {
-            self.visual.border_width = 1.0;
-            self.visual.border_color = Some(border);
-        }
-        self.visual.blur = material.spec(theme.variant).is_some();
+    /// Ask the compositor to blur what is behind this element's shape
+    /// (`ext-background-effect`), while it is opaque enough. Like a fill, it
+    /// claims pointer input.
+    pub fn blur_behind(mut self) -> Self {
+        self.visual.blur = true;
         self.captures_input = true;
         self
     }

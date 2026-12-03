@@ -11,7 +11,8 @@ use crate::niri::layout;
 use crate::notice_apps::NoticeApps;
 use serde::{Deserialize, Serialize};
 use triton_design::color::{Scheme, Variant};
-use triton_engine::{OutputInfo, Theme};
+use triton_engine::OutputInfo;
+use triton_kit::Theme;
 
 use crate::weather::WeatherPrefs;
 use triton_services::SystemState;

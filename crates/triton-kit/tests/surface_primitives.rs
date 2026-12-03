@@ -16,15 +16,16 @@ use triton_engine::draw::{
     ScissorRect,
 };
 use triton_engine::image::ImageStore;
-use triton_engine::style::{DropShadow, Edges, Rgba, Theme};
+use triton_engine::style::{DropShadow, Edges, Rect, Rgba};
 use triton_engine::ui::{
-    BuiltFrame, Element, InputEvent, InteractionState, NodeKey, box_, col, layout_and_paint,
+    BuiltFrame, Element, InputEvent, InteractionState, NodeKey, box_, col, layout_and_paint, row,
 };
 use triton_kit::{
     Dialog, DividerStyle, ListFill, Orientation, ScrollAreaOptions, card, dialog, divider,
     empty_state, island, list_group, list_row, list_row_text, panel, scrim, scroll_area,
     shadow_gutter,
 };
+use triton_kit::{MaterialExt, Theme};
 
 const EPS: f32 = 1e-3;
 const THUMB: f32 = metric::scrollbar::WIDTH;
@@ -949,4 +950,86 @@ fn scroll_area_thumb_respects_reduce_motion() {
         (w - THUMB_ACTIVE).abs() < EPS,
         "reduce_motion fade reaches the active width: {w}"
     );
+}
+
+#[test]
+fn glass_and_thick_panels_collect_blur_and_input_rects_while_solid_only_collects_input() {
+    let mut text = TextEngine::new();
+    let mut draw_list = DrawList::default();
+    let interaction = InteractionState::default();
+    let theme = Theme::dark();
+
+    let make_panel = |material: Material, radius: f32| {
+        let mut el = col().material(material, &theme).rounded(radius);
+        if let Some(sh) = material.shadow() {
+            el = el.shadow(sh);
+        }
+        el
+    };
+
+    let root: Element<()> = row()
+        .w(400.0)
+        .h(120.0)
+        .p(12.0)
+        .gap(16.0)
+        .child(make_panel(Material::Glass, 20.0).w(100.0).h(80.0))
+        .child(make_panel(Material::Thick, 24.0).w(120.0).h(80.0))
+        .child(make_panel(Material::Solid, 12.0).w(80.0).h(80.0));
+
+    let frame = layout_and_paint(
+        root,
+        (Some(400.0), Some(120.0)),
+        1.75,
+        &interaction,
+        &mut text,
+        &ImageStore::new(),
+        &mut draw_list,
+    );
+
+    // Only Glass and Thick request compositor blur (Solid has no blur spec).
+    assert_eq!(frame.blur_rects.len(), 2);
+    assert_eq!(frame.blur_rects[0].rect, Rect::new(12.0, 12.0, 100.0, 80.0));
+    assert!(
+        (frame.blur_rects[0].radii[0] - 20.0).abs() <= EPS,
+        "glass blur radius"
+    );
+
+    assert_eq!(
+        frame.blur_rects[1].rect,
+        Rect::new(128.0, 12.0, 120.0, 80.0)
+    );
+    assert!(
+        (frame.blur_rects[1].radii[0] - 24.0).abs() <= EPS,
+        "thick blur radius"
+    );
+
+    // All three panels capture Wayland input regions (logical surface px).
+    assert_eq!(frame.input_rects.len(), 3);
+    assert_eq!(
+        frame.input_rects[2].rect,
+        Rect::new(264.0, 12.0, 80.0, 80.0)
+    );
+    assert!(
+        (frame.input_rects[2].radii[0] - 12.0).abs() <= EPS,
+        "solid input radius"
+    );
+
+    // Glass and Thick also emit KIND_TOP_HIGHLIGHT quads; Solid emits KIND_FILL.
+    let quads = quads(&draw_list);
+    let highlight_count = quads
+        .iter()
+        .filter(|(_, _, q)| (q.misc[0] - KIND_TOP_HIGHLIGHT).abs() < EPS)
+        .count();
+    let shadow_count = quads
+        .iter()
+        .filter(|(_, _, q)| (q.misc[0] - KIND_SHADOW).abs() < EPS)
+        .count();
+    let fill_count = quads
+        .iter()
+        .filter(|(_, _, q)| (q.misc[0] - KIND_FILL).abs() < EPS)
+        .count();
+
+    assert_eq!(highlight_count, 2, "Glass + Thick top highlight quads");
+    assert_eq!(shadow_count, 2, "Glass + Thick floating shadows");
+    assert_eq!(fill_count, 1, "Solid fill quad");
 }

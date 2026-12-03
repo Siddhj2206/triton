@@ -6,6 +6,7 @@
 //! All state morphs run through the caller's [`Animator`], so `reduce_motion`
 //! degrades every one of them to the standard 120ms fade.
 
+use crate::Theme;
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::ShadowToken;
@@ -15,7 +16,7 @@ use triton_design::motion::Spring;
 use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE, connected_corners};
 use triton_design::typography::TypeStyle;
 use triton_engine::anim::Animator;
-use triton_engine::style::{Corners, Edges, Rgba, Theme};
+use triton_engine::style::{Corners, Edges, Rgba};
 use triton_engine::ui::{
     ClickHandler, DragPhase, Element, InteractionState, NodeKey, box_, col, icon, row, text,
 };

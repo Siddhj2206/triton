@@ -13,10 +13,11 @@ use triton_engine::TextEngine;
 use triton_engine::anim::Animator;
 use triton_engine::draw::{DrawBatch, DrawList, QuadInstance};
 use triton_engine::image::ImageStore;
-use triton_engine::style::{Rgba, Theme};
+use triton_engine::style::Rgba;
 use triton_engine::ui::{
     BuiltFrame, Element, InputEvent, InteractionState, NodeKey, layout_and_paint,
 };
+use triton_kit::Theme;
 use triton_kit::{
     CheckState, SliderMode, SliderOptions, SliderSurface, checkbox, radio, slider, switch,
 };

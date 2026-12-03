@@ -14,6 +14,7 @@ use triton_engine::{
     SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, box_, col, image, row,
     text,
 };
+use triton_kit::MaterialExt;
 use triton_kit::{
     Button, ButtonSize, ButtonTone, Chip, ChipKind, IconButton, button, chip, icon_button,
 };

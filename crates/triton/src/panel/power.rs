@@ -12,9 +12,11 @@ use triton_design::motion::Easing;
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{
-    Edges, Element, Key, NodeKey, Rgba, SubtreeTransform, Theme, Transition, ViewContext, box_,
-    col, icon, row, text,
+    Edges, Element, Key, NodeKey, Rgba, SubtreeTransform, Transition, ViewContext, box_, col, icon,
+    row, text,
 };
+use triton_kit::MaterialExt;
+use triton_kit::Theme;
 use triton_kit::{
     Button, ButtonSize, ButtonTone, CapPart, KeyHint, PowerCellTone, PowerItem, SegmentedItem,
     SegmentedStyle, button, power_menu, segmented, wavy_ring,

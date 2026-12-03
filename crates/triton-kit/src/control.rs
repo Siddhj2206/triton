@@ -5,13 +5,14 @@
 //! them all to the standard 120 ms fade with zero per-widget opt-in — callers
 //! never store per-control `Animated` state.
 
+use crate::Theme;
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric;
 use triton_design::motion::Spring;
 use triton_design::shape::{CORNER_SMOOTHING, SIZE};
 use triton_engine::anim::Animator;
-use triton_engine::style::{Corners, Rgba, Theme};
+use triton_engine::style::{Corners, Rgba};
 use triton_engine::ui::{Element, InteractionState, NodeKey, box_, icon};
 
 /// Absolute-positioned rounded box — the quad primitive behind track segments,

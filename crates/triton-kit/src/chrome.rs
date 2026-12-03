@@ -3,6 +3,8 @@
 //! the Wave [`wave_avatar`], notification [`badge`]s, [`keycap`]s, and the
 //! [`hint_strip`] of key hints.
 
+use crate::MaterialExt;
+use crate::Theme;
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::{Material, ShadowToken};
@@ -13,7 +15,7 @@ use triton_design::shape::{CORNER_SMOOTHING, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::anim::Animator;
 use triton_engine::image::{ImageId, ImageStyle};
-use triton_engine::style::{Edges, FontSpec, Rgba, Theme};
+use triton_engine::style::{Edges, FontSpec, Rgba};
 use triton_engine::ui::{ClickHandler, Element, NodeKey, box_, col, icon, image, row, text};
 
 // ── Workspace pill ───────────────────────────────────────────────────────────

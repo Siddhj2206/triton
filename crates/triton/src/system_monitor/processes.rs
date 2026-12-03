@@ -11,8 +11,9 @@ use triton_design::metric::system_monitor as m;
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{
-    Edges, Element, FontSpec, NodeKey, Rgba, Theme, ViewContext, box_, col, icon, row, text,
+    Edges, Element, FontSpec, NodeKey, Rgba, ViewContext, box_, col, icon, row, text,
 };
+use triton_kit::Theme;
 use triton_kit::{
     Button, ButtonSize, ButtonTone, Chip, ChipKind, ScrollAreaOptions, SearchField, SearchMode,
     button, chip, scroll_area, search_field,

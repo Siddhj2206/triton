@@ -3,6 +3,8 @@
 //! [`toast_card`] notification family with dismiss routing and a hover-pause
 //! hook for auto-dismiss timers.
 
+use crate::MaterialExt;
+use crate::Theme;
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::{Material, ShadowToken};
@@ -10,7 +12,7 @@ use triton_design::metric;
 use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE, nested};
 use triton_design::typography::TypeStyle;
 use triton_engine::anim::Animator;
-use triton_engine::style::{Corners, DropShadow, Edges, FontSpec, Rgba, Theme};
+use triton_engine::style::{Corners, DropShadow, Edges, FontSpec, Rgba};
 use triton_engine::ui::{
     ClickHandler, Element, InteractionState, NodeKey, box_, col, icon, image, row, text,
 };

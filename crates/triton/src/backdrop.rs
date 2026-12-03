@@ -7,9 +7,9 @@ use std::path::Path;
 use tracing::warn;
 use triton_design::color::{Scheme, Variant};
 use triton_engine::{
-    Element, Gradient, ImageData, ImageFit, ImageId, ImageStore, ImageStyle, Rgba, Theme, box_,
-    image,
+    Element, Gradient, ImageData, ImageFit, ImageId, ImageStore, ImageStyle, Rgba, box_, image,
 };
+use triton_kit::Theme;
 
 use crate::theme_pipeline::scheme_from_seed;
 use crate::wallpaper::WallpaperImage;

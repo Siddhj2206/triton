@@ -34,6 +34,7 @@ use triton_engine::{
     Edges, Element, InputEvent, NodeKey, Rgba, SubtreeTransform, SurfaceAnchor, SurfaceKeyboard,
     SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, box_, col, row,
 };
+use triton_kit::MaterialExt;
 use triton_kit::{KeyHint, hint_strip};
 use triton_services::{Command, SessionAction};
 

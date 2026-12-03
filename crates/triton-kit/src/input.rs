@@ -8,6 +8,7 @@
 //! focused (`error` when an error is present), and a subtle `outline_variant`
 //! hairline at rest.
 
+use crate::Theme;
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric;
@@ -15,7 +16,7 @@ use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::TextEngine;
 use triton_engine::anim::Animator;
-use triton_engine::style::{Edges, FontSpec, Rgba, SubtreeTransform, Theme};
+use triton_engine::style::{Edges, FontSpec, Rgba, SubtreeTransform};
 use triton_engine::ui::{
     ClickHandler, Element, InputEvent, InteractionState, Key, KeyHandler, NodeKey, box_, col, icon,
     row, text,

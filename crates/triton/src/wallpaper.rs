@@ -16,7 +16,8 @@ use tracing::warn;
 use triton_design::color::{self, Color};
 use triton_design::material::Material;
 use triton_design::shape::RADII;
-use triton_engine::{Element, EventSender, ImageData, ImageId, ImageStore, ImageStyle, Theme};
+use triton_engine::{Element, EventSender, ImageData, ImageId, ImageStore, ImageStyle};
+use triton_kit::Theme;
 use triton_kit::panel;
 
 use crate::state::{OutputKey, ShellEvent};

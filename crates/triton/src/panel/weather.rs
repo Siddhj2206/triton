@@ -8,9 +8,8 @@ use triton_design::metric::weather as m;
 use triton_design::shape::SIZE;
 use triton_design::swatch;
 use triton_design::typography::TypeStyle;
-use triton_engine::{
-    Corners, Element, FontSpec, Gradient, Rgba, Theme, box_, col, icon, row, text,
-};
+use triton_engine::{Corners, Element, FontSpec, Gradient, Rgba, box_, col, icon, row, text};
+use triton_kit::Theme;
 use triton_kit::empty_state;
 use triton_services::{DayWeather, Weather};
 

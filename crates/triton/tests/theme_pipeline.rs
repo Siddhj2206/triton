@@ -560,7 +560,7 @@ fn the_users_gtk_css_is_imported_into_not_replaced() {
     let gtk_css = dir.path().join("gtk-4.0/gtk.css");
     std::fs::create_dir_all(gtk_css.parent().unwrap()).expect("mkdir");
     std::fs::write(&gtk_css, "window { color: red; }\n").expect("write");
-    let scheme = triton_engine::Theme::dark().scheme;
+    let scheme = triton_kit::Theme::dark().scheme;
 
     write_gtk_css(dir.path(), &scheme, Variant::Dark).expect("write");
     write_gtk_css(dir.path(), &scheme, Variant::Dark).expect("write again");

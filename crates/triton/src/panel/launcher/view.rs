@@ -7,9 +7,9 @@ use triton_design::metric::{launcher as m, picker};
 use triton_design::shape::RADII;
 use triton_design::typography::TypeStyle;
 use triton_engine::{
-    Edges, Element, ImageStyle, NodeKey, Rgba, Theme, ViewContext, box_, col, icon, image, row,
-    text,
+    Edges, Element, ImageStyle, NodeKey, Rgba, ViewContext, box_, col, icon, image, row, text,
 };
+use triton_kit::Theme;
 use triton_kit::{
     Button, ButtonSize, ButtonTone, CapPart, Chip, ChipKind, DividerStyle, KeyHint, KeycapStyle,
     Orientation, PickerRow, ScrollAreaOptions, SearchHeader, button, chip, divider, keycap, panel,

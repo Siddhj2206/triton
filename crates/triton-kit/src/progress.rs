@@ -9,6 +9,7 @@
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
+use crate::Theme;
 use triton_design::motion::Spring;
 use triton_design::shape::Point;
 use triton_design::wave::{
@@ -16,7 +17,7 @@ use triton_design::wave::{
     TRACK_GAP,
 };
 use triton_engine::anim::Animator;
-use triton_engine::style::{Rgba, Theme};
+use triton_engine::style::Rgba;
 use triton_engine::ui::{Element, NodeKey, box_, polyline, row};
 
 /// The wave travels one wavelength a second (rad/s).

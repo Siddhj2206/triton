@@ -17,6 +17,7 @@ use triton_engine::{
     Edges, Element, FontSpec, NodeKey, Path, Rgba, SubtreeTransform, ViewContext, box_, col, icon,
     path, row, text,
 };
+use triton_kit::MaterialExt;
 use triton_kit::{wave_avatar, wavy_ring};
 use triton_services::{LinkState, MediaAction, SessionAction};
 

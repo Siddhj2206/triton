@@ -9,9 +9,9 @@ use triton_design::motion::Easing;
 use triton_design::shape::RADII;
 use triton_design::typography::TypeStyle;
 use triton_engine::{
-    Edges, Element, FontSpec, Keyframes, NodeKey, Rgba, SubtreeTransform, Theme, ViewContext, col,
-    text,
+    Edges, Element, FontSpec, Keyframes, NodeKey, Rgba, SubtreeTransform, ViewContext, col, text,
 };
+use triton_kit::Theme;
 use triton_kit::{PASSWORD_SHAKE_AMPLITUDE, panel, wave_avatar};
 
 use crate::clock::Clock;

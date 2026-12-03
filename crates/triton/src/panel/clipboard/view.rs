@@ -9,9 +9,9 @@ use triton_design::metric::{clipboard as m, picker};
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{
-    Edges, Element, ImageStyle, NodeKey, Rgba, Theme, ViewContext, box_, col, icon, image, row,
-    text,
+    Edges, Element, ImageStyle, NodeKey, Rgba, ViewContext, box_, col, icon, image, row, text,
 };
+use triton_kit::Theme;
 use triton_kit::{
     Button, ButtonSize, ButtonTone, CapPart, Chip, ChipKind, IconButton, KeyHint, PickerRow,
     ScrollAreaOptions, SearchField, SearchMode, button, chip, icon_button, panel, picker_disc,

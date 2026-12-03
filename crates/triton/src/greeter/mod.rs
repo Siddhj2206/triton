@@ -16,9 +16,10 @@ use tracing::{error, warn};
 use triton_design::color::Variant;
 use triton_engine::{
     AppCommand, Element, EngineError, EventSender, ImageData, ImageStore, Key, NodeKey, OutputInfo,
-    ShellApp, SurfaceAnchor, SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec, Theme,
-    ViewContext, event_channel, run_with_events,
+    ShellApp, SurfaceAnchor, SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext,
+    event_channel, run_with_events,
 };
+use triton_kit::Theme;
 use triton_kit::{TextInputAction, TextInputState};
 use triton_services::Secret;
 use triton_services::greetd::{Greetd, LoginError, Session, sessions};

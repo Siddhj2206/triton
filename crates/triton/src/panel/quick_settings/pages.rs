@@ -5,9 +5,8 @@ use triton_design::metric::quick_settings as m;
 use triton_design::motion::Motion;
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
-use triton_engine::{
-    Element, NodeKey, Rgba, SubtreeTransform, Theme, ViewContext, col, icon, row, text,
-};
+use triton_engine::{Element, NodeKey, Rgba, SubtreeTransform, ViewContext, col, icon, row, text};
+use triton_kit::Theme;
 use triton_kit::{
     Button, ButtonSize, ButtonTone, IconButton, ListFill, PasswordField, ScrollAreaOptions,
     SearchField, SearchMode, SegmentedItem, SegmentedStyle, SliderOptions, SliderSurface, button,

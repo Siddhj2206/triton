@@ -28,6 +28,7 @@ mod overlay;
 mod picker;
 mod progress;
 mod surface;
+mod theme;
 
 pub use button::{
     Button, ButtonSize, ButtonTone, Chip, ChipKind, IconButton, PowerCellTone, PowerItem,
@@ -58,3 +59,4 @@ pub use surface::{
     divider, empty_state, island, list_group, list_row, list_row_text, panel, scrim, scroll_area,
     shadow_gutter,
 };
+pub use theme::{MaterialExt, Theme};

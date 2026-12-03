@@ -13,10 +13,11 @@ use triton_engine::draw::{
     DrawBatch, DrawList, KIND_CAPSULE, KIND_FILL, KIND_SHADOW, KIND_TOP_HIGHLIGHT, QuadInstance,
 };
 use triton_engine::image::ImageStore;
-use triton_engine::style::{Rgba, Theme};
+use triton_engine::style::Rgba;
 use triton_engine::ui::{
     BuiltFrame, Element, InputEvent, InteractionState, NodeKey, box_, layout_and_paint,
 };
+use triton_kit::Theme;
 use triton_kit::{
     Menu, MenuEntry, MenuItem, ToastAction, ToastActionTone, ToastCard, ToastIdentity,
     ToastVariant, menu, toast_card, toast_is_hovered, tooltip,

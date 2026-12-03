@@ -1,0 +1,90 @@
+//! The theme a view is built with, and applying a Triton material to an
+//! element. These are Material 3 Futura decisions, so they live here; the
+//! engine only knows fills, highlights, borders and blur.
+
+use triton_design::color::{Scheme, Variant};
+use triton_design::material::{self, Material};
+use triton_engine::{Element, Rgba};
+
+/// Active theme bundle passed down during view construction.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Theme {
+    pub scheme: Scheme,
+    pub variant: Variant,
+}
+
+impl Default for Theme {
+    fn default() -> Self {
+        Self::dark()
+    }
+}
+
+impl Theme {
+    pub const fn dark() -> Self {
+        Self {
+            scheme: Scheme::DARK,
+            variant: Variant::Dark,
+        }
+    }
+
+    pub const fn light() -> Self {
+        Self {
+            scheme: Scheme::LIGHT,
+            variant: Variant::Light,
+        }
+    }
+
+    /// Fill color for a Triton material (`Solid`, `Mica`, `Glass`, `Thick`).
+    pub fn material_fill(&self, material: Material) -> Rgba {
+        Rgba::from_color(material.fill(&self.scheme, self.variant))
+    }
+
+    /// 1px inner top highlight for `Glass` and `Thick` materials.
+    pub fn material_highlight(&self, material: Material) -> Option<Rgba> {
+        material
+            .floats()
+            .then(|| Rgba::from_color(material::highlight(self.variant)))
+    }
+
+    /// Standard subtle outer/inner hairline outline for floating surfaces.
+    pub fn material_border(&self, material: Material) -> Option<Rgba> {
+        material
+            .floats()
+            .then(|| Rgba::from_color(material::border(self.variant)))
+    }
+
+    /// Veil fill for controls sitting on Glass or Thick Glass.
+    pub fn veil(&self) -> Rgba {
+        Rgba::from_color(material::veil(self.variant))
+    }
+
+    /// Emphasized veil fill (hover / pressed).
+    pub fn veil_hi(&self) -> Rgba {
+        Rgba::from_color(material::veil_hi(self.variant))
+    }
+}
+
+/// Applying a Triton material to an [`Element`].
+pub trait MaterialExt {
+    /// Apply a Triton design material (`Solid`, `Mica`, `Glass`, `Thick`):
+    /// its fill tint, top highlight and hairline border, and compositor blur
+    /// where the material has one.
+    #[must_use]
+    fn material(self, material: Material, theme: &Theme) -> Self;
+}
+
+impl<M> MaterialExt for Element<M> {
+    fn material(self, material: Material, theme: &Theme) -> Self {
+        let mut element = self.bg(theme.material_fill(material));
+        if let Some(highlight) = theme.material_highlight(material) {
+            element = element.top_highlight(highlight);
+        }
+        if let Some(border) = theme.material_border(material) {
+            element = element.border(1.0, border);
+        }
+        if material.spec(theme.variant).is_some() {
+            element = element.blur_behind();
+        }
+        element
+    }
+}

@@ -13,8 +13,9 @@ use triton_design::metric::stats as m;
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{
-    Edges, Element, FontSpec, NodeKey, Rgba, Theme, ViewContext, box_, col, icon, row, text,
+    Edges, Element, FontSpec, NodeKey, Rgba, ViewContext, box_, col, icon, row, text,
 };
+use triton_kit::Theme;
 use triton_kit::{Button, ButtonTone, area_chart, button, chart_card};
 use triton_services::{Process, Stats};
 
