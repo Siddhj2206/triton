@@ -1035,3 +1035,15 @@ fn glass_and_thick_panels_collect_blur_and_input_rects_while_solid_only_collects
     assert_eq!(shadow_count, 2, "Glass + Thick floating shadows");
     assert_eq!(fill_count, 1, "Solid fill quad");
 }
+
+#[test]
+fn selected_rows_share_one_set_of_inks() {
+    let theme = Theme::dark();
+    let (title, sub) = triton_kit::row_inks(true, &theme);
+    let on = Rgba::from_color(theme.scheme.on_secondary_container);
+    assert_eq!(title, on);
+    assert_eq!(sub, on.with_alpha(metric::ink::SECONDARY));
+    let (title, sub) = triton_kit::row_inks(false, &theme);
+    assert_eq!(title, Rgba::from_color(theme.scheme.on_surface));
+    assert_eq!(sub, Rgba::from_color(theme.scheme.on_surface_variant));
+}

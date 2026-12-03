@@ -52,12 +52,12 @@ pub use overlay::{
     Menu, MenuEntry, MenuItem, ToastCard, ToastIdentity, ToastVariant, menu, toast_card,
     toast_is_hovered, tooltip,
 };
-pub use picker::{PickerRow, picker_disc, picker_inks, picker_row};
+pub use picker::{PickerRow, picker_disc, picker_row};
 pub use progress::{MeterMode, Progress, level_meter, wavy_progress, wavy_ring, wavy_slider};
 pub use surface::{
     Dialog, DividerStyle, ListFill, Orientation, ScrollAreaOptions, card, concentric_inner, dialog,
-    divider, empty_state, island, list_group, list_row, list_row_text, panel, scrim, scroll_area,
-    shadow_gutter,
+    divider, empty_state, island, list_group, list_row, list_row_text, panel, row_inks, scrim,
+    scroll_area, shadow_gutter,
 };
 pub use theme::{MaterialExt, StateLayerExt, Theme};
 

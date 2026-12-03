@@ -1,9 +1,12 @@
 //! Rows and discs shared by keyboard-driven pickers.
 
 use crate::Theme;
+use crate::surface::row_inks;
 use crate::theme::StateLayerExt;
 use triton_design::metric::picker as m;
+use triton_design::shape::CORNER_SMOOTHING;
 use triton_design::typography::TypeStyle;
+use triton_engine::ui::ClickHandler;
 use triton_engine::{Element, NodeKey, Rgba, box_, col, row, text};
 
 /// A round holder for an app icon, a picture or a glyph.
@@ -29,7 +32,7 @@ pub struct PickerRow<M> {
     pub selected: bool,
     /// A marker or key hint at the far end.
     pub trailing: Option<Element<M>>,
-    pub on_click: Box<dyn Fn() -> M>,
+    pub on_click: Option<ClickHandler<M>>,
 }
 
 impl<M> std::fmt::Debug for PickerRow<M> {
@@ -37,34 +40,22 @@ impl<M> std::fmt::Debug for PickerRow<M> {
         f.debug_struct("PickerRow")
             .field("title", &self.title)
             .field("selected", &self.selected)
+            .field("on_click", &self.on_click.is_some())
             .finish_non_exhaustive()
     }
 }
 
-/// The text colors of a row or card by selection: `(title, subtitle)`.
-pub fn picker_inks(selected: bool, theme: &Theme) -> (Rgba, Rgba) {
-    let s = &theme.scheme;
-    if selected {
-        let ink = Rgba::from_color(s.on_secondary_container);
-        (ink, ink)
-    } else {
-        (
-            Rgba::from_color(s.on_surface),
-            Rgba::from_color(s.on_surface_variant),
-        )
-    }
-}
-
-/// One result of a picker. Bare at rest; the selection is filled.
+/// One result of a picker: the bare style of the kit's selectable row, where
+/// [`list_row`](crate::list_row) is the grouped one. Bare at rest; the
+/// selection is filled. Inks come from [`row_inks`].
 pub fn picker_row<M: 'static>(spec: PickerRow<M>, theme: &Theme) -> Element<M> {
-    let (ink, _) = picker_inks(spec.selected, theme);
+    let (ink, _) = row_inks(spec.selected, theme);
     let fill = if spec.selected {
         Rgba::from_color(theme.scheme.secondary_container)
     } else {
         Rgba::TRANSPARENT
     };
-    let on_click = spec.on_click;
-    row()
+    let mut el = row()
         .id(spec.key)
         .w_full()
         .h(m::ROW)
@@ -73,9 +64,8 @@ pub fn picker_row<M: 'static>(spec: PickerRow<M>, theme: &Theme) -> Element<M> {
         .gap(m::GAP)
         .items_center()
         .rounded(m::RADIUS)
+        .smoothing(CORNER_SMOOTHING)
         .bg(fill)
-        .state_layers(fill, ink)
-        .on_click(on_click)
         .child(spec.leading)
         .child(
             col()
@@ -84,5 +74,9 @@ pub fn picker_row<M: 'static>(spec: PickerRow<M>, theme: &Theme) -> Element<M> {
                 .child(text(spec.title, TypeStyle::LABEL_L, ink).truncate())
                 .child_opt(spec.below),
         )
-        .child_opt(spec.trailing)
+        .child_opt(spec.trailing);
+    if let Some(click) = spec.on_click {
+        el = el.state_layers(fill, ink).on_click(click);
+    }
+    el
 }

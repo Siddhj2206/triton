@@ -337,7 +337,9 @@ pub fn list_group<M>(
 /// `.t-li` list row: `SIZE.list_row_min` tall, centered items.
 ///
 /// Standalone it gets only-child corners; inside [`list_group`] its
-/// radii are reassigned by position. `selected` paints the
+/// radii are reassigned by position. `fill` must be the group's: the row
+/// paints it and lays its state layers over it, so the group's own fill
+/// (which is only for rows that have none) never applies. `selected` paints the
 /// `secondary_container`/`on_secondary_container` `.on` state; `on_click` adds
 /// the interactive state layer.
 pub fn list_row<M: 'static>(
@@ -353,11 +355,7 @@ pub fn list_row<M: 'static>(
     } else {
         fill.color(theme)
     };
-    let fg = if selected {
-        Rgba::from_color(theme.scheme.on_secondary_container)
-    } else {
-        Rgba::from_color(theme.scheme.on_surface)
-    };
+    let (fg, _) = row_inks(selected, theme);
 
     let mut el = row()
         .id(key)
@@ -377,6 +375,21 @@ pub fn list_row<M: 'static>(
     el
 }
 
+/// The text colours of a selectable row (or a card that selects like one):
+/// `(title, subtitle)`. Selected rows sit on `secondary_container`.
+pub fn row_inks(selected: bool, theme: &Theme) -> (Rgba, Rgba) {
+    let s = &theme.scheme;
+    if selected {
+        let ink = Rgba::from_color(s.on_secondary_container);
+        (ink, ink.with_alpha(metric::ink::SECONDARY))
+    } else {
+        (
+            Rgba::from_color(s.on_surface),
+            Rgba::from_color(s.on_surface_variant),
+        )
+    }
+}
+
 /// `.g` growing text block for a [`list_row`]: title over an
 /// `on_surface_variant` supporting line.
 pub fn list_row_text<M>(
@@ -385,18 +398,7 @@ pub fn list_row_text<M>(
     selected: bool,
     theme: &Theme,
 ) -> Element<M> {
-    let (title_col, sub_col) = if selected {
-        (
-            Rgba::from_color(theme.scheme.on_secondary_container),
-            Rgba::from_color(theme.scheme.on_secondary_container)
-                .with_alpha(metric::ink::SECONDARY),
-        )
-    } else {
-        (
-            Rgba::from_color(theme.scheme.on_surface),
-            Rgba::from_color(theme.scheme.on_surface_variant),
-        )
-    };
+    let (title_col, sub_col) = row_inks(selected, theme);
     col()
         .flex_1()
         .min_w(0.0)

@@ -15,7 +15,7 @@ use triton_kit::Theme;
 use triton_kit::{
     Button, ButtonSize, ButtonTone, CapPart, Chip, ChipKind, IconButton, KeyHint, PickerRow,
     ScrollAreaOptions, SearchField, SearchMode, button, chip, icon_button, panel, picker_disc,
-    picker_inks, picker_row, scroll_area, search_field, wavy_ring,
+    picker_row, row_inks, scroll_area, search_field, wavy_ring,
 };
 use triton_services::{ClipContent, ClipEntry, SECRET_TTL};
 
@@ -206,7 +206,7 @@ fn entry_row(
 ) -> Element<ShellMessage> {
     let theme = &state.theme;
     let now = SystemTime::now();
-    let (ink, sub) = picker_inks(selected, theme);
+    let (ink, sub) = row_inks(selected, theme);
     let kind = kind(clip);
     let leading = picker_disc(
         picker::DISC,
@@ -232,7 +232,7 @@ fn entry_row(
             below: Some(text(entry::detail(clip, now), TypeStyle::BODY_S, sub).truncate()),
             selected,
             trailing,
-            on_click: send(ClipMsg::Select(at)),
+            on_click: Some(send(ClipMsg::Select(at))),
         },
         theme,
     )

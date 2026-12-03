@@ -13,7 +13,7 @@ use triton_kit::Theme;
 use triton_kit::{
     Button, ButtonSize, ButtonTone, CapPart, Chip, ChipKind, DividerStyle, KeyHint, KeycapStyle,
     Orientation, PickerRow, ScrollAreaOptions, SearchHeader, button, chip, divider, keycap, panel,
-    picker_disc, picker_inks, picker_row, scroll_area, search_header,
+    picker_disc, picker_row, row_inks, scroll_area, search_header,
 };
 
 use super::results::{self, Mode, Row, RowIcon};
@@ -406,7 +406,7 @@ fn result_row(
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
     let theme = &state.theme;
-    let (ink, sub) = picker_inks(selected, theme);
+    let (ink, sub) = row_inks(selected, theme);
     let below = match chosen {
         Some(chosen) => Some(
             row()
@@ -425,7 +425,7 @@ fn result_row(
             selected,
             trailing: (selected && chosen.is_none())
                 .then(|| keycap("Enter", KeycapStyle::Flat, theme)),
-            on_click: send(LauncherMsg::Run { row: at, action: 0 }),
+            on_click: Some(send(LauncherMsg::Run { row: at, action: 0 })),
         },
         theme,
     )
