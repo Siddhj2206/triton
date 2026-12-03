@@ -42,7 +42,7 @@ impl TritonShell {
             IpcCommand::Bar { action } => self.ipc_bar(action, now),
             IpcCommand::Wallpaper { path, output } => {
                 let display = path.display().to_string();
-                let cmds = self.handle_event(ShellEvent::SetWallpaper { path, output }, now);
+                let cmds = self.set_wallpaper(path, output, now);
                 (
                     IpcResponse::ok(format!("wallpaper updated: {display}")),
                     cmds,
@@ -120,7 +120,7 @@ impl TritonShell {
             BarCommand::Hidden => ShellEvent::SetBarMode(BarMode::Hidden),
             BarCommand::Toggle => ShellEvent::ToggleBarHidden,
         };
-        let cmds = self.handle_event(event, now);
+        let cmds = self.dispatch_event(event, now);
         let mode = self.state.bar_mode;
         (IpcResponse::ok(format!("bar mode set to {mode:?}")), cmds)
     }
@@ -134,11 +134,11 @@ impl TritonShell {
                 Variant::Light => Variant::Dark,
             },
             ThemeCommand::ReduceMotion { enabled } => {
-                let cmds = self.handle_event(ShellEvent::SetReduceMotion(enabled), now);
+                let cmds = self.dispatch_event(ShellEvent::SetReduceMotion(enabled), now);
                 return (IpcResponse::ok(format!("reduce_motion={enabled}")), cmds);
             }
         };
-        let cmds = self.handle_event(
+        let cmds = self.dispatch_event(
             ShellEvent::ApplyTheme {
                 scheme: None,
                 variant: Some(variant),

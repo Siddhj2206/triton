@@ -377,7 +377,7 @@ impl TritonShell {
                         variant: Some(variant),
                         mean_luminance: None,
                     };
-                    cmds.extend(self.handle_event(event, now));
+                    cmds.extend(self.dispatch_event(event, now));
                 }
                 Effect::PreviewWallpaper(path) => {
                     cmds.extend(self.preview_wallpaper(path, now));
@@ -404,7 +404,7 @@ impl TritonShell {
                 Effect::OpenSettings => cmds.extend(self.open_settings(None, now)),
                 Effect::Notify(msg) => cmds.extend(self.update_notifications(msg, now)),
                 Effect::SetBarMode(mode) => {
-                    cmds.extend(self.handle_event(ShellEvent::SetBarMode(mode), now));
+                    cmds.extend(self.dispatch_event(ShellEvent::SetBarMode(mode), now));
                 }
                 Effect::Focus(key) => {
                     let id = self
@@ -664,7 +664,7 @@ impl TritonShell {
                 variant: Some(variant),
                 mean_luminance: None,
             };
-            return self.handle_event(event, now);
+            return self.dispatch_event(event, now);
         }
         if msg == QsMessage::Power {
             let mut cmds = self.open_power(SessionAction::Lock, now);

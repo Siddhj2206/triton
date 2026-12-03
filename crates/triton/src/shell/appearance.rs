@@ -38,7 +38,7 @@ impl TritonShell {
             variant: Some(variant),
             mean_luminance: None,
         };
-        self.handle_event(event, now)
+        self.dispatch_event(event, now)
     }
 
     pub(super) fn set_schedule(&mut self, schedule: Schedule, now: Instant) -> Commands {

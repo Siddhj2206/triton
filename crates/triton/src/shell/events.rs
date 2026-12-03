@@ -19,7 +19,14 @@ pub(super) type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 impl TritonShell {
     /// Handle an external [`ShellEvent`] and return resulting [`AppCommand`]s.
     pub fn handle_event(&mut self, event: ShellEvent, now: Instant) -> Commands {
-        let mut cmds = self.dispatch_event(event, now);
+        let cmds = self.dispatch_event(event, now);
+        self.after(cmds, now)
+    }
+
+    /// The step every entry point (an event, a message, a timer) ends with:
+    /// say what failed, then let each Autohide bar follow the windows.
+    /// Handlers never call an entry point themselves, so it runs once.
+    pub(super) fn after(&mut self, mut cmds: Commands, now: Instant) -> Commands {
         cmds.extend(self.say_failures(now));
         cmds.extend(self.sync_bar_clearance(now));
         cmds
@@ -56,7 +63,7 @@ impl TritonShell {
             .collect()
     }
 
-    fn dispatch_event(&mut self, event: ShellEvent, now: Instant) -> Commands {
+    pub(super) fn dispatch_event(&mut self, event: ShellEvent, now: Instant) -> Commands {
         match event {
             ShellEvent::NotSaved(what) => self.system_note(what, now),
             ShellEvent::LocalesRead(locales) => {
@@ -244,7 +251,7 @@ impl TritonShell {
         vec![AppCommand::SetReduceMotion(enabled), AppCommand::RedrawAll]
     }
 
-    fn apply_theme(
+    pub(super) fn apply_theme(
         &mut self,
         scheme: Option<Box<Scheme>>,
         variant: Option<Variant>,

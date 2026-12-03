@@ -6,7 +6,7 @@ use triton::panel::quick_settings::QsMessage;
 use triton::settings::{KeyboardMsg, KeyboardPart, Page, SettingsMsg};
 use triton::{
     BackendMode, BarMode, IpcCommand, KeyPress, PanelCommand, ShellEvent, ShellMessage, SurfaceId,
-    SurfaceRole, TritonShell,
+    SurfaceRole, TritonShell, WorkspaceInfo,
 };
 use triton_engine::{HeadlessSession, Key, ShellApp, SurfaceSize};
 use triton_services::Command;
@@ -118,6 +118,42 @@ fn what_is_chosen_is_obeyed() {
     assert!(rig.shell.state().reduce_motion);
     rig.msg(SettingsMsg::DoNotDisturb(true));
     assert!(rig.shell.state().inbox.dnd);
+}
+
+/// Autohide chosen in Settings shows the bar at once over an empty
+/// workspace, without waiting for niri to say anything.
+#[test]
+fn autohide_chosen_here_follows_the_windows_at_once() {
+    let mut rig = Rig::new();
+    rig.open(None);
+    rig.msg(SettingsMsg::BarMode(BarMode::Pinned));
+    let now = rig.session.now();
+    let workspace = WorkspaceInfo {
+        id: 1,
+        idx: 1,
+        name: None,
+        output: "eDP-1".to_owned(),
+        is_active: true,
+        is_focused: true,
+        is_urgent: false,
+        active_window_id: None,
+    };
+    let _ = rig
+        .shell
+        .handle_event(ShellEvent::WorkspacesUpdated(vec![workspace]), now);
+    let _ = rig
+        .shell
+        .handle_event(ShellEvent::WindowsUpdated(Vec::new()), now);
+
+    rig.msg(SettingsMsg::BarMode(BarMode::Autohide));
+    let bar = rig
+        .shell
+        .surfaces()
+        .into_iter()
+        .map(|(id, _)| id)
+        .find(|id| id.role == SurfaceRole::Bar)
+        .expect("bar");
+    assert!(rig.shell.bar().is_revealed(bar.output), "nothing covers it");
 }
 
 #[test]

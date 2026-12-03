@@ -13,7 +13,6 @@ use super::{SurfaceId, TritonShell};
 use crate::TimerTag;
 use crate::notice_apps::NoticeApps;
 use crate::prefs::{Accent, Prefs, SuspendAfter, seed_color};
-use crate::state::ShellEvent;
 use crate::theme_pipeline;
 use triton_services::Command;
 
@@ -123,14 +122,7 @@ impl TritonShell {
     fn use_prefs(&mut self, prefs: &Prefs, now: Instant) -> Commands {
         self.state.accent = prefs.accent;
         let scheme = self.scheme_for(prefs.variant);
-        let mut cmds = self.handle_event(
-            ShellEvent::ApplyTheme {
-                scheme: Some(Box::new(scheme)),
-                variant: Some(prefs.variant),
-                mean_luminance: None,
-            },
-            now,
-        );
+        let mut cmds = self.apply_theme(Some(Box::new(scheme)), Some(prefs.variant), None);
         cmds.extend(self.set_reduce_motion(prefs.reduce_motion, now));
         cmds.extend(self.set_bar_mode(prefs.bar_mode, now));
         self.state.reveal_delay = prefs.reveal_delay;

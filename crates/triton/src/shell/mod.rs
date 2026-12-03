@@ -992,9 +992,8 @@ impl ShellApp for TritonShell {
         msg: Self::Message,
         now: Instant,
     ) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
-        let mut cmds = self.dispatch_message(id, msg, now);
-        cmds.extend(self.say_failures(now));
-        cmds
+        let cmds = self.dispatch_message(id, msg, now);
+        self.after(cmds, now)
     }
 
     fn is_animating(&self, id: Self::SurfaceId, now: Instant) -> bool {
@@ -1145,9 +1144,8 @@ impl ShellApp for TritonShell {
         tag: TimerTag,
         now: Instant,
     ) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
-        let mut cmds = self.dispatch_timer(tag, now);
-        cmds.extend(self.say_failures(now));
-        cmds
+        let cmds = self.dispatch_timer(tag, now);
+        self.after(cmds, now)
     }
 }
 

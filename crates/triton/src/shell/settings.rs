@@ -160,7 +160,7 @@ impl TritonShell {
                 Vec::new()
             }
             SettingsMsg::Key(press, narrow) => self.settings_key(&press, narrow, now),
-            SettingsMsg::Variant(variant) => self.handle_event(
+            SettingsMsg::Variant(variant) => self.dispatch_event(
                 ShellEvent::ApplyTheme {
                     scheme: None,
                     variant: Some(variant),
