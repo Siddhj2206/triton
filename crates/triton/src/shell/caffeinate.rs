@@ -13,10 +13,6 @@ use crate::prefs::Timed;
 
 type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
-/// The end is checked at least this often, since a timer does not count
-/// time asleep and the end is on the wall clock.
-const CHECK_EVERY: Duration = Duration::from_secs(60);
-
 impl TritonShell {
     /// Unix seconds now, by the shell's clock.
     fn wall_now(&self, now: Instant) -> i64 {
@@ -64,7 +60,8 @@ impl TritonShell {
         redraw()
     }
 
-    /// Turn Caffeinate off if its time is up, else look again later.
+    /// Turn Caffeinate off if its time is up, else look again when it is.
+    /// A timer does not count time asleep, so waking looks again too.
     pub(super) fn follow_keep_awake(&mut self, now: Instant) -> Commands {
         let Timed::Until(end) = self.state.keep_awake else {
             return Vec::new();
@@ -76,7 +73,7 @@ impl TritonShell {
         let left = Duration::from_secs(u64::try_from(left).unwrap_or(0));
         vec![AppCommand::ScheduleTimer {
             tag: TimerTag::KeepAwake,
-            delay: left.min(CHECK_EVERY),
+            delay: left,
         }]
     }
 }
@@ -101,13 +98,10 @@ mod tests {
             shell.state.keep_awake,
             Timed::Until(1_796_100_000 + 30 * 60)
         );
-        assert!(cmds.iter().any(|c| matches!(
-            c,
-            AppCommand::ScheduleTimer {
-                tag: TimerTag::KeepAwake,
-                ..
-            }
-        )));
+        assert!(cmds.contains(&AppCommand::ScheduleTimer {
+            tag: TimerTag::KeepAwake,
+            delay: Duration::from_secs(30 * 60),
+        }));
         assert!(shell.sent_commands().contains(&Command::HoldKeys {
             power: false,
             lid: true
@@ -144,8 +138,12 @@ mod tests {
         let mut shell = TritonShell::new(BackendMode::Fake);
         shell.set_bar_clock(Clock::fixed(1_796_100_000, 0, 0, start));
         shell.set_dnd_file(file.clone());
-        let _ = shell.dnd_for(crate::notifications::card::DndFor::Minutes(60), start);
+        let cmds = shell.dnd_for(crate::notifications::card::DndFor::Minutes(60), start);
         assert!(shell.state.inbox.dnd);
+        assert!(cmds.contains(&AppCommand::ScheduleTimer {
+            tag: TimerTag::DndEnds,
+            delay: Duration::from_secs(3600),
+        }));
         let end = 1_796_100_000 + 3600;
         assert_eq!(shell.state.dnd_until, Some(end));
         assert_eq!(

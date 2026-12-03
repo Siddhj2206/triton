@@ -120,7 +120,8 @@ impl TritonShell {
         cmds
     }
 
-    /// Turn Do Not Disturb off once its time is up, else look again later.
+    /// Turn Do Not Disturb off once its time is up, else look again when it
+    /// is. A timer does not count time asleep, so waking looks again too.
     pub(super) fn follow_dnd(&mut self, now: Instant) -> Commands {
         let Some(end) = self.state.dnd_until.filter(|_| self.state.inbox.dnd) else {
             return Vec::new();
@@ -132,7 +133,7 @@ impl TritonShell {
         let left = Duration::from_secs(u64::try_from(left).unwrap_or(0));
         vec![AppCommand::ScheduleTimer {
             tag: TimerTag::DndEnds,
-            delay: left.min(Duration::from_secs(60)),
+            delay: left,
         }]
     }
 
