@@ -15,6 +15,7 @@
 //!   [`wave_avatar`], [`badge`], [`keycap`], [`hint_strip`].
 //! - [`progress`]: [`wavy_progress`], [`wavy_slider`], [`wavy_ring`], [`level_meter`].
 //! - [`overlay`]: the concentric [`menu`].
+//! - [`table`]: dense [`table_header`] + [`table_row`].
 //! - [`toast`]: the notification [`toast_card`].
 //!
 //! Depends only on `triton-design` and `triton-engine`: no D-Bus, tokio, or IPC.
@@ -31,6 +32,7 @@ mod picker;
 mod power_menu;
 mod progress;
 mod surface;
+mod table;
 mod theme;
 mod toast;
 
@@ -58,6 +60,7 @@ pub use surface::{
     dialog_card, divider, empty_state, island, list_group, list_row, list_row_text, panel,
     row_inks, scrim, scroll_area, shadow_gutter,
 };
+pub use table::{SortDir, TableColumn, TableDensity, table_header, table_row};
 pub use theme::{MaterialExt, StateLayerExt, Theme};
 pub use toast::{ToastCard, ToastIdentity, ToastVariant, toast_card};
 

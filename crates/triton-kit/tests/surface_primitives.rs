@@ -26,6 +26,7 @@ use triton_kit::{
     scroll_area, shadow_gutter,
 };
 use triton_kit::{MaterialExt, Theme};
+use triton_kit::{SortDir, TableColumn, TableDensity, table_header, table_row};
 
 const EPS: f32 = 1e-3;
 const THUMB: f32 = metric::scrollbar::WIDTH;
@@ -1023,4 +1024,83 @@ fn selected_rows_share_one_set_of_inks() {
     let (title, sub) = triton_kit::row_inks(false, &theme);
     assert_eq!(title, Rgba::from_color(theme.scheme.on_surface));
     assert_eq!(sub, Rgba::from_color(theme.scheme.on_surface_variant));
+}
+
+// ── table ─────────────────────────────────────────────────────────────────────
+
+#[test]
+fn a_table_lines_figures_up_under_their_heads_and_picks_a_row() {
+    let mut text = TextEngine::new();
+    let mut dl = DrawList::default();
+    let mut interaction = InteractionState::default();
+    let theme = Theme::dark();
+    let figure = |w| box_().w(w).h(10.0).bg(Rgba::WHITE);
+    let header = table_header::<Msg>(
+        &theme,
+        TableDensity::Regular,
+        vec![
+            TableColumn {
+                label: "Name".into(),
+                ..TableColumn::default()
+            },
+            TableColumn {
+                label: "CPU".into(),
+                width: Some(80.0),
+                sorted: Some(SortDir::Descending),
+                total: Some("12%".into()),
+                on_click: Some(Box::new(|| Msg::Action("sort"))),
+            },
+        ],
+    );
+    let picked = table_row(
+        "row",
+        TableDensity::Regular,
+        true,
+        &theme,
+        Some(Box::new(|| Msg::Action("pick"))),
+        vec![(figure(40.0), None), (figure(20.0), Some(80.0))],
+    );
+    let frame = paint(
+        col().w(300.0).child(header).child(picked),
+        (300.0, 200.0),
+        1.0,
+        &interaction,
+        &mut text,
+        &mut dl,
+    );
+    let qs = quads(&dl);
+    // The row sits under the two-line head, at its height, picked.
+    let fill = Rgba::from_color(theme.scheme.secondary_container).to_array();
+    let row_q = qs.iter().find(|q| q.2.fill == fill).expect("picked row");
+    assert!((row_q.2.dst[1] - metric::table::HEADER).abs() < EPS);
+    assert!((row_q.2.dst[3] - metric::table::ROW).abs() < EPS);
+    // The figure ends where its column's padding begins.
+    let white = Rgba::WHITE.to_array();
+    let figures: Vec<_> = qs.iter().filter(|q| q.2.fill == white).collect();
+    let right = figures
+        .iter()
+        .map(|q| q.2.dst[0] + q.2.dst[2])
+        .fold(0.0, f32::max);
+    assert!(
+        (right - (300.0 - metric::table::CELL_PAD)).abs() < EPS,
+        "{right}"
+    );
+    // The first column starts after its padding.
+    let left = figures.iter().map(|q| q.2.dst[0]).fold(f32::MAX, f32::min);
+    assert!((left - metric::table::CELL_PAD).abs() < EPS, "{left}");
+
+    let click = |x: f32, y: f32, interaction: &mut InteractionState| {
+        frame.dispatch_event(&InputEvent::PointerDown { x, y, button: 272 }, interaction);
+        frame
+            .dispatch_event(&InputEvent::PointerUp { x, y, button: 272 }, interaction)
+            .0
+    };
+    assert_eq!(
+        click(260.0, 10.0, &mut interaction),
+        vec![Msg::Action("sort")]
+    );
+    assert_eq!(
+        click(100.0, metric::table::HEADER + 5.0, &mut interaction),
+        vec![Msg::Action("pick")]
+    );
 }

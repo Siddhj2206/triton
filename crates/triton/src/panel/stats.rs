@@ -6,10 +6,9 @@
 
 use std::cmp::Reverse;
 use std::collections::VecDeque;
-use triton_design::color::STATE_LAYER;
 use triton_kit::StateLayerExt;
 
-use triton_design::icon::{Icon, IconStyle};
+use triton_design::icon::IconStyle;
 use triton_design::metric::stats as m;
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
@@ -17,7 +16,10 @@ use triton_engine::{
     Edges, Element, FontSpec, NodeKey, Rgba, ViewContext, box_, col, icon, row, text,
 };
 use triton_kit::Theme;
-use triton_kit::{Button, ButtonTone, area_chart, button, chart_card};
+use triton_kit::{
+    Button, ButtonTone, DividerStyle, Orientation, SortDir, TableColumn, TableDensity, area_chart,
+    button, chart_card, divider, row_inks, table_header, table_row,
+};
 use triton_services::{Process, Stats};
 
 use super::{Card, Placement};
@@ -514,7 +516,6 @@ fn cell(p: &Process, device: Device) -> String {
 /// The programs taking the most of the chosen device.
 fn programs(stats: &Stats, state: &ShellState) -> Option<Element<ShellMessage>> {
     let theme = &state.theme;
-    let s = &theme.scheme;
     let list = state.system.processes.as_ref()?;
     let device = state.stats_device;
     let columns: Vec<_> = COLUMNS
@@ -529,96 +530,60 @@ fn programs(stats: &Stats, state: &ShellState) -> Option<Element<ShellMessage>> 
             Reverse(p.memory),
         )
     });
-    let strong = Rgba::from_color(s.on_surface);
-    let muted = Rgba::from_color(s.on_surface_variant);
-    let lit = Rgba::from_color(s.primary);
     let figures = FontSpec::from(TypeStyle::BODY_S).tabular();
     let sorted_by = if device == Device::Network {
         Device::Cpu
     } else {
         device
     };
-    let header = row()
-        .h(m::ROW)
-        .w_full()
-        .px(m::LINE_GAP)
-        .items_center()
-        .child(
-            row()
-                .flex_1()
-                .child(text("Program", TypeStyle::LABEL_S, muted)),
-        )
-        .children(columns.iter().map(|&(label, d)| {
-            let on = d == sorted_by;
-            let color = if on { lit } else { muted };
-            let mut cell = row().w(m::COLUMN).gap(2.0).items_center().justify_end();
-            if on {
-                cell = cell.child(icon(
-                    Icon::ArrowDownward,
-                    IconStyle::Outlined,
-                    SIZE.icon_s * 0.75,
-                    color,
-                ));
-            }
-            cell.child(text(label, TypeStyle::LABEL_S, color))
-                .on_click(move || ShellMessage::Stats(StatsMsg::Show(d)))
-        }));
+    let heads = std::iter::once(TableColumn {
+        label: "Program".to_owned(),
+        ..TableColumn::default()
+    })
+    .chain(columns.iter().map(|&(label, d)| TableColumn {
+        label: label.to_owned(),
+        width: Some(m::COLUMN),
+        sorted: (d == sorted_by).then_some(SortDir::Descending),
+        on_click: Some(Box::new(move || ShellMessage::Stats(StatsMsg::Show(d)))),
+        ..TableColumn::default()
+    }))
+    .collect();
+    let header = table_header(theme, TableDensity::Compact, heads);
     let rows = top.into_iter().take(ROWS).map(|p| {
         let pid = p.pid;
         let picked = state.stats_selected == Some(pid);
-        let key = NodeKey::named(&format!("stats-proc-{pid}"));
-        let bg = if picked {
-            Rgba::from_color(s.secondary_container)
-        } else {
-            Rgba::TRANSPARENT
-        };
-        let fg = if picked {
-            Rgba::from_color(s.on_secondary_container)
-        } else {
-            strong
-        };
-        row()
-            .id(key)
-            .h(m::ROW)
-            .w_full()
-            .px(m::LINE_GAP)
-            .rounded(RADII.sm)
-            .bg(bg)
-            .hover_bg(if picked {
-                bg
-            } else {
-                strong.with_alpha(STATE_LAYER.hover)
-            })
+        let (fg, muted) = row_inks(picked, theme);
+        let name = row()
+            .min_w(0.0)
+            .gap(m::LINE_GAP)
             .items_center()
-            .on_click(move || ShellMessage::Stats(StatsMsg::Select(pid)))
-            .child(
-                row()
-                    .flex_1()
-                    .min_w(0.0)
-                    .gap(m::LINE_GAP)
-                    .items_center()
-                    .child(text(p.name.clone(), TypeStyle::BODY_M, fg).truncate())
-                    .child(text(pid.to_string(), figures.clone(), muted)),
-            )
-            .children(columns.iter().map(|&(_, d)| {
+            .child(text(p.name.clone(), TypeStyle::BODY_M, fg).truncate())
+            .child(text(pid.to_string(), figures.clone(), muted));
+        let cells = std::iter::once((name, None))
+            .chain(columns.iter().map(|&(_, d)| {
                 let color = if d == sorted_by { fg } else { muted };
-                row()
-                    .w(m::COLUMN)
-                    .justify_end()
-                    .child(text(cell(p, d), figures.clone(), color))
+                (text(cell(p, d), figures.clone(), color), Some(m::COLUMN))
             }))
+            .collect();
+        table_row(
+            NodeKey::named(&format!("stats-proc-{pid}")),
+            TableDensity::Compact,
+            picked,
+            theme,
+            Some(Box::new(move || ShellMessage::Stats(StatsMsg::Select(pid)))),
+            cells,
+        )
     });
-    let rule = box_()
-        .w_full()
-        .h(1.0)
-        .bg(Rgba::from_color(s.outline_variant).with_alpha(0.6));
     Some(
         col()
             .w_full()
-            .child(rule)
-            .child(row().h(m::LINE_GAP))
-            .child(header)
-            .children(rows),
+            .gap(m::LINE_GAP)
+            .child(divider(
+                Orientation::Horizontal,
+                DividerStyle::OnGlass,
+                theme,
+            ))
+            .child(col().w_full().child(header).children(rows)),
     )
 }
 

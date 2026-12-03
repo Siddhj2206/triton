@@ -4,8 +4,6 @@
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
-use triton_design::color::STATE_LAYER;
-use triton_kit::StateLayerExt;
 
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric::system_monitor as m;
@@ -17,7 +15,8 @@ use triton_engine::{
 use triton_kit::Theme;
 use triton_kit::{
     Button, ButtonSize, ButtonTone, Chip, ChipKind, ScrollAreaOptions, ScrollExtent, SearchField,
-    SearchMode, button, chip, scroll_area, search_field,
+    SearchMode, SortDir, TableColumn, TableDensity, button, chip, row_inks, scroll_area,
+    search_field, table_header, table_row,
 };
 use triton_services::sysmon::ProcState;
 use triton_services::{Process, ProcessDetail, Signal};
@@ -157,66 +156,25 @@ fn total(column: Column, state: &ShellState) -> Option<String> {
 }
 
 fn header(view: &State, state: &ShellState) -> Element<ShellMessage> {
-    let s = &state.theme.scheme;
-    let muted = Rgba::from_color(s.on_surface_variant);
-    let lit = Rgba::from_color(s.primary);
-    let strong = Rgba::from_color(s.on_surface);
-    let head = |column: Column, label: &str, width: Option<f32>| {
-        let on = view.sort == column;
-        let color = if on { lit } else { muted };
-        let arrow = if view.descending {
-            Icon::ArrowDownward
+    let head = |column: Column, label: &str, width: Option<f32>| TableColumn {
+        label: label.to_owned(),
+        width,
+        sorted: (view.sort == column).then_some(if view.descending {
+            SortDir::Descending
         } else {
-            Icon::ArrowUpward
-        };
-        let mut words = col().child(
-            row()
-                .gap(2.0)
-                .items_center()
-                .child_opt(on.then(|| icon(arrow, IconStyle::Outlined, SIZE.icon_s * 0.75, color)))
-                .child(text(label.to_owned(), TypeStyle::LABEL_S, color)),
-        );
-        // Every head is two lines, so the names line up across the row.
-        let sum = total(column, state).unwrap_or_default();
-        if width.is_some() {
-            words = words.items_end();
-        }
-        words = words.child(text(
-            sum,
-            FontSpec::from(TypeStyle::LABEL_L).tabular(),
-            strong,
-        ));
-        let mut cell = row()
-            .h_full()
-            .items_center()
-            .rounded(RADII.sm)
-            .state_layers(Rgba::TRANSPARENT, strong)
-            .on_click(send(MonitorMsg::Sort(column)));
-        cell = match width {
-            Some(w) => {
-                cell.w(w)
-                    .flex_shrink(0.0)
-                    .justify_end()
-                    .p(Edges::new(0.0, m::SMALL_GAP, 0.0, 0.0))
-            }
-            None => cell
-                .flex_1()
-                .min_w(0.0)
-                .p(Edges::new(0.0, 0.0, 0.0, m::SMALL_GAP)),
-        };
-        cell.child(words)
+            SortDir::Ascending
+        }),
+        total: total(column, state),
+        on_click: Some(Box::new(send(MonitorMsg::Sort(column)))),
     };
-    row()
-        .h(m::HEADER + 12.0)
-        .w_full()
-        .flex_shrink(0.0)
-        .items_center()
-        .child(head(Column::Name, "Name", None))
-        .children(
+    let columns = std::iter::once(head(Column::Name, "Name", None))
+        .chain(
             columns(state)
                 .into_iter()
                 .map(|(column, label, width)| head(column, label, Some(width))),
         )
+        .collect();
+    table_header(&state.theme, TableDensity::Regular, columns)
 }
 
 fn state_tag(p: &Process) -> Option<&'static str> {
@@ -236,25 +194,12 @@ fn process_row(
     state: &ShellState,
 ) -> Element<ShellMessage> {
     let s = &state.theme.scheme;
-    let (bg, ink, sub) = if picked {
-        (
-            Rgba::from_color(s.secondary_container),
-            Rgba::from_color(s.on_secondary_container),
-            Rgba::from_color(s.on_secondary_container),
-        )
-    } else {
-        (
-            Rgba::TRANSPARENT,
-            Rgba::from_color(s.on_surface),
-            Rgba::from_color(s.on_surface_variant),
-        )
-    };
+    let (ink, sub) = row_inks(picked, &state.theme);
     let figures = FontSpec::from(TypeStyle::BODY_M).tabular();
     let indent = m::INDENT * depth.min(8) as f32;
     let mut name = row()
-        .flex_1()
         .min_w(0.0)
-        .p(Edges::new(0.0, 0.0, 0.0, m::SMALL_GAP + indent))
+        .p(Edges::new(0.0, 0.0, 0.0, indent))
         .gap(m::SMALL_GAP)
         .items_center();
     if depth > 0 || has_children {
@@ -282,34 +227,27 @@ fn process_row(
         );
     }
     let pid = p.pid;
-    row()
-        .id(NodeKey::named(&format!("monitor-row-{pid}")))
-        .h(m::ROW)
-        .w_full()
-        .flex_shrink(0.0)
-        .items_center()
-        .rounded(RADII.sm)
-        .bg(bg)
-        .hover_bg(if picked {
-            bg
-        } else {
-            ink.with_alpha(STATE_LAYER.hover)
-        })
-        .on_click(send(MonitorMsg::Select(pid)))
-        .child(name)
-        .children(columns(state).into_iter().map(|(column, _, width)| {
+    let cells = std::iter::once((name, None))
+        .chain(columns(state).into_iter().map(|(column, _, width)| {
             let color = if column == super::Column::Cpu || column == super::Column::Memory {
                 ink
             } else {
                 sub
             };
-            row()
-                .w(width)
-                .flex_shrink(0.0)
-                .justify_end()
-                .p(Edges::new(0.0, m::SMALL_GAP, 0.0, 0.0))
-                .child(text(cell(p, column), figures.clone(), color).truncate())
+            (
+                text(cell(p, column), figures.clone(), color).truncate(),
+                Some(width),
+            )
         }))
+        .collect();
+    table_row(
+        NodeKey::named(&format!("monitor-row-{pid}")),
+        TableDensity::Regular,
+        picked,
+        &state.theme,
+        Some(Box::new(send(MonitorMsg::Select(pid)))),
+        cells,
+    )
 }
 
 fn filters(view: &State, theme: &Theme) -> [Element<ShellMessage>; 2] {
@@ -591,11 +529,17 @@ pub(super) fn page(
             })
             .collect();
         if more > 0 {
-            items.push(row().h(m::ROW).px(m::SMALL_GAP).items_center().child(text(
-                format!("{more} more; search to find them"),
-                TypeStyle::BODY_S,
-                muted,
-            )));
+            items.push(
+                row()
+                    .h(triton_design::metric::table::ROW)
+                    .px(m::SMALL_GAP)
+                    .items_center()
+                    .child(text(
+                        format!("{more} more; search to find them"),
+                        TypeStyle::BODY_S,
+                        muted,
+                    )),
+            );
         }
         scroll_area(
             NodeKey::named("monitor-list"),
