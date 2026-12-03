@@ -193,7 +193,9 @@ pub enum Motion {
 }
 
 impl Motion {
-    pub const REDUCED: Motion = Motion::Fade(Duration::from_millis(120));
+    /// How long anything takes under reduced motion: a plain fade.
+    pub const REDUCED_FADE: Duration = Duration::from_millis(120);
+    pub const REDUCED: Motion = Motion::Fade(Self::REDUCED_FADE);
 
     /// A surface arriving under the pointer: quick off the mark.
     pub const ENTER: Motion = Motion::Tween {

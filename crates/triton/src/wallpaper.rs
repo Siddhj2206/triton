@@ -15,6 +15,7 @@ use thiserror::Error;
 use tracing::warn;
 use triton_design::color::{self, Color};
 use triton_design::material::Material;
+use triton_design::motion::Motion;
 use triton_design::shape::RADII;
 use triton_engine::{Element, EventSender, ImageData, ImageId, ImageStore, ImageStyle};
 use triton_kit::Theme;
@@ -25,9 +26,6 @@ use crate::state::{OutputKey, ShellEvent};
 /// Wallpaper crossfade duration under normal motion (design spec: 200 ms).
 pub const CROSSFADE_DURATION: Duration = Duration::from_millis(200);
 
-/// Crossfade duration under `reduce_motion` (120 ms linear fade).
-pub const CROSSFADE_DURATION_REDUCED: Duration = Duration::from_millis(120);
-
 /// Mean relative luminance above which `bright_backdrop` engages adaptive
 /// Mica alpha (`+0.08` dark / `+0.06` light).
 pub const BRIGHT_BACKDROP_THRESHOLD: f32 = 0.6;
@@ -35,7 +33,7 @@ pub const BRIGHT_BACKDROP_THRESHOLD: f32 = 0.6;
 /// The crossfade duration to use for a transition starting now.
 pub const fn crossfade_duration(reduce_motion: bool) -> Duration {
     if reduce_motion {
-        CROSSFADE_DURATION_REDUCED
+        Motion::REDUCED_FADE
     } else {
         CROSSFADE_DURATION
     }
