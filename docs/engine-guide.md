@@ -39,7 +39,7 @@ assert!(session.frame().content_size.0 > 0.0);
 | Alignment | `.items_center()`, `.justify_center()`, `.justify_between()`, `.align_self_center()` |
 | Overlay | `.absolute().inset_xy(x, y)` |
 | Paint | `.bg(color)`, `.bg_gradient(g)` / `.fill(color or gradient)`, `.border(w, color)`, `.rounded(r)`, `.shadow(..)`, `.top_highlight(c)`, `.blur_behind()` (a material, fill plus highlight, border and blur, is the kit's `MaterialExt::material(m, &theme)`) |
-| State layers | `.hover_bg(c)`, `.press_bg(c)`, `.press_scale(s)`; a control's M3 hover and press layers are the kit's `StateLayerExt::state_layers(fill, ink)` |
+| State layers | `.hover_bg(c)`, `.press_bg(c)`, `.press_scale(s)`: the fills ease in and out over 80 ms and the press scale springs, on the surface's animator (the one-shot `layout_and_paint` shows them at once); a control's M3 hover and press layers are the kit's `StateLayerExt::state_layers(fill, ink)` |
 | Interaction | `.id(key)` + `.on_click(..)`, `.on_secondary_click(..)`, `.on_middle_click(..)`, `.on_drag(..)`, `.on_drag_gesture(..)`, `.on_hover(..)`, `.on_scroll(..)`, `.hoverable()`, `.focusable()` |
 | Keys | `.on_key(..)` (focusable), `.on_surface_key(..)` (surface-wide) |
 | Scrolling | `.scroll_y()`, `.scroll_x()`, `InteractionState::request_scroll_into_view` / `AppCommand::ScrollIntoView`, `ScrollAlign::Center` via the `_aligned` forms |

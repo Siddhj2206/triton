@@ -429,9 +429,6 @@ need the real session or a nested dev session:
 - **A panic in any `triton-services` task aborts the shell.** This follows
   the abort rule. Before, it froze that domain quietly. A flaky watcher will
   now show up as a shell restart.
-- **`resume_lock` discards `lock_screen`'s commands.** It runs before the
-  event loop, so a first lock at startup that fails to start schedules no
-  retry.
 - **Caps Lock and Num Lock are still read four times a second.** LED files
   get no change notifications, niri IPC has no lock state, and keyboard
   modifiers reach the shell only while it has focus.
@@ -440,7 +437,8 @@ need the real session or a nested dev session:
 - **Startup reads run on the main thread before the loop starts:** dnd,
   calendars, weather, colour and display profiles, and prefs. Also,
   `defaults::choose` writes `mimeapps.list` on the loop. The shell's
-  remaining gsettings reads use blocking calls on named threads.
+  remaining gsettings reads use blocking calls on named threads. These are
+  left for audit 3, which measures what the loop spends.
 - **KDL emitting is still hand-formatted.** There are seven format-string
   renderers with no shared builder, and `Section` re-parses lines on each
   read.
@@ -458,25 +456,31 @@ need the real session or a nested dev session:
   - the accent and bar-mode cards are still hand-built (an `option_card`
     when a third appears);
   - the clipboard's message panel stays as the board draws it;
-  - the lock's status tick stays custom;
-  - the text-field family still takes state first, against §11.
-- **The stats popout starts on CPU when opened by IPC.** It used to reopen
-  on the last reading. Bar pills are unchanged.
-- **Engine gaps** are in `docs/engine-requests.md`:
-  - an IME object only where text is typed;
-  - image damage per image;
-  - one output model shared by the runtime and `HeadlessSession`;
-  - a size that springs to fit its content;
-  - a scroller's own gutter;
-  - charts that fit their box;
-  - tweens kept by the shell;
-  - click handlers that print.
-
+  - the lock's status tick stays custom.
+- **A scroller's own gutter** is the one engine gap left in
+  `docs/engine-requests.md`. A gutter inside the scroller would make its
+  rows narrower than the rows beside it, so it waits on a design choice.
   The Taffy hoisting bug should also go upstream. Locally it is guarded by
   the rebuild rule and the random test.
 - **Wrong earlier:** the hotspot key's "modulo bias" claim was wrong (32
   divides 256), and so was the claim that looping motion keeps frames coming
   under reduce motion. A `FitContent` configure ping-pong was not confirmed.
+
+### Closed after the audit
+
+| Commit | What it closed |
+|---|---|
+| `f1cbfa1` | `ClickHandler` is a newtype with `Debug`; kit specs derive `Debug`. |
+| `6735d89` | Paths stretch to their box, so charts fill the width they get. |
+| `a4a7a83` | The wallpaper crossfade runs on the animator, with reduced motion. |
+| `7181815` | The input method is enabled only while a caret shows, and told where it is. |
+| `f24ca03` | The OSD pill springs to its content's measured size; `button_width` goes. |
+| `ca617e1` | New pixels under an image damage only where the image is drawn. |
+| `e3331b1` | Hover and press fills ease and the press scale springs. |
+| `c289c71` | The runtime and `HeadlessSession` share one output model and placement. |
+| `288dab5` | A lock screen found dead at startup counts as a crash: one that will not start keeps the session locked, and its retry reaches the loop. |
+| `7322ab5` | The stats popout opens on its last reading, by pill or by `triton msg`. |
+| `5fa1b62` | The text-field family takes its context first (§11). |
 
 ### Notes for audit 3
 
