@@ -475,7 +475,7 @@ need the real session or a nested dev session:
 | `288dab5` | A lock screen found dead at startup counts as a crash: one that will not start keeps the session locked, and its retry reaches the loop. |
 | `7322ab5` | The stats popout opens on its last reading, by pill or by `triton msg`. |
 | `5fa1b62` | The text-field family takes its context first (§11). |
-| next commit | Shortcut changes have their own file, `triton/shortcuts.kdl`, read as KDL, so binds over several lines are kept. Old `// yours` and `// removed` lines move there at startup, before `binds.kdl` is written over. |
+| `52b3e8a` | Shortcut changes have their own file, `triton/shortcuts.kdl`, read as KDL, so binds over several lines are kept. Old `// yours` and `// removed` lines move there at startup, before `binds.kdl` is written over. |
 
 ### Notes for audit 3
 
