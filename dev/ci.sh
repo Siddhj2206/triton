@@ -2,25 +2,62 @@
 # What CI runs, in a Fedora container. Also runs locally, from the repo root:
 #
 #   podman run --rm -v "$PWD:/src:Z" -w /src -e CARGO_TARGET_DIR=/tmp/target \
-#       registry.fedoraproject.org/fedora:45 sh dev/ci.sh
+#       registry.fedoraproject.org/fedora:45 sh dev/ci.sh [check|release]
+#
+# `check` (the default): commit subject, fmt, clippy, tests.
+# `release`: the release binary and its tarball in dist-out/.
+# `deps`: only the packages and toolchain; CI runs it first, so its caches
+# can key on the toolchain, then runs the others with SKIP_DEPS=1.
+#
+# Only runtime libraries are installed, no -devel packages: dev/setup.sh links
+# against them, as on any developer's machine.
 set -eu
 
-dnf install -y --setopt=install_weak_deps=False \
-    gcc curl git-core dbus-daemon libxkbcommon-devel pam-devel \
-    wayland-devel mesa-libEGL mesa-libGLES mesa-dri-drivers
+what=${1:-check}
 
-# The toolchain mise.toml names.
-rust=$(sed -n 's/^rust = { version = "\([0-9.]*\)".*/\1/p' mise.toml)
-curl -sSf https://sh.rustup.rs |
-    sh -s -- -y --profile minimal --default-toolchain "$rust" -c rustfmt -c clippy
-. "$HOME/.cargo/env"
+deps() {
+    if command -v dnf >/dev/null 2>&1; then
+        dnf install -y -q --setopt=install_weak_deps=False --setopt=keepcache=1 \
+            gcc git-core curl zstd tar dbus-daemon \
+            libxkbcommon pam libwayland-client libwayland-egl libwayland-server \
+            mesa-libEGL mesa-libGLES mesa-dri-drivers
+    fi
 
-# The pushed commit's subject is `area: what changed`.
-git log -1 --format=%B > /tmp/commit-msg && sh dev/hooks/commit-msg /tmp/commit-msg
+    # The toolchain mise.toml names. CI caches ~/.rustup, so this is a no-op then.
+    rust=$(sed -n 's/^rust = { version = "\([0-9.]*\)".*/\1/p' mise.toml)
+    if ! command -v rustup >/dev/null 2>&1 && [ ! -x "$HOME/.cargo/bin/rustup" ]; then
+        curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal --default-toolchain none
+    fi
+    export PATH="$HOME/.cargo/bin:$PATH"
+    rustup toolchain install --profile minimal -c rustfmt -c clippy "$rust"
+    rustup default "$rust"
+}
 
-cargo fmt --all --check
-cargo clippy --workspace --all-targets --locked -- -D warnings
-# polkit's agent registers for a login session, which a container has not.
-export XDG_SESSION_ID=1
-cargo test --workspace --all-targets --locked --no-fail-fast
-cargo test --workspace --doc --locked
+[ "${SKIP_DEPS:-0}" = 1 ] || deps
+export PATH="$HOME/.cargo/bin:$PATH"
+sh dev/setup.sh
+export LIBRARY_PATH="$PWD/dev/lib"
+# git refuses a checkout owned by another user (the container's runner).
+git config --global --add safe.directory "$PWD"
+
+case $what in
+deps) ;;
+check)
+    # The pushed commit's subject is `area: what changed`.
+    git log -1 --format=%B >/tmp/commit-msg && sh dev/hooks/commit-msg /tmp/commit-msg
+    cargo fmt --all --check
+    cargo clippy --workspace --all-targets --locked -- -D warnings
+    # polkit's agent registers for a login session, which a container has not.
+    export XDG_SESSION_ID=1
+    cargo test --workspace --all-targets --locked --no-fail-fast
+    cargo test --workspace --doc --locked
+    ;;
+release)
+    cargo build --release --locked -p triton
+    sh dev/package.sh "${CARGO_TARGET_DIR:-target}/release/triton" dist-out
+    ;;
+*)
+    echo "usage: dev/ci.sh [check|release|deps]" >&2
+    exit 2
+    ;;
+esac
