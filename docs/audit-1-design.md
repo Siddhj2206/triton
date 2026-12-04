@@ -130,45 +130,27 @@ Choices made along the way:
   and steps into submenus in place with keyboard selection. The kit `menu`
   draws its own glass and opens submenus beside it.
 
-## 3. Still open
+## 3. Closed after the audit
 
-Roughly in order of what Sid would notice.
+Everything this section listed as open is done. Audit 2 closed the kit and
+size items; the rest closed with the loose ends after it.
 
-- **Hover and press easing.** This is an engine change, filed in
-  `docs/engine-requests.md`.
-- **Small transitions:**
-  - bar chips coming and going;
-  - notification-center items being added or removed;
-  - the toast stack reflowing;
-  - power-menu notes and the countdown swap.
-- **Rebuilt kit pieces:**
-  - the lock screen's power menu should be the kit `menu`;
-  - auth, rename and keep-display should be the kit `dialog`, which also
-    sets their title style;
-  - process rows should be `list_row`;
-  - one section-header style is needed across Quick Settings, the
-    launcher, the clipboard and the agenda.
-- **Thick panel radii.** The launcher and clipboard are `r20`; dialogs are
-  `r28`. Pick one.
-- **Materials:**
-  - tonal buttons on Glass (stats footer, Wi-Fi share, agenda, player);
-  - the port picker's segmented style on Glass;
-  - the power menu's blocker note (Glass on Thick);
-  - the wallpaper picker, which uses two materials.
-- **Literal sizes.** The lock screen's type and icon sizes and the system
-  monitor's badge and tag should go through tokens and kit. This is a good
-  fit for audit 2.
-- **Fixed heights.** `scroll_area` needs a fixed height, so four surfaces
-  work out their list height by hand. A `flex_1` scroll area would remove
-  all four (kit, possibly engine).
-- **Settings, smaller items:**
-  - catalog titles that differ from their rows;
-  - single-row groups (Proxy, Wired, Time format, Units, Typing, the
-    Screen reader heading);
-  - one spelling (US "color" and "center", as most of the code has it);
-  - the two schedule pickers' option order;
-  - missing search entries (system readings, event sounds,
-    acceleration, touchpad on/off, remembered arrangements).
+| Commit | What it closed |
+|---|---|
+| `e3331b1` | Hover and press fills ease over 80 ms and the press scale springs. |
+| `431956e` | The lock screen's power menu is the kit `menu`. |
+| `13220c2` | Auth, rename and keep-display are the kit `dialog_card`, with one title style. |
+| `187675c`, `6bc9968` | Process rows are kit rows (`list_row`, `table_row`). |
+| `74d2aa9` | One `section_header` across Quick Settings, the launcher, the clipboard and the agenda. |
+| `e224c53` | Every thick panel rounds at `r28`. |
+| `3a49b2f` | Controls on Glass use Veil fills (stats footer, Wi-Fi share, agenda, the port picker); the power note is Veil on Thick; the wallpaper picker is one material. |
+| `4640c2f`, `5a7633c` | The lock, system monitor and kit literal sizes are tokens. |
+| `ac544e7` | `scroll_area` takes a `ScrollExtent`, so no surface works out its list height. |
+| `28f7dea` | Settings: catalog titles match their rows, single-row groups are folded in, US spelling, the schedule order, the missing search entries. |
+| next commit | Small transitions: a bar island springs to its new width as a chip comes or goes and a new island fades in; toasts and the notification center's groups and cards spring to their new place when one comes or goes; the power menu's notes and restart targets open out and fold away; the menu and the countdown fade in as they take turns. |
+
+The Quick Settings card height already springs when changing page (the
+shared popout glass, `7aee921`).
 
 ### Inner radii, for reference
 

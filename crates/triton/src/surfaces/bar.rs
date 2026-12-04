@@ -28,8 +28,8 @@ use triton_design::typography::TypeStyle;
 use triton_engine::anim::Animated;
 use triton_engine::{
     AppCommand, DragPhase, DropShadow, Edges, Element, FontSpec, ImageStyle, NodeKey, OutputInfo,
-    Rgba, SubtreeTransform, SurfaceAnchor, SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec,
-    TextOverflow, ViewContext, box_, icon, image, measure_tree, row, text,
+    Rgba, Spring, SubtreeTransform, SurfaceAnchor, SurfaceKeyboard, SurfaceLayer, SurfaceSize,
+    SurfaceSpec, TextOverflow, Transition, ViewContext, box_, icon, image, measure_tree, row, text,
 };
 use triton_kit::Theme;
 use triton_kit::{
@@ -535,26 +535,46 @@ impl BarController {
         let screen = ctx.logical_size.0 as f32;
         let mut fit = Fit::FULL;
         loop {
-            let parts = self.build(output_name, state, &fit, ctx, &frame);
+            let parts = self.build(output_name, state, &fit, None, ctx, &frame);
             let Some(smaller) = fit.smaller() else {
-                return parts;
+                break;
             };
             if parts.fits(screen, ctx) {
-                return parts;
+                break;
             }
             fit = smaller;
         }
+        // Measured at the sizes they are going to, then drawn on the way.
+        // Islands there when the bar is first drawn come with it.
+        let up = NodeKey::named(&format!("bar-up-{output_name}"));
+        let arriving = if ctx.anim.velocity::<f32>(up).is_some() {
+            Arriving::Fade
+        } else {
+            Arriving::Shown
+        };
+        ctx.anim.animate(up, 0.0, Transition::INSTANT);
+        self.build(output_name, state, &fit, Some(arriving), ctx, &frame)
     }
 
-    /// Every section at the detail `fit` allows.
+    /// Every section at the detail `fit` allows; with `moving`, each island on
+    /// its way to the size it holds (see [`settle`]).
     fn build(
         &self,
         output_name: &str,
         state: &ShellState,
         fit: &Fit,
+        moving: Option<Arriving>,
         ctx: &mut ViewContext<'_>,
         frame: &impl Fn(Element<ShellMessage>) -> Element<ShellMessage>,
     ) -> Parts {
+        let island = |cluster: Element<ShellMessage>, key: NodeKey, ctx: &mut ViewContext<'_>| {
+            if let Some(arriving) = moving {
+                let (cluster, shown) = settle(cluster, key, arriving, ctx);
+                frame(cluster).id(key).opacity(shown)
+            } else {
+                frame(cluster).id(key)
+            }
+        };
         let layout = &state.prefs.bar_layout;
         let corner = |section: Section, ctx: &mut ViewContext<'_>| {
             let items: Vec<Element<ShellMessage>> = layout
@@ -567,8 +587,12 @@ impl BarController {
                 _ => "right",
             };
             (!items.is_empty()).then(|| {
-                frame(row().gap(metric::bar::GAP).items_center().children(items))
-                    .id(NodeKey::named(&format!("bar-island-{name}-{output_name}")))
+                let key = NodeKey::named(&format!("bar-island-{name}-{output_name}"));
+                island(
+                    row().gap(metric::bar::GAP).items_center().children(items),
+                    key,
+                    ctx,
+                )
             })
         };
         let left = corner(Section::Left, ctx);
@@ -583,10 +607,9 @@ impl BarController {
             if item == BarItem::Clock {
                 pivot = Some(centre.len());
             }
-            let island = frame(row().gap(metric::bar::GAP).items_center().children(parts)).id(
-                NodeKey::named(&format!("bar-island-{}-{output_name}", item.name())),
-            );
-            centre.push(island);
+            let key = NodeKey::named(&format!("bar-island-{}-{output_name}", item.name()));
+            let cluster = row().gap(metric::bar::GAP).items_center().children(parts);
+            centre.push(island(cluster, key, ctx));
         }
         Parts {
             left,
@@ -843,6 +866,45 @@ impl Fit {
             PillDetail::Compact => None,
         }
     }
+}
+
+/// How an island the bar has not drawn before comes in.
+#[derive(Debug, Clone, Copy)]
+enum Arriving {
+    /// With the bar, which has its own way in.
+    Shown,
+    /// Onto a bar already up: it fades in.
+    Fade,
+}
+
+/// `cluster` in a box whose width springs to the cluster's, so an island
+/// grows and shrinks as a chip comes and goes instead of jumping, with how far
+/// the island is in.
+fn settle(
+    cluster: Element<ShellMessage>,
+    key: NodeKey,
+    arriving: Arriving,
+    ctx: &mut ViewContext<'_>,
+) -> (Element<ShellMessage>, f32) {
+    let width = width_of(&cluster, ctx);
+    let drawn = ctx
+        .anim
+        .spring_px(key.child("width"), width, Spring::SPATIAL);
+    let from = match arriving {
+        Arriving::Shown => 1.0,
+        Arriving::Fade => 0.0,
+    };
+    let shown = ctx
+        .anim
+        .animate_from(key.child("in"), from, 1.0, Motion::ENTER);
+    let held = row()
+        .w(drawn)
+        .flex_shrink(0.0)
+        .items_center()
+        .justify_center()
+        .clip()
+        .child(cluster.flex_shrink(0.0));
+    (held, shown)
 }
 
 fn width_of(element: &Element<ShellMessage>, ctx: &mut ViewContext<'_>) -> f32 {

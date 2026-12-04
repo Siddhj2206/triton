@@ -335,3 +335,35 @@ fn an_app_can_be_made_urgent_or_left_out_of_the_list() {
     assert_eq!(entry.note.urgency, triton_services::Urgency::Critical);
     assert!(entry.note.transient);
 }
+
+#[test]
+fn a_toast_moved_down_by_a_newer_one_slides_there() {
+    use triton_engine::NodeKey;
+    let top = |rig: &Rig| {
+        let key = NodeKey::named("note-1");
+        let node = rig
+            .session
+            .frame()
+            .nodes
+            .iter()
+            .find(|n| n.key == Some(key));
+        node.expect("note-1 drawn").rect.y
+    };
+    let mut rig = Rig::notified(1);
+    rig.render(SurfaceRole::Toasts);
+    rig.session.advance(std::time::Duration::from_secs(1));
+    rig.render(SurfaceRole::Toasts);
+    let before = top(&rig);
+
+    rig.notify(2);
+    rig.render(SurfaceRole::Toasts);
+    let moving = top(&rig);
+    rig.session.advance(std::time::Duration::from_secs(1));
+    rig.render(SurfaceRole::Toasts);
+    let after = top(&rig);
+    assert!(after > before + 40.0, "laid out under the newer one");
+    assert!(
+        moving < after - 20.0,
+        "it starts from where it was, {moving} vs {after}"
+    );
+}

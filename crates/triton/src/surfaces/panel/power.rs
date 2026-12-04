@@ -8,12 +8,12 @@ use triton_engine::ui::ClickHandler;
 use triton_design::color::{Scheme, Variant};
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric::{self, power as m};
-use triton_design::motion::Easing;
+use triton_design::motion::{Easing, Motion};
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{
     Edges, Element, Key, NodeKey, Rgba, SubtreeTransform, Transition, ViewContext, box_, col, icon,
-    row, text,
+    measure_tree, row, text,
 };
 use triton_kit::Theme;
 use triton_kit::{
@@ -379,13 +379,22 @@ pub(crate) fn card(
 ) -> Card {
     let theme = dark(&state.theme);
     let (width, height) = ctx.logical_size;
+    // The menu and the countdown take turns; the one coming in fades up.
+    let counting = view.pending.is_some();
+    let swap = ctx.anim.animate(
+        "power-swap",
+        if counting { 1.0 } else { 0.0 },
+        Motion::ENTER,
+    );
     let body = match view.pending {
         Some((action, since)) => {
             let into = view
                 .restart_into
                 .checked_sub(1)
                 .and_then(|i| state.system.restart_targets.get(i));
-            countdown(&countdown_title(action, into), since, &theme, ctx)
+            countdown(&countdown_title(action, into), since, &theme, ctx).transform(
+                SubtreeTransform::scaling(0.96 + 0.04 * swap).with_opacity(swap.clamp(0.0, 1.0)),
+            )
         }
         None => {
             // Leaving is a plain fade of the whole menu, so the clock stays in.
@@ -395,7 +404,7 @@ pub(crate) fn card(
                 presence::surface_with(ctx, "power-parts", true, PARTS_IN, PARTS_IN)
             };
             let clock = if open { clock } else { 1.0 };
-            menu(view, clock, &state.system, &theme, ctx)
+            menu(view, clock, &state.system, &theme, ctx).opacity((1.0 - swap).clamp(0.0, 1.0))
         }
     };
     let element = col()
@@ -518,8 +527,8 @@ fn menu(
     let ends = actions(caps)
         .get(view.focused)
         .is_some_and(|action| matches!(action, SessionAction::Restart | SessionAction::PowerOff));
-    let blockers = blocker_line(&system.blockers).filter(|_| ends);
-    let others = others_line(&system.others).filter(|_| ends);
+    let blockers = blocker_line(&system.blockers);
+    let others = others_line(&system.others);
     let restarting = actions(caps).get(view.focused) == Some(&SessionAction::Restart);
     let held = view.holding.map_or(0.0, |(_, since)| {
         // The fill follows the hold.
@@ -586,13 +595,52 @@ fn menu(
         .gap(m::SECTION)
         .child(arrive(heading, clock, (0.1, 0.7), -24.0, 1.0))
         .child(arrive(group, clock, (0.15, 0.85), 32.0, 0.92))
-        .child_opt(
-            restarting
-                .then(|| targets(view.restart_into, &system.restart_targets, theme))
-                .flatten(),
-        )
-        .child_opt(others.map(|line| note(Icon::Person, line, theme)))
-        .child_opt(blockers.map(|line| note(Icon::Warning, line, theme)))
+        .child_opt(unfold(
+            "power-targets",
+            restarting,
+            targets(view.restart_into, &system.restart_targets, theme),
+            ctx,
+        ))
+        .child_opt(unfold(
+            "power-others",
+            ends,
+            others.map(|line| note(Icon::Person, line, theme)),
+            ctx,
+        ))
+        .child_opt(unfold(
+            "power-blockers",
+            ends,
+            blockers.map(|line| note(Icon::Warning, line, theme)),
+            ctx,
+        ))
+}
+
+/// `part` under the actions while `shown`, opening out and folding away
+/// again, so the centred menu glides to make room instead of jumping. It
+/// takes the gap above it as it opens.
+fn unfold(
+    key: &'static str,
+    shown: bool,
+    part: Option<Element<ShellMessage>>,
+    ctx: &mut ViewContext<'_>,
+) -> Option<Element<ShellMessage>> {
+    let part = part?;
+    let p = ctx.anim.presence(key, shown, Motion::ENTER, Motion::EXIT);
+    if !p.mounted {
+        return None;
+    }
+    let (_, height) = measure_tree(&part, (None, None), ctx.text);
+    let open = (height + m::SECTION) * p.progress;
+    Some(
+        col()
+            .h(open)
+            .m(Edges::new(-m::SECTION, 0.0, 0.0, 0.0))
+            .items_center()
+            .justify_end()
+            .clip()
+            .opacity(p.progress)
+            .child(part.flex_shrink(0.0)),
+    )
 }
 
 /// Where a restart goes, when anywhere else is offered: one connected

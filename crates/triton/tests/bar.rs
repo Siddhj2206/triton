@@ -755,3 +755,40 @@ fn items_sit_in_the_sections_they_are_given() {
     assert!((middle - 960.0).abs() < 200.0, "{status:?}");
     assert!(session.hit_rect("bar-workspaces-eDP-1").is_none());
 }
+
+#[test]
+fn an_island_grows_to_a_chip_that_arrives_instead_of_jumping() {
+    let mut shell = TritonShell::new(BackendMode::Fake);
+    let mut session = HeadlessSession::<ShellMessage>::new((1920.0, 1080.0), 1.0);
+    let _ = shell.handle_event(ShellEvent::SetBarMode(BarMode::Pinned), session.now());
+    let (bar, spec) = shell
+        .surfaces()
+        .into_iter()
+        .find(|(id, _)| id.role == SurfaceRole::Bar)
+        .expect("pinned bar mounted");
+    let width = |shell: &mut TritonShell, session: &mut HeadlessSession<ShellMessage>| {
+        session.render_surface(shell, bar, spec.sizing);
+        session
+            .hit_rect("bar-island-right-eDP-1")
+            .expect("right island")
+            .w
+    };
+    let before = width(&mut shell, &mut session);
+    let cast = ScreenCast {
+        stream_id: 1,
+        session_id: 7,
+        stoppable: true,
+    };
+    let _ = shell.handle_event(ShellEvent::CastsChanged(vec![cast]), session.now());
+    let arriving = width(&mut shell, &mut session);
+    session.advance(Duration::from_secs(1));
+    let after = width(&mut shell, &mut session);
+    assert!(
+        after > before + 40.0,
+        "the sharing chip is there: {before} to {after}"
+    );
+    assert!(
+        arriving < after - 20.0,
+        "it starts at the old width: {before}, {arriving}, {after}"
+    );
+}

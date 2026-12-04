@@ -229,3 +229,40 @@ fn power_saver_is_held_while_the_battery_is_low() {
     let _ = shell.update(id, ShellMessage::Settings(off), now);
     assert_eq!(holds(&shell), [true, false, true, false], "turned off");
 }
+
+#[test]
+fn the_restart_targets_open_out_and_the_menu_glides_to_make_room() {
+    let mut rig = Rig::open();
+    let top = |rig: &Rig| {
+        rig.session
+            .hit_rect("power-actions")
+            .or_else(|| {
+                let key = triton_engine::NodeKey::named("power-actions");
+                let node = rig
+                    .session
+                    .frame()
+                    .nodes
+                    .iter()
+                    .find(|n| n.key == Some(key));
+                node.map(|n| n.rect)
+            })
+            .expect("the actions")
+            .y
+    };
+    rig.session.advance(std::time::Duration::from_secs(1));
+    rig.render();
+    let before = top(&rig);
+    rig.press(Key::Char('4'));
+    let moving = top(&rig);
+    rig.session.advance(std::time::Duration::from_secs(1));
+    rig.render();
+    let after = top(&rig);
+    assert!(
+        after < before - 10.0,
+        "room made for the targets: {before} to {after}"
+    );
+    assert!(
+        moving > after + 5.0,
+        "it glides: {before}, {moving}, {after}"
+    );
+}
