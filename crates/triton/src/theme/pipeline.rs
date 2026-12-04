@@ -395,7 +395,8 @@ fn ensure_import(gtk_css: &Path) -> Result<(), ThemePipelineError> {
     atomic_write(gtk_css, &format!("{GTK_IMPORT}\n{kept}"))
 }
 
-/// Atomically regenerate GTK3/4 `gtk.css` and `<config_root>/niri/triton/colors.kdl`.
+/// Atomically regenerate GTK3/4 `gtk.css`, the Qt and Ghostty colours, and
+/// `<config_root>/niri/triton/colors.kdl`.
 pub fn sync_config_files(
     config_root: &Path,
     scheme: &Scheme,
@@ -403,6 +404,8 @@ pub fn sync_config_files(
 ) -> Result<ThemeSyncPaths, ThemePipelineError> {
     let (gtk3, gtk4) = write_gtk_css(config_root, scheme, variant)?;
     crate::theme::apps::write(config_root, scheme)
+        .map_err(|(op, path, source)| ThemePipelineError::Io { op, path, source })?;
+    crate::theme::terminal::write(config_root, scheme, variant)
         .map_err(|(op, path, source)| ThemePipelineError::Io { op, path, source })?;
     let niri_colors = owned::write_colors(&config_root.join("niri"), scheme)?;
     Ok(ThemeSyncPaths {

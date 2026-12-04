@@ -5,5 +5,6 @@ pub(crate) mod apps;
 pub(crate) mod backdrop;
 pub(crate) mod installed;
 pub mod pipeline;
+pub(crate) mod terminal;
 pub(crate) mod wallpaper;
 pub(crate) mod wallpaper_library;
