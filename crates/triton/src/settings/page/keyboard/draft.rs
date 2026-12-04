@@ -1,11 +1,10 @@
 //! The Keyboard page: what is open or being searched for.
 
-use triton_engine::Key;
-use triton_kit::TextInputState;
-
-use super::OpenList;
 use crate::keyboard::{Change, Choice};
 use crate::keys::KeyPress;
+use crate::settings::OpenList;
+use triton_engine::Key;
+use triton_kit::TextInputState;
 
 /// What of the page can be opened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

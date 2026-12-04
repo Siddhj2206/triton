@@ -1,5 +1,11 @@
 //! The weather on the Bar & Shell page.
 
+use crate::keys::KeyPress;
+use crate::settings::SettingsMsg;
+use crate::settings::blocks::{Setting, choice, group, send};
+use crate::shell::ShellMessage;
+use crate::state::ShellState;
+use crate::weather::Units;
 use triton_design::icon::Icon;
 use triton_design::metric::settings as m;
 use triton_design::typography::TypeStyle;
@@ -9,13 +15,6 @@ use triton_kit::{
     list_row_text, search_field, switch,
 };
 use triton_services::Place;
-
-use super::SettingsMsg;
-use super::pages::{Setting, choice, group, send};
-use crate::keys::KeyPress;
-use crate::shell::ShellMessage;
-use crate::state::ShellState;
-use crate::weather::Units;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WeatherMsg {

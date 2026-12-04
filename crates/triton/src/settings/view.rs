@@ -1,22 +1,20 @@
 //! The window's frame: the sidebar, and the page or search results beside it.
 
+use super::{Page, SettingsMsg, State, page, search, search_key};
+use crate::keys::KeyPress;
+use crate::shell::ShellMessage;
+use crate::state::ShellState;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric;
 use triton_design::metric::settings as m;
 use triton_design::shape::SIZE;
 use triton_engine::{Edges, Element, InputEvent, Key, NodeKey, Rgba, ViewContext, col, icon, row};
 use triton_kit::{
-    ButtonSize, ButtonTone, IconButton, ScrollAreaOptions, ScrollExtent, SearchField, SearchMode,
-    empty_state, icon_button, list_group, list_row, list_row_text, scroll_area, search_field,
+    ButtonSize, ButtonTone, IconButton, NavItem, ScrollAreaOptions, ScrollExtent, SearchField,
+    SearchMode, SectionStyle, WindowSidebar, empty_state, icon_button, list_group, list_row,
+    list_row_text, nav_item, page_heading, scroll_area, search_field, section_header,
+    window_sidebar,
 };
-use triton_kit::{
-    NavItem, SectionStyle, WindowSidebar, nav_item, page_heading, section_header, window_sidebar,
-};
-
-use super::{Page, SettingsMsg, State, pages, search, search_key};
-use crate::keys::KeyPress;
-use crate::shell::ShellMessage;
-use crate::state::ShellState;
 
 pub(crate) fn nav_key(page: Page) -> NodeKey {
     NodeKey::named(&format!("settings-nav-{}", page.name()))
@@ -159,7 +157,7 @@ fn pane_view(
         let heading = page_heading(page.title(), None, theme);
         column = column
             .child(heading)
-            .children(pages::body(settings, state, width, ctx));
+            .children(page::body(settings, state, width, ctx));
         format!("settings-page-{}", page.name())
     };
 

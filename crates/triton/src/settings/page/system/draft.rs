@@ -1,11 +1,10 @@
 //! What is being typed on the Users, Date & Time and Region pages.
 
+use crate::keys::KeyPress;
+use crate::settings::OpenList;
 use triton_engine::Key;
 use triton_kit::{TextInputAction, TextInputState};
 use triton_services::{Command, Secret};
-
-use super::OpenList;
-use crate::keys::KeyPress;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {

@@ -1,5 +1,10 @@
 //! The calendar links on the Bar & Shell page.
 
+use crate::keys::KeyPress;
+use crate::settings::SettingsMsg;
+use crate::settings::blocks::{Setting, group, send};
+use crate::shell::ShellMessage;
+use crate::state::ShellState;
 use triton_design::icon::Icon;
 use triton_design::metric::settings as m;
 use triton_design::typography::TypeStyle;
@@ -9,12 +14,6 @@ use triton_kit::{
     button, search_field,
 };
 use triton_services::{CalendarState, ClipContent, calendar_link};
-
-use super::SettingsMsg;
-use super::pages::{Setting, group, send};
-use crate::keys::KeyPress;
-use crate::shell::ShellMessage;
-use crate::state::ShellState;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CalendarMsg {

@@ -2,14 +2,13 @@
 //! and the screen reader. niri has no sticky, slow or bounce keys, mouse keys
 //! or pointer locating, so those are not offered.
 
-use triton_engine::ViewContext;
-
-use super::SettingsMsg;
-use super::pages::{Elements, Setting, choice, group, send, toggle};
 use crate::accessibility::{Change, DOUBLE_CLICKS};
+use crate::settings::SettingsMsg;
+use crate::settings::blocks::{Elements, Setting, choice, group, send, toggle};
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
 use crate::themes::CURSOR_SIZES;
+use triton_engine::ViewContext;
 
 type Element = triton_engine::Element<ShellMessage>;
 

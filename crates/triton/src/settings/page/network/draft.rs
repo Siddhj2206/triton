@@ -2,16 +2,14 @@
 //! hides its name, or wants more than a password), a connection's details,
 //! the proxy, and a VPN to import.
 
+use crate::keys::KeyPress;
 use std::path::{Path, PathBuf};
-
 use triton_engine::Key;
 use triton_kit::{TextInputAction, TextInputState};
 use triton_services::{
     Command, Family, IpConfig, IpMethod, Link, LinkSettings, Metered, Network, Proxy, ProxyMode,
     Secret, WifiSecurity,
 };
-
-use crate::keys::KeyPress;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Security {

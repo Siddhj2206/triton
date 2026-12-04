@@ -1,52 +1,23 @@
-//! What each page holds. A setting is shown only if something obeys it.
+//! The rows and controls every page is built from. A setting is shown only
+//! if something obeys it.
 
+use crate::panel::quick_settings::{Host, QsMessage};
+use crate::settings::{OpenList, Picking, SettingsMsg};
+use crate::shell::ShellMessage;
+use crate::state::ShellState;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric::settings as m;
 use triton_design::shape::SIZE;
 use triton_engine::{Edges, Element, NodeKey, Rgba, ViewContext, col, icon, row};
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, ListFill, SegmentedItem, SegmentedStyle, SliderOptions, button,
-    empty_state, list_group, list_row, list_row_text, segmented, slider, switch,
+    Button, ButtonSize, ButtonTone, ListFill, SectionStyle, SegmentedItem, SegmentedStyle,
+    SliderOptions, StateLayerExt, button, empty_state, list_group, list_row, list_row_text,
+    row_inks, section, segmented, slider, switch,
 };
-use triton_kit::{SectionStyle, StateLayerExt, row_inks, section};
 
-use super::{Page, SettingsMsg, State};
-use crate::panel::quick_settings::{Host, QsMessage, bluetooth_content, wifi_content};
-use crate::shell::ShellMessage;
-use crate::state::ShellState;
+type Message = Element<ShellMessage>;
 
 pub(super) type Elements = Vec<Element<ShellMessage>>;
-
-pub(super) fn body(
-    settings: &State,
-    state: &ShellState,
-    width: f32,
-    ctx: &mut ViewContext<'_>,
-) -> Elements {
-    match settings.page {
-        Page::Network => network(settings, state, width, ctx),
-        Page::Bluetooth => bluetooth(state, width, ctx),
-        Page::Displays => super::devices_pages::displays(settings, state, width, ctx),
-        Page::Sound => super::devices_pages::sound(settings, state, width, ctx),
-        Page::Power => super::devices_pages::power(state, ctx),
-        Page::Keyboard => super::keyboard_page::body(settings, state, width, ctx),
-        Page::Pointer => super::pointer_page::body(state, width, ctx),
-        Page::Printers => super::printers_page::body(state, ctx),
-        Page::Shortcuts => super::keys_page::body(settings, state, width, ctx),
-        Page::Appearance => super::triton_pages::appearance(settings, state, width, ctx),
-        Page::Bar => super::triton_pages::bar(state, ctx),
-        Page::Calendar => super::triton_pages::calendar(settings, state, ctx),
-        Page::Notifications => super::triton_pages::notifications(state, ctx),
-        Page::Windows => super::manage_pages::windows(settings, state, width, ctx),
-        Page::Apps => super::manage_pages::apps(settings, state, ctx),
-        Page::Privacy => super::manage_pages::privacy(state, ctx),
-        Page::Users => super::system_pages::users(settings, state, ctx),
-        Page::DateTime => super::system_pages::date_time(settings, state, ctx),
-        Page::Region => super::system_pages::region(settings, state, ctx),
-        Page::Accessibility => super::accessibility_page::body(state, ctx),
-        Page::About => super::system_pages::about(settings, state, ctx),
-    }
-}
 
 pub(super) fn send(msg: SettingsMsg) -> impl Fn() -> ShellMessage + 'static {
     move || ShellMessage::Settings(msg.clone())
@@ -222,51 +193,6 @@ pub(super) fn host(width: f32) -> Host {
     }
 }
 
-// ── Connect ──────────────────────────────────────────────────────────────────
-
-fn network(
-    settings: &State,
-    state: &ShellState,
-    width: f32,
-    ctx: &mut ViewContext<'_>,
-) -> Elements {
-    let rest = super::network_page::rest(settings, state, ctx);
-    if !state.system.network.wifi_present {
-        let wired = if state.system.network.wired_connected {
-            "Connected by cable"
-        } else {
-            "No Wi-Fi hardware"
-        };
-        let mut page = placeholder(Icon::Lan, wired, state);
-        page.extend(rest);
-        return page;
-    }
-    let (controls, networks) = wifi_content(&settings.controls, state, host(width), ctx);
-    let head = Setting::new("Wi-Fi")
-        .glyph(Icon::Wifi)
-        .control(row().gap(m::ROW_GAP).items_center().children(controls))
-        .build(state);
-    let mut page = vec![group("", [head], state), networks];
-    page.extend(rest);
-    page
-}
-
-fn bluetooth(state: &ShellState, width: f32, ctx: &mut ViewContext<'_>) -> Elements {
-    if !state.system.bluetooth.present {
-        return placeholder(Icon::BluetoothDisabled, "No Bluetooth adapter", state);
-    }
-    let open = state
-        .settings
-        .as_ref()
-        .and_then(|s| s.controls.device.as_deref());
-    let (controls, devices) = bluetooth_content(state, open, host(width), ctx);
-    let head = Setting::new("Bluetooth")
-        .glyph(Icon::Bluetooth)
-        .control(row().children(controls))
-        .build(state);
-    vec![group("", [head], state), devices]
-}
-
 /// A row whose value opens the list it is chosen from.
 pub(super) fn picker(
     title: &str,
@@ -384,4 +310,69 @@ pub(super) fn choice<const N: usize>(
     )
 }
 
-// ── System ───────────────────────────────────────────────────────────────────
+/// A row whose button opens a list of things to add.
+pub(super) fn picker_row(
+    title: &str,
+    label: &str,
+    open: bool,
+    which: Picking,
+    options: Vec<(String, bool, SettingsMsg)>,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Message {
+    let key = format!("settings-add-{title}");
+    let toggle = small(
+        &key,
+        label,
+        ButtonTone::Tonal,
+        SettingsMsg::Toggle(OpenList::Pick(which)),
+        state,
+        ctx,
+    );
+    let mut setting = Setting::new(title).control(toggle);
+    if open {
+        setting = setting.below(self::options(options, state));
+    }
+    setting.build(state)
+}
+
+pub(super) fn small(
+    key: &str,
+    label: &str,
+    tone: ButtonTone,
+    on: SettingsMsg,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Message {
+    button(
+        &state.theme,
+        ctx.interaction,
+        ctx.anim,
+        Button {
+            key: NodeKey::named(key),
+            label: label.to_owned(),
+            tone,
+            size: ButtonSize::S,
+            on_click: Some(Box::new(send(on))),
+            ..Button::default()
+        },
+    )
+}
+
+pub(super) fn flip(
+    key: &str,
+    on: bool,
+    to: SettingsMsg,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Message {
+    switch(
+        NodeKey::named(key),
+        on,
+        false,
+        &state.theme,
+        ctx.interaction,
+        ctx.anim,
+        send(to),
+    )
+}

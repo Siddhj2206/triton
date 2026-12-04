@@ -1,19 +1,15 @@
-//! The Windows, Apps and Privacy pages.
+//! The Windows page: niri's layout and window rules.
 
-use triton_design::icon::Icon;
-use triton_design::metric::settings as m;
-use triton_engine::{Element, NodeKey, ViewContext, row};
-use triton_kit::{Button, ButtonSize, ButtonTone, SliderOptions, button, slider, switch};
-use triton_services::apps::{App, find_by_app_id};
-use triton_services::defaults::Kind;
-
-use super::pages::{Elements, Setting, choice, group, picker_or};
-use super::{OpenList, Picking, SettingsMsg, State};
-use crate::housekeeping::PURGE_DAYS;
 use crate::niri::layout::{Center, Column, Layout, Opens, Rule, Scope, Values};
-use crate::prefs::LOCK_DELAYS;
-use crate::shell::{AppChoice, Privacy, ShellMessage};
+use crate::settings::blocks::{Elements, Setting, choice, group};
+use crate::settings::blocks::{flip, picker_row, small};
+use crate::settings::{OpenList, Picking, SettingsMsg, State};
+use crate::shell::ShellMessage;
 use crate::state::ShellState;
+use triton_design::metric::settings as m;
+use triton_engine::{Element, NodeKey, ViewContext};
+use triton_kit::{ButtonTone, SliderOptions, slider};
+use triton_services::apps::{App, find_by_app_id};
 
 type Message = Element<ShellMessage>;
 
@@ -24,50 +20,6 @@ type Outline = (
     fn(&mut Values, bool),
     fn(&mut Values, u16),
 );
-
-fn msg(msg: SettingsMsg) -> impl Fn() -> ShellMessage + 'static {
-    move || ShellMessage::Settings(msg.clone())
-}
-
-fn flip(
-    key: &str,
-    on: bool,
-    to: SettingsMsg,
-    state: &ShellState,
-    ctx: &mut ViewContext<'_>,
-) -> Message {
-    switch(
-        NodeKey::named(key),
-        on,
-        false,
-        &state.theme,
-        ctx.interaction,
-        ctx.anim,
-        msg(to),
-    )
-}
-
-fn small(
-    key: &str,
-    label: &str,
-    to: SettingsMsg,
-    state: &ShellState,
-    ctx: &mut ViewContext<'_>,
-) -> Message {
-    button(
-        &state.theme,
-        ctx.interaction,
-        ctx.anim,
-        Button {
-            key: NodeKey::named(key),
-            label: label.to_owned(),
-            tone: ButtonTone::Tonal,
-            size: ButtonSize::S,
-            on_click: Some(Box::new(msg(to))),
-            ..Button::default()
-        },
-    )
-}
 
 // ── Windows ──────────────────────────────────────────────────────────────────
 
@@ -116,7 +68,7 @@ fn app_name(apps: &[App], app_id: &str) -> String {
     find_by_app_id(apps, app_id).map_or_else(|| app_id.to_owned(), |app| app.name.clone())
 }
 
-pub(super) fn windows(
+pub(super) fn body(
     settings: &State,
     state: &ShellState,
     width: f32,
@@ -275,6 +227,7 @@ fn window_rules(
         let edit = small(
             &format!("settings-rule-edit-{at}"),
             if open { "Done" } else { "Edit" },
+            ButtonTone::Tonal,
             SettingsMsg::Toggle(OpenList::Pick(Picking::EditRule(at))),
             state,
             ctx,
@@ -452,6 +405,7 @@ fn rule_editor(
     let remove = small(
         &format!("settings-rule-remove-{at}"),
         "Remove",
+        ButtonTone::Tonal,
         SettingsMsg::Layout(Box::new(without)),
         state,
         ctx,
@@ -462,208 +416,4 @@ fn rule_editor(
             .build(state),
     );
     rows
-}
-
-/// A row whose button opens a list of things to add.
-fn picker_row(
-    title: &str,
-    label: &str,
-    open: bool,
-    which: Picking,
-    options: Vec<(String, bool, SettingsMsg)>,
-    state: &ShellState,
-    ctx: &mut ViewContext<'_>,
-) -> Message {
-    let key = format!("settings-add-{title}");
-    let toggle = small(
-        &key,
-        label,
-        SettingsMsg::Toggle(OpenList::Pick(which)),
-        state,
-        ctx,
-    );
-    let mut setting = Setting::new(title).control(toggle);
-    if open {
-        setting = setting.below(super::pages::options(options, state));
-    }
-    setting.build(state)
-}
-
-// ── Apps ─────────────────────────────────────────────────────────────────────
-
-pub(super) fn apps(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
-    let held = |kind: Kind| {
-        state
-            .default_apps
-            .iter()
-            .find(|(k, _)| *k == kind)
-            .and_then(|(_, id)| id.as_deref())
-    };
-    let rows: Elements = Kind::ALL
-        .into_iter()
-        .filter_map(|kind| {
-            let candidates = kind.candidates(&state.apps);
-            if candidates.is_empty() {
-                return None;
-            }
-            let options = candidates
-                .into_iter()
-                .map(|app| {
-                    let to = SettingsMsg::Apps(AppChoice::Default(kind, app.id.clone()));
-                    (app.name.clone(), held(kind) == Some(&app.id), to)
-                })
-                .collect();
-            let which = Picking::Default(kind);
-            Some(picker_or(
-                "Not set",
-                kind.label(),
-                settings.list == Some(OpenList::Pick(which)),
-                SettingsMsg::Toggle(OpenList::Pick(which)),
-                options,
-                state,
-                ctx,
-            ))
-        })
-        .collect();
-    let mut page = vec![group("Default apps", rows, state)];
-
-    let mut starts: Elements = state
-        .autostart
-        .iter()
-        .map(|entry| {
-            let id = &entry.id;
-            let remove = small(
-                &format!("settings-autostart-remove-{id}"),
-                "Remove",
-                SettingsMsg::Apps(AppChoice::RemoveAutostart(id.clone())),
-                state,
-                ctx,
-            );
-            let on = flip(
-                &format!("settings-autostart-{id}"),
-                entry.enabled,
-                SettingsMsg::Apps(AppChoice::Autostart(id.clone(), !entry.enabled)),
-                state,
-                ctx,
-            );
-            Setting::new(entry.name.clone())
-                .control(row().gap(m::ROW_GAP).items_center().child(remove).child(on))
-                .build(state)
-        })
-        .collect();
-    let options = state
-        .apps
-        .iter()
-        .filter(|app| !state.autostart.iter().any(|a| a.id == app.id))
-        .map(|app| {
-            let to = SettingsMsg::Apps(AppChoice::AddAutostart(app.id.clone()));
-            (app.name.clone(), false, to)
-        })
-        .collect();
-    starts.push(picker_row(
-        "Add app",
-        "Choose",
-        settings.list == Some(OpenList::Pick(Picking::Autostart)),
-        Picking::Autostart,
-        options,
-        state,
-        ctx,
-    ));
-    page.push(group("Start at sign-in", starts, state));
-    page
-}
-
-// ── Privacy ──────────────────────────────────────────────────────────────────
-
-pub(super) fn privacy(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
-    let set = |choice| SettingsMsg::Privacy(choice);
-    let mut lock = vec![
-        Setting::new("Automatic screen lock")
-            .glyph(Icon::Lock)
-            .subtitle("Lock after the screen turns off")
-            .control(flip(
-                "settings-auto-lock",
-                state.prefs.auto_lock,
-                set(Privacy::AutoLock(!state.prefs.auto_lock)),
-                state,
-                ctx,
-            ))
-            .build(state),
-    ];
-    if state.prefs.auto_lock {
-        let delays = LOCK_DELAYS.map(|seconds| {
-            let label = match seconds {
-                0 => "Instant".to_owned(),
-                s if s < 60 => format!("{s} s"),
-                s => format!("{} min", s / 60),
-            };
-            let to = set(Privacy::LockDelay(seconds));
-            (label, state.prefs.lock_delay == seconds, to)
-        });
-        lock.push(
-            Setting::new("Lock delay")
-                .below(choice("settings-lock-delay", delays, state))
-                .build(state),
-        );
-    }
-    lock.push(
-        Setting::new("Lock on suspend")
-            .control(flip(
-                "settings-lock-suspend",
-                state.prefs.lock_on_suspend,
-                set(Privacy::LockOnSuspend(!state.prefs.lock_on_suspend)),
-                state,
-                ctx,
-            ))
-            .build(state),
-    );
-    vec![group("Screen lock", lock, state), purge(state, ctx)]
-}
-
-/// GNOME's Trash & Temporary Files, done by the shell's housekeeping.
-fn purge(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
-    let set = |choice| SettingsMsg::Privacy(choice);
-    let held = state.prefs.purge;
-    let mut rows = vec![
-        Setting::new("Empty trash automatically")
-            .glyph(Icon::DeleteSweep)
-            .subtitle("Trash can hold personal or sensitive files")
-            .control(flip(
-                "settings-purge-trash",
-                held.trash,
-                set(Privacy::EmptyTrash(!held.trash)),
-                state,
-                ctx,
-            ))
-            .build(state),
-        Setting::new("Delete temporary files automatically")
-            .control(flip(
-                "settings-purge-temp",
-                held.temp,
-                set(Privacy::DeleteTempFiles(!held.temp)),
-                state,
-                ctx,
-            ))
-            .build(state),
-    ];
-    if held.trash || held.temp {
-        let ages = PURGE_DAYS.map(|days| {
-            let label = match days {
-                0 => "1 hour".to_owned(),
-                1 => "1 day".to_owned(),
-                d => format!("{d} days"),
-            };
-            (
-                label,
-                held.after_days == days,
-                set(Privacy::DeleteAfter(days)),
-            )
-        });
-        rows.push(
-            Setting::new("Delete after")
-                .below(choice("settings-purge-after", ages, state))
-                .build(state),
-        );
-    }
-    group("Trash & temporary files", rows, state)
 }

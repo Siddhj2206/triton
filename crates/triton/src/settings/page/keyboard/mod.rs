@@ -1,5 +1,13 @@
 //! Drawing the Keyboard page.
 
+pub(crate) mod draft;
+
+use crate::keyboard::{Change, Choice, DELAY_RANGE, Keyboard, MAX_LAYOUTS, RATE_RANGE, Rules};
+use crate::keys::KeyPress;
+use crate::settings::blocks::{Elements, Setting, group, picker, send, toggle};
+use crate::settings::{KeyboardMsg, KeyboardPart, OpenList, SettingsMsg, State};
+use crate::shell::ShellMessage;
+use crate::state::ShellState;
 use triton_design::icon::Icon;
 use triton_design::metric::settings as m;
 use triton_design::typography::TypeStyle;
@@ -8,13 +16,6 @@ use triton_kit::{
     Button, ButtonSize, ButtonTone, IconButton, ListFill, SearchField, SearchMode, SliderOptions,
     button, icon_button, list_group, list_row, list_row_text, search_field, slider,
 };
-
-use super::pages::{Elements, Setting, group, picker, send, toggle};
-use super::{KeyboardMsg, KeyboardPart, OpenList, SettingsMsg, State};
-use crate::keyboard::{Change, Choice, DELAY_RANGE, Keyboard, MAX_LAYOUTS, RATE_RANGE, Rules};
-use crate::keys::KeyPress;
-use crate::shell::ShellMessage;
-use crate::state::ShellState;
 
 type Message = Element<ShellMessage>;
 

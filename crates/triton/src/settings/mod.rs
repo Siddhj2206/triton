@@ -3,47 +3,12 @@
 //!
 //! A setting is shown only if something obeys it.
 
-mod accessibility_page;
-pub mod calendar_links;
+mod blocks;
 mod catalog;
-mod devices_pages;
-mod displays;
-mod keyboard;
-mod keyboard_page;
-mod keys_page;
-mod manage_pages;
-mod network;
-mod network_page;
-mod pages;
-mod pointer_page;
-mod printers_page;
-mod shortcuts;
-mod system_draft;
-mod system_pages;
-mod triton_pages;
+mod page;
 mod view;
-mod weather_page;
 
-use std::path::PathBuf;
-use std::time::Duration;
-
-use triton_design::color::Variant;
-use triton_engine::{Key, NodeKey, SurfaceSpec, WindowSpec};
-use triton_kit::TextInputState;
-use triton_services::defaults::Kind;
-use triton_services::{Command, PowerProfile};
-
-pub use calendar_links::CalendarMsg;
-pub use catalog::{Page, search};
-pub use displays::{DisplayMsg, Draft, Fit, Picker};
-pub use keyboard::{Draft as KeyboardDraft, KeyboardMsg, Part as KeyboardPart};
-pub use network::{Draft as NetworkDraft, Form as WifiForm, NetField, NetworkMsg, Security};
-pub use shortcuts::{Draft as ShortcutDraft, Field, Form, ShortcutMsg, Taken, Target};
-pub use system_draft::{Draft as SystemDraft, Field as SystemField, Held as SystemHeld, SystemMsg};
-pub(crate) use triton_pages::hero_key;
-pub(crate) use view::{closes, nav_key, view};
-pub use weather_page::WeatherMsg;
-
+pub(crate) use self::view::{closes, nav_key, view};
 use crate::keys::KeyPress;
 use crate::niri::input::PowerKey;
 use crate::niri::layout::Layout;
@@ -53,6 +18,31 @@ use crate::prefs::{Accent, SuspendAfter};
 use crate::schedule::Schedule;
 pub use crate::shell::{AppChoice, Privacy};
 use crate::state::BarMode;
+pub use catalog::{Page, search};
+pub(crate) use page::appearance::hero_key;
+pub(crate) use page::calendar::links as calendar_links;
+pub use page::calendar::links::CalendarMsg;
+pub use page::calendar::weather::WeatherMsg;
+pub use page::displays::draft::{DisplayMsg, Draft, Fit, Picker};
+pub use page::keyboard::draft::Draft as KeyboardDraft;
+pub use page::keyboard::draft::KeyboardMsg;
+pub use page::keyboard::draft::Part as KeyboardPart;
+pub use page::network::draft::Draft as NetworkDraft;
+pub use page::network::draft::Form as WifiForm;
+pub use page::network::draft::{NetField, NetworkMsg, Security};
+pub use page::shortcuts::draft::Draft as ShortcutDraft;
+pub use page::shortcuts::draft::{Field, Form, ShortcutMsg, Taken, Target};
+pub use page::system::draft::Draft as SystemDraft;
+pub use page::system::draft::Field as SystemField;
+pub use page::system::draft::Held as SystemHeld;
+pub use page::system::draft::SystemMsg;
+use std::path::PathBuf;
+use std::time::Duration;
+use triton_design::color::Variant;
+use triton_engine::{Key, NodeKey, SurfaceSpec, WindowSpec};
+use triton_kit::TextInputState;
+use triton_services::defaults::Kind;
+use triton_services::{Command, PowerProfile};
 
 /// Desktop-file id of the window, for window rules.
 pub const APP_ID: &str = "org.triton.Settings";
@@ -218,8 +208,8 @@ pub struct State {
     pub list: Option<OpenList>,
     pub network: NetworkDraft,
     pub system: SystemDraft,
-    pub calendar: calendar_links::Draft,
-    pub weather: weather_page::Draft,
+    pub calendar: page::calendar::links::Draft,
+    pub weather: page::calendar::weather::Draft,
     /// The microphone's level, from 0 to 100, while the Sound page meters it.
     pub mic_level: Option<u8>,
     /// What the pointer test area last felt, and when; the last primary click.
@@ -240,8 +230,8 @@ impl State {
             list: None,
             network: NetworkDraft::default(),
             system: SystemDraft::default(),
-            calendar: calendar_links::Draft::default(),
-            weather: weather_page::Draft::default(),
+            calendar: page::calendar::links::Draft::default(),
+            weather: page::calendar::weather::Draft::default(),
             mic_level: None,
             pointer_test: None,
             last_click: None,

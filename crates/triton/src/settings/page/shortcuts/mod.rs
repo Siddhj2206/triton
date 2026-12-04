@@ -1,5 +1,15 @@
 //! Drawing the Shortcuts page.
 
+pub(crate) mod draft;
+
+use crate::fuzzy;
+use crate::keys::KeyPress;
+use crate::niri::binds::shipped_binds;
+use crate::niri::shortcuts::{Bind, Category, Entry, Origin, key_id, key_labels};
+use crate::settings::blocks::{Elements, Setting, group, placeholder, send};
+use crate::settings::{Field, SettingsMsg, ShortcutMsg, State, Target};
+use crate::shell::ShellMessage;
+use crate::state::ShellState;
 use triton_design::icon::Icon;
 use triton_design::metric::settings as m;
 use triton_design::typography::TypeStyle;
@@ -8,15 +18,6 @@ use triton_kit::{
     Button, ButtonSize, ButtonTone, KeycapStyle, SearchField, SearchMode, SegmentedItem,
     SegmentedStyle, TextInputState, button, keycap, search_field, segmented,
 };
-
-use super::pages::{Elements, Setting, group, placeholder, send};
-use super::{Field, SettingsMsg, ShortcutMsg, State, Target};
-use crate::fuzzy;
-use crate::keys::KeyPress;
-use crate::niri::binds::shipped_binds;
-use crate::niri::shortcuts::{Bind, Category, Entry, Origin, key_id, key_labels};
-use crate::shell::ShellMessage;
-use crate::state::ShellState;
 
 type Message = Element<ShellMessage>;
 
@@ -337,7 +338,7 @@ pub(super) fn body(
             ctx,
         ));
     }
-    let hints = super::pages::toggle(
+    let hints = crate::settings::blocks::toggle(
         "settings-key-hints",
         state.prefs.key_hints,
         send(SettingsMsg::KeyHints(!state.prefs.key_hints)),

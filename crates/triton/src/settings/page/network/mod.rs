@@ -1,23 +1,53 @@
-//! The lower half of the Network page: the wired port, a network typed in by
-//! hand, each connection's details, VPNs, and the proxy.
+//! The Network page: Wi-Fi, wired, VPN and proxy.
 
+pub(crate) mod draft;
+
+use self::draft::{Details, ProxyDraft};
+use crate::keys::KeyPress;
+use crate::panel::quick_settings::wifi_content;
+use crate::settings::blocks::{Elements, Setting, choice, group, send, toggle};
+use crate::settings::blocks::{host, placeholder};
+use crate::settings::{NetField, NetworkMsg, Security, SettingsMsg, State};
+use crate::shell::ShellMessage;
+use crate::state::ShellState;
 use triton_design::icon::Icon;
 use triton_design::metric::settings as m;
 use triton_design::typography::TypeStyle;
-use triton_engine::{Element, InputEvent, NodeKey, ViewContext, col, text};
+use triton_engine::{Element, InputEvent, NodeKey, ViewContext, col, row, text};
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, PasswordField, SearchField, SearchMode, TextInputState, button,
-    password_field, search_field,
+    Button, ButtonSize, ButtonTone, PasswordField, SearchField, SearchMode, SectionStyle,
+    TextInputState, button, password_field, search_field, section_header,
 };
-use triton_kit::{SectionStyle, section_header};
 use triton_services::{Family, IpMethod, IpProblem, Link, LinkState, Metered, ProxyMode};
 
-use super::network::{Details, ProxyDraft};
-use super::pages::{Elements, Setting, choice, group, send, toggle};
-use super::{NetField, NetworkMsg, Security, SettingsMsg, State};
-use crate::keys::KeyPress;
-use crate::shell::ShellMessage;
-use crate::state::ShellState;
+// ── Connect ──────────────────────────────────────────────────────────────────
+
+pub(super) fn body(
+    settings: &State,
+    state: &ShellState,
+    width: f32,
+    ctx: &mut ViewContext<'_>,
+) -> Elements {
+    let rest = rest(settings, state, ctx);
+    if !state.system.network.wifi_present {
+        let wired = if state.system.network.wired_connected {
+            "Connected by cable"
+        } else {
+            "No Wi-Fi hardware"
+        };
+        let mut page = placeholder(Icon::Lan, wired, state);
+        page.extend(rest);
+        return page;
+    }
+    let (controls, networks) = wifi_content(&settings.controls, state, host(width), ctx);
+    let head = Setting::new("Wi-Fi")
+        .glyph(Icon::Wifi)
+        .control(row().gap(m::ROW_GAP).items_center().children(controls))
+        .build(state);
+    let mut page = vec![group("", [head], state), networks];
+    page.extend(rest);
+    page
+}
 
 type Message = Element<ShellMessage>;
 
