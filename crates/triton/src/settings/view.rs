@@ -1,16 +1,16 @@
 //! The window's frame: the sidebar, and the page or search results beside it.
 
 use triton_design::icon::{Icon, IconStyle};
+use triton_design::metric;
 use triton_design::metric::settings as m;
 use triton_design::shape::SIZE;
-use triton_design::typography::TypeStyle;
-use triton_engine::{
-    Edges, Element, InputEvent, Key, NodeKey, Rgba, ViewContext, col, icon, row, text,
-};
-use triton_kit::StateLayerExt;
+use triton_engine::{Edges, Element, InputEvent, Key, NodeKey, Rgba, ViewContext, col, icon, row};
 use triton_kit::{
     ButtonSize, ButtonTone, IconButton, ScrollAreaOptions, ScrollExtent, SearchField, SearchMode,
     empty_state, icon_button, list_group, list_row, list_row_text, scroll_area, search_field,
+};
+use triton_kit::{
+    NavItem, SectionStyle, WindowSidebar, nav_item, page_heading, section_header, window_sidebar,
 };
 
 use super::{Page, SettingsMsg, State, pages, search, search_key};
@@ -81,79 +81,46 @@ fn sidebar(
         if page.group() != group {
             let first = group.is_empty();
             group = page.group();
+            // In line with the items' glyphs; the heading's own line spaces
+            // it from the group above.
             items.push(
                 row()
                     .p(Edges::new(
-                        if first { 0.0 } else { m::PAD_SIDE },
-                        m::ROW_PAD,
-                        m::HEADING_GAP,
-                        m::ROW_PAD,
+                        if first { 0.0 } else { metric::section::PAD },
+                        m::ROW_PAD - metric::section::PAD,
+                        0.0,
+                        m::ROW_PAD - metric::section::PAD,
                     ))
-                    .child(text(
-                        group,
-                        TypeStyle::LABEL_S,
-                        theme.scheme.on_surface_variant,
-                    )),
+                    .child(section_header(group, SectionStyle::List, theme)),
             );
         }
         let selected = !narrow && !settings.searching() && settings.page == page;
-        items.push(nav_item(page, selected, state));
+        items.push(nav_item(
+            theme,
+            NavItem {
+                key: nav_key(page),
+                icon: page.icon(),
+                label: page.title().to_owned(),
+                selected,
+                on_click: Some(Box::new(move || {
+                    ShellMessage::Settings(SettingsMsg::Show(page))
+                })),
+                ..NavItem::default()
+            },
+        ));
     }
-    let nav = scroll_area(
-        NodeKey::named("settings-nav"),
-        ScrollExtent::Fill,
-        ScrollAreaOptions {
-            bleed: m::PAD_SIDE,
-            ..ScrollAreaOptions::default()
-        },
+    window_sidebar(
         theme,
         ctx.interaction,
         ctx.anim,
-        items,
-    );
-
-    col()
-        .w(width)
-        .h_full()
-        .flex_shrink(0.0)
-        .p(Edges::all(m::PAD_SIDE))
-        .gap(m::PAD_SIDE)
-        .bg(Rgba::from_color(theme.scheme.surface_container_low))
-        .child(field.flex_shrink(0.0))
-        .child(nav)
-}
-
-fn nav_item(page: Page, selected: bool, state: &ShellState) -> Element<ShellMessage> {
-    let scheme = &state.theme.scheme;
-    let (fill, ink) = if selected {
-        (
-            Rgba::from_color(scheme.secondary_container),
-            Rgba::from_color(scheme.on_secondary_container),
-        )
-    } else {
-        (
-            Rgba::from_color(scheme.surface_container_low),
-            Rgba::from_color(scheme.on_surface),
-        )
-    };
-    let style = if selected {
-        IconStyle::Filled
-    } else {
-        IconStyle::Outlined
-    };
-    row()
-        .id(nav_key(page))
-        .h(m::NAV_HEIGHT)
-        .flex_shrink(0.0)
-        .px(m::ROW_PAD)
-        .gap(m::ROW_GAP)
-        .items_center()
-        .rounded(m::NAV_HEIGHT * 0.5)
-        .bg(fill)
-        .state_layers(fill, ink)
-        .on_click(move || ShellMessage::Settings(SettingsMsg::Show(page)))
-        .child(icon(page.icon(), style, SIZE.icon_m, ink))
-        .child(text(page.title(), TypeStyle::LABEL_L, ink))
+        WindowSidebar {
+            key: NodeKey::named("settings-nav"),
+            width,
+            head: Some(field),
+            items,
+            ..WindowSidebar::default()
+        },
+    )
 }
 
 fn pane_view(
@@ -189,7 +156,7 @@ fn pane_view(
         "settings-results".to_owned()
     } else {
         let page = settings.page;
-        let heading = text(page.title(), TypeStyle::HEADLINE_M, theme.scheme.on_surface);
+        let heading = page_heading(page.title(), None, theme);
         column = column
             .child(heading)
             .children(pages::body(settings, state, width, ctx));

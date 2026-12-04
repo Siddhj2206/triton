@@ -7,7 +7,7 @@
 mod pages;
 mod processes;
 
-use triton_design::metric::settings as sm;
+use triton_design::metric;
 use triton_design::metric::system_monitor as m;
 use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
@@ -313,41 +313,33 @@ impl State {
 
 fn sidebar(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
     let theme = &state.theme;
-    let title = text(
-        "System Monitor",
-        TypeStyle::TITLE_M,
-        Rgba::from_color(theme.scheme.on_surface),
-    );
+    // As tall as Settings' search field, so both windows' lists start level.
+    let title = row()
+        .h(SIZE.search_field)
+        .px(metric::window_sidebar::ROW_PAD)
+        .items_center()
+        .child(text(
+            "System Monitor",
+            TypeStyle::TITLE_M,
+            Rgba::from_color(theme.scheme.on_surface),
+        ));
     let current = view.page.resolved(state);
     let items: Vec<Element<ShellMessage>> = pages(state)
         .into_iter()
         .map(|page| pages::nav_item(&page, page == current, state))
         .collect();
-    col()
-        .w(m::SIDEBAR)
-        .h_full()
-        .flex_shrink(0.0)
-        .p(Edges::all(sm::PAD_SIDE))
-        .bg(Rgba::from_color(theme.scheme.surface_container_low))
-        .child(
-            row()
-                .h(SIZE.search_field)
-                .px(sm::ROW_PAD)
-                .items_center()
-                .child(title),
-        )
-        .child(triton_kit::scroll_area(
-            NodeKey::named("monitor-nav"),
-            triton_kit::ScrollExtent::Fill,
-            triton_kit::ScrollAreaOptions {
-                gap: m::SMALL_GAP / 2.0,
-                ..triton_kit::ScrollAreaOptions::default()
-            },
-            theme,
-            ctx.interaction,
-            ctx.anim,
+    triton_kit::window_sidebar(
+        theme,
+        ctx.interaction,
+        ctx.anim,
+        triton_kit::WindowSidebar {
+            key: NodeKey::named("monitor-nav"),
+            width: m::SIDEBAR,
+            head: Some(title),
             items,
-        ))
+            item_gap: m::SMALL_GAP / 2.0,
+        },
+    )
 }
 
 pub(crate) fn view(

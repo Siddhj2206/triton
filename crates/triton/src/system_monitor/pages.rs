@@ -5,7 +5,6 @@
 //! bug report.
 
 use triton_design::icon::{Icon, IconStyle};
-use triton_design::metric::settings as sm;
 use triton_design::metric::system_monitor as m;
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
@@ -13,12 +12,12 @@ use triton_engine::{
     Edges, Element, FontSpec, NodeKey, Rgba, ViewContext, box_, col, icon, row, text,
 };
 use triton_kit::SectionStyle;
-use triton_kit::StateLayerExt;
 use triton_kit::loading_state;
 use triton_kit::{
     Button, ButtonSize, ButtonTone, ListFill, ScrollAreaOptions, button, chart_card, list_group,
     scroll_area,
 };
+use triton_kit::{NavItem, nav_item_inner_width, page_heading, row_inks};
 use triton_kit::{ScrollExtent, Theme};
 use triton_services::sysmon::{Disk, Network, SensorKind};
 use triton_services::{DriveHealth, Stats};
@@ -176,67 +175,33 @@ fn nav_key(page: &Page) -> String {
 /// two minutes under them.
 pub(super) fn nav_item(page: &Page, selected: bool, state: &ShellState) -> Element<ShellMessage> {
     let theme = &state.theme;
-    let s = &theme.scheme;
-    let (fill, fg, sub) = if selected {
-        (
-            Rgba::from_color(s.secondary_container),
-            Rgba::from_color(s.on_secondary_container),
-            Rgba::from_color(s.on_secondary_container),
-        )
-    } else {
-        (
-            Rgba::from_color(s.surface_container_low),
-            Rgba::from_color(s.on_surface),
-            Rgba::from_color(s.on_surface_variant),
-        )
-    };
-    let style = if selected {
-        IconStyle::Filled
-    } else {
-        IconStyle::Outlined
-    };
+    let (_, sub) = row_inks(selected, theme);
     let (values, figure) = glance(page, state).unwrap_or_default();
-    let line = row()
-        .h(m::NAV)
-        .w_full()
-        .gap(sm::ROW_GAP)
-        .items_center()
-        .child(icon(glyph(page), style, SIZE.icon_m, fg))
-        .child(
-            row()
-                .flex_1()
-                .min_w(0.0)
-                .child(text(name(page, state), TypeStyle::LABEL_L, fg).truncate()),
-        )
-        .child(text(
-            figure,
-            FontSpec::from(TypeStyle::BODY_S).tabular(),
-            sub,
-        ));
-    let width = m::SIDEBAR - 2.0 * sm::PAD_SIDE - 2.0 * sm::ROW_PAD;
     let device = !matches!(page, Page::Processes | Page::System);
     let graph = device.then(|| {
         chart_card(
             &[&values],
             &[hue(page, theme)],
             HISTORY,
-            width,
+            nav_item_inner_width(m::SIDEBAR),
             m::NAV_CHART,
             RADII.sm,
         )
     });
-    let bottom = if device { sm::ROW_PAD } else { 0.0 };
-    col()
-        .id(NodeKey::named(&format!("monitor-nav-{}", nav_key(page))))
-        .w_full()
-        .flex_shrink(0.0)
-        .p(Edges::new(0.0, sm::ROW_PAD, bottom, sm::ROW_PAD))
-        .rounded(RADII.lg)
-        .bg(fill)
-        .state_layers(fill, fg)
-        .on_click(send(MonitorMsg::Show(page.clone())))
-        .child(line)
-        .child_opt(graph)
+    let figure = text(figure, FontSpec::from(TypeStyle::BODY_S).tabular(), sub);
+    triton_kit::nav_item(
+        theme,
+        NavItem {
+            key: NodeKey::named(&format!("monitor-nav-{}", nav_key(page))),
+            icon: glyph(page),
+            label: name(page, state),
+            trailing: Some(figure),
+            below: graph,
+            height: m::NAV,
+            selected,
+            on_click: Some(Box::new(send(MonitorMsg::Show(page.clone())))),
+        },
+    )
 }
 
 /// A titled run of rows, as Settings groups them.
@@ -307,13 +272,7 @@ fn properties(facts: Vec<(&str, String)>, width: f32, theme: &Theme) -> Element<
 }
 
 fn heading(title: String, subtitle: String, theme: &Theme) -> Element<ShellMessage> {
-    let (strong, muted) = ink(theme);
-    col()
-        .flex_1()
-        .min_w(0.0)
-        .px(sm::ROW_PAD)
-        .child(text(title, TypeStyle::TITLE_L, strong).truncate())
-        .child(text(subtitle, TypeStyle::BODY_M, muted).truncate())
+    page_heading(&title, Some(&subtitle), theme).flex_1()
 }
 
 /// Each logical processor's last two minutes, small, in a grid.
@@ -614,7 +573,7 @@ fn health_rows(health: &DriveHealth, width: f32, theme: &Theme) -> Element<Shell
     );
     col()
         .w(width)
-        .gap(sm::HEADING_GAP / 2.0)
+        .gap(m::SMALL_GAP / 2.0)
         .child(group(vec![top], theme))
         .child(properties(facts, width, theme))
 }

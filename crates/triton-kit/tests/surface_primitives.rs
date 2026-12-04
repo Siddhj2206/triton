@@ -26,6 +26,7 @@ use triton_kit::{
     loading_state, panel, scrim, scroll_area, section, shadow_gutter,
 };
 use triton_kit::{MaterialExt, Theme};
+use triton_kit::{NavItem, WindowSidebar, nav_item, window_sidebar};
 use triton_kit::{SortDir, TableColumn, TableDensity, table_header, table_row};
 
 const EPS: f32 = 1e-3;
@@ -1168,4 +1169,99 @@ fn a_loading_state_turns_its_ring_until_what_it_waits_for_comes() {
     );
     assert!(anim.is_animating(), "the ring asks for the next frame");
     assert!(glyph_count(&dl) > 0, "the label is drawn");
+}
+
+#[test]
+fn a_window_sidebar_lists_its_pages_and_lights_the_one_shown() {
+    let theme = Theme::dark();
+    let mut interaction = InteractionState::default();
+    let mut text = TextEngine::new();
+    let mut anim = Animator::new();
+    anim.begin_frame(Instant::now(), false);
+    let mut dl = DrawList::default();
+    let page = |key: &'static str, selected: bool, below: Option<Element<Msg>>| {
+        nav_item(
+            &theme,
+            NavItem {
+                key: NodeKey::named(key),
+                label: key.to_owned(),
+                selected,
+                below,
+                on_click: Some(Box::new(move || Msg::Action(key))),
+                ..NavItem::default()
+            },
+        )
+    };
+    let items = vec![
+        page("network", true, None),
+        page("sound", false, Some(box_().h(40.0).w_full())),
+    ];
+    let sidebar = window_sidebar(
+        &theme,
+        &interaction,
+        &mut anim,
+        WindowSidebar {
+            key: NodeKey::named("nav"),
+            width: 220.0,
+            head: Some(box_().h(36.0).w_full()),
+            items,
+            ..WindowSidebar::default()
+        },
+    );
+    let frame = paint(
+        row().h(400.0).child(sidebar),
+        (400.0, 400.0),
+        1.0,
+        &interaction,
+        &mut text,
+        &mut dl,
+    );
+
+    let lit = Rgba::from_color(theme.scheme.secondary_container).to_array();
+    let pills: Vec<_> = quads(&dl)
+        .into_iter()
+        .filter(|q| q.2.misc[0] == KIND_FILL && q.2.fill == lit)
+        .collect();
+    assert_eq!(pills.len(), 1, "only the page shown is lit");
+    let pill = pills[0].2;
+    assert!((pill.dst[3] - metric::window_sidebar::NAV).abs() < EPS);
+    assert!(
+        (pill.radii[0] - metric::window_sidebar::NAV * 0.5).abs() < EPS,
+        "a one-line item is a pill"
+    );
+    let pad = metric::window_sidebar::PAD;
+    assert!(
+        (pill.dst[1] - (pad + 36.0 + pad)).abs() < EPS,
+        "the list starts a pad under the head: {}",
+        pill.dst[1]
+    );
+
+    let sound = frame
+        .hits
+        .iter()
+        .find(|h| h.key == Some(NodeKey::named("sound")))
+        .expect("sound is a target")
+        .rect;
+    assert!(
+        (sound.h - (metric::window_sidebar::NAV + 40.0 + metric::window_sidebar::ROW_PAD)).abs()
+            < EPS,
+        "what is below sits inside the item"
+    );
+    frame.dispatch_event(
+        &InputEvent::PointerDown {
+            x: sound.x + 20.0,
+            y: sound.y + 10.0,
+            button: 272,
+        },
+        &mut interaction,
+    );
+    let (msgs, _) = frame.dispatch_event(
+        &InputEvent::PointerUp {
+            x: sound.x + 20.0,
+            y: sound.y + 10.0,
+            button: 272,
+        },
+        &mut interaction,
+    );
+    assert_eq!(msgs, vec![Msg::Action("sound")]);
 }
