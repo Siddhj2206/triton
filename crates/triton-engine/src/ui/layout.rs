@@ -147,7 +147,10 @@ impl LayoutTree {
     /// Lay out and paint `root` into `draw_list` (see [`layout_and_paint`]).
     /// Hover and press fills and the press scale ease through `anim`, the
     /// surface's animator.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the one-shot entry point takes every per-frame input the retained tree takes"
+    )]
     pub fn layout_and_paint<M>(
         &mut self,
         root: Element<M>,
@@ -208,7 +211,10 @@ pub fn measure_tree<M>(
 ///
 /// `images` is the CPU-side [`ImageStore`]; image elements resolve source
 /// pixel dimensions from it for `Cover`/`Contain`/`Fill` fitting.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the one-shot entry point takes every per-frame input the retained tree takes"
+)]
 pub fn layout_and_paint<M>(
     root: Element<M>,
     available: (Option<f32>, Option<f32>),

@@ -53,7 +53,7 @@ them. Dependencies go one way only.
 | `docs/roadmap.md` | the daily-driver checklist: what exists, what is next |
 | `docs/references.md` | where GNOME, dux-shell and niri do each thing |
 | `docs/design-spec.md` | sizes, materials, motion, and how built surfaces behave |
-| `docs/engine-guide.md` | before writing UI code; its examples are doctests |
+| `crates/triton-engine/GUIDE.md` | before writing UI code; its examples are doctests |
 | `docs/rust-conventions.md` | how the code is written |
 | `docs/adr/`, `GLOSSARY.md` | decisions and terms |
 

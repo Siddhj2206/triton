@@ -631,7 +631,10 @@ fn pw_spec() -> PasswordField<Msg> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a test helper that builds one widget from every setting"
+)]
 fn pw_frame<'a>(
     state: &'a TextInputState,
     spec: PasswordField<Msg>,

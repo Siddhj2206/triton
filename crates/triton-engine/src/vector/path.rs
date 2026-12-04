@@ -375,7 +375,11 @@ impl Path {
     /// rotation `x_rotation` (radians), and the SVG `large_arc` / `sweep`
     /// flags (`sweep = true` runs clockwise on screen).
     #[must_use]
-    #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
+    #[allow(
+        clippy::too_many_arguments,
+        clippy::fn_params_excessive_bools,
+        reason = "mirrors the SVG arc command, whose flags are booleans"
+    )]
     pub fn arc_to(
         mut self,
         rx: f32,

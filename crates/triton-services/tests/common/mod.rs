@@ -2,7 +2,7 @@
 //! touches the real session or system bus.
 
 // Each test binary uses a different part of this.
-#![allow(dead_code)]
+#![allow(dead_code, reason = "each test binary uses only part of this")]
 
 pub mod compositor;
 

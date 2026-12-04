@@ -84,7 +84,10 @@ pub(super) fn initials(name: &str) -> String {
 // ── Date & Time, Region ──────────────────────────────────────────────────────
 
 /// A row holding one of a long list, which opens to be searched.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a page view takes the window context positionally, like a kit widget"
+)]
 pub(super) fn searched<'a>(
     field: Field,
     title: &str,

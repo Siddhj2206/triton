@@ -1,7 +1,10 @@
 //! The tray against a stand-in background app.
 
 // Fake D-Bus objects take `self` and unwrap by design.
-#![allow(clippy::unwrap_used)]
+#![allow(
+    clippy::unwrap_used,
+    reason = "test helpers outside #[test] functions unwrap too"
+)]
 
 mod common;
 

@@ -1,7 +1,10 @@
 //! The signed-in user's details, followed while the shell runs.
 
 // Fake D-Bus objects unwrap by design.
-#![allow(clippy::unwrap_used)]
+#![allow(
+    clippy::unwrap_used,
+    reason = "test helpers outside #[test] functions unwrap too"
+)]
 
 mod common;
 

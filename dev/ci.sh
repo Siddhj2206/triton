@@ -15,6 +15,9 @@ curl -sSf https://sh.rustup.rs |
     sh -s -- -y --profile minimal --default-toolchain "$rust" -c rustfmt -c clippy
 . "$HOME/.cargo/env"
 
+# The pushed commit's subject is `area: what changed`.
+git log -1 --format=%B > /tmp/commit-msg && sh dev/hooks/commit-msg /tmp/commit-msg
+
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 # polkit's agent registers for a login session, which a container has not.

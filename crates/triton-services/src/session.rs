@@ -75,9 +75,10 @@ impl BacklightWatch {
     /// `None` where the file cannot be watched.
     fn open(light: &Backlight) -> Option<Self> {
         let file = std::fs::File::open(light.dir.join("actual_brightness")).ok()?;
-        // The replacement is `unsafe`; the concern is an inner value that
-        // swaps its descriptor, which a `File` cannot.
-        #[expect(deprecated)]
+        #[expect(
+            deprecated,
+            reason = "the replacement is unsafe; the concern is an inner value that swaps its descriptor, which a File cannot"
+        )]
         let fd = AsyncFd::with_interest(file, Interest::PRIORITY)
             .inspect_err(|err| debug!(%err, "cannot follow the backlight"))
             .ok()?;

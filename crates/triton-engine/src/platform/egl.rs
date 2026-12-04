@@ -3,7 +3,7 @@
 //! One `EGLDisplay` and one GLES3 context serve the entire process; each
 //! Wayland layer surface binds its own `EglSurface`.
 
-#![allow(unsafe_code)] // FFI to libEGL.so.1 and glow loader
+#![allow(unsafe_code, reason = "FFI to libEGL.so.1 and glow loader")]
 
 use std::ffi::c_void;
 use std::fmt;

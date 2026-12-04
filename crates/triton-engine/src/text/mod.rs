@@ -4,7 +4,10 @@
 //! sessions and animated panels never exhaust glyph atlas space, plus a bounded
 //! shaped-run cache and cursor-offset measurement for `TextInput`.
 
-#![allow(unsafe_code)] // GL texture creation/upload via `glow::HasContext`
+#![allow(
+    unsafe_code,
+    reason = "GL texture creation/upload via `glow::HasContext`"
+)]
 
 use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;

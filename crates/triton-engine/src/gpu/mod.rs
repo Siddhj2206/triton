@@ -4,7 +4,7 @@
 //! alpha compositing and scissor-aware batching so clipped containers (`ScrollArea`,
 //! overflow bounds) preserve exact draw order without extra render passes.
 
-#![allow(unsafe_code)] // GLES3 calls via `glow::HasContext`
+#![allow(unsafe_code, reason = "GLES3 calls via `glow::HasContext`")]
 
 pub(crate) mod corner_lut;
 mod draw_list;

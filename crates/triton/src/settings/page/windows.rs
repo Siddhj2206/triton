@@ -31,7 +31,10 @@ fn with(layout: &Layout, change: impl FnOnce(&mut Values)) -> SettingsMsg {
 }
 
 /// A slider over whole pixels.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a page view takes the window context positionally, like a kit widget"
+)]
 fn pixels(
     key: &str,
     title: &str,

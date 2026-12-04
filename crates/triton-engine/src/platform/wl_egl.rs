@@ -3,7 +3,7 @@
 //! `wl_egl_window` is shared between the Wayland client and Mesa's EGL driver,
 //! so its layout is owned by `libwayland-egl` and never reimplemented here.
 
-#![allow(unsafe_code)] // FFI to libwayland-egl.so.1 via libloading
+#![allow(unsafe_code, reason = "FFI to libwayland-egl.so.1 via libloading")]
 
 use std::ffi::c_void;
 use std::fmt;

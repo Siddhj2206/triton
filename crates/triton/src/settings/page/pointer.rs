@@ -95,7 +95,10 @@ fn test_area(state: &ShellState) -> Message {
     col().p(m::ROW_PAD).child(area)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a page view takes the window context positionally, like a kit widget"
+)]
 fn switch_row(
     key: &'static str,
     title: &str,

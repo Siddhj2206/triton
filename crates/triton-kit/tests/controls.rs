@@ -101,7 +101,10 @@ fn click(frame: &BuiltFrame<Msg>, interaction: &mut InteractionState, x: f32, y:
 
 // ── switch ──────────────────────────────────────────────────────────────────
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a test helper that builds one widget from every setting"
+)]
 fn switch_frame(
     checked: bool,
     disabled: bool,
@@ -396,7 +399,10 @@ const HANDLE_W: f32 = SIZE.slider_handle.0;
 const HANDLE_H: f32 = SIZE.slider_handle.1;
 const TRACK: f32 = SIZE.slider_track;
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a test helper that builds one widget from every setting"
+)]
 fn slider_frame(
     value: f32,
     options: SliderOptions,

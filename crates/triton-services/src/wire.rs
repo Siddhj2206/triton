@@ -27,9 +27,10 @@ impl<S: Dispatch<WlRegistry, ()> + 'static> Wire<S> {
         let queue: EventQueue<S> = connection.new_event_queue();
         let _registry = connection.display().get_registry(&queue.handle(), ());
         let fd = connection.backend().poll_fd().try_clone_to_owned()?;
-        // The replacement is `unsafe`. The concern behind the deprecation is an
-        // inner value that swaps its descriptor, which an `OwnedFd` cannot.
-        #[expect(deprecated)]
+        #[expect(
+            deprecated,
+            reason = "the replacement is unsafe; the concern is an inner value that swaps its descriptor, which an OwnedFd cannot"
+        )]
         let fd = AsyncFd::with_interest(fd, Interest::READABLE)?;
         Ok(Self {
             connection,

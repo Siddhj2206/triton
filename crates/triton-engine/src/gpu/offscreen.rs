@@ -1,6 +1,9 @@
 //! The offscreen `RGBA8` render target `Gpu::render_to_rgba_with_backdrop` draws into.
 
-#![allow(unsafe_code)] // GLES3 FBO and texture calls via `glow::HasContext`
+#![allow(
+    unsafe_code,
+    reason = "GLES3 FBO and texture calls via `glow::HasContext`"
+)]
 
 use glow::HasContext;
 

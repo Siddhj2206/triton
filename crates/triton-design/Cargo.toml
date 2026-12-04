@@ -17,7 +17,7 @@ workspace = true
 [dev-dependencies]
 serde_json.workspace = true
 # The parser fontdb uses, to verify the embedded font files match our type scale.
-ttf-parser = "0.25"
+ttf-parser.workspace = true
 
 [build-dependencies]
 serde_json.workspace = true

@@ -1,7 +1,12 @@
 //! Just enough of a compositor to test the Wayland services against.
 
 // Each test binary uses only part of this.
-#![allow(dead_code, unused_macros, unused_imports)]
+#![allow(
+    dead_code,
+    unused_macros,
+    unused_imports,
+    reason = "each test binary uses only part of this"
+)]
 
 use std::os::unix::net::UnixListener;
 use std::sync::Arc;
@@ -56,8 +61,10 @@ pub fn serve<S: Send + 'static>(
             .expect("runtime");
         runtime.block_on(async {
             let fd = display.backend().poll_fd().try_clone_to_owned();
-            // An `OwnedFd` cannot swap its descriptor, so this is sound.
-            #[expect(deprecated)]
+            #[expect(
+                deprecated,
+                reason = "an OwnedFd cannot swap its descriptor, so this is sound"
+            )]
             let fd = AsyncFd::new(fd.expect("poll fd")).expect("watch");
             while let Ok(mut ready) = fd.readable().await {
                 let served = display.dispatch_clients(&mut state);

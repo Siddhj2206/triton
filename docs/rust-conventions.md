@@ -9,7 +9,7 @@ How code in this repo is written, each rule with a one-line **why**. A rule that
 - `cargo test --workspace --all-targets`
 - `cargo test --workspace --doc`
 
-Doctests are load-bearing: `docs/engine-guide.md` is compiled as one. `mise.toml` is the source of truth; if a convention needs a different command, change the task in the same commit.
+Doctests are load-bearing: `crates/triton-engine/GUIDE.md` is compiled as one. `mise.toml` is the source of truth; if a convention needs a different command, change the task in the same commit.
 
 ## 1. Toolchain
 

@@ -1,6 +1,9 @@
 //! Calendar links against a stand-in web server, fetched with the real `curl`.
 
-#![allow(clippy::unwrap_used)]
+#![allow(
+    clippy::unwrap_used,
+    reason = "test helpers outside #[test] functions unwrap too"
+)]
 
 mod common;
 

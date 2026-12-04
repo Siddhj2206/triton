@@ -12,6 +12,8 @@
 //! widgets, no Wayland, no clock. Values that move over time (`Animated`) and
 //! Wayland region shapes live in the engine.
 
+#![forbid(unsafe_code)]
+
 pub mod color;
 pub mod fonts;
 pub mod icon;

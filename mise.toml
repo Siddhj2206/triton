@@ -19,8 +19,8 @@ RUST_LOG = "{{env.RUST_LOG | default(value='triton_engine=debug,info')}}"
 # ── setup ────────────────────────────────────────────────────────────────────
 
 [tasks.setup]
-description = "Install native deps (nx)"
-run = "nx add libxkbcommon"
+description = "Install native deps (nx) and the commit-msg hook"
+run = ["nx add libxkbcommon", "git config core.hooksPath dev/hooks"]
 
 # ── build & checks ───────────────────────────────────────────────────────────
 

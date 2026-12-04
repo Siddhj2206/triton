@@ -24,7 +24,7 @@
 //! reached through [`run`] and [`ShellApp`], text through [`TextEngine`], and
 //! what a frame draws through [`draw`], for tests.
 //!
-//! **Start with `docs/engine-guide.md`** (compiled as doctests) for usage.
+//! **Start with `crates/triton-engine/GUIDE.md`** (compiled as doctests) for usage.
 //!
 //! Styled Material 3 Futura components live in `triton-kit`, keeping `triton-engine`
 //! strictly shell-agnostic.
@@ -40,7 +40,7 @@
 // Compile and run every example in the engine guide as a doctest so the
 // guide can never drift from the API.
 #[cfg(doctest)]
-#[doc = include_str!("../../../docs/engine-guide.md")]
+#[doc = include_str!("../GUIDE.md")]
 pub struct EngineGuide;
 
 pub mod anim;

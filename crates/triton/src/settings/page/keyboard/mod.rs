@@ -192,7 +192,10 @@ fn choose(
 }
 
 /// A slider over `range` (first, last, step).
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a page view takes the window context positionally, like a kit widget"
+)]
 fn stepped(
     key: &str,
     title: &str,
