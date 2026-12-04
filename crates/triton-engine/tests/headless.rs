@@ -796,3 +796,60 @@ fn a_frame_says_where_a_caret_was_drawn() {
         (10.0, 32.0, 2.0, 16.0)
     );
 }
+
+#[test]
+fn a_hover_fill_eases_in_and_a_press_shrinks_on_a_spring() {
+    use std::time::Duration;
+    use triton_engine::draw::DrawBatch;
+    use triton_engine::{HeadlessSession, InputEvent, Rgba, box_};
+    let idle = Rgba::new(0.0, 0.0, 0.0, 1.0);
+    let hover = Rgba::new(1.0, 1.0, 1.0, 1.0);
+    let view = || {
+        box_()
+            .id("b")
+            .size(100.0, 40.0)
+            .bg(idle)
+            .hover_bg(hover)
+            .press_scale(0.9)
+            .on_click(|| ())
+    };
+    let fill = |s: &HeadlessSession<()>| {
+        s.draw_list()
+            .batches
+            .iter()
+            .find_map(|b| match b {
+                DrawBatch::Quads { instances, .. } => instances.first().map(|q| q.fill[0]),
+                _ => None,
+            })
+            .expect("a quad")
+    };
+    let mut s = HeadlessSession::<()>::new((200.0, 100.0), 1.0);
+    s.render(|_| view());
+    assert_eq!(fill(&s), 0.0);
+    s.dispatch(&InputEvent::PointerMove { x: 50.0, y: 20.0 });
+    s.render(|_| view());
+    assert!(fill(&s) < 0.05, "starts from the idle fill");
+    s.advance(Duration::from_millis(20));
+    s.render(|_| view());
+    let mid = fill(&s);
+    assert!(mid > 0.05 && mid < 1.0, "on its way: {mid}");
+    assert!(s.is_animating());
+    s.advance(Duration::from_millis(100));
+    s.render(|_| view());
+    assert_eq!(fill(&s), 1.0, "all the way after 80 ms");
+
+    let width = |s: &HeadlessSession<()>| s.hit_rect("b").expect("button").w;
+    s.dispatch(&InputEvent::PointerDown {
+        x: 50.0,
+        y: 20.0,
+        button: 272,
+    });
+    s.render(|_| view());
+    s.advance(Duration::from_millis(16));
+    s.render(|_| view());
+    let pressing = width(&s);
+    assert!(pressing < 100.0 && pressing > 90.0, "shrinking: {pressing}");
+    s.advance(Duration::from_millis(500));
+    s.render(|_| view());
+    assert!((width(&s) - 90.0).abs() < 0.5, "settles at 90%");
+}

@@ -1,5 +1,6 @@
 //! Taffy layout: text measurement and the retained per-surface layout tree.
 
+use crate::anim::Animator;
 use taffy::LayoutOutput;
 use taffy::prelude::*;
 
@@ -144,6 +145,8 @@ impl LayoutTree {
     }
 
     /// Lay out and paint `root` into `draw_list` (see [`layout_and_paint`]).
+    /// Hover and press fills and the press scale ease through `anim`, the
+    /// surface's animator.
     #[allow(clippy::too_many_arguments)]
     pub fn layout_and_paint<M>(
         &mut self,
@@ -151,6 +154,7 @@ impl LayoutTree {
         available: (Option<f32>, Option<f32>),
         scale: f32,
         interaction: &InteractionState,
+        anim: &mut Animator,
         text: &mut TextEngine,
         images: &ImageStore,
         draw_list: &mut DrawList,
@@ -166,6 +170,7 @@ impl LayoutTree {
             tree: &self.tree,
             scale,
             interaction,
+            anim,
             text,
             images,
             scratch_glyphs: Vec::new(),
@@ -213,7 +218,17 @@ pub fn layout_and_paint<M>(
     images: &ImageStore,
     draw_list: &mut DrawList,
 ) -> BuiltFrame<M> {
-    LayoutTree::new().layout_and_paint(root, available, scale, interaction, text, images, draw_list)
+    // A fresh animator: hover and press show at once.
+    LayoutTree::new().layout_and_paint(
+        root,
+        available,
+        scale,
+        interaction,
+        &mut Animator::new(),
+        text,
+        images,
+        draw_list,
+    )
 }
 
 pub(super) struct TextMeasureContext {

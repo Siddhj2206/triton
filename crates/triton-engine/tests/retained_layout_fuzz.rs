@@ -258,8 +258,16 @@ fn run(seed: u64, frames: usize) {
         };
         let at = || format!("seed {seed}, frame {frame}, avail {avail:?}\n{spec:#?}");
         let tree = spec.element(&mut Vec::new());
-        let kept =
-            retained.layout_and_paint(tree, avail, 1.25, &interaction, &mut te, &images, &mut dl);
+        let kept = retained.layout_and_paint(
+            tree,
+            avail,
+            1.25,
+            &interaction,
+            &mut triton_engine::Animator::new(),
+            &mut te,
+            &images,
+            &mut dl,
+        );
         // The tree recovers from a panicking solve; here that is a failure.
         assert_eq!(
             retained.recovered_panics(),

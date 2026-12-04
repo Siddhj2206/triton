@@ -117,16 +117,21 @@ fn paint_box<M>(
         edge_fade,
         ..
     } = *at;
-    let interaction = pc.interaction;
-    let hovered = elem.key.is_some_and(|k| interaction.is_hovered(k));
-    let pressed = elem.key.is_some_and(|k| interaction.is_pressed(k));
-    let fill = if pressed && elem.visual.press_fill.is_some() {
-        elem.visual.press_fill
-    } else if hovered && elem.visual.hover_fill.is_some() {
-        elem.visual.hover_fill
-    } else {
-        elem.visual.fill
+    let (hover, press) = elem.key.map_or((0.0, 0.0), |key| {
+        super::state_layer(
+            pc,
+            key,
+            elem.visual.hover_fill.is_some(),
+            elem.visual.press_fill.is_some(),
+        )
+    });
+    // Each layer eases in over what is under it (from clear, with no fill).
+    let over = |under: Option<Rgba>, layer: Option<Rgba>, t: f32| match layer {
+        Some(layer) if t > 0.0 => Some(under.unwrap_or(layer.with_alpha(0.0)).lerp(layer, t)),
+        _ => under,
     };
+    let fill = over(elem.visual.fill, elem.visual.hover_fill, hover);
+    let fill = over(fill, elem.visual.press_fill, press);
 
     // Image elements own their clip/border via `ImageInstance` (the textured
     // pass draws wave/rounded clips and inner borders on top of the image), so
@@ -134,8 +139,7 @@ fn paint_box<M>(
     // or under it. An explicit `fill` still paints a shape quad behind the
     // image (e.g. a `Contain` letterbox backdrop).
     let is_image = matches!(elem.content, ElementContent::Image { .. });
-    let solid_override = (pressed && elem.visual.press_fill.is_some())
-        || (hovered && elem.visual.hover_fill.is_some());
+    let solid_override = hover > 0.0 || press > 0.0;
     let gradient = elem
         .visual
         .fill_gradient

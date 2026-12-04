@@ -62,6 +62,7 @@ impl<A: ShellApp> Runtime<A> {
                 avail,
                 scale,
                 &host.interaction,
+                &mut host.animator,
                 &mut self.text,
                 &self.images,
                 &mut self.draw_list,

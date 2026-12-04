@@ -308,6 +308,7 @@ impl<M> HeadlessSession<M> {
             avail,
             self.scale,
             &self.interaction,
+            &mut self.anim,
             &mut self.text,
             &self.images,
             &mut self.draw_list,

@@ -72,8 +72,16 @@ fn retained_layout_matches_fresh_layout_across_structural_changes() {
     let sequence = [0, 1, 2, 3, 3, 7, 4, 0, 5, 6, 1, 1, 9, 2];
     for (frame_no, &v) in sequence.iter().enumerate() {
         let avail = (Some(320.0), None);
-        let a =
-            retained.layout_and_paint(tree(v), avail, 1.5, &interaction, &mut te, &images, &mut dl);
+        let a = retained.layout_and_paint(
+            tree(v),
+            avail,
+            1.5,
+            &interaction,
+            &mut triton_engine::Animator::new(),
+            &mut te,
+            &images,
+            &mut dl,
+        );
         let qa = dl.quad_count();
         let b = layout_and_paint(tree(v), avail, 1.5, &interaction, &mut te, &images, &mut dl);
         assert_eq!(

@@ -10,6 +10,7 @@ use taffy::prelude::*;
 
 use super::layout::TextMeasureContext;
 use super::{BuiltFrame, Element, InteractionState, NodeKey};
+use crate::anim::{Animator, Transition};
 use crate::gpu::{DrawList, EdgeFade, ScissorRect};
 use crate::image::ImageStore;
 use crate::style::{Rect, SubtreeTransform};
@@ -20,11 +21,42 @@ pub(super) struct PaintCtx<'a> {
     pub tree: &'a TaffyTree<TextMeasureContext>,
     pub scale: f32,
     pub interaction: &'a InteractionState,
+    /// Eases hover and press (see [`state_layer`]).
+    pub anim: &'a mut Animator,
     pub text: &'a mut TextEngine,
     pub images: &'a ImageStore,
     pub scratch_glyphs: Vec<crate::gpu::GlyphInstance>,
     pub key_path: Vec<NodeKey>,
     pub record_nodes: bool,
+}
+
+/// How a hover or press fill comes and goes: about 80 ms, quick off the mark.
+const STATE_LAYER: Transition = Transition::tween(
+    std::time::Duration::from_millis(80),
+    triton_design::motion::Easing::OUT_STRONG,
+);
+
+/// How far `key`'s hover and press fills are shown (`0..=1` each), eased
+/// so a state layer fades in and out instead of blinking.
+pub(super) fn state_layer(
+    pc: &mut PaintCtx<'_>,
+    key: NodeKey,
+    hover: bool,
+    press: bool,
+) -> (f32, f32) {
+    let mut amount = |part: &str, has: bool, on: bool| {
+        if !has {
+            return 0.0;
+        }
+        let target = if on { 1.0 } else { 0.0 };
+        pc.anim.animate(key.child(part), target, STATE_LAYER)
+    };
+    let hovered = pc.interaction.is_hovered(key);
+    let pressed = pc.interaction.is_pressed(key);
+    (
+        amount("hover layer", hover, hovered),
+        amount("press layer", press, pressed),
+    )
 }
 
 /// State a parent hands down to each child during the paint walk.
@@ -125,10 +157,17 @@ pub(super) fn paint_node<M>(
     );
 
     let mut own = elem.visual.transform;
-    if let Some(pressed_scale) = elem.visual.press_scale
-        && elem.key.is_some_and(|k| interaction.is_pressed(k))
-    {
-        own.scale *= pressed_scale;
+    if let (Some(pressed_scale), Some(key)) = (elem.visual.press_scale, elem.key) {
+        let target = if interaction.is_pressed(key) {
+            pressed_scale
+        } else {
+            1.0
+        };
+        own.scale *= pc.anim.animate(
+            key.child("press scale"),
+            target,
+            triton_design::motion::Spring::SPATIAL_FAST,
+        );
     }
     let cx = local_rect.x + local_rect.w * own.origin[0];
     let cy = local_rect.y + local_rect.h * own.origin[1];
