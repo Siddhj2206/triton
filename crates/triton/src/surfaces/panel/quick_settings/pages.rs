@@ -416,7 +416,7 @@ fn port_picker(
         .collect();
     let group = segmented(
         NodeKey::named(key),
-        SegmentedStyle::Standard,
+        SegmentedStyle::Veil,
         chosen,
         theme,
         items,
@@ -917,7 +917,7 @@ fn share_card(
         Button {
             key: NodeKey::named("qs-share-done"),
             label: "Done".to_owned(),
-            tone: ButtonTone::Tonal,
+            tone: ButtonTone::Veil,
             size: ButtonSize::S,
             on_click: Some(ClickHandler::new(message(QsMessage::ShareWifi(None)))),
             ..Button::default()

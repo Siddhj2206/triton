@@ -428,7 +428,8 @@ fn palette(view: &State, state: &ShellState) -> Element<ShellMessage> {
     } else {
         "Browse to try another on your desktop."
     };
-    panel(Material::Glass, RADII.panel, theme)
+    // The dock's material, so the picker is one thing.
+    panel(Material::Thick, RADII.panel, theme)
         .id(NodeKey::named("wallpapers-palette"))
         .input_opaque()
         .w(m::PALETTE)

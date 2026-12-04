@@ -236,7 +236,7 @@ pub(super) fn view(
             Button {
                 key: NodeKey::named("calendar-add"),
                 label: "Add a calendar".to_owned(),
-                tone: ButtonTone::Tonal,
+                tone: ButtonTone::Veil,
                 size: ButtonSize::S,
                 on_click: Some(ClickHandler::new(|| {
                     ShellMessage::Centre(CentreMsg::AddCalendar)

@@ -7,7 +7,6 @@ use triton_engine::ui::ClickHandler;
 
 use triton_design::color::{Scheme, Variant};
 use triton_design::icon::{Icon, IconStyle};
-use triton_design::material::Material;
 use triton_design::metric::{self, power as m};
 use triton_design::motion::Easing;
 use triton_design::shape::{RADII, SIZE};
@@ -16,7 +15,6 @@ use triton_engine::{
     Edges, Element, Key, NodeKey, Rgba, SubtreeTransform, Transition, ViewContext, box_, col, icon,
     row, text,
 };
-use triton_kit::MaterialExt;
 use triton_kit::Theme;
 use triton_kit::{
     Button, ButtonSize, ButtonTone, CapPart, KeyHint, PowerCellTone, PowerItem, SegmentedItem,
@@ -494,7 +492,8 @@ fn note(glyph: Icon, line: String, theme: &Theme) -> Element<ShellMessage> {
         .px(m::NOTE_PAD)
         .h(m::NOTE_HEIGHT)
         .rounded(m::NOTE_HEIGHT / 2.0)
-        .material(Material::Glass, theme)
+        // It sits on the Thick group: no glass on glass.
+        .bg(theme.veil())
         .child(icon(
             glyph,
             IconStyle::Filled,

@@ -690,7 +690,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         Button {
             key: NodeKey::named("stats-monitor"),
             label: "System monitor".to_owned(),
-            tone: ButtonTone::Tonal,
+            tone: ButtonTone::Veil,
             on_click: Some(ClickHandler::new(|| ShellMessage::Stats(StatsMsg::Monitor))),
             ..Button::default()
         },
