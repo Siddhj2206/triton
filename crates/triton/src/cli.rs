@@ -35,6 +35,9 @@ enum Sub {
     Msg(MsgArgs),
     /// Check that niri, its config, PAM and portals are as Triton needs them.
     Doctor,
+    /// Set this account up for Triton: niri's config and includes, theming
+    /// of GTK and Qt apps, and the service. Safe to run again.
+    Init(InitArgs),
     /// Lock the session until the password is given.
     Lock {
         /// No PAM: the password is "triton".
@@ -46,6 +49,29 @@ enum Sub {
     FingerWait { service: String },
     /// The login screen greetd runs.
     Greeter(GreeterOptions),
+}
+
+/// Options for `triton init`.
+#[derive(Debug, Clone, PartialEq, Eq, Args)]
+pub struct InitArgs {
+    /// Set up an image or package root instead of this account: the seed for
+    /// new accounts in ROOT/etc/skel, the service for every user, Qt's session
+    /// variable. For image builds; needs no session.
+    #[arg(long, value_name = "ROOT")]
+    pub root: Option<PathBuf>,
+    /// Where Triton is installed under ROOT [default: /usr].
+    #[arg(long, requires = "root")]
+    pub prefix: Option<PathBuf>,
+    /// Start niri's config from this file when there is none, instead of
+    /// Triton's starter.
+    #[arg(long, value_name = "FILE")]
+    pub niri_config: Option<PathBuf>,
+    /// Mask other shells' units (DMS, waybar, mako...) that start with the session.
+    #[arg(long, conflicts_with = "root")]
+    pub replace: bool,
+    /// Leave systemd alone.
+    #[arg(long)]
+    pub no_service: bool,
 }
 
 /// Options for running the `triton` daemon.
@@ -74,6 +100,7 @@ pub enum CliCommand {
     Daemon(DaemonArgs),
     Msg(MsgArgs),
     Doctor,
+    Init(InitArgs),
     /// Offscreen dev loop (`--snap`/`--tree`/`--script`): no daemon, no Wayland.
     Headless(Box<HeadlessArgs>),
     Greeter(GreeterOptions),
@@ -97,6 +124,7 @@ where
     Ok(match cli.command {
         Some(Sub::Msg(args)) => CliCommand::Msg(args),
         Some(Sub::Doctor) => CliCommand::Doctor,
+        Some(Sub::Init(args)) => CliCommand::Init(args),
         Some(Sub::Lock { fake_auth }) => CliCommand::Lock { fake_auth },
         Some(Sub::FingerWait { service }) => CliCommand::FingerWait { service },
         Some(Sub::Greeter(options)) => CliCommand::Greeter(options),

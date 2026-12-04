@@ -1,0 +1,15 @@
+// Your niri config. Triton's defaults (window management keys, layout,
+// input) come first, from triton/base.kdl, which follows Triton's updates.
+// Anything you set below wins over them. Triton's Settings app comes last
+// (triton/index.kdl): change displays, keyboard, touchpad, layout and
+// shortcuts there, or here by hand.
+//
+// Every option: https://niri-wm.github.io/niri/
+include optional=true "triton/window-rules.kdl"
+include optional=true "triton/base.kdl"
+
+// --- your settings ----------------------------------------------------------
+
+
+// --- Triton's Settings (keep last) ------------------------------------------
+include optional=true "triton/index.kdl"

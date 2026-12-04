@@ -16,6 +16,7 @@ pub mod crash;
 pub mod display_profiles;
 pub mod doctor;
 pub mod housekeeping;
+pub mod init;
 mod ipc;
 mod keys;
 mod locale;

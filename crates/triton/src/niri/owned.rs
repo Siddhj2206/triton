@@ -47,6 +47,12 @@ pub const INCLUDE_LINE: &str = "include optional=true \"triton/index.kdl\"";
 /// window rules come first, so the user's own rules win over them.
 pub const DEFAULTS_LINE: &str = "include optional=true \"triton/window-rules.kdl\"";
 
+/// Triton's defaults for niri (input, layout, window management keys), written
+/// to `triton/base.kdl` at every start so they follow Triton's updates. Only a
+/// `config.kdl` that Triton started includes it, first, so the user's own
+/// settings win.
+pub const BASE: &str = include_str!("../../../../dist/niri/base.kdl");
+
 pub(crate) const GENERATED_HEADER: &str =
     "// Written by triton. Changes here are overwritten; use the settings app.\n";
 
@@ -172,6 +178,10 @@ pub fn write_owned_files(
 ) -> Result<PathBuf, NiriConfigError> {
     let owned = ensure_owned_dir(config_dir)?;
     atomic_write(&owned.join("index.kdl"), &render_index())?;
+    atomic_write(
+        &owned.join("base.kdl"),
+        &format!("{GENERATED_HEADER}{BASE}"),
+    )?;
     // Changes still marked in an old `binds.kdl` get their own file before
     // it is written over without them.
     let changes = read_changes(config_dir);

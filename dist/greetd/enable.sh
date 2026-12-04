@@ -6,7 +6,8 @@ set -eu
 here=$(dirname "$0")
 who=${1:?whose wallpaper? sudo sh enable.sh LOGIN}
 conf=/etc/greetd/config.toml
-ours=/usr/local/bin/triton-greeter-session
+# Installed under $prefix/share/triton/greetd; the session script is in $prefix/bin.
+ours=$(cd "$here/../../.." && pwd)/bin/triton-greeter-session
 [ -x "$ours" ] || {
     echo "install Triton first: $ours is missing" >&2
     exit 1

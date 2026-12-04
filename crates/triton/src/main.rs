@@ -46,6 +46,7 @@ fn run_cli() -> Result<()> {
     match command {
         CliCommand::Msg(args) => run_msg(&args),
         CliCommand::Doctor => run_doctor(),
+        CliCommand::Init(args) => run_init(args),
         CliCommand::Daemon(args) => run_daemon(&args),
         CliCommand::Headless(args) => run_headless(&args),
         CliCommand::Greeter(options) => {
@@ -63,6 +64,26 @@ fn run_cli() -> Result<()> {
             triton::session::lock::run(fake_auth).context("lock screen")
         }
     }
+}
+
+fn run_init(args: triton::cli::InitArgs) -> Result<()> {
+    let image = args.root.is_some();
+    let steps = triton::init::run(&triton::init::Options {
+        root: args.root,
+        prefix: args.prefix,
+        niri_config: args.niri_config,
+        replace: args.replace,
+        no_service: args.no_service,
+    });
+    for step in &steps {
+        println!("{step}");
+    }
+    // An image build has no session to check.
+    if image {
+        return Ok(());
+    }
+    println!();
+    run_doctor()
 }
 
 fn run_doctor() -> Result<()> {
@@ -308,6 +329,11 @@ fn install_niri_config(app: &TritonShell) {
         warn!("HOME/XDG_CONFIG_HOME unset; skipping owned niri config install");
         return;
     };
+    // A first start: no config, or the default niri just wrote for itself.
+    let seeded = triton::init::seed_niri_config(&config_dir, triton::init::STARTER);
+    if seeded.outcome == triton::init::Outcome::Done {
+        info!(%seeded, "niri config");
+    }
     let state = app.state();
     let config = config_dir.join("config.kdl");
     let before = std::fs::read_to_string(&config).ok();
@@ -338,6 +364,11 @@ fn configure_theme_sync(app: &mut TritonShell) {
         warn!("HOME/XDG_CONFIG_HOME unset; skipping GTK/gsettings theme sync");
         return;
     };
+    for step in triton::init::prepare_theming(&config_root) {
+        if step.outcome != triton::init::Outcome::Kept {
+            info!(%step, "theming");
+        }
+    }
     let state = app.state();
     if let Err(err) =
         pipeline::write_gtk_css(&config_root, &state.theme.scheme, state.theme.variant)
