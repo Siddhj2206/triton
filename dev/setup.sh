@@ -107,7 +107,8 @@ fi
 
 # ── git hook ─────────────────────────────────────────────────────────────────
 if [ -d "$repo/.git" ] || [ -f "$repo/.git" ]; then
-    git -C "$repo" config core.hooksPath dev/hooks
+    git -C "$repo" config core.hooksPath dev/hooks ||
+        warn "could not install the commit-msg hook (git config core.hooksPath dev/hooks)"
 fi
 
 # ── what `mise run dev` needs (warnings only) ────────────────────────────────
