@@ -252,14 +252,23 @@ fn networks(tools: &MonitorTools, before: &mut Before, secs: f64) -> Vec<Network
     out.into_iter().map(|(_, n)| n).collect()
 }
 
-pub(super) fn read(tools: &MonitorTools, before: &mut Before, now: Instant) -> Stats {
+/// The machine now. Without `every_sensor` only the processor's temperature
+/// is read: the bar wants nothing else, and some chips are slow to ask (a
+/// drive's takes ten milliseconds and may wake it).
+pub(super) fn read(
+    tools: &MonitorTools,
+    before: &mut Before,
+    every_sensor: bool,
+    now: Instant,
+) -> Stats {
     let secs = before
         .at
         .map_or(0.0, |at| now.saturating_duration_since(at).as_secs_f64());
     let kernel =
         KernelStats::from_file(tools.proc.join("stat"), procfs::current_system_info()).ok();
     let mut cpu = cpu(tools, before, kernel.as_ref());
-    let sensors = sensors::read(&tools.sys);
+    let chips = (!every_sensor).then_some(sensors::CPU_CHIPS);
+    let sensors = sensors::read(&tools.sys, chips);
     cpu.temp = sensors::cpu_temp(&sensors);
     let load = LoadAverage::from_file(tools.proc.join("loadavg")).ok();
     let uptime = std::fs::read_to_string(tools.proc.join("uptime"))
@@ -318,12 +327,13 @@ mod tests {
         let tools = MonitorTools::default();
         let mut before = Before::default();
         let start = Instant::now();
-        let first = read(&tools, &mut before, start);
+        let first = read(&tools, &mut before, true, start);
         assert!(first.memory.total > 0);
         assert!(!first.cpu.threads.is_empty());
         let second = read(
             &tools,
             &mut before,
+            false,
             start + std::time::Duration::from_secs(1),
         );
         assert!(second.cpu.usage <= 1000);

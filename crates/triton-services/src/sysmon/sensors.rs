@@ -10,7 +10,11 @@ fn read_trim(path: &Path) -> Option<String> {
 }
 
 /// Every reading of every chip, by chip then label.
-pub(super) fn read(sys: &Path) -> Vec<Sensor> {
+/// The chips [`cpu_temp`] looks in.
+pub(super) const CPU_CHIPS: &[&str] = &["k10temp", "zenpower", "coretemp", "cpu_thermal", "acpitz"];
+
+/// Every reading of the chips named in `only`, or of all of them.
+pub(super) fn read(sys: &Path, only: Option<&[&str]>) -> Vec<Sensor> {
     let Ok(chips) = std::fs::read_dir(sys.join("class/hwmon")) else {
         return Vec::new();
     };
@@ -19,6 +23,9 @@ pub(super) fn read(sys: &Path) -> Vec<Sensor> {
         let Some(name) = read_trim(&chip.join("name")) else {
             continue;
         };
+        if only.is_some_and(|only| !only.contains(&name.as_str())) {
+            continue;
+        }
         let Ok(files) = std::fs::read_dir(&chip) else {
             continue;
         };
@@ -92,10 +99,21 @@ mod tests {
         std::fs::write(chip.join("temp1_label"), "Tctl\n").unwrap();
         std::fs::write(chip.join("fan1_input"), "2400\n").unwrap();
         std::fs::write(chip.join("power1_input"), "12500000\n").unwrap();
-        let read = read(root.path());
-        assert_eq!(read.len(), 3);
-        assert_eq!(cpu_temp(&read), Some(523));
-        let power = read.iter().find(|s| s.kind == SensorKind::Power).unwrap();
+        let drive = root.path().join("class/hwmon/hwmon4");
+        std::fs::create_dir_all(&drive).unwrap();
+        std::fs::write(drive.join("name"), "nvme\n").unwrap();
+        std::fs::write(drive.join("temp1_input"), "40850\n").unwrap();
+        let read_all = read(root.path(), None);
+        assert_eq!(read_all.len(), 4);
+        assert_eq!(cpu_temp(&read_all), Some(523));
+        let power = read_all
+            .iter()
+            .find(|s| s.kind == SensorKind::Power)
+            .unwrap();
         assert_eq!(power.value, 12_500, "milliwatts");
+        // For the bar, the drive is not asked.
+        let cpu_only = read(root.path(), Some(CPU_CHIPS));
+        assert!(cpu_only.iter().all(|s| s.chip == "k10temp"));
+        assert_eq!(cpu_temp(&cpu_only), Some(523));
     }
 }

@@ -385,7 +385,7 @@ pub(crate) async fn run(
         let mut owned = std::mem::take(&mut sampler);
         let read = tokio::task::spawn_blocking(move || {
             let now = Instant::now();
-            let reading = system::read(&tools2, &mut owned.system, now);
+            let reading = system::read(&tools2, &mut owned.system, processes, now);
             let list =
                 processes.then(|| procs::read(&tools2, &mut owned.procs, &owned.users, me, now));
             let detail = inspect.and_then(|pid| procs::detail(&tools2.proc, pid));

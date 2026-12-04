@@ -230,9 +230,13 @@ session will find bugs no nested session can.
     `dankcolors`, and sends running terminals SIGUSR2 to reload.
   - [x] Triton grew to 800 MB and more: every wallpaper tried in the picker
     stayed decoded at up to 4K. One no output shows or wants is forgotten now.
-  - [ ] System Monitor: memory for a process reads well under what
-    Resources shows (60 MB against 100 MB for Triton); check what it counts
-    and what reading costs.
+  - [x] System Monitor: memory for a process read under what Resources
+    shows. It counts resident less shared, as GNOME's System Monitor does,
+    and Triton's own swung by 100 MB within seconds, so two readings a moment
+    apart differ. The bar's readings asked every temperature sensor every two
+    seconds, the drive's taking 11 ms; they ask only the processor's now. A
+    full process reading is about 40 ms, only while the Monitor or the
+    readings panel is open.
   - [ ] Bar wheel as dux-shell: volume over the player, windows over the
     title, and a notch or swipe moving one workspace.
 
