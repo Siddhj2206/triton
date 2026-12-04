@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime};
 /// Unpinned entries kept.
 const KEPT: usize = 100;
 /// And at most this much of them together.
-const KEPT_BYTES: usize = 64 * 1024 * 1024;
+const KEPT_BYTES: usize = 32 * 1024 * 1024;
 /// A secret is forgotten this long after it was copied.
 pub const SECRET_TTL: Duration = Duration::from_secs(30);
 
