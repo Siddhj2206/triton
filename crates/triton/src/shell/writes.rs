@@ -260,7 +260,7 @@ mod tests {
     use crate::niri::owned;
     use crate::pointer::{self, Device};
     use crate::state::BackendMode;
-    use crate::theme_pipeline::ThemeSyncConfig;
+    use crate::theme::pipeline::ThemeSyncConfig;
 
     fn shell(root: &std::path::Path) -> TritonShell {
         let mut shell = TritonShell::new(BackendMode::RealServices);

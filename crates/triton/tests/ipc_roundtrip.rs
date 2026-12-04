@@ -6,9 +6,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use triton::TimerTag;
 
+use triton::testing::{BarCommand, BarMode, ShellStatusSnapshot, ThemeCommand};
 use triton::{
-    BackendMode, BarCommand, BarMode, IpcCommand, IpcResponse, IpcServer, ShellEvent, ShellMessage,
-    ShellStatusSnapshot, ThemeCommand, TritonShell, resolve_socket_path, send_command,
+    BackendMode, IpcCommand, IpcResponse, IpcServer, ShellEvent, ShellMessage, TritonShell,
+    resolve_socket_path, send_command,
 };
 use triton_design::color::Variant;
 use triton_engine::{AppCommand, HeadlessSession, event_channel};

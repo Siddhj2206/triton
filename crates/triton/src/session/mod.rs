@@ -1,0 +1,9 @@
+//! Locking and signing in: the lock screen, the process that keeps it
+//! running, the login screen, and what they share.
+
+pub mod greeter;
+pub mod lock;
+pub mod locker;
+pub(crate) mod passwd;
+pub mod ready;
+pub(crate) mod signin;

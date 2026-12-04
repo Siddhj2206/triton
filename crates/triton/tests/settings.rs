@@ -1,12 +1,13 @@
 //! The Settings window: opened by name, walked by keys, and obeyed.
 
-use triton::keyboard::{Change, Choice, Keyboard, Layout};
-use triton::panel::PanelKind;
-use triton::panel::quick_settings::QsMessage;
-use triton::settings::{KeyboardMsg, KeyboardPart, OpenList, Page, SettingsMsg, ThemeList};
+use triton::surfaces::panel::PanelKind;
+use triton::surfaces::panel::quick_settings::QsMessage;
+use triton::testing::{BarMode, KeyPress, PanelCommand, SurfaceRole, WorkspaceInfo};
+use triton::{BackendMode, IpcCommand, ShellEvent, ShellMessage, SurfaceId, TritonShell};
+use triton::{keyboard::Change, keyboard::Choice, keyboard::Keyboard, keyboard::Layout};
 use triton::{
-    BackendMode, BarMode, IpcCommand, KeyPress, PanelCommand, ShellEvent, ShellMessage, SurfaceId,
-    SurfaceRole, TritonShell, WorkspaceInfo,
+    settings::KeyboardMsg, settings::KeyboardPart, settings::OpenList, settings::Page,
+    settings::SettingsMsg, settings::ThemeList,
 };
 use triton_engine::{HeadlessSession, Key, ShellApp, SurfaceSize};
 use triton_services::Command;
@@ -206,7 +207,7 @@ fn quick_settings_leads_to_it() {
             .state()
             .panel
             .as_ref()
-            .is_some_and(triton::Panel::is_open)
+            .is_some_and(triton::testing::Panel::is_open)
     );
 }
 

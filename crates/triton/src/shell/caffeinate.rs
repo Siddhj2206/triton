@@ -138,7 +138,10 @@ mod tests {
         let mut shell = TritonShell::new(BackendMode::Fake);
         shell.set_bar_clock(Clock::fixed(1_796_100_000, 0, 0, start));
         shell.set_dnd_file(file.clone());
-        let cmds = shell.dnd_for(crate::notifications::card::DndFor::Minutes(60), start);
+        let cmds = shell.dnd_for(
+            crate::surfaces::notifications::card::DndFor::Minutes(60),
+            start,
+        );
         assert!(shell.state.inbox.dnd);
         assert!(cmds.contains(&AppCommand::ScheduleTimer {
             tag: TimerTag::DndEnds,

@@ -6,12 +6,12 @@ use std::path::PathBuf;
 use clap::{Args, Parser, Subcommand};
 use triton_design::color::Variant;
 
-use crate::greeter::GreeterOptions;
 use crate::headless::HeadlessArgs;
 use crate::ipc::IpcCommand;
-use crate::osd::OsdPayload;
-use crate::panel::PanelKind;
+use crate::session::greeter::GreeterOptions;
 use crate::state::{BackendMode, SurfaceRole};
+use crate::surfaces::osd::OsdPayload;
+use crate::surfaces::panel::PanelKind;
 
 /// A desktop shell for niri. With no command, runs the shell.
 #[derive(Debug, Parser)]
@@ -170,15 +170,15 @@ pub(crate) fn osd_sample(raw: &str) -> Result<OsdPayload, String> {
             playing: true,
         },
         "caps-lock" => OsdPayload::Toggle {
-            what: crate::osd::Switch::CapsLock,
+            what: crate::surfaces::osd::Switch::CapsLock,
             on: true,
         },
         "touchpad" => OsdPayload::Toggle {
-            what: crate::osd::Switch::Touchpad,
+            what: crate::surfaces::osd::Switch::Touchpad,
             on: false,
         },
         "power-mode" => OsdPayload::PowerMode {
-            mode: crate::osd::PowerMode::Performance,
+            mode: crate::surfaces::osd::PowerMode::Performance,
         },
         "output" => OsdPayload::Output {
             name: "WH-1000XM4".to_owned(),

@@ -61,7 +61,7 @@ fn do_not_disturb_survives_a_restart() {
 
 #[test]
 fn idling_dims_then_blanks_and_input_restores() {
-    use triton::NiriAction;
+    use triton::testing::NiriAction;
     use triton_services::{Event, Idle};
 
     let mut shell = TritonShell::new(BackendMode::Fake);

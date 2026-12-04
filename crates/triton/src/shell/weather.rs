@@ -11,9 +11,9 @@ use super::events::redraw;
 use super::writes::Target;
 use super::{SurfaceId, TritonShell};
 use crate::TimerTag;
-use crate::fs_util;
 use crate::settings::WeatherMsg;
 use crate::state::BackendMode;
+use crate::util::fs_util;
 use crate::weather::WeatherPrefs;
 
 type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;

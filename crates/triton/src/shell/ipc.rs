@@ -13,12 +13,12 @@ use crate::ipc::{
     ThemeCommand,
 };
 use crate::niri::ipc::NiriAction;
-use crate::osd::{OsdPayload, Switch};
-use crate::panel::PanelKind;
 use crate::pointer::{Change, Device, Pointer};
 use crate::prefs::Timed;
 use crate::settings::Page;
 use crate::state::{BarMode, ShellEvent, variant_as_str};
+use crate::surfaces::osd::{OsdPayload, Switch};
+use crate::surfaces::panel::PanelKind;
 
 type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 type Reply = (IpcResponse, Commands);

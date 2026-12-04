@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use triton::SurfaceId;
-use triton::{BackendMode, CentreMsg, CentreView, ShellMessage, TritonShell};
+use triton::testing::{CentreMsg, CentreView};
+use triton::{BackendMode, ShellMessage, TritonShell};
 use triton_engine::{HeadlessSession, ShellApp, SurfaceSize};
 
 type Sessions = HashMap<String, (SurfaceId, SurfaceSize, HeadlessSession<ShellMessage>)>;
@@ -83,11 +84,11 @@ fn one_popout_turns_into_another_on_the_same_surface() {
     let popouts: Vec<_> = shell
         .surfaces()
         .into_iter()
-        .filter(|(id, _)| id.role == triton::SurfaceRole::Popout)
+        .filter(|(id, _)| id.role == triton::testing::SurfaceRole::Popout)
         .collect();
     assert_eq!(popouts.len(), 1);
     let panel = shell.state().panel.as_ref().expect("open");
     assert!(panel.is_open());
-    assert_eq!(panel.kind(), triton::PanelKind::Notifications);
+    assert_eq!(panel.kind(), triton::testing::PanelKind::Notifications);
     frames(&mut shell, &mut sessions, 30);
 }

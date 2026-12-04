@@ -9,15 +9,15 @@ use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use crate::switcher::SwitcherStep;
+use crate::surfaces::switcher::SwitcherStep;
 use clap::{Subcommand, ValueEnum};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tracing::{debug, warn};
 use triton_engine::EventSender;
 
-use crate::panel::PanelKind;
 use crate::state::ShellEvent;
+use crate::surfaces::panel::PanelKind;
 
 /// Environment variable overriding the default `$XDG_RUNTIME_DIR/triton.sock` path.
 pub const SOCKET_ENV_VAR: &str = "TRITON_SOCKET";

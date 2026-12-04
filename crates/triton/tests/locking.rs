@@ -2,10 +2,12 @@
 
 use std::time::{Duration, Instant};
 
-use triton::locker::{LockState, LockerCommand, LockerEvent};
 use triton::prefs::SuspendAfter;
-use triton::settings::{Privacy, SettingsMsg};
 use triton::{BackendMode, ShellEvent, ShellMessage, TimerTag, TritonShell};
+use triton::{
+    session::locker::LockState, session::locker::LockerCommand, session::locker::LockerEvent,
+};
+use triton::{settings::Privacy, settings::SettingsMsg};
 use triton_engine::ShellApp as _;
 use triton_engine::{EventReceiver, event_channel};
 use triton_services::{Command, Event, Idle, Notification, SessionAction};
@@ -144,7 +146,7 @@ fn earlier_locker() -> std::process::Child {
 #[test]
 fn a_restarted_shell_watches_the_lock_screen_that_holds_the_session() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let claim = triton::locker::pid_file(dir.path());
+    let claim = triton::session::locker::pid_file(dir.path());
     let notes = dir.path().join("notes");
     let (mut shell, received) = shell("echo locked; sleep 2");
     shell.set_lock_notes(notes.clone());
@@ -179,7 +181,7 @@ fn a_restarted_shell_watches_the_lock_screen_that_holds_the_session() {
 #[test]
 fn a_lock_screen_that_crashed_before_or_after_the_restart_is_put_back() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let claim = triton::locker::pid_file(dir.path());
+    let claim = triton::session::locker::pid_file(dir.path());
 
     // It crashes while watched: its claim stays, and the shell starts one.
     let (mut shell, received) = shell("echo locked; sleep 2");
@@ -356,5 +358,8 @@ fn the_screen_goes_off_sooner_once_locked() {
     pump(&mut shell, &received, |s| s.contains(&LockerEvent::Locked));
     service(&mut shell, Event::Idle(Idle::Active));
     service(&mut shell, Event::Idle(Idle::Waited(1)));
-    assert_eq!(shell.sent_actions(), [triton::NiriAction::PowerOffMonitors]);
+    assert_eq!(
+        shell.sent_actions(),
+        [triton::testing::NiriAction::PowerOffMonitors]
+    );
 }

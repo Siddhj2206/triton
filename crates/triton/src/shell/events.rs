@@ -10,8 +10,8 @@ use triton_engine::{AppCommand, OutputInfo};
 use triton_kit::Theme;
 
 use super::{SurfaceId, TritonShell};
-use crate::osd::{OsdPayload, OsdState};
 use crate::state::{BarMode, OutputKey, ShellEvent};
+use crate::surfaces::osd::{OsdPayload, OsdState};
 use crate::timer::TimerTag;
 
 pub(super) type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
@@ -436,7 +436,7 @@ impl OnOutput for OsdState {
     }
 }
 
-impl OnOutput for crate::switcher::Switcher {
+impl OnOutput for crate::surfaces::switcher::Switcher {
     fn output(&self) -> &str {
         &self.output
     }
@@ -448,7 +448,7 @@ impl OnOutput for crate::switcher::Switcher {
     }
 }
 
-impl OnOutput for crate::screenshot::Shot {
+impl OnOutput for crate::surfaces::screenshot::Shot {
     fn output(&self) -> &str {
         &self.output
     }
@@ -460,7 +460,7 @@ impl OnOutput for crate::screenshot::Shot {
     }
 }
 
-impl OnOutput for crate::preview::Preview {
+impl OnOutput for crate::surfaces::preview::Preview {
     fn output(&self) -> &str {
         &self.output
     }
@@ -472,7 +472,7 @@ impl OnOutput for crate::preview::Preview {
     }
 }
 
-impl OnOutput for crate::panel::Panel {
+impl OnOutput for crate::surfaces::panel::Panel {
     fn output(&self) -> &str {
         &self.output
     }

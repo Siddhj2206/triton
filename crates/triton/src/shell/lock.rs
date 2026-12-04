@@ -12,10 +12,10 @@ use triton_services::{Command, SessionAction};
 use super::TritonShell;
 use super::writes::Target;
 use crate::SurfaceId;
-use crate::fs_util;
-use crate::locker::{self, Adopted, After, Found, LockState, LockerCommand, LockerEvent};
+use crate::session::locker::{self, Adopted, After, Found, LockState, LockerCommand, LockerEvent};
 use crate::state::ShellEvent;
 use crate::timer::TimerTag;
+use crate::util::fs_util;
 
 type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 

@@ -9,8 +9,8 @@ use std::fmt;
 use std::path::Path;
 use std::process::Command;
 
-use crate::lock::auth;
 use crate::niri::owned;
+use crate::session::lock::auth;
 
 /// The first niri with `include optional=true`.
 const NIRI: (u32, u32) = (26, 4);

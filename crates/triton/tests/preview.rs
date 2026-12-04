@@ -2,10 +2,8 @@
 
 use std::time::Duration;
 
-use triton::{
-    BackendMode, NiriAction, PREVIEW_DWELL, PREVIEW_LINGER, PreviewMsg, ShellEvent, ShellMessage,
-    SurfaceId, SurfaceRole, TimerTag, TritonShell,
-};
+use triton::testing::{NiriAction, PREVIEW_DWELL, PREVIEW_LINGER, PreviewMsg, SurfaceRole};
+use triton::{BackendMode, ShellEvent, ShellMessage, SurfaceId, TimerTag, TritonShell};
 use triton_engine::{AppCommand, HeadlessSession, ShellApp};
 
 struct Rig {

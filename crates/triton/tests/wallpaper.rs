@@ -6,10 +6,10 @@ use std::sync::Arc;
 use std::time::Duration;
 use triton::TimerTag;
 
-use triton::{
-    BRIGHT_BACKDROP_THRESHOLD, BackendMode, ShellEvent, ShellMessage, SurfaceRole, TritonShell,
-    WallpaperImage, mean_relative_luminance,
+use triton::testing::{
+    BRIGHT_BACKDROP_THRESHOLD, SurfaceRole, WallpaperImage, mean_relative_luminance,
 };
+use triton::{BackendMode, ShellEvent, ShellMessage, TritonShell};
 use triton_engine::{
     AppCommand, HeadlessSession, ImageData, ImageId, OutputInfo, ShellApp, SurfaceLayer,
     event_channel, write_png,
@@ -27,7 +27,7 @@ fn wallpaper(path: &str, rgba: [u8; 4]) -> WallpaperImage {
     WallpaperImage::from_data(PathBuf::from(path), solid_rgba(8, 8, rgba))
 }
 
-fn key_of(shell: &TritonShell, output: &str) -> triton::OutputKey {
+fn key_of(shell: &TritonShell, output: &str) -> triton::testing::OutputKey {
     shell
         .surfaces()
         .iter()
@@ -376,7 +376,7 @@ fn bright_backdrop_toggles_adaptive_mica_alpha_on_pinned_bar() {
     let (tx, rx) = event_channel::<ShellEvent>();
     shell.set_event_sender(tx.clone());
 
-    tx.send(ShellEvent::SetBarMode(triton::BarMode::Pinned))
+    tx.send(ShellEvent::SetBarMode(triton::testing::BarMode::Pinned))
         .unwrap();
     tx.send(ShellEvent::SetWallpaper {
         path: PathBuf::from("/tmp/dark.png"),
@@ -532,8 +532,8 @@ fn the_theme_seed_is_found_as_the_picture_is_decoded() {
         triton_design::color::Variant::Light,
     ] {
         assert_eq!(
-            triton::scheme_from_seed(image.seed, variant),
-            triton::extract_scheme(&image.data, variant)
+            triton::testing::scheme_from_seed(image.seed, variant),
+            triton::testing::extract_scheme(&image.data, variant)
         );
     }
 }

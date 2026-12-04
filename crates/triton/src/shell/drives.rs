@@ -70,7 +70,7 @@ impl TritonShell {
         allowed: bool,
         now: Instant,
     ) -> Commands {
-        let unlocked = self.lock_state() == crate::locker::LockState::Unlocked;
+        let unlocked = self.lock_state() == crate::session::locker::LockState::Unlocked;
         if unlocked && allowed {
             self.tell(Command::EnrollThunderbolt(uid));
             return Vec::new();

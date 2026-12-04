@@ -2,9 +2,8 @@
 //! it, switch it and close it.
 
 use std::time::{Duration, Instant};
-use triton::{
-    BackendMode, CentreMsg, CentreView, KeyPress, PanelView, ShellEvent, ShellMessage, TritonShell,
-};
+use triton::testing::{CentreMsg, CentreView, KeyPress, PanelView};
+use triton::{BackendMode, ShellEvent, ShellMessage, TritonShell};
 use triton_engine::{HeadlessSession, Key, ShellApp};
 use triton_services::{Event, Update};
 

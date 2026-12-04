@@ -6,11 +6,13 @@
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 
-use triton::{
-    BackendMode, BarMode, IpcCommand, IpcResponse, ShellEvent, ShellMessage, SurfaceRole,
-    ThemeCommand, ThemeSyncConfig, TritonShell, WallpaperImage, color_scheme, extract_scheme,
+use triton::testing::{
+    BarMode, SurfaceRole, ThemeCommand, WallpaperImage, color_scheme, extract_scheme,
     extract_source_color, render_gtk3_css, render_gtk4_css, scheme_from_seed, sync_config_files,
     write_gtk_css,
+};
+use triton::{
+    BackendMode, IpcCommand, IpcResponse, ShellEvent, ShellMessage, ThemeSyncConfig, TritonShell,
 };
 use triton_design::color::{Color, Scheme, Variant, contrast};
 use triton_engine::{AppCommand, HeadlessSession, ImageData, OutputInfo, ShellApp};

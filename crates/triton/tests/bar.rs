@@ -5,13 +5,12 @@
 use std::time::Duration;
 
 use triton::TimerTag;
-use triton::bar::{
-    BAR_HIDE_DELAY, BAR_REVEAL_DELAY_DEFAULT, BAR_REVEAL_DELAY_FULLSCREEN, BarTimer,
-};
 use triton::clock::Clock;
+use triton::testing::{BarMode, FocusedWindow, NiriAction, ScreenCast, SurfaceRole, WorkspaceInfo};
+use triton::{BackendMode, ShellEvent, ShellMessage, TritonShell};
 use triton::{
-    BackendMode, BarMode, FocusedWindow, NiriAction, ScreenCast, ShellEvent, ShellMessage,
-    SurfaceRole, TritonShell, WorkspaceInfo,
+    surfaces::bar::BAR_HIDE_DELAY, surfaces::bar::BAR_REVEAL_DELAY_DEFAULT,
+    surfaces::bar::BAR_REVEAL_DELAY_FULLSCREEN, surfaces::bar::BarTimer,
 };
 use triton_design::color::{Scheme, Variant};
 use triton_design::material::Material;
@@ -734,7 +733,7 @@ fn resting_short_of_the_edge_waits_longer_than_touching_it() {
 /// an item taken off the bar nowhere.
 #[test]
 fn items_sit_in_the_sections_they_are_given() {
-    use triton::bar_layout::{BarItem, BarLayout, Section};
+    use triton::surfaces::bar_layout::{BarItem, BarLayout, Section};
     let mut shell = TritonShell::new(BackendMode::Fake);
     let mut session = HeadlessSession::<ShellMessage>::new((1920.0, 1080.0), 1.0);
     let mut layout = BarLayout::default();

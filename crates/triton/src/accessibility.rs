@@ -65,7 +65,7 @@ impl A11y {
 
     /// Read GNOME's settings. Blocking: call it off the UI thread.
     pub fn read() -> Self {
-        let get = crate::themes::get_gsettings_key;
+        let get = crate::theme::installed::get_gsettings_key;
         let held = Self::default();
         let flag = |schema, key, default| get(schema, key).map_or(default, |v| v == "true");
         Self {
@@ -109,7 +109,7 @@ pub fn setting(change: Change) -> (&'static str, &'static str, String) {
 
 /// Start the screen reader. Orca follows its key and quits by itself.
 pub fn screen_reader() {
-    crate::run::detached("triton-orca", "orca", ["--replace"]);
+    crate::util::run::detached("triton-orca", "orca", ["--replace"]);
 }
 
 #[cfg(test)]

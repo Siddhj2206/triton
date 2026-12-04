@@ -4,11 +4,9 @@
 
 use std::time::Instant;
 
-use triton::settings::{DisplayMsg, SettingsMsg};
-use triton::{
-    BackendMode, IpcCommand, NiriAction, PanelKind, ShellEvent, ShellMessage, SurfaceId,
-    SurfaceRole, SwitcherStep, TrialMsg, TritonShell, WindowInfo,
-};
+use triton::testing::{NiriAction, PanelKind, SurfaceRole, SwitcherStep, TrialMsg, WindowInfo};
+use triton::{BackendMode, IpcCommand, ShellEvent, ShellMessage, SurfaceId, TritonShell};
+use triton::{settings::DisplayMsg, settings::SettingsMsg};
 use triton_engine::{HeadlessSession, OutputInfo, ShellApp};
 
 struct Rig {

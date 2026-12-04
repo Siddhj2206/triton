@@ -1,10 +1,8 @@
 //! Media, driven at the `TritonShell` seam: the bar's pill follows the players
 //! and the controls reach the right one.
 
-use triton::{
-    BackendMode, IpcCommand, MediaKey, MediaMsg, PanelKind, ShellEvent, ShellMessage, SurfaceRole,
-    TimerTag, TritonShell,
-};
+use triton::testing::{MediaKey, MediaMsg, PanelKind, SurfaceRole};
+use triton::{BackendMode, IpcCommand, ShellEvent, ShellMessage, TimerTag, TritonShell};
 use triton_engine::{AppCommand, HeadlessSession, ShellApp};
 use triton_services::{Command, Event, MediaAction, Update, fake};
 

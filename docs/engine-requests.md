@@ -10,7 +10,7 @@ The shell has moved to everything from the 2026-11-29 engine pass that it has a 
 
 ## Tweens the shell keeps itself
 
-The wallpaper crossfade (`crates/triton/src/wallpaper.rs`, `Crossfade { start, duration }`) works out its own progress and settling, so it has no reduced motion and the shell has to answer `ShellApp::is_animating` for that surface by hand. The engine's `Animator` already runs tweens with reduced motion and keeps frames coming. Needed: a tween on `Animator` the wallpaper can drive an image's opacity with (a keyed `Animator::value` towards 1.0 from the moment the new image is ready would do), so the crossfade and the per-role `is_animating` go. Meanwhile the shell keeps `Crossfade`.
+The wallpaper crossfade (`crates/triton/src/theme/wallpaper.rs`, `Crossfade { start, duration }`) works out its own progress and settling, so it has no reduced motion and the shell has to answer `ShellApp::is_animating` for that surface by hand. The engine's `Animator` already runs tweens with reduced motion and keeps frames coming. Needed: a tween on `Animator` the wallpaper can drive an image's opacity with (a keyed `Animator::value` towards 1.0 from the moment the new image is ready would do), so the crossfade and the per-role `is_animating` go. Meanwhile the shell keeps `Crossfade`.
 
 ## Charts that fit the box they get
 
@@ -27,4 +27,4 @@ The wallpaper crossfade (`crates/triton/src/wallpaper.rs`, `Crossfade { start, d
 
 ## A size that springs to fit its content
 
-The OSD pill (`crates/triton/src/osd.rs`) animates its width, so it must know how wide its content is before layout: it measures each text with `TextEngine::measure_caret_x` and asks the kit for a button's width (`triton_kit::button_width`), then adds the gaps by hand. Needed: a node whose width (or height) springs towards its intrinsic size (`.w_auto_animated(key, spring)` or the like), resolved in layout, so `measure`, `button_width` and the hand-added gaps go. Meanwhile the OSD measures.
+The OSD pill (`crates/triton/src/surfaces/osd.rs`) animates its width, so it must know how wide its content is before layout: it measures each text with `TextEngine::measure_caret_x` and asks the kit for a button's width (`triton_kit::button_width`), then adds the gaps by hand. Needed: a node whose width (or height) springs towards its intrinsic size (`.w_auto_animated(key, spring)` or the like), resolved in layout, so `measure`, `button_width` and the hand-added gaps go. Meanwhile the OSD measures.

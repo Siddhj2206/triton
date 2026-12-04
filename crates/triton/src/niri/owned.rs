@@ -30,8 +30,8 @@ use super::outputs;
 use super::rules::{render_colors, render_layer_rules, render_window_rules};
 use super::shortcuts::{Changes, Config};
 use crate::displays::Display;
-use crate::fs_util;
 use crate::state::BarMode;
+use crate::util::fs_util;
 
 /// Directory inside the niri config dir that Triton owns outright.
 pub const OWNED_DIR: &str = "triton";

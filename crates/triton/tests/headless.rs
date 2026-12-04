@@ -6,7 +6,8 @@
 
 use std::fs;
 use tempfile::TempDir;
-use triton::{BarMode, HeadlessArgs, SurfaceRole, headless, parse_args};
+use triton::testing::{BarMode, SurfaceRole};
+use triton::{HeadlessArgs, headless, parse_args};
 
 const PNG_MAGIC: [u8; 8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
 

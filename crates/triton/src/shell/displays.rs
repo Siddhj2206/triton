@@ -17,13 +17,13 @@ use super::writes::Target;
 use super::{SurfaceId, TritonShell};
 use crate::display_profiles;
 use crate::displays::Display;
-use crate::fs_util;
 use crate::niri::ipc::NiriAction;
 use crate::niri::owned;
-use crate::panel::PanelKind;
-use crate::panel::keep_display::TrialMsg;
 use crate::state::{DisplayCheck, DisplayTrial};
+use crate::surfaces::panel::PanelKind;
+use crate::surfaces::panel::keep_display::TrialMsg;
 use crate::timer::TimerTag;
+use crate::util::fs_util;
 
 type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 

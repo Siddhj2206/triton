@@ -3,7 +3,6 @@
 pub(crate) mod draft;
 
 use crate::displays::{Display, Transform, refresh_label, resolution_label, scale_label};
-use crate::panel::quick_settings::QsMessage;
 use crate::prefs::NIGHT_KELVIN;
 use crate::schedule::Schedule;
 use crate::settings::blocks::{
@@ -13,6 +12,7 @@ use crate::settings::blocks::{
 use crate::settings::{DisplayMsg, Draft, Fit, OpenList, Picker, Picking, SettingsMsg, State};
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
+use crate::surfaces::panel::quick_settings::QsMessage;
 use triton_design::icon::Icon;
 use triton_design::metric::settings as m;
 use triton_design::typography::TypeStyle;
@@ -337,7 +337,7 @@ fn arrangement(
         };
         let name = display.name.clone();
         // Numbered as the label on the screen itself is.
-        let numbered = match crate::display_label::number(shown, &display.name) {
+        let numbered = match crate::surfaces::display_label::number(shown, &display.name) {
             Some(n) => format!("{n}  {}", display.title()),
             None => display.title(),
         };

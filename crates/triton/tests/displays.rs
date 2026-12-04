@@ -2,11 +2,9 @@
 
 use std::time::Instant;
 
-use triton::settings::{DisplayMsg, SettingsMsg};
-use triton::{
-    BackendMode, IpcCommand, NiriAction, PanelKind, ShellEvent, ShellMessage, SurfaceId,
-    SurfaceRole, TimerTag, TrialMsg, TritonShell,
-};
+use triton::testing::{NiriAction, PanelKind, SurfaceRole, TrialMsg};
+use triton::{BackendMode, IpcCommand, ShellEvent, ShellMessage, SurfaceId, TimerTag, TritonShell};
+use triton::{settings::DisplayMsg, settings::SettingsMsg};
 use triton_engine::ShellApp;
 
 fn surface(shell: &TritonShell, role: SurfaceRole) -> Option<SurfaceId> {

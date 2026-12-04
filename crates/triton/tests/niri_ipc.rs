@@ -10,10 +10,8 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use triton::{
-    BackendMode, NiriAction, NiriIpc, OutputKey, ShellEvent, ShellMessage, SurfaceId, SurfaceRole,
-    TritonShell,
-};
+use triton::testing::{NiriAction, OutputKey, SurfaceRole};
+use triton::{BackendMode, NiriIpc, ShellEvent, ShellMessage, SurfaceId, TritonShell};
 use triton_engine::{EventReceiver, ShellApp, event_channel};
 
 static NEXT_DIR_ID: AtomicU64 = AtomicU64::new(1);
@@ -205,7 +203,7 @@ fn collect_until(
     out
 }
 
-fn by_id(list: &[triton::WorkspaceInfo], id: u64) -> &triton::WorkspaceInfo {
+fn by_id(list: &[triton::testing::WorkspaceInfo], id: u64) -> &triton::testing::WorkspaceInfo {
     list.iter().find(|w| w.id == id).expect("workspace by id")
 }
 
@@ -250,7 +248,7 @@ fn streams_workspaces_focused_window_and_focused_output() {
     assert_eq!(ws3.output, "HDMI-A-1");
     assert!(ws3.is_active && !ws3.is_focused);
 
-    let focused: Vec<Option<triton::FocusedWindow>> = events
+    let focused: Vec<Option<triton::testing::FocusedWindow>> = events
         .iter()
         .filter_map(|e| match e {
             ShellEvent::FocusedWindowChanged(w) => Some(w.clone()),
@@ -304,7 +302,7 @@ fn workspace_activation_updates_active_flags_and_focused_output() {
     let events = collect_until(&rx, 3, Duration::from_secs(5), |e| {
         matches!(e, ShellEvent::WorkspacesUpdated(_))
     });
-    let updates: Vec<Vec<triton::WorkspaceInfo>> = events
+    let updates: Vec<Vec<triton::testing::WorkspaceInfo>> = events
         .iter()
         .filter_map(|e| match e {
             ShellEvent::WorkspacesUpdated(ws) => Some(ws.clone()),
@@ -349,7 +347,7 @@ fn fullscreen_state_tracks_window_layout_covering_the_output() {
     let events = collect_until(&rx, 3, Duration::from_secs(5), |e| {
         matches!(e, ShellEvent::FocusedWindowChanged(Some(_)))
     });
-    let focused: Vec<triton::FocusedWindow> = events
+    let focused: Vec<triton::testing::FocusedWindow> = events
         .iter()
         .filter_map(|e| match e {
             ShellEvent::FocusedWindowChanged(Some(w)) => Some(w.clone()),
@@ -379,7 +377,7 @@ fn workspace_urgency_and_active_window_updates_are_forwarded() {
     let events = collect_until(&rx, 3, Duration::from_secs(5), |e| {
         matches!(e, ShellEvent::WorkspacesUpdated(_))
     });
-    let updates: Vec<Vec<triton::WorkspaceInfo>> = events
+    let updates: Vec<Vec<triton::testing::WorkspaceInfo>> = events
         .iter()
         .filter_map(|e| match e {
             ShellEvent::WorkspacesUpdated(ws) => Some(ws.clone()),

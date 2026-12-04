@@ -4,9 +4,8 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use triton::{
-    BackendMode, BarMode, OsdPayload, ShellEvent, ShellMessage, SurfaceRole, TimerTag, TritonShell,
-};
+use triton::testing::{BarMode, OsdPayload, SurfaceRole};
+use triton::{BackendMode, ShellEvent, ShellMessage, TimerTag, TritonShell};
 use triton_engine::{
     AppCommand, HeadlessSession, OutputInfo, ShellApp, SurfaceKeyboard, SurfaceLayer, SurfaceSize,
     event_channel,

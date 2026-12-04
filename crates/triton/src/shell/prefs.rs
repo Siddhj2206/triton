@@ -13,7 +13,7 @@ use super::{SurfaceId, TritonShell};
 use crate::TimerTag;
 use crate::notice_apps::NoticeApps;
 use crate::prefs::{Accent, Prefs, SuspendAfter, seed_color};
-use crate::theme_pipeline;
+use crate::theme::pipeline;
 use triton_services::Command;
 
 type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
@@ -136,10 +136,10 @@ impl TritonShell {
     /// The scheme the accent and the wallpaper give in `variant`.
     pub(super) fn scheme_for(&self, variant: Variant) -> Scheme {
         match self.state.prefs.accent {
-            Accent::Seed(seed) => theme_pipeline::scheme_from_seed(seed_color(seed), variant),
+            Accent::Seed(seed) => pipeline::scheme_from_seed(seed_color(seed), variant),
             Accent::Wallpaper => self.state.wallpaper.active_image.as_ref().map_or_else(
                 || Scheme::reference(variant),
-                |image| theme_pipeline::scheme_from_seed(image.seed, variant),
+                |image| pipeline::scheme_from_seed(image.seed, variant),
             ),
         }
     }

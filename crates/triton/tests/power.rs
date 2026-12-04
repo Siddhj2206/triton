@@ -1,10 +1,8 @@
 //! The power menu, driven at the `TritonShell` seam: only a confirmed choice
 //! reaches the session, and anything that ends it can be stopped first.
 
-use triton::{
-    BackendMode, PanelCommand, PanelKind, PanelView, ShellEvent, ShellMessage, SurfaceId,
-    SurfaceRole, TimerTag, TritonShell,
-};
+use triton::testing::{PanelCommand, PanelKind, PanelView, SurfaceRole};
+use triton::{BackendMode, ShellEvent, ShellMessage, SurfaceId, TimerTag, TritonShell};
 use triton_engine::{AppCommand, HeadlessSession, Key, Modifiers, ShellApp};
 use triton_services::{Command, RestartInto, SessionAction};
 
@@ -92,7 +90,7 @@ impl Rig {
             .state()
             .panel
             .as_ref()
-            .is_some_and(triton::Panel::is_open)
+            .is_some_and(triton::testing::Panel::is_open)
     }
 
     fn pending(&self) -> Option<SessionAction> {

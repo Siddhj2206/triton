@@ -1,10 +1,8 @@
 //! Clipboard history, driven at the `TritonShell` seam: what the keys do to
 //! the history and the window behind the picker.
 
-use triton::{
-    BackendMode, ClipFilter, ClipMsg, PanelCommand, PanelKind, ShellEvent, ShellMessage,
-    SurfaceRole, TimerTag, TritonShell,
-};
+use triton::testing::{ClipFilter, ClipMsg, PanelCommand, PanelKind, SurfaceRole};
+use triton::{BackendMode, ShellEvent, ShellMessage, TimerTag, TritonShell};
 use triton_engine::{AppCommand, HeadlessSession, InputEvent, Key, Modifiers, ShellApp};
 use triton_services::Command;
 
@@ -69,7 +67,7 @@ impl Rig {
             .state()
             .panel
             .as_ref()
-            .is_some_and(triton::Panel::is_open)
+            .is_some_and(triton::testing::Panel::is_open)
     }
 
     fn ids(&self) -> Vec<u64> {
@@ -141,7 +139,7 @@ fn holding_alt_shows_a_secret_and_letting_go_hides_it() {
         .find(|(id, _)| id.role == PICKER)
         .expect("mounted");
     let unmasked = |rig: &Rig| match rig.shell.state().panel.as_ref().map(|p| &p.view) {
-        Some(triton::PanelView::Clipboard(view)) => view.unmasked,
+        Some(triton::testing::PanelView::Clipboard(view)) => view.unmasked,
         _ => panic!("picker gone"),
     };
     let held = Modifiers {

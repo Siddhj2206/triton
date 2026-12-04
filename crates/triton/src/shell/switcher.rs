@@ -7,9 +7,9 @@ use triton_engine::AppCommand;
 
 use super::{SurfaceId, TritonShell};
 use crate::TimerTag;
-use crate::locker::LockState;
 use crate::niri::ipc::NiriAction;
-use crate::switcher::{KeyAction, Switcher, SwitcherMsg, SwitcherStep, key_action};
+use crate::session::locker::LockState;
+use crate::surfaces::switcher::{KeyAction, Switcher, SwitcherMsg, SwitcherStep, key_action};
 
 type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 

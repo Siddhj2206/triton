@@ -54,36 +54,36 @@ use triton_engine::{
 };
 use triton_services::{Command, PowerProfile, ServiceHandle};
 
-use crate::bar::BarController;
 use crate::clock::Clock;
-use crate::display_label;
-use crate::history::LaunchHistory;
-use crate::locker::{self, LockerCommand};
 use crate::media::MediaMsg;
 use crate::niri::ipc::{NiriAction, NiriActionSender};
-use crate::notifications::card::NotifyMsg;
-use crate::notifications::toasts;
-use crate::osd;
-use crate::panel::centre::CentreMsg;
-use crate::panel::keep_display::TrialMsg;
-use crate::panel::rename::RenameMsg;
-use crate::panel::stats::StatsMsg;
-use crate::panel::{
-    self, PanelKind, auth::AuthMsg, clipboard::ClipMsg, launcher::LauncherMsg, power::PowerMsg,
-    quick_settings::QsMessage, tray::TrayMsg, wallpapers::WallpaperMsg,
-};
 use crate::prefs::Prefs;
-use crate::preview::{self as peek, PreviewMsg};
-use crate::screenshot::{self as shot, ShotMsg};
+use crate::session::locker::{self, LockerCommand};
 use crate::settings::{self as prefs_window, SettingsMsg};
 use crate::state::{
     BackendMode, OutputKey, ShellEvent, ShellState, ShellStatusSnapshot, SurfaceRole,
     SurfaceSummary, variant_as_str,
 };
-use crate::switcher::{self as switch, SwitcherMsg};
-use crate::theme_pipeline::ThemeSyncConfig;
+use crate::surfaces::bar::BarController;
+use crate::surfaces::display_label;
+use crate::surfaces::notifications::card::NotifyMsg;
+use crate::surfaces::notifications::toasts;
+use crate::surfaces::osd;
+use crate::surfaces::panel::centre::CentreMsg;
+use crate::surfaces::panel::keep_display::TrialMsg;
+use crate::surfaces::panel::rename::RenameMsg;
+use crate::surfaces::panel::stats::StatsMsg;
+use crate::surfaces::panel::{
+    self, PanelKind, auth::AuthMsg, clipboard::ClipMsg, launcher::LauncherMsg, power::PowerMsg,
+    quick_settings::QsMessage, tray::TrayMsg, wallpapers::WallpaperMsg,
+};
+use crate::surfaces::preview::{self as peek, PreviewMsg};
+use crate::surfaces::screenshot::{self as shot, ShotMsg};
+use crate::surfaces::switcher::{self as switch, SwitcherMsg};
+use crate::theme::pipeline::ThemeSyncConfig;
+use crate::theme::wallpaper::{WallpaperSet, view_background};
 use crate::timer::TimerTag;
-use crate::wallpaper::{WallpaperSet, view_background};
+use crate::util::history::LaunchHistory;
 
 /// Copyable surface identifier combining a [`SurfaceRole`] with a stable
 /// [`OutputKey`].
@@ -378,7 +378,7 @@ impl TritonShell {
                 .as_ref()
                 .is_some_and(|cfg| cfg.apply_gsettings)
             {
-                let scheme = crate::theme_pipeline::color_scheme(self.state.theme.variant);
+                let scheme = crate::theme::pipeline::color_scheme(self.state.theme.variant);
                 self.desktop_setting(crate::accessibility::INTERFACE, "color-scheme", scheme);
             }
             let places = crate::housekeeping::Places::of_user();
@@ -466,7 +466,7 @@ impl TritonShell {
 
     fn tell_systemd(&self, state: &[u8]) {
         if let Some(address) = &self.notify_socket
-            && let Err(err) = crate::ready::notify(address, state)
+            && let Err(err) = crate::session::ready::notify(address, state)
         {
             tracing::warn!(%err, "could not tell systemd how the shell is");
         }
@@ -476,7 +476,7 @@ impl TritonShell {
         let Some(every) = self.watchdog.filter(|_| self.notify_socket.is_some()) else {
             return Vec::new();
         };
-        self.tell_systemd(crate::ready::WATCHDOG);
+        self.tell_systemd(crate::session::ready::WATCHDOG);
         vec![AppCommand::ScheduleTimer {
             tag: TimerTag::Watchdog,
             delay: every,
@@ -969,12 +969,12 @@ impl ShellApp for TritonShell {
                 .state
                 .screenshot
                 .as_ref()
-                .is_some_and(crate::screenshot::Shot::is_counting),
+                .is_some_and(crate::surfaces::screenshot::Shot::is_counting),
         }
     }
 
     fn on_start(&mut self, now: Instant) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
-        self.tell_systemd(crate::ready::READY);
+        self.tell_systemd(crate::session::ready::READY);
         self.scan_apps();
         self.refresh_pictures();
         self.read_input();

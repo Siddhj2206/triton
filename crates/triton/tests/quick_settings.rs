@@ -3,10 +3,8 @@
 
 use std::time::Duration;
 
-use triton::{
-    BackendMode, Page, PanelCommand, PanelKind, PanelView, ShellEvent, ShellMessage, SurfaceId,
-    SurfaceRole, TritonShell,
-};
+use triton::testing::{Page, PanelCommand, PanelKind, PanelView, SurfaceRole};
+use triton::{BackendMode, ShellEvent, ShellMessage, SurfaceId, TritonShell};
 use triton_engine::{
     HeadlessSession, InputEvent, Key, NodeKey, ShellApp, SurfaceKeyboard, SurfaceSize, SurfaceSpec,
 };
@@ -226,7 +224,10 @@ fn the_power_button_opens_the_power_menu() {
     let messages = rig.session.tap_key("qs-power").expect("power button");
     rig.deliver(messages);
     let panel = rig.shell.state().panel.as_ref().expect("panel");
-    assert!(matches!(panel.view, triton::PanelView::PowerMenu(_)));
+    assert!(matches!(
+        panel.view,
+        triton::testing::PanelView::PowerMenu(_)
+    ));
 }
 
 #[test]
@@ -635,7 +636,7 @@ fn a_login_page_is_offered_when_the_network_asks_for_one() {
 fn a_reading_tile_turns_the_popout_into_its_graph() {
     let mut rig = Rig::new();
     rig.shell.state_mut().prefs.qs_tiles =
-        triton::panel::quick_settings::Tiles::parse("memory processor dark-mode");
+        triton::surfaces::panel::quick_settings::Tiles::parse("memory processor dark-mode");
     // Nothing else shows the readings, so the tiles start the watch.
     rig.shell.state_mut().prefs.bar_stats = triton::state::BarStats {
         cpu: false,

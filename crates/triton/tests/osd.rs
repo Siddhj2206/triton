@@ -3,9 +3,8 @@
 
 use std::time::Duration;
 
-use triton::{
-    BackendMode, OsdPayload, ShellEvent, ShellMessage, SurfaceRole, TimerTag, TritonShell,
-};
+use triton::testing::{OsdPayload, SurfaceRole};
+use triton::{BackendMode, ShellEvent, ShellMessage, TimerTag, TritonShell};
 use triton_engine::{
     AppCommand, HeadlessSession, ShellApp, SurfaceLayer, SurfaceSize, SurfaceSpec, event_channel,
 };
@@ -354,33 +353,33 @@ fn switches_flipped_by_key_say_so() {
         shell.state().osd.as_ref().map(|o| o.payload.clone())
     };
     let caffeinate = triton::IpcCommand::Caffeinate {
-        action: triton::SwitchCommand::Toggle,
+        action: triton::testing::SwitchCommand::Toggle,
     };
     assert_eq!(
         msg(&mut shell, caffeinate),
         Some(OsdPayload::Toggle {
-            what: triton::Switch::Caffeinate,
+            what: triton::testing::Switch::Caffeinate,
             on: true
         })
     );
     let touchpad = triton::IpcCommand::Touchpad {
-        action: triton::SwitchCommand::Toggle,
+        action: triton::testing::SwitchCommand::Toggle,
     };
     assert_eq!(
         msg(&mut shell, touchpad),
         Some(OsdPayload::Toggle {
-            what: triton::Switch::Touchpad,
+            what: triton::testing::Switch::Touchpad,
             on: false
         })
     );
     // Toggled again, it reads its own state back.
     let touchpad = triton::IpcCommand::Touchpad {
-        action: triton::SwitchCommand::Toggle,
+        action: triton::testing::SwitchCommand::Toggle,
     };
     assert_eq!(
         msg(&mut shell, touchpad),
         Some(OsdPayload::Toggle {
-            what: triton::Switch::Touchpad,
+            what: triton::testing::Switch::Touchpad,
             on: true
         })
     );

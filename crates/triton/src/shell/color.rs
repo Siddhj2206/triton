@@ -13,7 +13,7 @@ use super::events::redraw;
 use super::writes::Target;
 use super::{SurfaceId, TritonShell};
 use crate::TimerTag;
-use crate::fs_util;
+use crate::util::fs_util;
 
 type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 

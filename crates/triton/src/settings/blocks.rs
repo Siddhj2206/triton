@@ -1,10 +1,10 @@
 //! The rows and controls every page is built from. A setting is shown only
 //! if something obeys it.
 
-use crate::panel::quick_settings::{Host, QsMessage};
 use crate::settings::{OpenList, Picking, SettingsMsg};
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
+use crate::surfaces::panel::quick_settings::{Host, QsMessage};
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric::settings as m;
 use triton_design::shape::SIZE;

@@ -2,10 +2,8 @@
 
 use std::time::Instant;
 
-use triton::{
-    BackendMode, IpcCommand, KeyPress, MonitorMsg, ShellEvent, ShellMessage, SurfaceRole,
-    TritonShell,
-};
+use triton::testing::{KeyPress, MonitorMsg, SurfaceRole};
+use triton::{BackendMode, IpcCommand, ShellEvent, ShellMessage, TritonShell};
 use triton_engine::{Key, ShellApp};
 use triton_services::{Command, Signal};
 
@@ -141,15 +139,15 @@ fn the_window_opens_on_a_named_page_and_ctrl_digits_switch_it() {
     };
     assert_eq!(
         page(&shell),
-        Some(triton::MonitorPage::Drive(String::new()))
+        Some(triton::testing::MonitorPage::Drive(String::new()))
     );
     // The drives' health is read while the window is up.
     assert!(shell.state().system.drive_health.is_some());
     // Processes, Processor, Memory, Graphics, the drive, the network, System.
     key(&mut shell, Key::Char('2'), true, false, now);
-    assert_eq!(page(&shell), Some(triton::MonitorPage::Processor));
+    assert_eq!(page(&shell), Some(triton::testing::MonitorPage::Processor));
     key(&mut shell, Key::Char('7'), true, false, now);
-    assert_eq!(page(&shell), Some(triton::MonitorPage::System));
+    assert_eq!(page(&shell), Some(triton::testing::MonitorPage::System));
 }
 
 #[test]

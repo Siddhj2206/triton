@@ -300,7 +300,8 @@ fn where_vpn_files_are() -> Vec<PathBuf> {
         return Vec::new();
     };
     let config = triton_services::xdg::config_home().unwrap_or_else(|| home.join(".config"));
-    let downloads = crate::wallpaper_library::user_dir(&home, &config, "DOWNLOAD", "Downloads");
+    let downloads =
+        crate::theme::wallpaper_library::user_dir(&home, &config, "DOWNLOAD", "Downloads");
     vec![downloads, home]
 }
 

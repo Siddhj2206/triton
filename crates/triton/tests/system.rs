@@ -3,10 +3,8 @@
 
 use std::time::Instant;
 
-use triton::{
-    BackendMode, NiriAction, PanelCommand, PanelKind, QsMessage, ShellEvent, ShellMessage,
-    SurfaceRole, TritonShell,
-};
+use triton::testing::{NiriAction, PanelCommand, PanelKind, QsMessage, SurfaceRole};
+use triton::{BackendMode, ShellEvent, ShellMessage, TritonShell};
 use triton_engine::{OutputInfo, ShellApp};
 use triton_services::{Command, Event, Update};
 
@@ -87,7 +85,7 @@ fn a_failure_is_said_on_screen() {
         shell
             .surfaces()
             .iter()
-            .any(|(id, _)| id.role == triton::SurfaceRole::Toasts)
+            .any(|(id, _)| id.role == triton::testing::SurfaceRole::Toasts)
     );
 }
 

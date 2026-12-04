@@ -10,15 +10,16 @@ use anyhow::{Context, Result};
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 use triton::crash::install_panic_hook;
-use triton::lock::LockError;
-use triton::locker::{LockerCommand, REFUSED_EXIT};
 use triton::niri::owned;
+use triton::session::lock::LockError;
+use triton::session::locker::{LockerCommand, REFUSED_EXIT};
+use triton::theme::pipeline;
 use triton::{
     BackendMode, CliCommand, DaemonArgs, HeadlessArgs, IpcCommand, IpcError, IpcResponse,
     IpcServer, MsgArgs, NiriIpc, ShellEvent, ThemeSyncConfig, TritonShell, parse_args,
     resolve_socket_path, send_command,
 };
-use triton::{doctor, headless, theme_pipeline};
+use triton::{doctor, headless};
 use triton_engine::{EventSender, event_channel, run_with_events};
 
 /// Set by the nested dev session: live niri, pretend hardware.
@@ -49,16 +50,16 @@ fn run_cli() -> Result<()> {
         CliCommand::Greeter(options) => {
             init_logging();
             install_panic_hook();
-            triton::greeter::run(&options).context("login screen")
+            triton::session::greeter::run(&options).context("login screen")
         }
         CliCommand::FingerWait { service } => {
-            triton::lock::finger_wait(&service);
+            triton::session::lock::finger_wait(&service);
             Ok(())
         }
         CliCommand::Lock { fake_auth } => {
             init_logging();
             install_panic_hook();
-            triton::lock::run(fake_auth).context("lock screen")
+            triton::session::lock::run(fake_auth).context("lock screen")
         }
     }
 }
@@ -223,7 +224,7 @@ fn run_daemon(args: &DaemonArgs) -> Result<()> {
             Err(err) => error!(%err, "no lock screen: cannot find this binary"),
         }
         if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR") {
-            app.resume_lock(triton::locker::pid_file(runtime.as_ref()));
+            app.resume_lock(triton::session::locker::pid_file(runtime.as_ref()));
         }
     }
 
@@ -249,9 +250,11 @@ fn run_daemon(args: &DaemonArgs) -> Result<()> {
         app.set_notify_socket(address);
         let usec = std::env::var_os("WATCHDOG_USEC");
         let pid = std::env::var_os("WATCHDOG_PID");
-        if let Some(every) =
-            triton::ready::watchdog_every(usec.as_deref(), pid.as_deref(), std::process::id())
-        {
+        if let Some(every) = triton::session::ready::watchdog_every(
+            usec.as_deref(),
+            pid.as_deref(),
+            std::process::id(),
+        ) {
             app.set_watchdog(every);
         }
     }
@@ -336,7 +339,7 @@ fn configure_theme_sync(app: &mut TritonShell) {
     };
     let state = app.state();
     if let Err(err) =
-        theme_pipeline::write_gtk_css(&config_root, &state.theme.scheme, state.theme.variant)
+        pipeline::write_gtk_css(&config_root, &state.theme.scheme, state.theme.variant)
     {
         error!(dir = %config_root.display(), error = %err, "initial GTK css write failed");
     }

@@ -8,9 +8,9 @@ use triton_services::{Command, MediaAction, MediaPlayer};
 
 use super::{SurfaceId, TritonShell};
 use crate::media::{MediaMsg, PAUSE_FADE, next_repeat};
-use crate::osd::OsdPayload;
-use crate::panel::centre::{CentreMsg, CentreView};
-use crate::panel::media;
+use crate::surfaces::osd::OsdPayload;
+use crate::surfaces::panel::centre::{CentreMsg, CentreView};
+use crate::surfaces::panel::media;
 use crate::timer::TimerTag;
 
 type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;

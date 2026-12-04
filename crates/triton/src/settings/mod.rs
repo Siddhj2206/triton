@@ -12,12 +12,12 @@ pub(crate) use self::view::{closes, nav_key, view};
 use crate::keys::KeyPress;
 use crate::niri::input::PowerKey;
 use crate::niri::layout::Layout;
-use crate::panel::quick_settings;
 use crate::pointer::{Change, Device};
 use crate::prefs::{Accent, SuspendAfter};
 use crate::schedule::Schedule;
 pub use crate::shell::{AppChoice, Privacy};
 use crate::state::BarMode;
+use crate::surfaces::panel::quick_settings;
 pub use catalog::{Page, search};
 pub(crate) use page::appearance::hero_key;
 pub(crate) use page::calendar::links as calendar_links;
@@ -95,15 +95,15 @@ pub enum SettingsMsg {
     BarStats(crate::state::BarStats),
     /// Put an item in a section of the bar, at its end, or off the bar.
     BarPlace(
-        crate::bar_layout::BarItem,
-        Option<crate::bar_layout::Section>,
+        crate::surfaces::bar_layout::BarItem,
+        Option<crate::surfaces::bar_layout::Section>,
     ),
     /// Move an item one place towards the start of its section.
-    BarRaise(crate::bar_layout::BarItem),
+    BarRaise(crate::surfaces::bar_layout::BarItem),
     /// Show a Quick Settings tile, last, or hide it.
-    QsTile(crate::panel::quick_settings::TileId, bool),
+    QsTile(crate::surfaces::panel::quick_settings::TileId, bool),
     /// Move a Quick Settings tile one place towards the start.
-    QsTileRaise(crate::panel::quick_settings::TileId),
+    QsTileRaise(crate::surfaces::panel::quick_settings::TileId),
     SuspendAfter(SuspendAfter),
     DoNotDisturb(bool),
     PowerProfile(PowerProfile),

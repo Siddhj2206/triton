@@ -21,13 +21,13 @@ use super::events::redraw;
 use super::{Recorder, SurfaceId, TritonShell};
 use crate::media;
 use crate::niri::ipc::NiriAction;
-use crate::notifications::card;
-use crate::osd::{OsdPayload, Switch};
-use crate::panel::{PanelKind, PanelView};
 use crate::pictures::{self, PictureKey};
 use crate::settings::{self, Page};
 use crate::sounds::Sound;
 use crate::state::{BackendMode, ShellEvent};
+use crate::surfaces::notifications::card;
+use crate::surfaces::osd::{OsdPayload, Switch};
+use crate::surfaces::panel::{PanelKind, PanelView};
 use crate::timer::TimerTag;
 use std::time::Duration;
 
@@ -732,7 +732,7 @@ impl TritonShell {
         let mut wanted = HashSet::new();
         let real = self.state.backend == BackendMode::RealServices;
         let popover = self.state.panel.as_ref().is_some_and(
-            |p| matches!(&p.view, PanelView::Centre(view) if view.view == crate::CentreView::Music),
+            |p| matches!(&p.view, PanelView::Centre(view) if view.view == crate::surfaces::panel::centre::CentreView::Music),
         );
         let players = &self.state.system.media;
         let current = self.state.media.current(players);
@@ -808,11 +808,11 @@ impl TritonShell {
             return wanted;
         }
         if let Some(preview) = &self.state.preview {
-            let windows = crate::preview::windows_on(&self.state, preview.workspace);
+            let windows = crate::surfaces::preview::windows_on(&self.state, preview.workspace);
             wanted.extend(
                 windows
                     .iter()
-                    .filter_map(|w| crate::preview::icon_key(w, &self.state)),
+                    .filter_map(|w| crate::surfaces::preview::icon_key(w, &self.state)),
             );
         }
         if let Some(app_id) = self
@@ -1023,7 +1023,7 @@ mod tests {
         assert_eq!(
             announcement(&old, &new),
             Some(OsdPayload::PowerMode {
-                mode: crate::osd::PowerMode::Performance
+                mode: crate::surfaces::osd::PowerMode::Performance
             })
         );
         // Held for a low battery: the battery warning says so.

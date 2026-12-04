@@ -1,9 +1,7 @@
 //! The background apps popover, driven at the `TritonShell` seam.
 
-use triton::{
-    BackendMode, BarMode, PanelCommand, PanelKind, PanelView, ShellEvent, ShellMessage,
-    SurfaceRole, TritonShell,
-};
+use triton::testing::{BarMode, PanelCommand, PanelKind, PanelView, SurfaceRole};
+use triton::{BackendMode, ShellEvent, ShellMessage, TritonShell};
 use triton_engine::{HeadlessSession, InputEvent, Key, Modifiers, PointerButton, ShellApp};
 use triton_services::Command;
 
@@ -56,7 +54,7 @@ impl Rig {
             .state()
             .panel
             .as_ref()
-            .is_some_and(triton::Panel::is_open)
+            .is_some_and(triton::testing::Panel::is_open)
     }
 
     fn menu(&self) -> Option<&str> {

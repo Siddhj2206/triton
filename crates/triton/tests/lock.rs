@@ -5,9 +5,12 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use triton::KeyPress;
 use triton::clock::Clock;
-use triton::lock::{Finger, LockApp, LockEvent, LockMsg, User, Verdict};
+use triton::testing::KeyPress;
+use triton::{
+    session::lock::Finger, session::lock::LockApp, session::lock::LockEvent,
+    session::lock::LockMsg, session::lock::User, session::lock::Verdict,
+};
 use triton_engine::{
     AppCommand, HeadlessSession, Key, OutputInfo, SessionLockEvent, ShellApp, SurfaceKind,
     SurfaceSize,

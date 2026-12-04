@@ -9,19 +9,19 @@ use triton_services::{Command, SessionAction};
 use super::{SurfaceId, TritonShell};
 use crate::ipc::PanelCommand;
 use crate::media::MediaMsg;
-use crate::panel::auth::AuthMsg;
-use crate::panel::centre::{CentreMsg, CentreView};
-use crate::panel::clipboard::ClipMsg;
-use crate::panel::launcher::LauncherMsg;
-use crate::panel::power::PowerMsg;
-use crate::panel::quick_settings::QsMessage;
-use crate::panel::rename::RenameMsg;
-use crate::panel::stats::StatsMsg;
-use crate::panel::tray::TrayMsg;
-use crate::panel::wallpapers::WallpaperMsg;
-use crate::panel::{Effect, Panel, PanelKind, PanelView, tray};
 use crate::settings::Page;
 use crate::state::{BarMode, ShellEvent, ShellState};
+use crate::surfaces::panel::auth::AuthMsg;
+use crate::surfaces::panel::centre::{CentreMsg, CentreView};
+use crate::surfaces::panel::clipboard::ClipMsg;
+use crate::surfaces::panel::launcher::LauncherMsg;
+use crate::surfaces::panel::power::PowerMsg;
+use crate::surfaces::panel::quick_settings::QsMessage;
+use crate::surfaces::panel::rename::RenameMsg;
+use crate::surfaces::panel::stats::StatsMsg;
+use crate::surfaces::panel::tray::TrayMsg;
+use crate::surfaces::panel::wallpapers::WallpaperMsg;
+use crate::surfaces::panel::{Effect, Panel, PanelKind, PanelView, tray};
 use crate::timer::TimerTag;
 
 /// Time for the compositor to hand the keyboard back before pasting.
@@ -156,7 +156,7 @@ impl TritonShell {
     }
 
     /// The open stats popout's view.
-    fn stats_view(&mut self) -> Option<&mut crate::panel::stats::State> {
+    fn stats_view(&mut self) -> Option<&mut crate::surfaces::panel::stats::State> {
         match &mut self.state.panel.as_mut().filter(|p| p.is_open())?.view {
             PanelView::Stats(view) => Some(view),
             _ => None,
@@ -356,7 +356,7 @@ impl TritonShell {
         let bar = self.state.prefs.bar_stats.any()
             && self.state.prefs.bar_mode != BarMode::Hidden
             && (self.state.prefs.bar_layout)
-                .section_of(crate::bar_layout::BarItem::Readings)
+                .section_of(crate::surfaces::bar_layout::BarItem::Readings)
                 .is_some();
         let mut cmds = Vec::new();
         let stats = bar || tiles || monitor;
@@ -552,7 +552,7 @@ impl TritonShell {
             }
             // The next one in line takes the same card.
             (Some(view), Some(id)) if view.prompt != Some(id) => {
-                *view = crate::panel::auth::State::default();
+                *view = crate::surfaces::panel::auth::State::default();
                 view.prompt = Some(id);
                 Vec::new()
             }

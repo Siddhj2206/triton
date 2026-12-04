@@ -2,7 +2,7 @@
 
 use triton_design::icon::Icon;
 
-use crate::fuzzy;
+use crate::util::fuzzy;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {

@@ -20,21 +20,21 @@ use triton_services::apps::{self, App};
 use triton_services::defaults::{Autostart, Kind};
 
 use crate::displays::{self, Display};
-use crate::history::LaunchHistory;
 use crate::ipc::{IpcCommand, IpcResponse, PanelCommand};
 use crate::keyboard;
-use crate::locker::LockerEvent;
 use crate::media::Media;
 use crate::niri::input;
 use crate::niri::shortcuts;
-use crate::notifications::Inbox;
-use crate::osd::{OsdPayload, OsdState};
-use crate::panel::{Panel, PanelKind, PanelView};
 use crate::pictures::Pictures;
 use crate::prefs::Prefs;
-use crate::themes::Installed;
-use crate::wallpaper::{BRIGHT_BACKDROP_THRESHOLD, WallpaperImage};
-use crate::wallpaper_library::{self, Folder};
+use crate::session::locker::LockerEvent;
+use crate::surfaces::notifications::Inbox;
+use crate::surfaces::osd::{OsdPayload, OsdState};
+use crate::surfaces::panel::{Panel, PanelKind, PanelView};
+use crate::theme::installed::Installed;
+use crate::theme::wallpaper::{BRIGHT_BACKDROP_THRESHOLD, WallpaperImage};
+use crate::theme::wallpaper_library::{self, Folder};
+use crate::util::history::LaunchHistory;
 
 /// Name of the fake dev backend's one output.
 pub(crate) const FAKE_OUTPUT: &str = "eDP-1";
@@ -372,10 +372,10 @@ pub struct ShellState {
     pub casts: Vec<ScreenCast>,
     /// The card for the screenshot just taken.
     /// The workspace preview, while it shows or leaves.
-    pub preview: Option<crate::preview::Preview>,
+    pub preview: Option<crate::surfaces::preview::Preview>,
     /// The window switcher, while it is up or leaving.
-    pub switcher: Option<crate::switcher::Switcher>,
-    pub screenshot: Option<crate::screenshot::Shot>,
+    pub switcher: Option<crate::surfaces::switcher::Switcher>,
+    pub screenshot: Option<crate::surfaces::screenshot::Shot>,
     /// What the wallpaper picker offers.
     pub wallpapers: Folder,
     /// Installed applications, sorted by name.
@@ -413,7 +413,7 @@ pub struct ShellState {
     /// When Do Not Disturb ends by itself (Unix seconds), if it does.
     pub dnd_until: Option<i64>,
     /// The preset Do Not Disturb was last turned on for, shown while it runs.
-    pub dnd_chosen: Option<crate::notifications::card::DndFor>,
+    pub dnd_chosen: Option<crate::surfaces::notifications::card::DndFor>,
     /// Each screen's colour profile, by connector.
     pub color_profiles: std::collections::BTreeMap<String, std::path::PathBuf>,
     /// The display profiles installed: where, what each is called, and
@@ -477,7 +477,7 @@ impl ShellState {
     }
 
     /// The stats popout, while it is open.
-    pub fn stats_view(&self) -> Option<&crate::panel::stats::State> {
+    pub fn stats_view(&self) -> Option<&crate::surfaces::panel::stats::State> {
         match &self.panel.as_ref().filter(|p| p.is_open())?.view {
             PanelView::Stats(view) => Some(view),
             _ => None,
@@ -826,7 +826,7 @@ pub enum ShellEvent {
     /// The size of a saved screenshot was read.
     ScreenshotRead {
         path: PathBuf,
-        details: crate::screenshot::ShotDetails,
+        details: crate::surfaces::screenshot::ShotDetails,
     },
     /// A system service reported something.
     Service(triton_services::Event),

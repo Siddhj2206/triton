@@ -2,9 +2,8 @@
 
 use std::path::PathBuf;
 
-use triton::{
-    BackendMode, CliCommand, DaemonArgs, IpcCommand, LevelKey, PanelCommand, PanelKind, parse_args,
-};
+use triton::testing::{LevelKey, PanelCommand, PanelKind};
+use triton::{BackendMode, CliCommand, DaemonArgs, IpcCommand, parse_args};
 
 fn msg(line: &str) -> IpcCommand {
     let args = std::iter::once("msg").chain(line.split(' '));
@@ -92,5 +91,5 @@ fn the_lock_key_locks_while_the_shell_is_down() {
     assert!(!out.status.success());
     assert!(said.contains("locking without it"), "{said}");
     assert!(said.contains("lock screen"), "{said}");
-    assert!(!triton::locker::pid_file(dir.path()).exists());
+    assert!(!triton::session::locker::pid_file(dir.path()).exists());
 }

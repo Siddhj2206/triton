@@ -3,10 +3,8 @@
 use std::time::{Duration, Instant};
 use triton::TimerTag;
 
-use triton::{
-    BackendMode, IpcCommand, NiriAction, ShellEvent, ShellMessage, SurfaceId, SurfaceRole,
-    SwitcherMsg, SwitcherStep, TritonShell, WindowInfo,
-};
+use triton::testing::{NiriAction, SurfaceRole, SwitcherMsg, SwitcherStep, WindowInfo};
+use triton::{BackendMode, IpcCommand, ShellEvent, ShellMessage, SurfaceId, TritonShell};
 use triton_engine::{AppCommand, HeadlessSession, Key, Modifiers, ShellApp};
 
 struct Rig {
@@ -84,7 +82,7 @@ impl Rig {
     }
 
     fn key(&mut self, key: Key, shift: bool) {
-        self.msg(SwitcherMsg::Key(triton::KeyPress {
+        self.msg(SwitcherMsg::Key(triton::testing::KeyPress {
             key,
             utf8: None,
             ctrl: false,
@@ -194,7 +192,9 @@ fn locking_closes_it_and_redraws() {
     let mut rig = Rig::new();
     rig.step(SwitcherStep::Next);
     rig.modifiers(ALT);
-    let cmds = rig.event(ShellEvent::Locker(triton::locker::LockerEvent::Locked));
+    let cmds = rig.event(ShellEvent::Locker(
+        triton::session::locker::LockerEvent::Locked,
+    ));
     assert!(cmds.contains(&AppCommand::RedrawAll), "{cmds:?}");
     assert!(rig.shell.state().switcher.as_ref().is_none_or(|s| !s.open));
 }

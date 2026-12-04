@@ -13,7 +13,7 @@ use crate::TimerTag;
 use crate::niri::owned;
 use crate::schedule::Schedule;
 use crate::state::{BackendMode, ShellEvent};
-use crate::themes::{self, Installed};
+use crate::theme::installed::{self, Installed};
 
 type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
@@ -80,7 +80,7 @@ impl TritonShell {
             let root = sync.config_root.clone();
             let theme = name.clone();
             let work = move || {
-                themes::write_gtk_icon_theme(&root, &theme)
+                installed::write_gtk_icon_theme(&root, &theme)
                     .then_some(())
                     .ok_or_else(|| "not written".to_owned())
             };

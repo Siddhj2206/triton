@@ -2,9 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
-use triton::{
-    BackendMode, PanelCommand, PanelKind, ShellEvent, ShellMessage, SurfaceRole, TritonShell,
-};
+use triton::testing::{PanelCommand, PanelKind, SurfaceRole};
+use triton::{BackendMode, ShellEvent, ShellMessage, TritonShell};
 use triton_engine::{AppCommand, HeadlessSession, InputEvent, Key, Modifiers, ShellApp};
 
 const PICKER: SurfaceRole = SurfaceRole::Panel(PanelKind::Wallpapers);

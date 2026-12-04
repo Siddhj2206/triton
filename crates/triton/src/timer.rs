@@ -46,7 +46,7 @@ pub enum TimerTag {
     /// Tell systemd the main loop still runs.
     Watchdog,
     /// One of the Bar's own timers, for `output`.
-    Bar(crate::bar::BarTimer, OutputKey),
+    Bar(crate::surfaces::bar::BarTimer, OutputKey),
 }
 
 /// The one timer of the lock screen and the greeter: the clock's next minute.

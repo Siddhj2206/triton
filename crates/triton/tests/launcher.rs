@@ -3,10 +3,10 @@
 
 use std::time::Duration;
 
-use triton::{
-    BackendMode, BarMode, NiriAction, PanelCommand, PanelKind, PanelView, Scope, ShellEvent,
-    ShellMessage, SurfaceId, SurfaceRole, TritonShell,
+use triton::testing::{
+    BarMode, NiriAction, PanelCommand, PanelKind, PanelView, Scope, SurfaceRole,
 };
+use triton::{BackendMode, ShellEvent, ShellMessage, SurfaceId, TritonShell};
 use triton_design::color::Variant;
 use triton_engine::{
     AppCommand, HeadlessSession, InputEvent, Key, Modifiers, ShellApp, SurfaceKeyboard,
@@ -130,7 +130,7 @@ impl Rig {
             .state()
             .panel
             .as_ref()
-            .is_some_and(triton::Panel::is_open)
+            .is_some_and(triton::testing::Panel::is_open)
     }
 
     fn texts(&mut self) -> String {

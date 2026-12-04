@@ -6,9 +6,9 @@ use triton_engine::AppCommand;
 
 use super::{SurfaceId, TritonShell};
 use crate::niri::ipc::NiriAction;
-use crate::panel::Panel;
-use crate::preview::{PREVIEW_DWELL, PREVIEW_LINGER, Preview, PreviewMsg, windows_on};
 use crate::state::BarMode;
+use crate::surfaces::panel::Panel;
+use crate::surfaces::preview::{PREVIEW_DWELL, PREVIEW_LINGER, Preview, PreviewMsg, windows_on};
 use crate::timer::TimerTag;
 
 type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;

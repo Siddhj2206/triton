@@ -7,8 +7,8 @@ use triton_design::color::{Color, Scheme, Variant, with_alpha};
 use triton_design::material::Material;
 
 use super::owned::GENERATED_HEADER;
-use crate::panel::PanelKind;
 use crate::state::{BarMode, SurfaceRole};
+use crate::surfaces::panel::PanelKind;
 
 /// Render `triton/colors.kdl` from a [`Scheme`]: niri's accent, shadow, and
 /// backdrop colors harmonized with the live Material 3 theme.

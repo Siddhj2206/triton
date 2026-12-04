@@ -4,10 +4,13 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
 
-use triton::KeyPress;
-use triton::cli::{CliCommand, parse_args};
 use triton::clock::Clock;
-use triton::greeter::{GreeterApp, GreeterEvent, GreeterMsg, GreeterOptions, Person};
+use triton::testing::KeyPress;
+use triton::{cli::CliCommand, cli::parse_args};
+use triton::{
+    session::greeter::GreeterApp, session::greeter::GreeterEvent, session::greeter::GreeterMsg,
+    session::greeter::GreeterOptions, session::greeter::Person,
+};
 use triton_engine::{AppCommand, Key, ShellApp};
 use triton_services::greetd::Session;
 

@@ -27,7 +27,9 @@ impl TritonShell {
             let read = std::thread::Builder::new()
                 .name("triton-gsettings-read".into())
                 .spawn(move || {
-                    if let Some(on) = crate::themes::get_gsettings("gtk-enable-primary-paste") {
+                    if let Some(on) =
+                        crate::theme::installed::get_gsettings("gtk-enable-primary-paste")
+                    {
                         let _ = sender.send(ShellEvent::MiddlePaste(on == "true"));
                     }
                     let _ = sender.send(ShellEvent::A11yRead(crate::accessibility::A11y::read()));

@@ -14,12 +14,12 @@ use triton_engine::{
 use triton_kit::{ButtonSize, ButtonTone, IconButton, MeterMode, icon_button, level_meter};
 use triton_services::{MediaAction, MediaPlayer, Repeat};
 
-use crate::bar;
 use crate::keys::KeyPress;
-use crate::panel::centre::CentreView;
 use crate::pictures::PictureKey;
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
+use crate::surfaces::bar;
+use crate::surfaces::panel::centre::CentreView;
 
 /// A paused player leaves the bar after this long, and returns when it plays.
 pub const PAUSE_FADE: Duration = Duration::from_mins(2);
@@ -264,7 +264,7 @@ pub(crate) fn pill(
             Rgba::from_color(theme.scheme.on_surface_variant),
         )
     };
-    let mut info = bar::anchors(row(), crate::panel::PanelKind::Centre, output)
+    let mut info = bar::anchors(row(), crate::surfaces::panel::PanelKind::Centre, output)
         .id(NodeKey::named(&format!("bar-media-open-{output}")))
         .bg(fill)
         .h(SIZE.control_s)

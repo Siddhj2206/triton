@@ -15,11 +15,11 @@ use super::{SurfaceId, TritonShell};
 use crate::TimerTag;
 use crate::niri::owned;
 use crate::niri::owned::OWNED_DIR;
-use crate::panel::PanelView;
 use crate::state::{BackendMode, OutputKey, ShellEvent};
-use crate::theme_pipeline;
-use crate::wallpaper::{WallpaperImage, crossfade_duration};
-use crate::wallpaper_library::{self, Choice, Folder};
+use crate::surfaces::panel::PanelView;
+use crate::theme::pipeline;
+use crate::theme::wallpaper::{WallpaperImage, crossfade_duration};
+use crate::theme::wallpaper_library::{self, Choice, Folder};
 
 type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
@@ -94,7 +94,7 @@ impl TritonShell {
         self.state.wallpapers = listed;
         let target = self.state.target_output_name().map(str::to_owned);
         let state = &mut self.state;
-        if let Some(crate::panel::Panel {
+        if let Some(crate::surfaces::panel::Panel {
             view: PanelView::Wallpapers(view),
             ..
         }) = &mut state.panel
@@ -230,7 +230,7 @@ impl TritonShell {
         };
         for path in self.wallpapers.undecoded_desires() {
             self.wallpapers.mark_decoding(&path);
-            if let Err(err) = crate::wallpaper::spawn_decode(path.clone(), sender.clone()) {
+            if let Err(err) = crate::theme::wallpaper::spawn_decode(path.clone(), sender.clone()) {
                 warn!(path = %path.display(), error = %err, "failed to spawn wallpaper decode");
                 self.wallpapers.on_decode_failed(&path);
             }
@@ -290,7 +290,7 @@ impl TritonShell {
         let scheme = self.state.theme.scheme;
         let variant = self.state.theme.variant;
         let work = move || {
-            theme_pipeline::sync_config_files(&root, &scheme, variant)
+            pipeline::sync_config_files(&root, &scheme, variant)
                 .map(drop)
                 .map_err(|err| err.to_string())
         };
@@ -320,7 +320,7 @@ impl TritonShell {
             self.desktop_setting(crate::accessibility::INTERFACE, "gtk-theme", theme);
         }
         if cfg.apply_gsettings {
-            let scheme = theme_pipeline::color_scheme(self.state.theme.variant);
+            let scheme = pipeline::color_scheme(self.state.theme.variant);
             self.desktop_setting(crate::accessibility::INTERFACE, "color-scheme", scheme);
         }
     }

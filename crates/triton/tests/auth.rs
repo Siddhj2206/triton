@@ -2,10 +2,8 @@
 
 use std::time::Instant;
 
-use triton::{
-    AuthMsg, BackendMode, KeyPress, PanelKind, ShellEvent, ShellMessage, SurfaceId, SurfaceRole,
-    TritonShell,
-};
+use triton::testing::{AuthMsg, KeyPress, PanelKind, SurfaceRole};
+use triton::{BackendMode, ShellEvent, ShellMessage, SurfaceId, TritonShell};
 use triton_engine::{Key, ShellApp};
 use triton_services::{Command, Event, Secret, Update, fake};
 
@@ -57,7 +55,7 @@ impl Rig {
             .state()
             .panel
             .as_ref()
-            .is_some_and(triton::Panel::is_open)
+            .is_some_and(triton::testing::Panel::is_open)
     }
 }
 

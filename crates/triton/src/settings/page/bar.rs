@@ -45,7 +45,7 @@ pub(super) fn body(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
 /// What the bar holds and where: each item in a corner, the centre or off,
 /// and its place among its neighbours.
 fn bar_items(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
-    use crate::bar_layout::{BarItem, Section};
+    use crate::surfaces::bar_layout::{BarItem, Section};
     let layout = &state.prefs.bar_layout;
     let placed = Section::ALL.into_iter().flat_map(|section| {
         layout
@@ -108,7 +108,7 @@ fn bar_items(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMess
 
 /// Which tiles Quick Settings shows, in order, then the ones it does not.
 fn qs_tiles(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
-    use crate::panel::quick_settings::TileId;
+    use crate::surfaces::panel::quick_settings::TileId;
     let tiles = &state.prefs.qs_tiles;
     let shown = tiles.shown();
     let hidden = TileId::ALL.into_iter().filter(|t| !tiles.is_shown(*t));

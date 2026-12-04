@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 
 use tracing::warn;
 
-use crate::fs_util::atomic_write;
+use crate::util::fs_util::atomic_write;
 
 /// The categories that say how numbers, dates and the like are written.
 const FORMATS: [&str; 4] = ["LC_NUMERIC", "LC_TIME", "LC_MONETARY", "LC_PAPER"];

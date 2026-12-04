@@ -49,6 +49,8 @@ The real manifest is the root `Cargo.toml`; read it rather than a copy here.
   - A missing *styled component* belongs in the kit.
   - Neither needs special permission.
 - **Keep module interfaces small.** A module's interface is a few items re-exported at its root; everything else is `pub(crate)` or private. Why: callers and tests depend only on the interface.
+  - In the `triton` crate the root re-exports only what `main.rs` and the shell's own code use; anything else the integration tests reach for goes in `triton::testing`, so test-only surface is visible as such.
+  - Its modules are grouped by area: `niri/`, `session/` (lock, locker, greeter), `theme/`, `surfaces/` (bar, panels, notifications, OSD), `settings/`, `shell/` and `util/`.
 - **No `#[non_exhaustive]`.** Every crate here is built together, and a wildcard arm hides the variant someone forgot. Match exhaustively.
 - **Don't add a trait with a single implementation just to mock it.** Introduce one when a real second implementation exists. An example today: services run on a fake backend unless `--real-services` is passed.
 

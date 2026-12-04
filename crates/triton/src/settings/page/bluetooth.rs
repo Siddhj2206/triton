@@ -1,8 +1,8 @@
 //! The Bluetooth page.
 
-use crate::panel::quick_settings::bluetooth_content;
 use crate::settings::blocks::{Elements, Setting, group, host, placeholder};
 use crate::state::ShellState;
+use crate::surfaces::panel::quick_settings::bluetooth_content;
 use triton_design::icon::Icon;
 use triton_engine::{ViewContext, row};
 

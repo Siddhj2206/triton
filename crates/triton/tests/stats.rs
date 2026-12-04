@@ -6,7 +6,8 @@ use std::time::Instant;
 use triton::SurfaceId;
 use triton::monitor::Device;
 use triton::state::BarStats;
-use triton::{BackendMode, PanelKind, ShellMessage, StatsMsg, SurfaceRole, TritonShell};
+use triton::testing::{PanelKind, StatsMsg, SurfaceRole};
+use triton::{BackendMode, ShellMessage, TritonShell};
 use triton_engine::ShellApp;
 use triton_services::{Command, Signal};
 

@@ -25,14 +25,14 @@ use crate::TimerTag;
 use crate::cli;
 use crate::clock::Clock;
 use crate::displays;
-use crate::greeter::{GreeterApp, GreeterMsg};
 use crate::ipc::PanelCommand;
-use crate::lock::{LockApp, LockMsg};
-use crate::osd::OsdPayload;
-use crate::panel::PanelKind;
+use crate::session::greeter::{GreeterApp, GreeterMsg};
+use crate::session::lock::{LockApp, LockMsg};
 use crate::settings::Page;
 use crate::shell::{SurfaceId, TritonShell};
 use crate::state::{BackendMode, BarMode, FAKE_OUTPUT, ShellEvent, SurfaceRole, variant_as_str};
+use crate::surfaces::osd::OsdPayload;
+use crate::surfaces::panel::PanelKind;
 
 /// Default logical→physical scale for headless rendering (design canvas).
 pub const DEFAULT_SCALE: f32 = 1.75;

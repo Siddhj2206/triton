@@ -11,10 +11,10 @@ use kdl::{KdlDocument, KdlNode, KdlValue};
 use tracing::warn;
 use triton_design::color::{Color, Variant};
 
-use crate::fs_util;
 use crate::schedule::Schedule;
 use crate::settings::Page;
 use crate::state::{BarMode, BarStats};
+use crate::util::fs_util;
 
 /// Where the theme's colours come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -100,9 +100,9 @@ pub struct Prefs {
     pub key_hints: bool,
     pub bar_stats: BarStats,
     /// What the bar holds, and where.
-    pub bar_layout: crate::bar_layout::BarLayout,
+    pub bar_layout: crate::surfaces::bar_layout::BarLayout,
     /// The tiles Quick Settings shows, and their order.
-    pub qs_tiles: crate::panel::quick_settings::Tiles,
+    pub qs_tiles: crate::surfaces::panel::quick_settings::Tiles,
     pub suspend: SuspendAfter,
     /// Minutes idle before dimming, and before locking with the screens off.
     pub dim_after: u32,
@@ -182,8 +182,8 @@ impl Default for Prefs {
             reveal_delay: Duration::from_millis(REVEAL_DELAYS[1]),
             key_hints: true,
             bar_stats: BarStats::default(),
-            bar_layout: crate::bar_layout::BarLayout::default(),
-            qs_tiles: crate::panel::quick_settings::Tiles::default(),
+            bar_layout: crate::surfaces::bar_layout::BarLayout::default(),
+            qs_tiles: crate::surfaces::panel::quick_settings::Tiles::default(),
             suspend: SuspendAfter::default(),
             dim_after: 4,
             blank_after: 5,
@@ -297,11 +297,13 @@ impl Prefs {
                 *held = on;
             }
         }
-        if let Some(layout) = text("bar", "layout").and_then(crate::bar_layout::BarLayout::parse) {
+        if let Some(layout) =
+            text("bar", "layout").and_then(crate::surfaces::bar_layout::BarLayout::parse)
+        {
             prefs.bar_layout = layout;
         }
         if let Some(tiles) = text("quick-settings", "tiles") {
-            prefs.qs_tiles = crate::panel::quick_settings::Tiles::parse(tiles);
+            prefs.qs_tiles = crate::surfaces::panel::quick_settings::Tiles::parse(tiles);
         }
         if let Some(on) = value(&doc, "bar", "key-hints").and_then(KdlValue::as_bool) {
             prefs.key_hints = on;
@@ -628,9 +630,11 @@ mod tests {
                 disk: false,
             },
             bar_mode: BarMode::Pinned,
-            bar_layout: crate::bar_layout::BarLayout::parse("clock | status | workspaces")
-                .expect("a layout"),
-            qs_tiles: crate::panel::quick_settings::Tiles::parse("processor dark-mode"),
+            bar_layout: crate::surfaces::bar_layout::BarLayout::parse(
+                "clock | status | workspaces",
+            )
+            .expect("a layout"),
+            qs_tiles: crate::surfaces::panel::quick_settings::Tiles::parse("processor dark-mode"),
             reveal_delay: Duration::from_millis(250),
             night_light: true,
             night_schedule: Schedule::Times {

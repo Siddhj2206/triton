@@ -7,9 +7,9 @@ use std::io::ErrorKind;
 use std::path::Path;
 use std::process::Command;
 
-use triton::niri::owned::{self, DEFAULTS_LINE, INCLUDE_LINE};
-use triton::niri::{binds, rules};
 use triton::state::BarMode;
+use triton::{niri::binds, niri::rules};
+use triton::{niri::owned, niri::owned::DEFAULTS_LINE, niri::owned::INCLUDE_LINE};
 use triton_design::color::{Scheme, Variant};
 
 fn owned_dir(config_dir: &Path) -> std::path::PathBuf {

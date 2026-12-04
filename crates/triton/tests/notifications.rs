@@ -1,10 +1,8 @@
 //! Notifications, driven at the `TritonShell` seam: what arrives shows up,
 //! and what the user does with it reaches the sender.
 
-use triton::{
-    BackendMode, IpcCommand, PanelKind, ShellEvent, ShellMessage, SurfaceId, SurfaceRole,
-    TOAST_TIMEOUT, TimerTag, TritonShell,
-};
+use triton::testing::{PanelKind, SurfaceRole, TOAST_TIMEOUT};
+use triton::{BackendMode, IpcCommand, ShellEvent, ShellMessage, SurfaceId, TimerTag, TritonShell};
 use triton_engine::{HeadlessSession, InputEvent, Key, ShellApp};
 use triton_services::{CloseReason, Command, Event, fake};
 
@@ -128,7 +126,7 @@ fn an_action_reaches_the_sender_and_finishes_it() {
     let id = rig.render(SurfaceRole::Toasts);
     rig.deliver(
         id,
-        vec![ShellMessage::Notify(triton::NotifyMsg::Act(
+        vec![ShellMessage::Notify(triton::testing::NotifyMsg::Act(
             4,
             "open".to_owned(),
         ))],
@@ -180,7 +178,7 @@ fn the_center_takes_over_from_the_toasts_and_dismisses_by_key() {
     rig.notify(4);
     rig.msg(IpcCommand::Panel {
         panel: PanelKind::Notifications,
-        action: triton::PanelCommand::Show,
+        action: triton::testing::PanelCommand::Show,
         output: None,
     });
     assert!(!rig.toasts_up());
@@ -203,7 +201,7 @@ fn the_center_takes_over_from_the_toasts_and_dismisses_by_key() {
 fn do_not_disturb_keeps_all_but_critical_off_screen() {
     let mut rig = Rig::notified(1);
     rig.msg(IpcCommand::Dnd {
-        action: triton::SwitchCommand::On,
+        action: triton::testing::SwitchCommand::On,
     });
     rig.wait(TOAST_TIMEOUT);
     assert!(!rig.toasts_up());
@@ -220,7 +218,7 @@ fn a_new_notification_sounds_unless_do_not_disturb_keeps_it_quiet() {
     let mut rig = Rig::notified(1);
     assert_eq!(rig.shell.sounds_played(), [Sound::Notification]);
     rig.msg(IpcCommand::Dnd {
-        action: triton::SwitchCommand::On,
+        action: triton::testing::SwitchCommand::On,
     });
     rig.notify(2);
     assert_eq!(rig.shell.sounds_played().len(), 1, "quiet while on");
@@ -271,12 +269,12 @@ fn a_window_asking_for_attention_is_ready_until_looked_at() {
     // Clicked, it brings the window up, and the service never hears of it.
     let _ = rig.shell.update(
         rig.surface(SurfaceRole::Toasts).expect("toasts"),
-        ShellMessage::Notify(triton::NotifyMsg::Activate(note.0)),
+        ShellMessage::Notify(triton::testing::NotifyMsg::Activate(note.0)),
         now,
     );
     assert_eq!(
         rig.shell.sent_actions().last(),
-        Some(&triton::NiriAction::FocusWindow(9))
+        Some(&triton::testing::NiriAction::FocusWindow(9))
     );
     assert!(
         !rig.shell
@@ -306,7 +304,7 @@ fn an_app_turned_off_from_the_centre_goes_and_stays_quiet() {
     let id = rig.surface(SurfaceRole::Toasts).expect("toasts");
     let _ = rig.shell.update(
         id,
-        ShellMessage::Notify(triton::NotifyMsg::AppChoice(geary)),
+        ShellMessage::Notify(triton::testing::NotifyMsg::AppChoice(geary)),
         rig.session.now(),
     );
     assert_eq!(rig.shell.state().inbox.history().count(), 0);
@@ -329,7 +327,7 @@ fn an_app_can_be_made_urgent_or_left_out_of_the_list() {
     let id = rig.surface(SurfaceRole::Toasts).expect("toasts");
     let _ = rig.shell.update(
         id,
-        ShellMessage::Notify(triton::NotifyMsg::AppChoice(geary)),
+        ShellMessage::Notify(triton::testing::NotifyMsg::AppChoice(geary)),
         rig.session.now(),
     );
     rig.notify(2);

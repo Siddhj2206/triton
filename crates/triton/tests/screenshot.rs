@@ -3,10 +3,8 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use triton::{
-    BackendMode, NiriAction, SCREENSHOT_HOLD, ShellEvent, ShellMessage, ShotMsg, SurfaceId,
-    SurfaceRole, TimerTag, TritonShell,
-};
+use triton::testing::{NiriAction, SCREENSHOT_HOLD, ShotMsg, SurfaceRole};
+use triton::{BackendMode, ShellEvent, ShellMessage, SurfaceId, TimerTag, TritonShell};
 use triton_engine::{AppCommand, ShellApp};
 use triton_services::{Event, Notification};
 

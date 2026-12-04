@@ -2,10 +2,10 @@
 
 use std::time::Instant;
 
-use triton::{
-    BackendMode, KeyPress, NiriAction, PanelCommand, PanelKind, RenameMsg, ShellEvent,
-    ShellMessage, SurfaceId, SurfaceRole, TritonShell, WorkspaceInfo,
+use triton::testing::{
+    KeyPress, NiriAction, PanelCommand, PanelKind, RenameMsg, SurfaceRole, WorkspaceInfo,
 };
+use triton::{BackendMode, ShellEvent, ShellMessage, SurfaceId, TritonShell};
 use triton_engine::{Key, ShellApp};
 
 fn workspace(id: u64, name: Option<&str>, focused: bool) -> WorkspaceInfo {
@@ -61,7 +61,7 @@ fn open(shell: &TritonShell) -> bool {
         .state()
         .panel
         .as_ref()
-        .is_some_and(triton::Panel::is_open)
+        .is_some_and(triton::testing::Panel::is_open)
 }
 
 #[test]

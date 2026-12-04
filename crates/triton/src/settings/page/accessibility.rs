@@ -7,7 +7,7 @@ use crate::settings::SettingsMsg;
 use crate::settings::blocks::{Elements, Setting, choice, group, send, toggle};
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
-use crate::themes::CURSOR_SIZES;
+use crate::theme::installed::CURSOR_SIZES;
 use triton_engine::ViewContext;
 
 type Element = triton_engine::Element<ShellMessage>;

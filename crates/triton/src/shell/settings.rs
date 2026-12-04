@@ -12,11 +12,11 @@ use triton_services::Command;
 use super::{SurfaceId, TritonShell};
 use crate::TimerTag;
 use crate::keys::KeyPress;
-use crate::panel::PanelKind;
-use crate::panel::quick_settings::{self, QsMessage};
 use crate::settings::{self, Page, SettingsMsg, closes, nav_key};
 use crate::settings::{OpenList, Picking};
 use crate::state::{OutputKey, ShellEvent, SurfaceRole};
+use crate::surfaces::panel::PanelKind;
+use crate::surfaces::panel::quick_settings::{self, QsMessage};
 
 type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
@@ -373,7 +373,9 @@ impl TritonShell {
         for effect in effects {
             match effect {
                 // The password field is in this window, not a panel.
-                crate::panel::Effect::Focus(key) => cmds.push(AppCommand::Focus(WINDOW, key)),
+                crate::surfaces::panel::Effect::Focus(key) => {
+                    cmds.push(AppCommand::Focus(WINDOW, key))
+                }
                 other => cmds.extend(self.run_effects(vec![other], now)),
             }
         }

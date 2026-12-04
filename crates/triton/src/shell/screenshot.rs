@@ -10,8 +10,8 @@ use triton_engine::AppCommand;
 
 use super::{SurfaceId, TritonShell};
 use crate::niri::ipc::NiriAction;
-use crate::screenshot::{SCREENSHOT_HOLD, Shot, ShotDetails, ShotMsg};
 use crate::state::{BackendMode, ShellEvent};
+use crate::surfaces::screenshot::{SCREENSHOT_HOLD, Shot, ShotDetails, ShotMsg};
 use crate::timer::TimerTag;
 
 type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;

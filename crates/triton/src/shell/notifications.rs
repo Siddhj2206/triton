@@ -12,14 +12,14 @@ use triton_services::{CloseReason, Command, Notification, apps};
 
 use super::writes::Target;
 use super::{SurfaceId, TritonShell};
-use crate::NiriAction;
-use crate::fs_util;
 use crate::keys::KeyPress;
-use crate::notifications::card::{DndFor, NotifyMsg};
-use crate::notifications::toasts;
-use crate::panel::{PanelKind, PanelView};
+use crate::niri::ipc::NiriAction;
 use crate::state::{BarMode, SurfaceRole};
+use crate::surfaces::notifications::card::{DndFor, NotifyMsg};
+use crate::surfaces::notifications::toasts;
+use crate::surfaces::panel::{PanelKind, PanelView};
 use crate::timer::TimerTag;
+use crate::util::fs_util;
 
 type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
@@ -424,7 +424,10 @@ impl TritonShell {
         true
     }
 
-    fn with_center(&mut self, change: impl FnOnce(&mut crate::panel::notifications::State)) {
+    fn with_center(
+        &mut self,
+        change: impl FnOnce(&mut crate::surfaces::panel::notifications::State),
+    ) {
         if let Some(PanelView::Notifications(view)) = self.state.panel.as_mut().map(|p| &mut p.view)
         {
             change(view);

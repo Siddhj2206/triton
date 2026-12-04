@@ -10,7 +10,7 @@ use triton_services::{Command, Notification};
 
 use super::TritonShell;
 use super::events::Commands;
-use crate::NiriAction;
+use crate::niri::ipc::NiriAction;
 use crate::state::WindowInfo;
 
 impl TritonShell {
