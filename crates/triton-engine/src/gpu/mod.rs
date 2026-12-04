@@ -518,6 +518,7 @@ impl Gpu {
                         scissor,
                         edge_fade,
                         instances,
+                        ..
                     } if !instances.is_empty() => {
                         // Skip batches whose texture hasn't been uploaded yet
                         // (e.g. a view referencing an ImageId the app never

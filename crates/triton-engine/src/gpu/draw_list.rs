@@ -144,6 +144,9 @@ pub enum DrawBatch {
     Images {
         image_id: ImageId,
         crossfade_to: Option<ImageId>,
+        /// [`crate::ImageStore::revision`] of both images when drawn: new
+        /// pixels under the same ids damage this batch.
+        revisions: [u64; 2],
         scissor: Option<ScissorRect>,
         edge_fade: Option<EdgeFade>,
         instances: Vec<ImageInstance>,
@@ -248,13 +251,14 @@ impl DrawList {
         scissor: Option<ScissorRect>,
         image: ImageInstance,
     ) {
-        self.push_image_faded(image_id, None, scissor, None, image);
+        self.push_image_faded(image_id, None, [0, 0], scissor, None, image);
     }
 
     pub fn push_image_faded(
         &mut self,
         image_id: ImageId,
         crossfade_to: Option<ImageId>,
+        revisions: [u64; 2],
         scissor: Option<ScissorRect>,
         edge_fade: Option<EdgeFade>,
         image: ImageInstance,
@@ -262,12 +266,14 @@ impl DrawList {
         if let Some(DrawBatch::Images {
             image_id: last_id,
             crossfade_to: last_xf,
+            revisions: last_rev,
             scissor: last_sc,
             edge_fade: last_ef,
             instances,
         }) = self.batches.last_mut()
             && *last_id == image_id
             && *last_xf == crossfade_to
+            && *last_rev == revisions
             && *last_sc == scissor
             && *last_ef == edge_fade
         {
@@ -277,6 +283,7 @@ impl DrawList {
         self.batches.push(DrawBatch::Images {
             image_id,
             crossfade_to,
+            revisions,
             scissor,
             edge_fade,
             instances: vec![image],
@@ -479,6 +486,7 @@ fn batch_bit_eq(a: &DrawBatch, b: &DrawBatch) -> bool {
             DrawBatch::Images {
                 image_id: ida,
                 crossfade_to: ca,
+                revisions: ra,
                 scissor: sa,
                 edge_fade: ea,
                 instances: ia,
@@ -486,6 +494,7 @@ fn batch_bit_eq(a: &DrawBatch, b: &DrawBatch) -> bool {
             DrawBatch::Images {
                 image_id: idb,
                 crossfade_to: cb,
+                revisions: rb,
                 scissor: sb,
                 edge_fade: eb,
                 instances: ib,
@@ -493,6 +502,7 @@ fn batch_bit_eq(a: &DrawBatch, b: &DrawBatch) -> bool {
         ) => {
             ida == idb
                 && ca == cb
+                && ra == rb
                 && sa == sb
                 && edge_fade_eq(*ea, *eb)
                 && slice_eq(ia, ib, image_eq)
@@ -533,6 +543,7 @@ fn batches_compatible(a: &DrawBatch, b: &DrawBatch) -> bool {
             DrawBatch::Images {
                 image_id: ida,
                 crossfade_to: ca,
+                revisions: ra,
                 scissor: sa,
                 edge_fade: ea,
                 ..
@@ -540,11 +551,12 @@ fn batches_compatible(a: &DrawBatch, b: &DrawBatch) -> bool {
             DrawBatch::Images {
                 image_id: idb,
                 crossfade_to: cb,
+                revisions: rb,
                 scissor: sb,
                 edge_fade: eb,
                 ..
             },
-        ) => ida == idb && ca == cb && sa == sb && edge_fade_eq(*ea, *eb),
+        ) => ida == idb && ca == cb && ra == rb && sa == sb && edge_fade_eq(*ea, *eb),
         _ => false,
     }
 }

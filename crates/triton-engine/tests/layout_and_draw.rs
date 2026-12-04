@@ -821,6 +821,7 @@ fn collect_images(draw_list: &DrawList) -> Vec<ImageDraw> {
             scissor,
             edge_fade,
             instances,
+            ..
         } = batch
         {
             for &inst in instances {
@@ -1977,4 +1978,56 @@ fn input_opaque_descendant_inside_scroll_area_still_scrolls() {
     );
     assert!(dirty);
     assert_approx(interaction.scroll_offset(scroller), 40.0, "scroll offset");
+}
+
+#[test]
+fn new_pixels_under_the_same_image_id_damage_only_where_it_is_drawn() {
+    let mut text_engine = TextEngine::new();
+    let interaction = InteractionState::default();
+    let (mut store, id) = image_store_with(8, 8);
+    let view = || {
+        triton_engine::ui::col()
+            .size(200.0, 200.0)
+            .bg(Rgba::new(0.1, 0.1, 0.1, 1.0))
+            .child(image::<()>(id, ImageStyle::default()).size(20.0, 20.0))
+    };
+    let mut before = DrawList::default();
+    let _ = layout_and_paint(
+        view(),
+        (Some(200.0), Some(200.0)),
+        1.0,
+        &interaction,
+        &mut text_engine,
+        &store,
+        &mut before,
+    );
+    let mut same = DrawList::default();
+    let _ = layout_and_paint(
+        view(),
+        (Some(200.0), Some(200.0)),
+        1.0,
+        &interaction,
+        &mut text_engine,
+        &store,
+        &mut same,
+    );
+    assert_eq!(same.diff_bounds(&before), None, "nothing changed");
+
+    let pixels = ImageData::from_rgba(8, 8, vec![0; 8 * 8 * 4]).expect("valid image data");
+    assert!(store.update(id, pixels));
+    let mut after = DrawList::default();
+    let _ = layout_and_paint(
+        view(),
+        (Some(200.0), Some(200.0)),
+        1.0,
+        &interaction,
+        &mut text_engine,
+        &store,
+        &mut after,
+    );
+    let damage = after.diff_bounds(&before).expect("the image is damaged");
+    assert!(
+        damage.w <= 30 && damage.h <= 30,
+        "only the image's 20 px square (and its fringe): {damage:?}"
+    );
 }

@@ -351,9 +351,14 @@ fn paint_image<M>(
     } else {
         (IMAGE_CLIP_ROUNDED, clamped_radii.map(|r| r * eff_scale))
     };
+    let revisions = [
+        pc.images.revision(*id),
+        style.crossfade_to.map_or(0, |to| pc.images.revision(to)),
+    ];
     draw_list.push_image_faded(
         *id,
         style.crossfade_to,
+        revisions,
         scissor,
         edge_fade,
         ImageInstance {

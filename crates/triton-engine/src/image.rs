@@ -91,6 +91,10 @@ impl ImageData {
 pub struct ImageStore {
     next_id: u64,
     dimensions: HashMap<ImageId, (u32, u32)>,
+    /// Which pixels each image holds: bumped by every insert and update, so
+    /// a draw of the same id with new pixels damages where it is drawn.
+    revisions: HashMap<ImageId, u64>,
+    next_revision: u64,
     pending_uploads: Vec<(ImageId, ImageData)>,
     pending_deletions: Vec<ImageId>,
 }
@@ -107,6 +111,8 @@ impl ImageStore {
         Self {
             next_id: 1,
             dimensions: HashMap::new(),
+            revisions: HashMap::new(),
+            next_revision: 1,
             pending_uploads: Vec::new(),
             pending_deletions: Vec::new(),
         }
@@ -117,8 +123,20 @@ impl ImageStore {
         let id = ImageId(self.next_id);
         self.next_id = self.next_id.wrapping_add(1).max(1);
         self.dimensions.insert(id, (data.width, data.height));
+        self.bump(id);
         self.pending_uploads.push((id, data));
         id
+    }
+
+    fn bump(&mut self, id: ImageId) {
+        self.revisions.insert(id, self.next_revision);
+        self.next_revision += 1;
+    }
+
+    /// Which pixels `id` holds now (0 for an unknown id): changes with every
+    /// [`Self::update`].
+    pub fn revision(&self, id: ImageId) -> u64 {
+        self.revisions.get(&id).copied().unwrap_or(0)
     }
 
     /// Replace pixel data for an existing image without reallocating its [`ImageId`].
@@ -129,6 +147,7 @@ impl ImageStore {
             return false;
         };
         *dims = (data.width, data.height);
+        self.bump(id);
         if let Some((_, queued)) = self
             .pending_uploads
             .iter_mut()
@@ -148,6 +167,7 @@ impl ImageStore {
         if self.dimensions.remove(&id).is_none() {
             return false;
         }
+        self.revisions.remove(&id);
         self.pending_uploads
             .retain(|(queued_id, _)| *queued_id != id);
         self.pending_deletions.push(id);

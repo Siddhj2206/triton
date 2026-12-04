@@ -578,16 +578,12 @@ impl<A: ShellApp> Runtime<A> {
         self.apply_commands(cmds, qh);
     }
 
-    /// Stage any app image inserts/updates/removals and invalidate surface
-    /// damage when GPU texture data changed (so same-`ImageId` updates like
-    /// live screencopy frames are never skipped by `DrawList::diff_bounds`).
+    /// Stage any app image inserts/updates/removals. A surface that draws
+    /// a changed image damages just where it is drawn: image batches carry
+    /// [`ImageStore::revision`], so `DrawList::diff_bounds` sees new pixels
+    /// under the same id (live screencopy frames).
     fn sync_app_images(&mut self) {
         self.app.sync_images(&mut self.images);
-        if self.images.has_pending_changes() {
-            for host in self.hosts.values_mut() {
-                host.damage.mark_full();
-            }
-        }
     }
 
     /// Re-arm the single calloop timer for the scheduler's earliest deadline.
