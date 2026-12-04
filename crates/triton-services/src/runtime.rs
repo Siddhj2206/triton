@@ -87,6 +87,8 @@ pub struct Config {
     pub ddcutil: PathBuf,
     /// What fetches calendar links.
     pub curl: PathBuf,
+    /// What follows PipeWire for a camera in use.
+    pub pw_dump: PathBuf,
     /// Where the last answer of each link is kept; `None` keeps nothing.
     pub calendar_cache: Option<PathBuf>,
     pub weather: WeatherSource,
@@ -123,6 +125,7 @@ impl Default for Config {
             rfkill_root: PathBuf::from("/sys/class/rfkill"),
             ddcutil: PathBuf::from("ddcutil"),
             curl: PathBuf::from("curl"),
+            pw_dump: PathBuf::from("pw-dump"),
             calendar_cache: None,
             weather: WeatherSource::default(),
             weather_cache: None,
@@ -362,7 +365,7 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
     tokio::spawn(audio::run(config.pactl, route(Domain::Audio), sink.clone()));
     if all {
         tokio::spawn(desktop::run(route(Domain::Desktop), sink.clone()));
-        tokio::spawn(privacy::watch_camera(sink.clone()));
+        tokio::spawn(privacy::watch_camera(config.pw_dump.clone(), sink.clone()));
         tokio::spawn(crate::locks::watch(sink.clone()));
     }
     if all {
@@ -540,7 +543,12 @@ pub fn spawn(
         .build()?;
     thread::Builder::new()
         .name("triton-services".to_owned())
-        .spawn(move || runtime.block_on(serve(config, rx, sink)))?;
+        .spawn(move || {
+            runtime.block_on(serve(config, rx, sink));
+            // Readers on blocking threads (`pw-dump --monitor`) never end on
+            // their own: waiting for them would keep this thread forever.
+            runtime.shutdown_background();
+        })?;
     Ok(ServiceHandle { commands: tx })
 }
 

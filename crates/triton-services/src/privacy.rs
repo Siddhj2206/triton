@@ -99,12 +99,13 @@ impl Cameras {
 
 /// Follow `pw-dump --monitor`, read on a blocking thread since it never
 /// ends, starting it again a while after it does.
-pub(crate) async fn watch_camera(sink: Sink) {
+pub(crate) async fn watch_camera(pw_dump: std::path::PathBuf, sink: Sink) {
     let mut wait = RETRY_FIRST;
     loop {
         let watching = sink.clone();
         let started = tokio::time::Instant::now();
-        let ran = tokio::task::spawn_blocking(move || follow_camera(&watching)).await;
+        let program = pw_dump.clone();
+        let ran = tokio::task::spawn_blocking(move || follow_camera(&program, &watching)).await;
         // Without pw-dump there is nothing to try again.
         if !ran.unwrap_or(false) {
             return;
@@ -119,8 +120,8 @@ pub(crate) async fn watch_camera(sink: Sink) {
 }
 
 /// `false` when `pw-dump` cannot be started.
-fn follow_camera(sink: &Sink) -> bool {
-    let child = Command::new("pw-dump")
+fn follow_camera(pw_dump: &std::path::Path, sink: &Sink) -> bool {
+    let child = Command::new(pw_dump)
         .arg("--monitor")
         .arg("--no-colors")
         .stdin(Stdio::null())
