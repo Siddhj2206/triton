@@ -1,4 +1,4 @@
-//! Icons: Phosphor (ADR 0009), outlined or filled.
+//! Icons: Phosphor, outlined or filled.
 //!
 //! cosmic-text picks a face by family and weight alone, so each drawing is a font
 //! of its own: "Triton Symbols" (Phosphor Regular), "Triton Symbols Bold" and

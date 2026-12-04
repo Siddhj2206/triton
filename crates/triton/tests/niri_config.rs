@@ -1,5 +1,5 @@
-//! Integration tests for `triton::niri::owned` — the owned niri config writer
-//! (ADR-0004). Every test targets an ephemeral `TempDir`; nothing here may
+//! Integration tests for `triton::niri::owned`, the owned niri config writer.
+//! Every test targets an ephemeral `TempDir`; nothing here may
 //! touch the host's `~/.config/niri`.
 
 use std::fs;

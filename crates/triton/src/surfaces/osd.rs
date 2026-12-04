@@ -34,7 +34,7 @@ use crate::presence;
 use crate::shell::ShellMessage;
 use crate::state::SurfaceRole;
 
-/// OSD hold duration after the latest event (`docs/design-spec.md`: 1.2 s).
+/// OSD hold duration after the latest event.
 pub const OSD_HOLD_DURATION: Duration = Duration::from_millis(1200);
 
 /// Hold for the one OSD with a button.

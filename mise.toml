@@ -91,8 +91,8 @@ sudo sh dist/install.sh "$PWD/target/release/triton"
 """
 
 # ── references ───────────────────────────────────────────────────────────────
-# Read-only shallow checkouts of the projects Triton copies behaviour from
-# (docs/references.md). Gitignored; rerun to update.
+# Read-only shallow checkouts of the projects Triton copies behaviour from:
+# GNOME Settings and Shell, dux-shell, niri and callisto. Gitignored; rerun to update.
 
 [tasks.refs]
 description = "Clone or update the reference sources in refs/ (callisto, dux-shell, GNOME Settings and Shell, niri)"

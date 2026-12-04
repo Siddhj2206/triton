@@ -1,11 +1,10 @@
 # Roadmap
 
 The goal: Sid uses Triton every day instead of dux-shell (DMS), on niri.
-This file is the checklist. Work top to bottom (AGENTS.md, "How to work"),
-tick items as they land, and keep it short: no history, no phases.
+This file is the checklist. Work top to bottom, tick items as they land, and
+keep it short: no history, no phases.
 
 `[x]` done · `[~]` partly there (what is missing is said) · `[ ]` not started.
-Every item links to its references through `docs/references.md`.
 
 ## What exists
 
@@ -22,8 +21,7 @@ None of it has run as a real session yet.
 
 ## 1. Settings
 
-Every page in the table in `docs/references.md`, really configuring niri and
-the system. Niri settings are written to `~/.config/niri/triton/*.kdl`, like
+Every Settings page, really configuring niri and the system. Niri settings are written to `~/.config/niri/triton/*.kdl`, like
 dux-shell's `dms/*.kdl`.
 
 - [x] **Displays:** arrangement (drag), resolution, refresh rate, scale,
@@ -238,7 +236,7 @@ session will find bugs no nested session can.
   Shell (city search; automatic location opt-in). Board `Weather`. Still to see
   on the real session: choose a city, and try automatic location (blocked on
   the real session, not code).
-- [x] **Shell icons to Phosphor** (ADR 0009): build the icon fonts from
+- [x] **Shell icons to Phosphor**: build the icon fonts from
   Phosphor in `dev/fonts/build.py`, map `icons.txt`, Bold under 20.
   Board `IconSets`.
 - [~] **Lock screen** as redrawn after dux-shell 2.0. Boards `Lock`,
@@ -348,7 +346,7 @@ session will find bugs no nested session can.
   middle-click to mute.
   The pill scrolls the volume, its battery the brightness.
 
-**Engine follow-ups** (`docs/engine-requests.md` says what to change)
+**Engine follow-ups**
 
 - [x] Use `Presence::value` in `presence::surface`; centre the wallpaper
   shelf with `ScrollAlign::Center`; drop the switcher's 30 ms Alt debounce;

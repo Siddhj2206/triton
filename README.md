@@ -25,4 +25,4 @@ mise run check     # format, lint, test
 mise run refs      # reference sources (GNOME, dux-shell, niri) into refs/
 ```
 
-`AGENTS.md` lists the layers and the documents to read.
+`AGENTS.md` has the rules for working on it; `crates/triton/tests/repo_rules.rs` checks the rest.

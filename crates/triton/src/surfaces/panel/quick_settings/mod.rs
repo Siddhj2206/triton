@@ -1,7 +1,7 @@
 //! Quick Settings: toggles and levels, with sub-pages for Wi-Fi,
 //! Bluetooth and sound.
 //!
-//! Only controls that do something are shown (`docs/design-spec.md`): a tile or
+//! Only controls that do something are shown: a tile or
 //! row exists only when the matching hardware or service does.
 
 mod layout;

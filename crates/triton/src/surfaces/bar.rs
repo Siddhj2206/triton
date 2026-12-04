@@ -1,7 +1,7 @@
 //! Triton top bar controller, autohide state machine, minute-aligned live clock,
 //! and `triton-kit` view composition.
 //!
-//! Supports all three display modes from `docs/design-spec.md`:
+//! Supports all three display modes Triton offers:
 //! - **Autohide:** 2 px top reveal edge per output triggering floating
 //!   Glass islands (inset from the top and side edges, dropping in on
 //!   `Motion::ENTER`) after a 120 ms normal delay (configurable), a 300 ms

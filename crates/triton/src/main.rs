@@ -199,7 +199,7 @@ fn run_daemon(args: &DaemonArgs) -> Result<()> {
         watch_prefs(&dir, event_tx.clone());
     }
 
-    // ADR-0004: the only write the host `config.kdl` ever gets, and only under
+    // The only write the host `config.kdl` ever gets, and only under
     // `--real-services`. The fake dev backend never touches niri config, GTK
     // CSS, or host `gsettings`.
     if args.backend == BackendMode::RealServices {
@@ -298,7 +298,7 @@ fn watch_prefs(dir: &Path, events: EventSender<ShellEvent>) {
     }
 }
 
-/// ADR-0004 one-time owned-config install at `--real-services` startup.
+/// One-time owned-config install at `--real-services` startup.
 ///
 /// A failure degrades blur/xray rules and niri-side colors; it never takes the
 /// shell down — the daemon reports it and keeps running.

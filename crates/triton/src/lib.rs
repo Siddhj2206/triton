@@ -5,7 +5,7 @@
 //! `triton msg` Unix-socket IPC, and CLI parsing.
 //!
 //! Builds surfaces from `triton-kit` components and engine layout, with design values from
-//! `triton-design` (ADR-0006, ADR-0008).
+//! `triton-design`.
 
 #![forbid(unsafe_code)]
 

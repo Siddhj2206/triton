@@ -1,5 +1,5 @@
 //! Engine capabilities added for the shell's requests in
-//! `docs/engine-requests.md`: input-transparent subtrees, per-button clicks,
+//! What the shell asked of the engine: input-transparent subtrees, per-button clicks,
 //! drag gestures, hover messages, wheel handlers, surface keys, key releases,
 //! scroll into view, horizontal scrolling, text overflow, lingering presence
 //! and the multi-surface composite.

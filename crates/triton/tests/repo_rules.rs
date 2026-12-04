@@ -325,7 +325,7 @@ fn layer_namespaces_are_triton_role() {
 }
 
 /// Design values come from `triton-design` tokens or a kit component, never a
-/// literal in a surface (ADR 0006). These files have a literal colour for a
+/// literal in a surface. These files have a literal colour for a
 /// reason: a snapshot backdrop, a scrim whose alpha animates, a token-built
 /// scrim, and a swatch parsed from copied text.
 const LITERAL_COLOURS: [&str; 4] = [
@@ -350,7 +350,7 @@ fn surfaces_take_design_values_from_tokens() {
             assert!(
                 !literal_colour || LITERAL_COLOURS.contains(&rel.as_ref()),
                 "{krate}/src/{rel}: a literal colour; take it from the scheme, a material or a \
-                 token (ADR 0006), or list the file in LITERAL_COLOURS with the reason"
+                 token, or list the file in LITERAL_COLOURS with the reason"
             );
             let literal_radius = text
                 .match_indices(".rounded(")

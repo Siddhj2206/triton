@@ -1,4 +1,4 @@
-//! The niri files Triton owns, and the one write to the user's `config.kdl` (ADR-0004).
+//! The niri files Triton owns, and the one write to the user's `config.kdl`.
 //!
 //! Triton configures niri exclusively through generated files it owns under
 //! `<niri config dir>/triton/`: `index.kdl` (the entry point the user's
@@ -295,7 +295,7 @@ pub fn write_layer_rules(
     Ok(path)
 }
 
-/// One-time startup install (ADR-0004): write all owned files and append
+/// One-time startup install: write all owned files and append
 /// [`INCLUDE_LINE`] to `config.kdl` at most once.
 ///
 /// Idempotent: if any line already references `triton/index.kdl` — including a

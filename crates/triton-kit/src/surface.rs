@@ -81,7 +81,7 @@ pub fn card<M>(theme: &Theme) -> Element<M> {
 // ── Scrim & dialog ───────────────────────────────────────────────────────────
 
 /// Full-surface modal dim: `BLACK` at 45% (Containers board "scrim 45%",
-/// `docs/design-spec.md` scrim rule). Fills its parent and is `input_opaque`,
+/// the scrim rule). Fills its parent and is `input_opaque`,
 /// so clicks, wheel scrolls, and hover queries can never reach content below
 /// — even without the optional tap-to-dismiss `.on_click(..)`.
 pub fn scrim<M>() -> Element<M> {
