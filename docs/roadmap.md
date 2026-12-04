@@ -415,8 +415,13 @@ session will find bugs no nested session can.
   only with an accelerometer; the lock is kept in `[displays] rotation-lock`.
   This laptop has no accelerometer, so it has not been seen turning.
 - [x] CI running `mise run check`; a LICENSE. The workflow runs the same steps
-  (`dev/ci.sh`) in a Fedora container; it passes there under podman and has not
-  yet run on GitHub.
+  (`dev/ci.sh`) in a Fedora container, with the toolchain, dnf and cargo cached.
+- [x] Releases: every push to `master` publishes `rN` with the tarball from
+  `dev/package.sh` and a provenance attestation; work happens on `dev`.
+- [x] `triton init` for any distro, mutable or image-based: niri config
+  (a thin starter over `triton/base.kdl`), theming prerequisites, the service;
+  `--root` seeds an image's `/etc/skel` and enables it for every user.
+- [ ] Neptuno ships Triton from the latest release instead of DMS.
 
 ## Later
 
