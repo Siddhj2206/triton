@@ -88,8 +88,8 @@ pub enum SettingsMsg {
     Accent(Accent),
     ChooseWallpaper,
     Schedule(Schedule),
-    /// Open one of the Appearance page's lists, or close it.
-    OpenList(ThemeList),
+    /// Open one of the inline lists, or close it if it is open.
+    Toggle(OpenList),
     CursorTheme(String),
     CursorSize(u8),
     IconTheme(String),
@@ -147,8 +147,6 @@ pub enum SettingsMsg {
     /// The layout and window rules as they should now be.
     Layout(Box<Layout>),
     Apps(AppChoice),
-    /// Open one of a page's pickers, or close it.
-    Pick(Picking),
     /// A screen's colour profile, or none.
     ColorProfile(String, Option<std::path::PathBuf>),
     /// Users, Date & Time and Region.
@@ -168,6 +166,26 @@ pub enum SettingsMsg {
     ForgetArrangement(usize),
     Calendar(CalendarMsg),
     Weather(WeatherMsg),
+}
+
+/// The inline list open under a row. Only one is open at a time, and
+/// showing another page closes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenList {
+    /// Cursors or icons, on Appearance.
+    Theme(ThemeList),
+    Pick(Picking),
+    Display(Picker),
+    Keyboard(KeyboardPart),
+    /// Time zone, language or formats.
+    System(SystemField),
+}
+
+impl OpenList {
+    /// Open `which` in `slot`, or close it if it is the one open.
+    pub fn toggle(slot: &mut Option<Self>, which: Self) {
+        *slot = (*slot != Some(which)).then_some(which);
+    }
 }
 
 /// A picker on the Windows or Apps page.
@@ -196,9 +214,9 @@ pub struct State {
     pub displays: Draft,
     pub shortcuts: ShortcutDraft,
     pub keyboard: KeyboardDraft,
-    pub list: Option<ThemeList>,
+    /// The one inline list open, on whichever page.
+    pub list: Option<OpenList>,
     pub network: NetworkDraft,
-    pub picking: Option<Picking>,
     pub system: SystemDraft,
     pub calendar: calendar_links::Draft,
     pub weather: weather_page::Draft,
@@ -221,7 +239,6 @@ impl State {
             keyboard: KeyboardDraft::default(),
             list: None,
             network: NetworkDraft::default(),
-            picking: None,
             system: SystemDraft::default(),
             calendar: calendar_links::Draft::default(),
             weather: weather_page::Draft::default(),

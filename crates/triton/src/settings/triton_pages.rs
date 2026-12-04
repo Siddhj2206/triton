@@ -16,7 +16,7 @@ use triton_kit::{
 };
 
 use super::pages::{Elements, Setting, choice, group, picker, send, time_of_day, toggle};
-use super::{SettingsMsg, State, ThemeList};
+use super::{OpenList, SettingsMsg, State, ThemeList};
 use crate::notice_apps::NoticeApp;
 use crate::pictures::PictureKey;
 use crate::prefs::{ACCENTS, Accent, REVEAL_DELAYS, seed_color};
@@ -126,10 +126,10 @@ fn themes(
         (name.clone(), Some(name) == state.icon_theme.as_ref(), msg)
     });
     let list = |which, title, options, ctx: &mut ViewContext<'_>| {
-        let toggle = SettingsMsg::OpenList(which);
+        let toggle = SettingsMsg::Toggle(OpenList::Theme(which));
         picker(
             title,
-            settings.list == Some(which),
+            settings.list == Some(OpenList::Theme(which)),
             toggle,
             options,
             state,

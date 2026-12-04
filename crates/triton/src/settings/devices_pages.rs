@@ -16,7 +16,7 @@ use super::pages::{
     Elements, Setting, choice, group, host, level, options, picker, picker_or, placeholder, send,
     time_of_day, toggle,
 };
-use super::{DisplayMsg, Draft, Fit, Picker, Picking, SettingsMsg, State};
+use super::{DisplayMsg, Draft, Fit, OpenList, Picker, Picking, SettingsMsg, State};
 use crate::displays::{Display, Transform, refresh_label, resolution_label, scale_label};
 use crate::niri::input::PowerKey;
 use crate::panel::quick_settings::{QsMessage, sound_content};
@@ -44,7 +44,11 @@ pub(super) fn displays(
         if shown.len() > 1 {
             groups.push(arrangement(draft, shown, display, width, state));
         }
-        groups.push(screen(draft, shown, display, state, ctx));
+        let open = match settings.list {
+            Some(OpenList::Display(picker)) => Some(picker),
+            _ => None,
+        };
+        groups.push(screen(open, shown, display, state, ctx));
         groups.push(color_profile(settings, display, state, ctx));
     }
 
@@ -105,8 +109,8 @@ fn color_profile(
     let control = picker_or(
         "Not installed",
         "Color profile",
-        settings.picking == Some(which),
-        SettingsMsg::Pick(which),
+        settings.list == Some(OpenList::Pick(which)),
+        SettingsMsg::Toggle(OpenList::Pick(which)),
         options,
         state,
         ctx,
@@ -416,14 +420,13 @@ fn display_picker(
 
 /// What can be chosen for the selected screen.
 fn screen(
-    draft: &Draft,
+    open: Option<Picker>,
     shown: &[Display],
     display: &Display,
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
     let setup = display.setup;
-    let open = draft.open;
     let mut rows = Elements::new();
     let only = setup.on && shown.iter().filter(|d| d.setup.on).count() == 1;
     if shown.len() > 1 && !only {

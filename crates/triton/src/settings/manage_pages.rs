@@ -8,7 +8,7 @@ use triton_services::apps::{App, find_by_app_id};
 use triton_services::defaults::Kind;
 
 use super::pages::{Elements, Setting, choice, group, picker_or};
-use super::{Picking, SettingsMsg, State};
+use super::{OpenList, Picking, SettingsMsg, State};
 use crate::housekeeping::PURGE_DAYS;
 use crate::niri::layout::{Center, Column, Layout, Opens, Rule, Scope, Values};
 use crate::prefs::LOCK_DELAYS;
@@ -271,11 +271,11 @@ fn window_rules(
     let mut page = Elements::new();
     let mut listed = Elements::new();
     for (at, rule) in layout.rules.iter().enumerate() {
-        let open = settings.picking == Some(Picking::EditRule(at));
+        let open = settings.list == Some(OpenList::Pick(Picking::EditRule(at)));
         let edit = small(
             &format!("settings-rule-edit-{at}"),
             if open { "Done" } else { "Edit" },
-            SettingsMsg::Pick(Picking::EditRule(at)),
+            SettingsMsg::Toggle(OpenList::Pick(Picking::EditRule(at))),
             state,
             ctx,
         );
@@ -326,7 +326,7 @@ fn window_rules(
     listed.push(picker_row(
         "Add window rule",
         "Choose",
-        settings.picking == Some(Picking::Rule),
+        settings.list == Some(OpenList::Pick(Picking::Rule)),
         Picking::Rule,
         options,
         state,
@@ -475,7 +475,13 @@ fn picker_row(
     ctx: &mut ViewContext<'_>,
 ) -> Message {
     let key = format!("settings-add-{title}");
-    let toggle = small(&key, label, SettingsMsg::Pick(which), state, ctx);
+    let toggle = small(
+        &key,
+        label,
+        SettingsMsg::Toggle(OpenList::Pick(which)),
+        state,
+        ctx,
+    );
     let mut setting = Setting::new(title).control(toggle);
     if open {
         setting = setting.below(super::pages::options(options, state));
@@ -511,8 +517,8 @@ pub(super) fn apps(settings: &State, state: &ShellState, ctx: &mut ViewContext<'
             Some(picker_or(
                 "Not set",
                 kind.label(),
-                settings.picking == Some(which),
-                SettingsMsg::Pick(which),
+                settings.list == Some(OpenList::Pick(which)),
+                SettingsMsg::Toggle(OpenList::Pick(which)),
                 options,
                 state,
                 ctx,
@@ -557,7 +563,7 @@ pub(super) fn apps(settings: &State, state: &ShellState, ctx: &mut ViewContext<'
     starts.push(picker_row(
         "Add app",
         "Choose",
-        settings.picking == Some(Picking::Autostart),
+        settings.list == Some(OpenList::Pick(Picking::Autostart)),
         Picking::Autostart,
         options,
         state,

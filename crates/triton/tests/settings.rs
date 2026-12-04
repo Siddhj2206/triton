@@ -3,7 +3,7 @@
 use triton::keyboard::{Change, Choice, Keyboard, Layout};
 use triton::panel::PanelKind;
 use triton::panel::quick_settings::QsMessage;
-use triton::settings::{KeyboardMsg, KeyboardPart, Page, SettingsMsg};
+use triton::settings::{KeyboardMsg, KeyboardPart, OpenList, Page, SettingsMsg, ThemeList};
 use triton::{
     BackendMode, BarMode, IpcCommand, KeyPress, PanelCommand, ShellEvent, ShellMessage, SurfaceId,
     SurfaceRole, TritonShell, WorkspaceInfo,
@@ -238,6 +238,21 @@ fn new_keys_are_recorded_with_niri_held_off() {
 }
 
 #[test]
+fn one_inline_list_is_open_at_a_time_and_none_follows_to_another_page() {
+    let mut rig = Rig::new();
+    rig.open(Some("appearance"));
+    let list = |rig: &Rig| rig.shell.state().settings.as_ref().expect("open").list;
+    let cursors = OpenList::Theme(ThemeList::Cursors);
+    rig.msg(SettingsMsg::Toggle(cursors));
+    assert_eq!(list(&rig), Some(cursors));
+    let compose = KeyboardPart::Choice(Choice::Compose);
+    rig.msg(SettingsMsg::Keyboard(KeyboardMsg::Open(compose)));
+    assert_eq!(list(&rig), Some(OpenList::Keyboard(compose)));
+    rig.msg(SettingsMsg::Show(Page::Keyboard));
+    assert_eq!(list(&rig), None, "left behind with its page");
+}
+
+#[test]
 fn keyboard_changes_are_kept_and_a_pick_closes_its_list() {
     let mut rig = Rig::new();
     rig.open(Some("keyboard"));
@@ -252,7 +267,7 @@ fn keyboard_changes_are_kept_and_a_pick_closes_its_list() {
         rig.msg(SettingsMsg::Keyboard(KeyboardMsg::Change(change)));
     }
     let state = rig.shell.state();
-    assert_eq!(state.settings.as_ref().expect("open").keyboard.open, None);
+    assert_eq!(state.settings.as_ref().expect("open").list, None);
     let keyboard = Keyboard::of(&state.input, &state.system_layout);
     assert_eq!(keyboard.layouts.len(), 2);
     assert_eq!(keyboard.chosen(Choice::Compose), "compose:ralt");

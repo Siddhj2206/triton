@@ -2,6 +2,7 @@
 
 use triton_design::metric::settings as m;
 
+use super::OpenList;
 use crate::displays::{Display, Transform, change, normalize, place};
 
 /// Which list of choices is open.
@@ -71,7 +72,6 @@ struct Drag {
 pub struct Draft {
     edits: Option<Vec<Display>>,
     selected: Option<String>,
-    pub open: Option<Picker>,
     drag: Option<Drag>,
 }
 
@@ -119,15 +119,21 @@ impl Draft {
         self.edits = (edits.as_slice() != live).then_some(edits);
     }
 
-    /// Take a choice; the screens to set up, if it applies them.
-    pub fn update(&mut self, msg: DisplayMsg, live: &[Display]) -> Option<Vec<Display>> {
+    /// Take a choice; the screens to set up, if it applies them. `open` is
+    /// the window's one open list.
+    pub fn update(
+        &mut self,
+        msg: DisplayMsg,
+        live: &[Display],
+        open: &mut Option<OpenList>,
+    ) -> Option<Vec<Display>> {
         match msg {
             DisplayMsg::Select(name) => {
                 self.selected = Some(name);
-                self.open = None;
+                *open = None;
             }
             DisplayMsg::Open(picker) => {
-                self.open = (self.open != Some(picker)).then_some(picker);
+                OpenList::toggle(open, OpenList::Display(picker));
             }
             DisplayMsg::Enable(on) => self.edit(live, |all, i| {
                 // There is always somewhere left to see.
@@ -140,11 +146,11 @@ impl Draft {
                 }
             }),
             DisplayMsg::Rotate(transform) => {
-                self.open = None;
+                *open = None;
                 self.edit(live, |all, i| change(all, i, |s| s.transform = transform));
             }
             DisplayMsg::Resolution(width, height) => {
-                self.open = None;
+                *open = None;
                 self.edit(live, |all, i| {
                     let Some(mode) = all[i].mode_at((width, height)) else {
                         return;
@@ -164,17 +170,17 @@ impl Draft {
                 });
             }
             DisplayMsg::Refresh(refresh) => {
-                self.open = None;
+                *open = None;
                 self.edit(live, |all, i| all[i].setup.mode.refresh = refresh);
             }
             DisplayMsg::Scale(scale) => {
-                self.open = None;
+                *open = None;
                 self.edit(live, |all, i| change(all, i, |s| s.scale = scale));
             }
             DisplayMsg::Vrr(vrr) => self.edit(live, |all, i| all[i].setup.vrr = vrr),
             DisplayMsg::Grab(name, fit) => {
                 self.selected = Some(name);
-                self.open = None;
+                *open = None;
                 self.drag = Some(Drag {
                     from: self.shown(live).to_vec(),
                     index: self.selected(live),
@@ -202,11 +208,11 @@ impl Draft {
                 self.edit(live, |all, _| normalize(all));
             }
             DisplayMsg::Apply => {
-                self.open = None;
+                *open = None;
                 return self.edits.take();
             }
             DisplayMsg::Cancel => {
-                self.open = None;
+                *open = None;
                 self.edits = None;
             }
         }
@@ -223,14 +229,14 @@ mod tests {
     fn choices_are_staged_until_applied_and_can_be_taken_back() {
         let live = fake();
         let mut draft = Draft::default();
-        draft.update(DisplayMsg::Scale(240), &live);
+        draft.update(DisplayMsg::Scale(240), &live, &mut None);
         assert!(draft.changed());
         assert_eq!(draft.shown(&live)[1].setup.x, 1440);
         // Back to what it was is not a change.
-        draft.update(DisplayMsg::Scale(210), &live);
+        draft.update(DisplayMsg::Scale(210), &live, &mut None);
         assert!(!draft.changed());
-        draft.update(DisplayMsg::Enable(false), &live);
-        let applied = draft.update(DisplayMsg::Apply, &live);
+        draft.update(DisplayMsg::Enable(false), &live, &mut None);
+        let applied = draft.update(DisplayMsg::Apply, &live, &mut None);
         assert!(applied.is_some_and(|d| !d[0].setup.on));
         assert!(!draft.changed());
     }
@@ -239,7 +245,7 @@ mod tests {
     fn the_last_screen_cannot_be_turned_off() {
         let live = vec![fake().remove(0)];
         let mut draft = Draft::default();
-        draft.update(DisplayMsg::Enable(false), &live);
+        draft.update(DisplayMsg::Enable(false), &live, &mut None);
         assert!(!draft.changed());
     }
 
@@ -248,7 +254,7 @@ mod tests {
         let mut live = fake();
         live[0].setup.scale = 360;
         let mut draft = Draft::default();
-        draft.update(DisplayMsg::Resolution(1920, 1080), &live);
+        draft.update(DisplayMsg::Resolution(1920, 1080), &live, &mut None);
         assert_eq!(draft.shown(&live)[0].setup.scale, 270);
     }
 
@@ -257,9 +263,9 @@ mod tests {
         let live = fake();
         let mut draft = Draft::default();
         let fit = Fit::new(&live, 700.0, 220.0);
-        draft.update(DisplayMsg::Grab("eDP-1".to_owned(), fit), &live);
-        draft.update(DisplayMsg::Drag(4000.0 * fit.scale, 0.0), &live);
-        draft.update(DisplayMsg::Drop, &live);
+        draft.update(DisplayMsg::Grab("eDP-1".to_owned(), fit), &live, &mut None);
+        draft.update(DisplayMsg::Drag(4000.0 * fit.scale, 0.0), &live, &mut None);
+        draft.update(DisplayMsg::Drop, &live, &mut None);
         let shown = draft.shown(&live);
         assert_eq!(shown[1].setup.x, 0);
         assert_eq!(shown[0].setup.x, 2560);

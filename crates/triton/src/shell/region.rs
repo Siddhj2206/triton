@@ -11,7 +11,7 @@ use super::events::redraw;
 use super::{SurfaceId, TritonShell};
 use crate::TimerTag;
 use crate::locale::{self, Locales, Measure};
-use crate::settings::{Page, SystemField, SystemHeld as Held, SystemMsg};
+use crate::settings::{OpenList, Page, SystemField, SystemHeld as Held, SystemMsg};
 use crate::state::{BackendMode, ShellEvent};
 use crate::{alert, schedule};
 
@@ -78,8 +78,8 @@ impl TritonShell {
             SystemMsg::List(field) => Some(field),
             _ => None,
         };
-        let command = open.system.update(msg, held);
-        let focus = list.filter(|f| open.system.list == Some(*f));
+        let command = open.system.update(msg, held, &mut open.list);
+        let focus = list.filter(|f| open.list == Some(OpenList::System(*f)));
         let mut cmds = command.map_or_else(Vec::new, |c| self.send(c, now));
         if let Some(field @ (SystemField::Zone | SystemField::Language | SystemField::Formats)) =
             focus
@@ -114,7 +114,7 @@ impl TritonShell {
         self.state.prefs.auto_zone = on;
         if on {
             if let Some(open) = &mut self.state.settings {
-                open.system.list = None;
+                open.list = None;
             }
             self.tell(Command::Locate);
         }
@@ -148,7 +148,7 @@ impl TritonShell {
         now: Instant,
     ) -> Commands {
         if let Some(open) = &mut self.state.settings {
-            open.system.list = None;
+            open.list = None;
         }
         self.state.locales.language = language;
         self.state.locales.formats = formats;

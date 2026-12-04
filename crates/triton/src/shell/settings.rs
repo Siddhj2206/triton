@@ -10,8 +10,8 @@ use crate::TimerTag;
 use crate::keys::KeyPress;
 use crate::panel::PanelKind;
 use crate::panel::quick_settings::{self, QsMessage};
-use crate::settings::Picking;
 use crate::settings::{self, Page, SettingsMsg, closes, nav_key};
+use crate::settings::{OpenList, Picking};
 use crate::state::{OutputKey, ShellEvent, SurfaceRole};
 
 type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
@@ -86,6 +86,8 @@ impl TritonShell {
         open.page = page;
         self.state.prefs.settings_page = page;
         open.browsing = false;
+        // A list left open stays behind with its page.
+        open.list = None;
         open.query = triton_kit::TextInputState::new("");
         // Scanning and discovery run only while their page is up.
         let wanted = match page {
@@ -141,13 +143,8 @@ impl TritonShell {
         }
     }
 
-    fn close_pickers(&mut self) {
-        if let Some(open) = &mut self.state.settings {
-            open.picking = None;
-        }
-    }
-
-    fn close_list(&mut self) {
+    /// Close the open inline list, whichever it is.
+    pub(super) fn close_list(&mut self) {
         if let Some(open) = &mut self.state.settings {
             open.list = None;
         }
@@ -174,9 +171,9 @@ impl TritonShell {
             ),
             SettingsMsg::Accent(accent) => self.set_accent(accent),
             SettingsMsg::Schedule(schedule) => self.set_schedule(schedule, now),
-            SettingsMsg::OpenList(list) => {
+            SettingsMsg::Toggle(list) => {
                 if let Some(open) = &mut self.state.settings {
-                    open.list = (open.list != Some(list)).then_some(list);
+                    OpenList::toggle(&mut open.list, list);
                 }
                 Vec::new()
             }
@@ -278,23 +275,22 @@ impl TritonShell {
             SettingsMsg::Privacy(choice) => self.set_privacy(choice),
             SettingsMsg::Layout(layout) => {
                 let before = self.state.window_layout.rules.len();
-                let edited = self.state.settings.as_ref().and_then(|open| open.picking);
-                self.close_pickers();
                 // A rule stays open while it is changed; a new one starts open.
                 if let Some(open) = &mut self.state.settings {
                     let after = layout.rules.len();
-                    open.picking = match edited {
+                    open.list = match open.list {
                         _ if after > before => Some(Picking::EditRule(after - 1)),
-                        Some(Picking::EditRule(at)) if after == before => {
+                        Some(OpenList::Pick(Picking::EditRule(at))) if after == before => {
                             Some(Picking::EditRule(at))
                         }
                         _ => None,
-                    };
+                    }
+                    .map(OpenList::Pick);
                 }
                 self.keep_layout(*layout)
             }
             SettingsMsg::Apps(choice) => {
-                self.close_pickers();
+                self.close_list();
                 self.choose_app(choice, now)
             }
             SettingsMsg::System(msg) => self.update_system(msg, now),
@@ -302,7 +298,7 @@ impl TritonShell {
                 if matches!(command, triton_services::Command::SetTimezone(_))
                     && let Some(open) = &mut self.state.settings
                 {
-                    open.system.list = None;
+                    open.list = None;
                 }
                 self.send(command, now)
             }
@@ -318,22 +314,15 @@ impl TritonShell {
             SettingsMsg::ColorProfile(screen, profile) => {
                 self.set_color_profile(screen, profile, now)
             }
-            SettingsMsg::Pick(picking) => {
-                if let Some(open) = &mut self.state.settings {
-                    open.picking = (open.picking != Some(picking)).then_some(picking);
-                }
-                Vec::new()
-            }
             SettingsMsg::Pointer(device, change) => self.change_pointer(device, change, now),
             SettingsMsg::PrimaryButton(left) => self.set_primary_button(left, now),
             SettingsMsg::MiddlePaste(on) => self.set_middle_paste(on),
             SettingsMsg::PointerTest(hit) => self.pointer_test(hit, now),
             SettingsMsg::Display(msg) => {
-                let wanted = self
-                    .state
-                    .settings
-                    .as_mut()
-                    .and_then(|open| open.displays.update(msg, &self.state.displays));
+                let wanted = self.state.settings.as_mut().and_then(|open| {
+                    open.displays
+                        .update(msg, &self.state.displays, &mut open.list)
+                });
                 match wanted {
                     Some(wanted) => self.apply_displays(wanted, now),
                     None => Vec::new(),

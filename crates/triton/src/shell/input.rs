@@ -151,7 +151,7 @@ impl TritonShell {
         let Some(open) = self.state.settings.as_mut() else {
             return Vec::new();
         };
-        match open.keyboard.update(msg) {
+        match open.keyboard.update(msg, &mut open.list) {
             Some(change) => self.change_keyboard(change, now),
             None => Vec::new(),
         }

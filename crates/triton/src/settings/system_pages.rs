@@ -15,7 +15,7 @@ use triton_services::Command;
 
 use super::pages::{Elements, Setting, choice, group, placeholder, send};
 use super::system_draft::{Field, SystemMsg};
-use super::{SettingsMsg, State};
+use super::{OpenList, SettingsMsg, State};
 use crate::keys::KeyPress;
 use crate::locale::Measure;
 use crate::pictures::PictureKey;
@@ -452,7 +452,7 @@ fn searched<'a>(
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
 ) -> Message {
-    let open = settings.system.list == Some(field);
+    let open = settings.list == Some(OpenList::System(field));
     let label = if open { "Cancel" } else { "Change" };
     let mut setting = Setting::new(title).subtitle(held).control(small(
         &format!("settings-list-{field:?}"),

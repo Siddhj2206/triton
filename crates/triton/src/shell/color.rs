@@ -78,7 +78,7 @@ impl TritonShell {
         _now: Instant,
     ) -> Commands {
         if let Some(open) = &mut self.state.settings {
-            open.picking = None;
+            open.list = None;
         }
         let before = self.state.color_profiles.clone();
         match profile {

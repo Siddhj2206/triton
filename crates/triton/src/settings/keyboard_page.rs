@@ -10,7 +10,7 @@ use triton_kit::{
 };
 
 use super::pages::{Elements, Setting, group, picker, send, toggle};
-use super::{KeyboardMsg, KeyboardPart, SettingsMsg, State};
+use super::{KeyboardMsg, KeyboardPart, OpenList, SettingsMsg, State};
 use crate::keyboard::{Change, Choice, DELAY_RANGE, Keyboard, MAX_LAYOUTS, RATE_RANGE, Rules};
 use crate::keys::KeyPress;
 use crate::shell::ShellMessage;
@@ -91,7 +91,7 @@ fn add(
     ctx: &mut ViewContext<'_>,
 ) -> Message {
     let draft = &settings.keyboard;
-    let open = draft.open == Some(KeyboardPart::AddLayout);
+    let open = settings.list == Some(OpenList::Keyboard(KeyboardPart::AddLayout));
     let toggle = msg(KeyboardMsg::Open(KeyboardPart::AddLayout));
     let control = button(
         &state.theme,
@@ -181,7 +181,7 @@ fn choose(
         .collect();
     picker(
         title,
-        settings.keyboard.open == Some(part),
+        settings.list == Some(OpenList::Keyboard(part)),
         msg(KeyboardMsg::Open(part)),
         options,
         state,
