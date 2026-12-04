@@ -19,7 +19,8 @@ use triton_engine::ui::{
 };
 use triton_kit::Theme;
 use triton_kit::{
-    Button, Menu, MenuEntry, MenuItem, ToastCard, ToastIdentity, ToastVariant, menu, toast_card,
+    Button, Menu, MenuEntry, MenuItem, ToastCard, ToastIdentity, ToastVariant, menu, menu_rows,
+    toast_card,
 };
 
 const EPS: f32 = 1e-3;
@@ -805,5 +806,55 @@ fn a_critical_toast_draws_its_filled_action_inverse() {
         (fill.fill[0] - ink.r).abs() < EPS && (fill.fill[1] - ink.g).abs() < EPS,
         "{:?}",
         fill.fill
+    );
+}
+
+#[test]
+fn menu_rows_outside_a_panel_light_the_keyboard_row_and_lead_on_in_place() {
+    let mut text = TextEngine::new();
+    let mut dl = DrawList::default();
+    let mut interaction = InteractionState::default();
+    let theme = Theme::dark();
+    let entries = vec![
+        MenuEntry::Item(MenuItem {
+            highlighted: true,
+            checked: Some(true),
+            on_click: Some(Box::new(|| Msg::Activate("pause"))),
+            ..item("pause", "Pause")
+        }),
+        MenuEntry::Separator,
+        MenuEntry::Item(MenuItem {
+            leads_on: true,
+            on_click: Some(Box::new(|| Msg::Activate("schedule"))),
+            ..item("schedule", "Schedule")
+        }),
+    ];
+    let frame = paint(
+        triton_engine::ui::col()
+            .w(240.0)
+            .children(menu_rows(&theme, 240.0, None, entries)),
+        (400.0, 300.0),
+        1.0,
+        &interaction,
+        &mut text,
+        &mut dl,
+    );
+
+    let hover = Rgba::from_color(theme.scheme.primary)
+        .with_alpha(metric::menu::HOVER_ALPHA)
+        .to_array();
+    let lit: Vec<_> = quads(&dl)
+        .into_iter()
+        .filter(|q| q.misc[0] == KIND_FILL && fill_is(q, hover))
+        .collect();
+    assert_eq!(lit.len(), 1, "only the keyboard's row is lit");
+    assert!((lit[0].dst[3] - metric::menu::ROW).abs() < EPS);
+    assert!(frame.blur_rects.is_empty(), "no panel of their own");
+
+    let r = hit_rect(&frame, NodeKey::named("schedule"));
+    assert_eq!(
+        click(&frame, &mut interaction, r.x + r.w * 0.5, r.y + r.h * 0.5),
+        vec![Msg::Activate("schedule")],
+        "a row that leads on is chosen like any other; its owner shows what follows"
     );
 }

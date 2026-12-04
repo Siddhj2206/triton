@@ -3,17 +3,16 @@
 //! The engine reports every pointer button as the same click, so a tile's menu
 //! opens from the button on its corner, or with `Shift+Enter`.
 
-use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric::{self, tray as m};
-use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
 use triton_engine::{
     Edges, Element, ImageStyle, Key, NodeKey, Rgba, ViewContext, box_, col, icon, image, row, text,
 };
 use triton_kit::StateLayerExt;
 use triton_kit::{
-    ButtonSize, ButtonTone, IconButton, ScrollAreaOptions, ScrollExtent, icon_button, scroll_area,
+    ButtonSize, ButtonTone, IconButton, MenuEntry, MenuItem, ScrollAreaOptions, ScrollExtent,
+    icon_button, menu_rows, scroll_area,
 };
 use triton_services::{Command, TrayEntry, TrayItem};
 
@@ -331,73 +330,35 @@ fn grid(view: &State, state: &ShellState) -> Element<ShellMessage> {
     rows
 }
 
-fn menu_line(entry: &TrayEntry, selected: bool, state: &ShellState) -> Element<ShellMessage> {
-    let s = &state.theme.scheme;
+/// One dbusmenu line as a kit menu row. A line with children leads on to
+/// them in place, so it wears a chevron but opens no panel beside.
+fn menu_entry(entry: &TrayEntry, selected: bool) -> MenuEntry<ShellMessage> {
     if entry.separator {
-        return box_().w_full().px(m::ROW_PAD).py(m::LABEL_GAP).child(
-            box_()
-                .w_full()
-                .h(1.0)
-                .bg(Rgba::from_color(s.outline_variant)),
-        );
+        return MenuEntry::Separator;
     }
-    let ink = if entry.enabled {
-        Rgba::from_color(s.on_surface)
-    } else {
-        Rgba::from_color(s.on_surface).with_alpha(STATE_LAYER.disabled_content)
-    };
-    let fill = if selected {
-        state.theme.veil()
-    } else {
-        Rgba::TRANSPARENT
-    };
-    let mark = if entry.submenu {
-        Some(Icon::ChevronRight)
-    } else if entry.checked == Some(true) {
-        Some(Icon::Check)
-    } else {
-        None
-    };
-    let mut line = row()
-        .id(NodeKey::named(&format!("tray-line-{}", entry.id)))
-        .w_full()
-        .h(m::ROW)
-        .px(m::ROW_PAD)
-        .gap(m::GAP)
-        .items_center()
-        .rounded(m::ROW_RADIUS)
-        .bg(fill)
-        .child(
-            row()
-                .flex_grow(1.0)
-                .min_w(0.0)
-                .child(text(entry.label.clone(), TypeStyle::BODY_S, ink).truncate()),
-        )
-        .child_opt(mark.map(|glyph| {
-            icon(
-                glyph,
-                IconStyle::Outlined,
-                SIZE.icon_s,
-                Rgba::from_color(s.on_surface_variant),
-            )
-        }));
-    if entry.enabled {
-        let id = entry.id;
-        line = line
-            .hover_bg(state.theme.veil())
-            .press_bg(state.theme.veil_hi())
-            .on_click(move || send(TrayMsg::Choose(id)));
-    }
-    line
+    let id = entry.id;
+    MenuEntry::Item(MenuItem {
+        key: NodeKey::named(&format!("tray-line-{id}")),
+        label: entry.label.clone(),
+        disabled: !entry.enabled,
+        leads_on: entry.submenu,
+        checked: entry.checked,
+        highlighted: selected,
+        on_click: Some(Box::new(move || send(TrayMsg::Choose(id)))),
+        ..MenuItem::default()
+    })
 }
 
 fn menu(view: &State, state: &ShellState) -> Element<ShellMessage> {
     let level = lines(view, state).unwrap_or_default();
-    col().w_full().children(
-        level.iter().enumerate().map(|(i, entry)| {
-            menu_line(entry, view.selected == Some(i) && choosable(entry), state)
-        }),
-    )
+    let entries = level
+        .iter()
+        .enumerate()
+        .map(|(i, entry)| menu_entry(entry, view.selected == Some(i) && choosable(entry)))
+        .collect();
+    col()
+        .w_full()
+        .children(menu_rows(&state.theme, m::WIDTH, None, entries))
 }
 
 /// Whose menu this is, and the way back to the apps.

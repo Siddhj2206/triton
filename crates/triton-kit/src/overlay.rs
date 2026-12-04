@@ -96,6 +96,13 @@ pub struct MenuItem<M> {
     /// when [`Menu::open_submenu`] names this item's `key`. Always paints the
     /// trailing `chevron_right` indicator.
     pub submenu: Option<Box<Menu<M>>>,
+    /// Paints the chevron without a nested panel: the row leads to more that
+    /// its owner shows in place (the tray's dbusmenu levels).
+    pub leads_on: bool,
+    /// `Some` on a check or radio entry; `Some(true)` paints a trailing check.
+    pub checked: Option<bool>,
+    /// The keyboard's cursor is on this row: it wears the hover tint.
+    pub highlighted: bool,
     /// Item activation message; suppressed while `disabled`.
     pub on_click: Option<ClickHandler<M>>,
 }
@@ -110,6 +117,9 @@ impl<M> Default for MenuItem<M> {
             disabled: false,
             danger: false,
             submenu: None,
+            leads_on: false,
+            checked: None,
+            highlighted: false,
             on_click: None,
         }
     }
@@ -125,6 +135,9 @@ impl<M> std::fmt::Debug for MenuItem<M> {
             .field("disabled", &self.disabled)
             .field("danger", &self.danger)
             .field("submenu", &self.submenu.is_some())
+            .field("leads_on", &self.leads_on)
+            .field("checked", &self.checked)
+            .field("highlighted", &self.highlighted)
             .field("on_click", &self.on_click.is_some())
             .finish()
     }
@@ -141,28 +154,40 @@ impl<M> std::fmt::Debug for MenuItem<M> {
 /// compose to any depth.
 pub fn menu<M: 'static>(theme: &Theme, spec: Menu<M>) -> Element<M> {
     crate::require_key(spec.key, "menu");
-    let row_radius = nested(metric::menu::RADIUS, MENU_PAD);
     let width = spec.width;
-    let open = spec.open_submenu;
     panel(Material::Glass, metric::menu::RADIUS, theme)
         .id(spec.key)
         .w(width)
         .p(Edges::all(MENU_PAD))
         .input_opaque()
-        .children(spec.entries.into_iter().map(|entry| {
-            match entry {
-                MenuEntry::Separator => box_()
-                    .w_full()
-                    .px(metric::menu::SEPARATOR_X)
-                    .py(metric::menu::SEPARATOR_Y)
-                    .child(divider(
-                        Orientation::Horizontal,
-                        DividerStyle::OnGlass,
-                        theme,
-                    )),
-                MenuEntry::Item(item) => menu_row(item, open, width, row_radius, theme),
-            }
-        }))
+        .children(menu_rows(theme, width, spec.open_submenu, spec.entries))
+}
+
+/// A [`menu`]'s rows without its panel, for a card that holds a menu among
+/// other things (the tray). `width` is the holder's, where an open submenu
+/// panel goes; rows are pills as they would be `menu.pad` inside a menu.
+pub fn menu_rows<M: 'static>(
+    theme: &Theme,
+    width: f32,
+    open_submenu: Option<NodeKey>,
+    entries: Vec<MenuEntry<M>>,
+) -> Vec<Element<M>> {
+    let row_radius = nested(metric::menu::RADIUS, MENU_PAD);
+    entries
+        .into_iter()
+        .map(|entry| match entry {
+            MenuEntry::Separator => box_()
+                .w_full()
+                .px(metric::menu::SEPARATOR_X)
+                .py(metric::menu::SEPARATOR_Y)
+                .child(divider(
+                    Orientation::Horizontal,
+                    DividerStyle::OnGlass,
+                    theme,
+                )),
+            MenuEntry::Item(item) => menu_row(item, open_submenu, width, row_radius, theme),
+        })
+        .collect()
 }
 
 fn menu_row<M: 'static>(
@@ -180,11 +205,21 @@ fn menu_row<M: 'static>(
         disabled,
         danger,
         submenu,
+        leads_on,
+        checked,
+        highlighted,
         on_click,
     } = item;
     crate::require_key(key, "menu item");
     let s = &theme.scheme;
     let has_submenu = submenu.is_some();
+    let trail = if has_submenu || leads_on {
+        Some(Icon::ChevronRight)
+    } else if checked == Some(true) {
+        Some(Icon::Check)
+    } else {
+        None
+    };
     let is_open = has_submenu && open_submenu == Some(key);
 
     let (label_c, detail_c) = if disabled {
@@ -210,27 +245,26 @@ fn menu_row<M: 'static>(
         .rounded(row_radius)
         .smoothing(0.0) // full-pill rows keep true semicircular ends
         .child_opt(lead.map(|g| icon(g, IconStyle::Outlined, SIZE.icon_m, detail_c)))
-        .child(text(label, TypeStyle::LABEL_M, label_c))
-        .child(box_().flex_1())
+        .child(
+            row()
+                .flex_1()
+                .min_w(0.0)
+                .child(text(label, TypeStyle::LABEL_M, label_c).truncate()),
+        )
         .child_opt(shortcut.map(|sc| text(sc, TypeStyle::MONO, detail_c)))
-        .child_opt(
-            has_submenu.then(|| {
-                icon(
-                    Icon::ChevronRight,
-                    IconStyle::Outlined,
-                    SIZE.icon_m,
-                    detail_c,
-                )
-            }),
-        );
+        .child_opt(trail.map(|glyph| icon(glyph, IconStyle::Outlined, SIZE.icon_m, detail_c)));
 
+    let hover = Rgba::from_color(s.primary).with_alpha(MENU_HOVER_ALPHA);
+    if highlighted && !disabled {
+        el = el.bg(hover);
+    }
     if !disabled {
         // `input_opaque` keeps the row hit-visible for hover/press feedback
         // even without a click handler (submenu parents), and a press started
         // on it can never release onto content beneath the menu.
         el = el
             .input_opaque()
-            .hover_bg(Rgba::from_color(s.primary).with_alpha(MENU_HOVER_ALPHA))
+            .hover_bg(hover)
             .press_bg(Rgba::from_color(s.primary).with_alpha(MENU_PRESS_ALPHA));
         if let Some(click) = on_click {
             el = el.on_click(click);

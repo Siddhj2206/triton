@@ -51,7 +51,7 @@ pub use input::{
     SearchHeader, SearchMode, TextInput, TextInputAction, TextInputState, caps_lock_chip,
     password_field, search_field, search_header, text_input, trigger_password_shake,
 };
-pub use overlay::{Menu, MenuEntry, MenuItem, menu};
+pub use overlay::{Menu, MenuEntry, MenuItem, menu, menu_rows};
 pub use picker::{PickerRow, picker_disc, picker_row};
 pub use power_menu::{PowerCellTone, PowerItem, power_menu};
 pub use progress::{MeterMode, Progress, level_meter, wavy_progress, wavy_ring, wavy_slider};
