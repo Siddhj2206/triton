@@ -6,22 +6,25 @@
 //! services seam and `wallpaper`.
 
 mod appearance;
+mod apps;
 mod attention;
 mod caffeinate;
 mod calendar;
 mod color;
 mod displays;
+mod drives;
 mod events;
 mod input;
 mod ipc;
 mod jack;
 mod lock;
 mod media;
+mod night;
 mod notifications;
 mod panels;
-mod policy;
 mod prefs;
 mod preview;
+mod privacy;
 mod region;
 mod rotation;
 mod screenshot;
@@ -35,8 +38,9 @@ mod weather;
 mod wheel;
 mod writes;
 
+pub use apps::AppChoice;
 pub use displays::REVERT_AFTER;
-pub use policy::{AppChoice, Privacy};
+pub use privacy::Privacy;
 
 use std::collections::HashMap;
 use std::ffi::OsString;

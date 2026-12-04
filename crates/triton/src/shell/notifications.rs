@@ -1,6 +1,7 @@
 //! Notifications: what arrives, what the user does with it, and the timer that
 //! takes toasts down.
 
+use crate::notice_apps::NoticeApp;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -48,6 +49,20 @@ impl OwnNotes {
 }
 
 impl TritonShell {
+    /// Turned off, what the application has waiting goes too, as GNOME's
+    /// switch does.
+    pub(super) fn set_notice_app(&mut self, choice: NoticeApp, now: Instant) -> Commands {
+        let off = !choice.enabled;
+        let name = choice.name.clone();
+        self.state.notice_apps.set(choice);
+        self.save_notice_apps();
+        if off {
+            let commands = self.state.inbox.clear(&name, now);
+            return self.after_inbox(commands, now);
+        }
+        vec![AppCommand::RedrawAll]
+    }
+
     fn center_open(&self) -> bool {
         self.state
             .panel

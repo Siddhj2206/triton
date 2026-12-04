@@ -1,5 +1,9 @@
 //! The Settings window: opening it, and doing what is chosen on its pages.
 
+use super::writes::Target;
+use crate::niri::layout::Layout;
+use crate::niri::owned;
+use std::path::PathBuf;
 use std::time::Instant;
 
 use triton_engine::AppCommand;
@@ -23,6 +27,18 @@ pub(super) const WINDOW: SurfaceId = SurfaceId {
 };
 
 impl TritonShell {
+    /// niri takes the new file up by itself.
+    pub(super) fn keep_layout(&mut self, layout: Layout) -> Commands {
+        if layout == self.state.window_layout {
+            return Vec::new();
+        }
+        self.state.window_layout = layout.clone();
+        let write = move |dir: PathBuf| owned::write_layout(&dir, &layout);
+        let failed = "Could not save the window setting";
+        self.write_niri(Target::Niri, "layout.kdl", failed, write);
+        Vec::new()
+    }
+
     /// Show the window on `page`, or where it was left.
     pub(crate) fn open_settings(&mut self, page: Option<Page>, now: Instant) -> Commands {
         let mut cmds = self.close_panel(now);
