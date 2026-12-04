@@ -21,9 +21,9 @@ use triton_design::motion::Spring;
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{
-    DropShadow, Edges, Element, FontSpec, ImageId, ImageStyle, NodeKey, Rgba, SubtreeTransform,
+    DropShadow, Edges, Element, ImageId, ImageStyle, NodeKey, Rgba, SubtreeTransform,
     SurfaceAnchor, SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, box_, col,
-    icon, image, row, text,
+    icon, image, measure_tree, row, text,
 };
 use triton_kit::Theme;
 use triton_kit::{
@@ -245,12 +245,13 @@ pub fn view(
 ) -> Element<ShellMessage> {
     let Content {
         element,
-        width,
         start,
         end,
         interactive,
     } = payload_content(&state.payload, theme, saver, art, ctx);
-    // One pill: it reshapes in place when the payload changes.
+    // One pill: it reshapes in place when the payload changes, so it springs
+    // to the width its content takes.
+    let (width, _) = measure_tree(&element, (None, None), ctx.text);
     let width = ctx.anim.spring_px(
         NodeKey::named("osd-width"),
         start + width + end,
@@ -318,7 +319,6 @@ const fn inset(size: f32) -> f32 {
 /// What the pill holds. `start` and `end` are the space before and after it.
 struct Content {
     element: Element<ShellMessage>,
-    width: f32,
     start: f32,
     end: f32,
     interactive: bool,
@@ -361,8 +361,8 @@ enum Disc {
     Warning,
 }
 
-/// The disc, then `body`, spaced as one row `width` wide beside the disc.
-fn beside(disc: Element<ShellMessage>, body: Element<ShellMessage>, width: f32) -> Content {
+/// The disc, then `body`, spaced as one row.
+fn beside(disc: Element<ShellMessage>, body: Element<ShellMessage>) -> Content {
     let element = row()
         .gap(metric::osd::GAP)
         .items_center()
@@ -370,7 +370,6 @@ fn beside(disc: Element<ShellMessage>, body: Element<ShellMessage>, width: f32) 
         .child(body);
     Content {
         element,
-        width: metric::osd::DISC + metric::osd::GAP + width,
         start: metric::osd::PAD_START,
         end: metric::osd::PAD_END,
         interactive: false,
@@ -378,12 +377,29 @@ fn beside(disc: Element<ShellMessage>, body: Element<ShellMessage>, width: f32) 
 }
 
 fn level_content(glyph: Icon, level: f32, theme: &Theme, ctx: &mut ViewContext<'_>) -> Content {
+    let ink = theme.scheme.on_surface;
     // An over-amplified volume reads past 100 on a full bar.
     let reading = level.max(0.0);
     let level = level.clamp(0.0, 1.0);
-    // Room for the widest reading, so the pill holds still while it changes.
-    // Centred in it, a shorter one keeps even space on both sides.
-    let value = measure("100", TypeStyle::NUMERAL, ctx);
+    // Room for the widest reading (an unseen "100"), so the pill holds still
+    // while it changes. Centred in it, a shorter one keeps even space on
+    // both sides.
+    let value = box_()
+        .child(text("100", TypeStyle::NUMERAL, Rgba::TRANSPARENT))
+        .child(
+            row()
+                .absolute()
+                .inset_xy(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .items_center()
+                .justify_center()
+                .child(text(
+                    format!("{:.0}", reading * 100.0),
+                    TypeStyle::NUMERAL,
+                    ink,
+                )),
+        );
     let body = row()
         .gap(metric::osd::GAP)
         .items_center()
@@ -395,32 +411,17 @@ fn level_content(glyph: Icon, level: f32, theme: &Theme, ctx: &mut ViewContext<'
             theme,
             ctx.anim,
         ))
-        .child(row().w(value).justify_center().child(text(
-            format!("{:.0}", reading * 100.0),
-            TypeStyle::NUMERAL,
-            theme.scheme.on_surface,
-        )));
+        .child(value);
     // The number sits between equal gaps: after the level and before the end.
     Content {
         end: metric::osd::GAP,
-        ..beside(
-            disc(glyph, Disc::Quiet, theme),
-            body,
-            metric::osd::LEVEL + metric::osd::GAP + value,
-        )
+        ..beside(disc(glyph, Disc::Quiet, theme), body)
     }
 }
 
-fn measure(value: &str, style: TypeStyle, ctx: &mut ViewContext<'_>) -> f32 {
-    ctx.text
-        .measure_caret_x(value, value.len(), &FontSpec::from(style))
-        .ceil()
-}
-
 /// Muted: the wave goes flat and empty.
-fn muted_content(theme: &Theme, ctx: &mut ViewContext<'_>) -> Content {
+fn muted_content(theme: &Theme) -> Content {
     let label = "Muted";
-    let wide = measure(label, TypeStyle::LABEL_L, ctx);
     let track = box_()
         .size(metric::osd::LEVEL, metric::osd::STROKE)
         .pill(metric::osd::STROKE)
@@ -430,11 +431,7 @@ fn muted_content(theme: &Theme, ctx: &mut ViewContext<'_>) -> Content {
         .items_center()
         .child(track)
         .child(text(label, TypeStyle::LABEL_L, theme.scheme.on_surface));
-    beside(
-        disc(Icon::VolumeOff, Disc::Off, theme),
-        body,
-        metric::osd::LEVEL + metric::osd::GAP + wide,
-    )
+    beside(disc(Icon::VolumeOff, Disc::Off, theme), body)
 }
 
 /// One or two lines of text, no wider than `TEXT_MAX`.
@@ -443,20 +440,16 @@ fn lines(
     title_style: TypeStyle,
     detail: Option<String>,
     theme: &Theme,
-    ctx: &mut ViewContext<'_>,
-) -> (Element<ShellMessage>, f32) {
-    let mut width = measure(&title, title_style, ctx);
-    let mut column = col().child(text(title, title_style, theme.scheme.on_surface));
+) -> Element<ShellMessage> {
+    let mut column = col()
+        .max_w(metric::osd::TEXT_MAX)
+        .clip()
+        .child(text(title, title_style, theme.scheme.on_surface).truncate());
     if let Some(detail) = detail {
-        width = width.max(measure(&detail, TypeStyle::BODY_S, ctx));
-        column = column.child(text(
-            detail,
-            TypeStyle::BODY_S,
-            theme.scheme.on_surface_variant,
-        ));
+        column = column
+            .child(text(detail, TypeStyle::BODY_S, theme.scheme.on_surface_variant).truncate());
     }
-    let width = width.min(metric::osd::TEXT_MAX);
-    (column.w(width).clip(), width)
+    column
 }
 
 /// `German` is `GE`; a variant in brackets, as in `English (US)`, wins.
@@ -504,7 +497,6 @@ fn workspace_content(label: &str, theme: &Theme) -> Content {
     let side = inset(metric::osd::RING_SIDE);
     Content {
         element,
-        width: metric::osd::RING_DISC + 2.0 * (metric::osd::RING_SIDE + metric::osd::RING_GAP),
         start: side,
         end: side,
         interactive: false,
@@ -518,16 +510,15 @@ fn battery_content(
     theme: &Theme,
     ctx: &mut ViewContext<'_>,
 ) -> Content {
-    let (text_lines, text_width) = lines(
+    let text_lines = lines(
         format!("Battery {percent}%"),
         TypeStyle::LABEL_L,
         minutes.map(time_left),
         theme,
-        ctx,
     );
     let warning = disc(Icon::BatteryAlert, Disc::Warning, theme);
     if !saver {
-        return beside(warning, text_lines, text_width);
+        return beside(warning, text_lines);
     }
     let label = "Saver";
     let spec = Button {
@@ -538,8 +529,7 @@ fn battery_content(
         on_click: Some(ClickHandler::new(|| ShellMessage::PowerSaver)),
         ..Button::default()
     };
-    let width = triton_kit::button_width(ctx.text, &spec);
-    let press = button(theme, ctx.interaction, ctx.anim, spec).w(width);
+    let press = button(theme, ctx.interaction, ctx.anim, spec).flex_shrink(0.0);
     let body = row()
         .gap(metric::osd::GAP)
         .items_center()
@@ -548,7 +538,7 @@ fn battery_content(
     Content {
         end: inset(SIZE.control_s),
         interactive: true,
-        ..beside(warning, body, text_width + metric::osd::GAP + width)
+        ..beside(warning, body)
     }
 }
 
@@ -585,7 +575,7 @@ fn payload_content(
     ctx: &mut ViewContext<'_>,
 ) -> Content {
     match payload {
-        OsdPayload::Volume { muted: true, .. } => muted_content(theme, ctx),
+        OsdPayload::Volume { muted: true, .. } => muted_content(theme),
         OsdPayload::Volume { level, .. } => level_content(volume_glyph(*level), *level, theme, ctx),
         OsdPayload::Brightness { level } => {
             level_content(brightness_glyph(*level), *level, theme, ctx)
@@ -597,18 +587,17 @@ fn payload_content(
             } else {
                 (Icon::Mic, Disc::Quiet, "Microphone on")
             };
-            let (body, width) = lines(label.to_owned(), TypeStyle::LABEL_L, None, theme, ctx);
-            beside(disc(glyph, tone, theme), body, width)
+            let body = lines(label.to_owned(), TypeStyle::LABEL_L, None, theme);
+            beside(disc(glyph, tone, theme), body)
         }
         OsdPayload::KeyboardLayout { name } => {
-            let (body, width) = lines(
+            let body = lines(
                 layout_code(name),
                 TypeStyle::TITLE_L,
                 Some(name.clone()),
                 theme,
-                ctx,
             );
-            beside(disc(Icon::Keyboard, Disc::Quiet, theme), body, width)
+            beside(disc(Icon::Keyboard, Disc::Quiet, theme), body)
         }
         OsdPayload::Workspace { label } => workspace_content(label, theme),
         OsdPayload::LowBattery { percent, minutes } => {
@@ -618,7 +607,7 @@ fn payload_content(
             title,
             artist,
             playing,
-        } => track_content(title, artist, *playing, art, theme, ctx),
+        } => track_content(title, artist, *playing, art, theme),
         OsdPayload::Toggle { what, on } => {
             let state = if *on { "on" } else { "off" };
             let tone = if what.notable(*on) {
@@ -627,8 +616,8 @@ fn payload_content(
                 Disc::Quiet
             };
             let title = format!("{} {state}", what.name());
-            let (body, width) = lines(title, TypeStyle::LABEL_L, None, theme, ctx);
-            beside(disc(what.glyph(*on), tone, theme), body, width)
+            let body = lines(title, TypeStyle::LABEL_L, None, theme);
+            beside(disc(what.glyph(*on), tone, theme), body)
         }
         OsdPayload::PowerMode { mode } => {
             let (glyph, title, tone) = match mode {
@@ -637,8 +626,8 @@ fn payload_content(
                 PowerMode::Performance => (Icon::Bolt, "Performance", Disc::Quiet),
             };
             let detail = Some("Power mode".to_owned());
-            let (body, width) = lines(title.to_owned(), TypeStyle::LABEL_L, detail, theme, ctx);
-            beside(disc(glyph, tone, theme), body, width)
+            let body = lines(title.to_owned(), TypeStyle::LABEL_L, detail, theme);
+            beside(disc(glyph, tone, theme), body)
         }
         OsdPayload::Output { name, headphones } => {
             let glyph = if *headphones {
@@ -647,8 +636,8 @@ fn payload_content(
                 Icon::Speaker
             };
             let detail = Some("Sound output".to_owned());
-            let (body, width) = lines(name.clone(), TypeStyle::LABEL_L, detail, theme, ctx);
-            beside(disc(glyph, Disc::Quiet, theme), body, width)
+            let body = lines(name.clone(), TypeStyle::LABEL_L, detail, theme);
+            beside(disc(glyph, Disc::Quiet, theme), body)
         }
         OsdPayload::MicLevel { level } => level_content(Icon::Mic, *level, theme, ctx),
         OsdPayload::MediaVolume { level } => level_content(Icon::MusicNote, *level, theme, ctx),
@@ -662,7 +651,6 @@ fn track_content(
     playing: bool,
     art: Option<ImageId>,
     theme: &Theme,
-    ctx: &mut ViewContext<'_>,
 ) -> Content {
     let size = metric::osd::DISC;
     let cover = match art {
@@ -673,7 +661,7 @@ fn track_content(
         None => disc(Icon::MusicNote, Disc::Off, theme),
     };
     let artist = (!artist.is_empty()).then(|| artist.to_owned());
-    let (body, width) = lines(title.to_owned(), TypeStyle::LABEL_L, artist, theme, ctx);
+    let body = lines(title.to_owned(), TypeStyle::LABEL_L, artist, theme);
     let glyph = if playing {
         Icon::PlayArrow
     } else {
@@ -692,7 +680,7 @@ fn track_content(
     Content {
         // The glyph has air inside its box, which makes up the difference.
         end: metric::osd::GAP,
-        ..beside(cover, body, width + metric::osd::GAP + SIZE.icon_m)
+        ..beside(cover, body)
     }
 }
 

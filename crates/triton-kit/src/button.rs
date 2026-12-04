@@ -13,9 +13,8 @@ use triton_design::motion::PRESS_SCALE;
 use triton_design::motion::Spring;
 use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE, connected_corners};
 use triton_design::typography::TypeStyle;
-use triton_engine::TextEngine;
 use triton_engine::anim::Animator;
-use triton_engine::style::{Corners, Edges, FontSpec, Rgba};
+use triton_engine::style::{Corners, Edges, Rgba};
 use triton_engine::ui::{
     ClickHandler, Element, InteractionState, NodeKey, box_, col, icon, row, text,
 };
@@ -263,27 +262,6 @@ pub fn button<M: 'static>(
         el = el.on_click(click);
     }
     el
-}
-
-/// How wide [`button`] draws `spec`, for a holder that must know before
-/// layout (a pill whose width is animated). Padding, glyphs and gaps are the
-/// button's own, so the two cannot drift apart.
-pub fn button_width<M>(text: &mut TextEngine, spec: &Button<M>) -> f32 {
-    let pad = if spec.tone == ButtonTone::Text {
-        metric::button::PAD_TEXT
-    } else {
-        spec.size.padding()
-    };
-    let label = text
-        .measure_caret_x(
-            &spec.label,
-            spec.label.len(),
-            &FontSpec::from(spec.size.font()),
-        )
-        .ceil();
-    let glyphs = usize::from(spec.lead_icon.is_some()) + usize::from(spec.trail_icon.is_some());
-    let glyphs = glyphs as f32;
-    2.0 * pad + label + glyphs * (spec.size.lead_icon() + metric::button::GAP)
 }
 
 // ── icon_button ──────────────────────────────────────────────────────────────

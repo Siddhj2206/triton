@@ -12,10 +12,6 @@ The shell has moved to everything from the 2026-11-29 engine pass that it has a 
 
 `scroll_area` (`crates/triton-kit/src/surface.rs`) keeps its scrollbar out of the rows by reaching into its parent's right padding with a negative margin (`ScrollAreaOptions::bleed`), so the parent must be a column at least that padded, which nothing checks. A parent with less padding clips the thumb or overflows. The engine could reserve a gutter for the scrollbar inside the scroll container (content laid out `width - gutter` wide, the thumb drawn in the gutter), which would let `bleed` go.
 
-## A size that springs to fit its content
-
-The OSD pill (`crates/triton/src/surfaces/osd.rs`) animates its width, so it must know how wide its content is before layout: it measures each text with `TextEngine::measure_caret_x` and asks the kit for a button's width (`triton_kit::button_width`), then adds the gaps by hand. Needed: a node whose width (or height) springs towards its intrinsic size (`.w_auto_animated(key, spring)` or the like), resolved in layout, so `measure`, `button_width` and the hand-added gaps go. Meanwhile the OSD measures.
-
 ## Images that damage only where they are drawn
 
 Any change in `ImageStore` marks every surface for a full repaint, so a screencopy preview or a new album cover repaints the bar, the wallpaper and the Settings window in full. Needed: a generation per image, carried in `DrawBatch::Images`, so `diff_bounds` sees which rects changed and the blanket full repaint goes. Meanwhile it is correct (full repaints reach every buffer in the age history since audit 2) but costly; audit 3 should measure it.
