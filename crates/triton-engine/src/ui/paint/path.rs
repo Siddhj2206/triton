@@ -27,7 +27,25 @@ pub(super) fn paint_path(
     draw_list: &mut DrawList,
 ) {
     let scale = pc.scale;
+    // A stretched canvas is scaled into the box before rasterizing, so its
+    // strokes keep their width.
+    let stretched = match content.view_box {
+        Some((vw, vh)) if content.stretch && vw > 0.0 && vh > 0.0 => {
+            let (sx, sy) = (local_rect.w / vw, local_rect.h / vh);
+            let cut = content
+                .cut
+                .as_ref()
+                .map(|(other, gap)| (other.scaled(sx, sy), *gap));
+            Some((content.path.scaled(sx, sy), cut))
+        }
+        _ => None,
+    };
+    let (path, cut) = match &stretched {
+        Some((path, cut)) => (path, cut.as_ref()),
+        None => (&content.path, content.cut.as_ref()),
+    };
     let (k, off_x, off_y) = match content.view_box {
+        _ if stretched.is_some() => (1.0, 0.0, 0.0),
         Some((vw, vh)) if vw > 0.0 && vh > 0.0 => {
             let k = (local_rect.w / vw).min(local_rect.h / vh);
             (
@@ -53,8 +71,8 @@ pub(super) fn paint_path(
         placed.h * scale,
     ];
     let job = PathJob {
-        cut: content.cut.as_ref(),
-        path: &content.path,
+        cut,
+        path,
         trim: content.trim,
         origin,
         units_to_px,

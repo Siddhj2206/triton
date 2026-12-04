@@ -93,11 +93,6 @@ pub fn nav_item<M: 'static>(theme: &Theme, spec: NavItem<M>) -> Element<M> {
     el
 }
 
-/// The width a [`NavItem::below`] has inside a sidebar `width` wide.
-pub fn nav_item_inner_width(width: f32) -> f32 {
-    width - 2.0 * (metric::window_sidebar::PAD + metric::window_sidebar::ROW_PAD)
-}
-
 /// Content of a [`window_sidebar`].
 #[derive(Debug)]
 pub struct WindowSidebar<M> {

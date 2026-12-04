@@ -168,7 +168,8 @@ fn tiles(stats: &Stats, view: &State, state: &ShellState) -> Element<ShellMessag
                 box_()
                     .absolute()
                     .inset_xy(0.0, m::TILE - m::TILE_CHART)
-                    .child(area_chart(&values, HISTORY, width, m::TILE_CHART, line)),
+                    .w_full()
+                    .child(area_chart(&values, HISTORY, m::TILE_CHART, line)),
             )
     });
     row().w_full().gap(m::TILE_GAP).children(tiles)
@@ -460,7 +461,7 @@ fn pane_view(
         .rev()
         .copied()
         .collect();
-    let chart = chart_card(&values, &under, HISTORY, graph_width(), m::CHART, RADII.md);
+    let chart = chart_card(&values, &under, HISTORY, m::CHART, RADII.md);
     let graph = col()
         .w(graph_width())
         .flex_shrink(0.0)

@@ -16,7 +16,7 @@ use triton_kit::{
     Button, ButtonSize, ButtonTone, ListFill, ScrollAreaOptions, button, chart_card, list_group,
     scroll_area,
 };
-use triton_kit::{NavItem, PillStatus, TagSize, nav_item_inner_width, page_heading, row_inks};
+use triton_kit::{NavItem, PillStatus, TagSize, page_heading, row_inks};
 use triton_kit::{ScrollExtent, Theme};
 use triton_services::sysmon::{Disk, Network, SensorKind};
 use triton_services::{DriveHealth, Stats};
@@ -182,7 +182,6 @@ pub(super) fn nav_item(page: &Page, selected: bool, state: &ShellState) -> Eleme
             &[&values],
             &[hue(page, theme)],
             HISTORY,
-            nav_item_inner_width(m::SIDEBAR),
             m::NAV_CHART,
             RADII.sm,
         )
@@ -218,19 +217,11 @@ fn graph_row(
     theme: &Theme,
 ) -> Element<ShellMessage> {
     let (strong, muted) = ink(theme);
-    let inner = width - 2.0 * ROW_PAD;
     col()
         .w(width)
         .p(Edges::all(ROW_PAD))
         .gap(m::SMALL_GAP)
-        .child(chart_card(
-            &[values],
-            &[color],
-            HISTORY,
-            inner,
-            m::CHART,
-            RADII.md,
-        ))
+        .child(chart_card(&[values], &[color], HISTORY, m::CHART, RADII.md))
         .child(
             col()
                 .child(text(label.to_owned(), TypeStyle::BODY_S, muted))
@@ -302,7 +293,6 @@ fn threads(state: &ShellState, width: f32) -> Option<Element<ShellMessage>> {
                     &[&monitor::shares(list)],
                     &[color],
                     HISTORY,
-                    cell - 2.0 * ROW_PAD,
                     m::THREAD_CHART,
                     RADII.sm,
                 ))

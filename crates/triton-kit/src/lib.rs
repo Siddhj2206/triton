@@ -64,9 +64,7 @@ pub use surface::{
 pub use table::{SortDir, TableColumn, TableDensity, table_header, table_row};
 pub use theme::{MaterialExt, StateLayerExt, Theme};
 pub use toast::{ToastCard, ToastIdentity, ToastVariant, toast_card};
-pub use window::{
-    NavItem, WindowSidebar, nav_item, nav_item_inner_width, page_heading, window_sidebar,
-};
+pub use window::{NavItem, WindowSidebar, nav_item, page_heading, window_sidebar};
 
 use triton_engine::ui::NodeKey;
 

@@ -267,3 +267,39 @@ fn a_cut_leaves_a_clear_gap_around_the_other_shape() {
     assert_eq!(shot.px(52, 40)[3], 0, "and the gap around it");
     assert_eq!(shot.px(60, 40), [255, 0, 0, 255], "the rest is whole");
 }
+
+#[test]
+fn a_stretched_path_fills_its_box_and_keeps_its_stroke() {
+    // A 10 × 10 canvas: a filled left half and a horizontal line across
+    // the middle, stretched into a 200 × 40 box.
+    let mut s = HeadlessSession::<()>::new((200.0, 40.0), 1.0);
+    s.render(|_| {
+        box_()
+            .w_full()
+            .h(40.0)
+            .child(
+                path::<()>(Path::rect(0.0, 0.0, 5.0, 10.0))
+                    .stretch(10.0, 10.0)
+                    .absolute()
+                    .inset_xy(0.0, 0.0)
+                    .w_full()
+                    .h_full()
+                    .fill(RED),
+            )
+            .child(
+                path::<()>(Path::new().move_to(0.0, 5.0).line_to(10.0, 5.0))
+                    .stretch(10.0, 10.0)
+                    .absolute()
+                    .inset_xy(0.0, 0.0)
+                    .w_full()
+                    .h_full()
+                    .stroke(4.0, BLUE),
+            )
+    });
+    let shot = shoot("stretch", &mut s);
+    assert_eq!(shot.px(95, 5), [255, 0, 0, 255], "fill reaches x = 100");
+    assert_eq!(shot.px(105, 5)[3], 0, "and stops there");
+    assert_eq!(shot.px(195, 20), [0, 0, 255, 255], "line spans the width");
+    // 4 px wide whatever the stretch: 2 px either side of y = 20.
+    assert_eq!(shot.px(150, 17)[3], 0, "stroke keeps its width");
+}

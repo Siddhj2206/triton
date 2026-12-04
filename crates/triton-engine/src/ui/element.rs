@@ -262,6 +262,9 @@ pub struct PathContent {
     /// Path coordinate space scaled (aspect-preserving, centered) into the
     /// element box; `None` draws path units 1:1 as logical px.
     pub view_box: Option<(f32, f32)>,
+    /// Stretch the view box to the element box on each axis instead of
+    /// fitting it whole (see [`Element::stretch`]).
+    pub stretch: bool,
     /// A path taken out of the fill, with a gap this wide around it, in path
     /// units (see [`Element::cut`]).
     pub cut: Option<(Path, f32)>,
@@ -666,6 +669,19 @@ impl<M> Element<M> {
         self
     }
 
+    /// Treat the path's coordinates as a `w × h` canvas stretched to the
+    /// element on each axis (SVG `preserveAspectRatio="none"`), so a chart
+    /// can take whatever box layout gives it (`.w_full()`). Stroke widths
+    /// stay in logical px. Unlike [`Self::view_box`] the element takes no
+    /// size from the canvas: give it one.
+    pub fn stretch(mut self, w: f32, h: f32) -> Self {
+        if let ElementContent::Path(p) = &mut self.content {
+            p.view_box = Some((w, h));
+            p.stretch = true;
+        }
+        self
+    }
+
     /// Fill rule for the path fill (no-op on non-path elements).
     /// Take `other`, and a gap `gap` wide around it, out of this path's fill,
     /// so that what lies behind shows there: shapes that overlap and stay
@@ -1061,6 +1077,7 @@ pub fn path<M>(path: Path) -> Element<M> {
             stroke: None,
             trim: (0.0, 1.0),
             view_box: None,
+            stretch: false,
             cut: None,
         })),
         Style {
