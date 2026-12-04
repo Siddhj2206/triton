@@ -99,6 +99,10 @@ impl<A: ShellApp> Runtime<A> {
             return;
         };
 
+        if self.keyboard_surface == Some(id) {
+            self.sync_text_input();
+        }
+
         // 5b. Compute this frame's content-diff dirty rect for buffer-age
         //     partial damage, then save it as the next frame's baseline.
         let current_dirty = {

@@ -247,6 +247,8 @@ impl<A: ShellApp> SeatHandler for Runtime<A> {
                     input.destroy();
                 }
                 self.ime_commit = None;
+                self.ime_entered = false;
+                self.ime_caret = None;
                 self.keyboard_surface = None;
                 self.report_modifiers_on_enter = false;
                 self.modifiers = XkbModifiers::default();
@@ -280,6 +282,7 @@ impl<A: ShellApp> KeyboardHandler for Runtime<A> {
         // sends right after `enter`; until then `self.modifiers` is stale.
         self.keyboard_surface = self.surface_id_for_wl(surface);
         self.report_modifiers_on_enter = self.keyboard_surface.is_some();
+        self.sync_text_input();
     }
 
     fn leave(
@@ -293,6 +296,7 @@ impl<A: ShellApp> KeyboardHandler for Runtime<A> {
         if self.keyboard_surface == self.surface_id_for_wl(surface) {
             self.keyboard_surface = None;
             self.report_modifiers_on_enter = false;
+            self.sync_text_input();
         }
     }
 
@@ -600,9 +604,50 @@ impl<A: ShellApp> Dispatch2<ZwpTextInputManagerV3, Runtime<A>> for GlobalData {
     }
 }
 
-/// An input method types into whichever surface has the keyboard: its
-/// committed text arrives as typed text. What it is still composing is not
-/// drawn.
+impl<A: ShellApp> Runtime<A> {
+    /// Turn the input method on while the keyboard's surface shows a text
+    /// field's caret, and tell it where the caret is so its popup opens
+    /// there; off when no field has focus (the bar, the OSD).
+    pub(super) fn sync_text_input(&mut self) {
+        let Some(input) = self.text_input.as_ref().filter(|_| self.ime_entered) else {
+            return;
+        };
+        let caret = self
+            .keyboard_surface
+            .and_then(|id| self.hosts.get(&id))
+            .and_then(|host| host.built.caret)
+            .map(|r| {
+                [
+                    r.x.floor() as i32,
+                    r.y.floor() as i32,
+                    r.w.ceil().max(1.0) as i32,
+                    r.h.ceil().max(1.0) as i32,
+                ]
+            });
+        if caret == self.ime_caret {
+            return;
+        }
+        match caret {
+            Some([x, y, w, h]) => {
+                if self.ime_caret.is_none() {
+                    input.enable();
+                    input.set_content_type(
+                        zwp_text_input_v3::ContentHint::None,
+                        zwp_text_input_v3::ContentPurpose::Normal,
+                    );
+                }
+                input.set_cursor_rectangle(x, y, w, h);
+            }
+            None => input.disable(),
+        }
+        input.commit();
+        self.ime_caret = caret;
+    }
+}
+
+/// An input method types into whichever surface has the keyboard, while a
+/// text field there has focus: its committed text arrives as typed text.
+/// What it is still composing is not drawn.
 impl<A: ShellApp> Dispatch2<ZwpTextInputV3, Runtime<A>> for GlobalData {
     fn event(
         &self,
@@ -614,16 +659,16 @@ impl<A: ShellApp> Dispatch2<ZwpTextInputV3, Runtime<A>> for GlobalData {
     ) {
         match event {
             zwp_text_input_v3::Event::Enter { .. } => {
-                input.enable();
-                input.set_content_type(
-                    zwp_text_input_v3::ContentHint::None,
-                    zwp_text_input_v3::ContentPurpose::Normal,
-                );
-                input.commit();
+                rt.ime_entered = true;
+                rt.ime_caret = None;
+                rt.sync_text_input();
             }
             zwp_text_input_v3::Event::Leave { .. } => {
-                input.disable();
-                input.commit();
+                if rt.ime_caret.take().is_some() {
+                    input.disable();
+                    input.commit();
+                }
+                rt.ime_entered = false;
                 rt.ime_commit = None;
             }
             zwp_text_input_v3::Event::CommitString { text } => rt.ime_commit = text,

@@ -122,6 +122,7 @@ impl<A: ShellApp> Runtime<A> {
         if self.keyboard_surface == Some(id) {
             self.keyboard_surface = None;
             self.report_modifiers_on_enter = false;
+            self.sync_text_input();
         }
     }
 

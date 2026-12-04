@@ -16,10 +16,6 @@ The shell has moved to everything from the 2026-11-29 engine pass that it has a 
 
 The OSD pill (`crates/triton/src/surfaces/osd.rs`) animates its width, so it must know how wide its content is before layout: it measures each text with `TextEngine::measure_caret_x` and asks the kit for a button's width (`triton_kit::button_width`), then adds the gaps by hand. Needed: a node whose width (or height) springs towards its intrinsic size (`.w_auto_animated(key, spring)` or the like), resolved in layout, so `measure`, `button_width` and the hand-added gaps go. Meanwhile the OSD measures.
 
-## A text-input object only where text is typed
-
-The runtime enables the `zwp_text_input_v3` object on every keyboard `Enter` (`crates/triton-engine/src/platform/`), including surfaces with no text field (the bar, the OSD), and never sends `set_cursor_rectangle`, so an input method's popup opens at the surface's corner. Needed: enable it only while the focused node is a text input (a `NodeFlags::TEXT_INPUT` on the interaction state's focused key) and send the caret's rect from paint. Meanwhile typing works, but the IME popup sits in the wrong place.
-
 ## Images that damage only where they are drawn
 
 Any change in `ImageStore` marks every surface for a full repaint, so a screencopy preview or a new album cover repaints the bar, the wallpaper and the Settings window in full. Needed: a generation per image, carried in `DrawBatch::Images`, so `diff_bounds` sees which rects changed and the blanket full repaint goes. Meanwhile it is correct (full repaints reach every buffer in the age history since audit 2) but costly; audit 3 should measure it.

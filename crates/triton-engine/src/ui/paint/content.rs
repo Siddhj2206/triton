@@ -456,6 +456,18 @@ fn paint_polyline<M>(at: &Placement, elem: &Element<M>, draw_list: &mut DrawList
     }
 }
 
+/// Where `elem`'s caret is drawn, in logical surface px.
+pub(super) fn caret_rect<M>(at: &Placement, elem: &Element<M>) -> Option<Rect> {
+    let (cx_off, ch, _) = elem.visual.caret?;
+    let Placement { placed, tf, .. } = *at;
+    Some(Rect::new(
+        placed.x + cx_off * tf.scale,
+        placed.y + (placed.h - ch * tf.scale) * 0.5,
+        2.0 * tf.scale,
+        ch * tf.scale,
+    ))
+}
+
 /// A text field's caret, inside the element's clip.
 fn paint_caret<M>(at: &Placement, elem: &Element<M>, draw_list: &mut DrawList) {
     let Some((cx_off, ch, ccol)) = elem.visual.caret else {

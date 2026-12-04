@@ -778,3 +778,21 @@ fn input_rects_deduplicate_inside_scrollable_card_and_cull_offscreen_draw_work()
         "scrolling inside a card must not churn Wayland input_rects"
     );
 }
+
+#[test]
+fn a_frame_says_where_a_caret_was_drawn() {
+    use triton_engine::{HeadlessSession, Rgba, box_, col};
+    let mut s = HeadlessSession::<()>::new((200.0, 100.0), 1.0);
+    s.render(|_| col().child(box_().size(100.0, 20.0)));
+    assert_eq!(s.frame().caret, None, "no field, no input method");
+    s.render(|_| {
+        col()
+            .child(box_().size(100.0, 30.0))
+            .child(box_().size(100.0, 20.0).caret(10.0, 16.0, Rgba::WHITE))
+    });
+    let caret = s.frame().caret.expect("caret recorded");
+    assert_eq!(
+        (caret.x, caret.y, caret.w, caret.h),
+        (10.0, 32.0, 2.0, 16.0)
+    );
+}

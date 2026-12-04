@@ -283,6 +283,11 @@ struct Runtime<A: ShellApp> {
     text_input: Option<smithay_client_toolkit::reexports::protocols::wp::text_input::zv3::client::zwp_text_input_v3::ZwpTextInputV3>,
     /// Text the input method committed, applied at its `done`.
     ime_commit: Option<String>,
+    /// The text-input object has entered one of our surfaces.
+    ime_entered: bool,
+    /// The caret last sent to the input method (surface px), `Some` while
+    /// the object is enabled: only while a text field has focus.
+    ime_caret: Option<[i32; 4]>,
     seat: Option<wl_seat::WlSeat>,
     qh: QueueHandle<Runtime<A>>,
     activation: Option<ActivationState>,
@@ -410,6 +415,8 @@ impl<A: ShellApp> Runtime<A> {
             text_input_manager,
             text_input: None,
             ime_commit: None,
+            ime_entered: false,
+            ime_caret: None,
             seat: None,
             activation: ActivationState::bind(globals, qh)
                 .inspect_err(|e| tracing::info!(%e, "xdg_activation_v1 unavailable"))

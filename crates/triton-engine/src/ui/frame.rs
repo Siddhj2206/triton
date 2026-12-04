@@ -197,6 +197,9 @@ pub struct BuiltFrame<M> {
     /// Requested elements inside a fully transparent subtree, which was not
     /// painted: their requests wait for a frame that shows them.
     pub scroll_deferred: Vec<NodeKey>,
+    /// Where a text field's caret was drawn (logical surface px): a field
+    /// has focus and takes typing, so an input method may pop up there.
+    pub caret: Option<Rect>,
 }
 
 impl<M> Default for BuiltFrame<M> {
@@ -209,6 +212,7 @@ impl<M> Default for BuiltFrame<M> {
             nodes: Vec::new(),
             scroll_updates: Vec::new(),
             scroll_deferred: Vec::new(),
+            caret: None,
         }
     }
 }
