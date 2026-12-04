@@ -7,7 +7,3 @@ The shell has moved to everything from the 2026-11-29 engine pass that it has a 
 ## A scroller's own scrollbar gutter
 
 `scroll_area` (`crates/triton-kit/src/surface.rs`) keeps its scrollbar out of the rows by reaching into its parent's right padding with a negative margin (`ScrollAreaOptions::bleed`), so the parent must be a column at least that padded, which nothing checks. A parent with less padding clips the thumb or overflows. The engine could reserve a gutter for the scrollbar inside the scroll container (content laid out `width - gutter` wide, the thumb drawn in the gutter), which would let `bleed` go.
-
-## One output and surface model for the runtime and `HeadlessSession`
-
-`HeadlessSession::{set_outputs, add_output, remove_output}` handles outputs with its own code, so tests of hotplug pass through code the real runtime does not run (the runtime's unplug bug fixed in audit 2 had no test that could see it). Needed: the pure parts of the runtime (output diffing, which surface goes on which output, the linger decision, `SurfaceSize::avail`) as functions both call, tested directly. Meanwhile the shell's hotplug tests check the shell's half only.

@@ -20,6 +20,7 @@ pub(crate) mod egl;
 mod handlers;
 mod keys;
 mod lock;
+pub(crate) mod outputs;
 mod present;
 mod region;
 mod surfaces;
@@ -35,9 +36,10 @@ pub use app::{
     SurfaceMargin, SurfaceMetrics, SurfaceSize, SurfaceSpec, ViewContext, WindowSpec,
     event_channel,
 };
+pub use outputs::Placement;
 
 use std::collections::{HashMap, HashSet};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use smithay_client_toolkit::background_effect::BackgroundEffectState;
 use smithay_client_toolkit::compositor::{
@@ -328,7 +330,7 @@ struct Runtime<A: ShellApp> {
     /// True once initial startup roundtrips complete and `on_outputs_changed` can fire.
     started: bool,
     /// Last output inventory delivered to `app.on_outputs_changed`.
-    last_outputs: Vec<OutputInfo>,
+    last_outputs: outputs::Outputs,
     /// Surfaces waiting for the output they name, logged once each until
     /// the outputs next change.
     unplaced: HashSet<A::SurfaceId>,
@@ -445,7 +447,7 @@ impl<A: ShellApp> Runtime<A> {
             linger_timer: None,
             reduce_motion: false,
             started: false,
-            last_outputs: Vec::new(),
+            last_outputs: outputs::Outputs::default(),
             unplaced: HashSet::new(),
             fatal: None,
         })
@@ -659,6 +661,7 @@ impl<A: ShellApp> Runtime<A> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     #[test]
     fn event_channel_wakes_calloop_event_loop_from_background_thread() {

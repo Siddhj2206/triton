@@ -4,9 +4,9 @@
 use std::time::{Duration, Instant};
 
 use triton_engine::{
-    AppCommand, Element, EventReceiver, EventSender, HeadlessSession, NodeKey, OutputInfo, Rgba,
-    ShellApp, SurfaceAnchor, SurfaceLayer, SurfaceMargin, SurfaceSize, SurfaceSpec, ViewContext,
-    box_, event_channel,
+    AppCommand, Element, EventReceiver, EventSender, HeadlessSession, NodeKey, OutputInfo,
+    Placement, Rgba, ShellApp, SurfaceAnchor, SurfaceLayer, SurfaceMargin, SurfaceSize,
+    SurfaceSpec, ViewContext, box_, event_channel,
 };
 
 /// A bar along the top edge, sized to its content.
@@ -115,9 +115,10 @@ fn multi_output_inventory_reconciles_per_output_surfaces_on_hotplug_and_removal(
     assert_eq!(cmds, vec![AppCommand::RedrawAll]);
     assert_eq!(app.updates_seen, 2);
     let names: Vec<Option<String>> = app.surfaces().into_iter().map(|(_, s)| s.output).collect();
+    // Sorted by name, as the runtime reports them.
     assert_eq!(
         names,
-        vec![Some("eDP-1".to_owned()), Some("DP-1".to_owned())]
+        vec![Some("DP-1".to_owned()), Some("eDP-1".to_owned())]
     );
 
     // Update an existing output's geometry in place (same name replaces, no duplicate).
@@ -125,14 +126,24 @@ fn multi_output_inventory_reconciles_per_output_surfaces_on_hotplug_and_removal(
     updated_dp.scale_factor = 2;
     session.add_output(&mut app, updated_dp);
     assert_eq!(session.outputs().len(), 2);
-    assert_eq!(session.outputs()[1].logical_size, Some((3840, 2160)));
-    assert_eq!(session.outputs()[1].scale_factor, 2);
+    assert_eq!(session.outputs()[0].logical_size, Some((3840, 2160)));
+    assert_eq!(session.outputs()[0].scale_factor, 2);
+    // The same again is not a change, so the app hears nothing.
+    let mut same_dp = OutputInfo::new("DP-1", (3840, 2160));
+    same_dp.scale_factor = 2;
+    assert_eq!(session.add_output(&mut app, same_dp), Vec::new());
 
     // Unplug DP-1.
     let cmds = session.remove_output(&mut app, "DP-1");
     assert_eq!(cmds, vec![AppCommand::RedrawAll]);
     assert_eq!(app.surfaces().len(), 1);
     assert_eq!(app.surfaces()[0].1.output.as_deref(), Some("eDP-1"));
+    // A surface still asked for on the unplugged output waits for it.
+    let stale = SurfaceSpec {
+        output: Some("DP-1".to_owned()),
+        ..SurfaceSpec::default()
+    };
+    assert_eq!(session.placement(&stale, &[]), Placement::Waits);
 
     // Removing a nonexistent output is a no-op.
     let before = app.updates_seen;

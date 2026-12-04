@@ -15,6 +15,7 @@ use crate::error::EngineError;
 use crate::gpu::{DrawList, Gpu};
 use crate::image::ImageStore;
 use crate::platform::egl::Egl;
+use crate::platform::outputs::{Outputs, Placement, place};
 use crate::platform::{
     AppCommand, EventReceiver, OutputInfo, ShellApp, SurfaceAnchor, SurfaceSize, SurfaceSpec,
     ViewContext,
@@ -43,7 +44,7 @@ pub struct HeadlessSession<M> {
     images: ImageStore,
     draw_list: DrawList,
     frame: BuiltFrame<M>,
-    outputs: Vec<OutputInfo>,
+    outputs: Outputs,
 }
 
 impl<M> std::fmt::Debug for HeadlessSession<M> {
@@ -72,7 +73,7 @@ impl<M> HeadlessSession<M> {
             images: ImageStore::new(),
             draw_list: DrawList::default(),
             frame: BuiltFrame::default(),
-            outputs: Vec::new(),
+            outputs: Outputs::default(),
         }
     }
 
@@ -169,21 +170,20 @@ impl<M> HeadlessSession<M> {
         app.sync_images(&mut self.images);
     }
 
-    /// Return the current headless output inventory.
+    /// Return the current headless output inventory, sorted by name.
     pub fn outputs(&self) -> &[OutputInfo] {
-        &self.outputs
+        self.outputs.list()
     }
 
-    /// Replace the headless output inventory and deliver `on_outputs_changed` to `app`.
+    /// Replace the headless output inventory and, as the runtime does when
+    /// they changed, deliver `on_outputs_changed` to `app`.
     pub fn set_outputs<A: ShellApp>(
         &mut self,
         app: &mut A,
         outputs: Vec<OutputInfo>,
     ) -> Vec<AppCommand<A::SurfaceId, A::Timer>> {
-        self.outputs = outputs;
-        let cmds = app.on_outputs_changed(&self.outputs, self.now);
-        app.sync_images(&mut self.images);
-        cmds
+        let changed = self.outputs.replace(outputs);
+        self.notify_outputs(app, changed)
     }
 
     /// Add or update an output (matched by `output.name`) and notify `app`.
@@ -192,14 +192,8 @@ impl<M> HeadlessSession<M> {
         app: &mut A,
         output: OutputInfo,
     ) -> Vec<AppCommand<A::SurfaceId, A::Timer>> {
-        if let Some(existing) = self.outputs.iter_mut().find(|o| o.name == output.name) {
-            *existing = output;
-        } else {
-            self.outputs.push(output);
-        }
-        let cmds = app.on_outputs_changed(&self.outputs, self.now);
-        app.sync_images(&mut self.images);
-        cmds
+        let changed = self.outputs.upsert(output);
+        self.notify_outputs(app, changed)
     }
 
     /// Remove an output by `name` and notify `app` (no-op if absent).
@@ -208,14 +202,33 @@ impl<M> HeadlessSession<M> {
         app: &mut A,
         name: &str,
     ) -> Vec<AppCommand<A::SurfaceId, A::Timer>> {
-        let before = self.outputs.len();
-        self.outputs.retain(|o| o.name != name);
-        if self.outputs.len() == before {
+        let changed = self.outputs.remove(name);
+        self.notify_outputs(app, changed)
+    }
+
+    fn notify_outputs<A: ShellApp>(
+        &mut self,
+        app: &mut A,
+        changed: bool,
+    ) -> Vec<AppCommand<A::SurfaceId, A::Timer>> {
+        if !changed {
             return Vec::new();
         }
-        let cmds = app.on_outputs_changed(&self.outputs, self.now);
+        let cmds = app.on_outputs_changed(self.outputs.list(), self.now);
         app.sync_images(&mut self.images);
         cmds
+    }
+
+    /// Where the runtime would put a surface `spec` on these outputs, when
+    /// the outputs named in `locked` already hold a lock surface.
+    pub fn placement(&self, spec: &SurfaceSpec, locked: &[&str]) -> Placement<String> {
+        let outputs: Vec<(String, String)> = self
+            .outputs
+            .list()
+            .iter()
+            .map(|o| (o.name.clone(), o.name.clone()))
+            .collect();
+        place(spec, &outputs, |name| locked.contains(&name.as_str()))
     }
 
     /// Drain all pending external events from `receiver` in FIFO order, invoking

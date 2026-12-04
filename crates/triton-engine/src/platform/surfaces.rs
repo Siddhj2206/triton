@@ -1,10 +1,8 @@
 //! The surface lifecycle: the outputs there are, and creating, syncing,
 //! resizing and destroying each surface the app lists.
 
+use super::outputs::{MAX_LINGER, Placement, lingers, place};
 use super::*;
-
-/// Longest a removed surface lingers waiting for its exit (see [`SurfaceSpec::linger`]).
-pub(super) const MAX_LINGER: Duration = Duration::from_secs(3);
 
 /// The shell role object behind a host's `wl_surface`.
 pub(super) enum Role {
@@ -35,8 +33,7 @@ impl<A: ShellApp> Runtime<A> {
     /// The outputs there are, leaving out `gone`: SCTK reports a destroyed
     /// output before it drops it from its list.
     pub(super) fn collect_outputs(&self, gone: Option<&wl_output::WlOutput>) -> Vec<OutputInfo> {
-        let mut out: Vec<OutputInfo> = self
-            .output_state
+        self.output_state
             .outputs()
             .filter(|wl_out| Some(wl_out) != gone)
             .filter_map(|wl_out| {
@@ -67,9 +64,7 @@ impl<A: ShellApp> Runtime<A> {
                     scale_factor,
                 })
             })
-            .collect();
-        out.sort_by(|a, b| a.name.cmp(&b.name));
-        out
+            .collect()
     }
 
     /// The outputs the app was last told about, with their names. One being
@@ -77,17 +72,8 @@ impl<A: ShellApp> Runtime<A> {
     pub(super) fn live_outputs(&self) -> impl Iterator<Item = (String, wl_output::WlOutput)> + '_ {
         self.output_state.outputs().filter_map(|wl_out| {
             let name = output_name(&self.output_state.info(&wl_out)?);
-            self.last_outputs
-                .iter()
-                .any(|o| o.name == name)
-                .then_some((name, wl_out))
+            self.last_outputs.contains(&name).then_some((name, wl_out))
         })
-    }
-
-    pub(super) fn find_wl_output(&self, name: &str) -> Option<wl_output::WlOutput> {
-        self.live_outputs()
-            .find(|(n, _)| n == name)
-            .map(|(_, wl_out)| wl_out)
     }
 
     /// Tell the app the outputs there are now, without `gone` (one being
@@ -98,13 +84,14 @@ impl<A: ShellApp> Runtime<A> {
         force: bool,
         gone: Option<&wl_output::WlOutput>,
     ) {
-        let outputs = self.collect_outputs(gone);
-        if !force && outputs == self.last_outputs {
+        let changed = self.last_outputs.replace(self.collect_outputs(gone));
+        if !force && !changed {
             return;
         }
-        self.last_outputs.clone_from(&outputs);
         self.unplaced.clear();
-        let cmds = self.app.on_outputs_changed(&outputs, Instant::now());
+        let cmds = self
+            .app
+            .on_outputs_changed(self.last_outputs.list(), Instant::now());
         self.flush_app_commands(cmds, qh, "output change");
     }
 
@@ -151,10 +138,13 @@ impl<A: ShellApp> Runtime<A> {
                 continue;
             };
             let since = *host.retiring.get_or_insert(now);
-            let exiting = host.spec.linger
-                && host.configured
-                && host.animator.has_mounted_presence()
-                && now.saturating_duration_since(since) < MAX_LINGER;
+            let exiting = lingers(
+                &host.spec,
+                host.configured,
+                host.animator.has_mounted_presence(),
+                since,
+                now,
+            );
             if exiting {
                 if since == now {
                     // First sync after removal: let go of input and redraw so
@@ -280,49 +270,26 @@ impl<A: ShellApp> Runtime<A> {
         spec: SurfaceSpec,
         qh: &QueueHandle<Self>,
     ) -> Result<(), EngineError> {
-        let target_output = match spec.output.as_deref() {
-            None => None,
-            Some(name) => match self.find_wl_output(name) {
-                Some(found) => Some(found),
-                None => {
-                    // Never another output: a second bar there, or a second
-                    // lock surface (a protocol error). It is made when the
-                    // output comes.
-                    if self.unplaced.insert(id) {
-                        tracing::warn!(
-                            output = name,
-                            ?id,
-                            "output not found; surface waits for it"
-                        );
-                    }
-                    return Ok(());
-                }
-            },
-        };
-        // A lock surface goes on the lock once it is asked for, one to an
-        // output: the one named, or the first that has none.
-        let lock_on = if spec.kind == SurfaceKind::Lock {
-            let Some(lock) = self.lock.session_lock().cloned() else {
-                // No lock requested (or it was refused): nothing to put it on.
-                return Ok(());
-            };
-            let output = match target_output.clone() {
-                Some(output) => Some(output).filter(|o| !self.has_lock_surface(o)),
-                None => self
-                    .live_outputs()
-                    .map(|(_, o)| o)
-                    .find(|o| !self.has_lock_surface(o)),
-            };
-            let Some(output) = output else {
+        // A lock surface goes on the lock once it is asked for.
+        let lock = self.lock.session_lock().cloned();
+        if spec.kind == SurfaceKind::Lock && lock.is_none() {
+            // No lock requested (or it was refused): nothing to put it on.
+            return Ok(());
+        }
+        let outputs: Vec<(String, wl_output::WlOutput)> = self.live_outputs().collect();
+        let target_output = match place(&spec, &outputs, |o| self.has_lock_surface(o)) {
+            Placement::Anywhere => None,
+            Placement::On(output) => Some(output),
+            Placement::Waits => {
                 if self.unplaced.insert(id) {
-                    tracing::warn!(?id, "no output without a lock surface; it waits");
+                    tracing::warn!(?id, output = ?spec.output, "no output for the surface; it waits");
                 }
                 return Ok(());
-            };
-            Some((lock, output))
-        } else {
-            None
+            }
         };
+        let lock_on = lock
+            .filter(|_| spec.kind == SurfaceKind::Lock)
+            .zip(target_output.clone());
         if matches!(spec.kind, SurfaceKind::Window(_)) && self.xdg_shell.is_none() {
             tracing::warn!(?id, "xdg_wm_base unavailable; window not created");
             return Ok(());
