@@ -165,7 +165,10 @@ impl Page {
 
     /// `by` pages down the sidebar, stopping at its ends.
     pub(crate) fn step(self, by: i32) -> Self {
-        let at = Self::ALL.iter().position(|&p| p == self).unwrap_or(0);
+        let at = Self::ALL
+            .iter()
+            .position(|&p| p == self)
+            .expect("Page::ALL lists every page");
         let last = Self::ALL.len() - 1;
         let to = at.saturating_add_signed(by as isize).min(last);
         Self::ALL[to]
