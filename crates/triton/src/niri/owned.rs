@@ -430,6 +430,7 @@ fn reason(said: &str) -> String {
 
 /// Whether `path` already holds `contents`: writing it again would only make
 /// niri load its config again.
+/// Whether `path` already holds `contents`, so niri need not check them.
 fn unchanged(path: &Path, contents: &str) -> bool {
     fs::read(path).is_ok_and(|held| held == contents.as_bytes())
 }
@@ -438,9 +439,6 @@ fn unchanged(path: &Path, contents: &str) -> bool {
 /// `fsync`, rename. niri watches the directory so the rename is the reload
 /// trigger — a half-written file is never observed.
 fn atomic_write(path: &Path, contents: &str) -> Result<(), NiriConfigError> {
-    if unchanged(path, contents) {
-        return Ok(());
-    }
     fs_util::atomic_write(path, contents, "triton.kdl")
         .map_err(|(op, path, source)| NiriConfigError::Io { op, path, source })
 }

@@ -26,8 +26,14 @@ pub(crate) async fn get(schema: &str, key: &str) -> std::io::Result<String> {
         .map(|text| text.trim().to_owned())
 }
 
-/// Set `key` of `schema` to `value`, given as `GVariant` text.
+/// Set `key` of `schema` to `value`, given as `GVariant` text, unless it
+/// already is: dconf writes its whole database out for every change, even to
+/// the same value.
 pub(crate) async fn set(schema: &str, key: &str, value: &str) -> std::io::Result<()> {
+    let held = get(schema, key).await.unwrap_or_default();
+    if held == value || held.strip_prefix('\'').and_then(|h| h.strip_suffix('\'')) == Some(value) {
+        return Ok(());
+    }
     gsettings(&["set", schema, key, value]).await.map(drop)
 }
 

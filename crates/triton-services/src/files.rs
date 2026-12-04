@@ -20,6 +20,11 @@ pub fn atomic_write(
     let nonce = NEXT_NONCE.fetch_add(1, Ordering::Relaxed);
     let pid = std::process::id();
     let dest = &resolve_links(dest);
+    // A file that already says this is left alone: no write, no fsync, and
+    // no reload for whatever watches it.
+    if fs::read(dest).is_ok_and(|held| held == content.as_bytes()) {
+        return Ok(());
+    }
     if let Some(parent) = dest.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent)
             .map_err(|source| ("create directory", parent.to_path_buf(), source))?;
