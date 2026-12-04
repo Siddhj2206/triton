@@ -104,3 +104,26 @@ fn the_machine_is_read_only_while_the_bar_shows_some_of_it() {
         Some(&Command::WatchStats(false))
     );
 }
+
+#[test]
+fn opened_by_itself_the_popout_shows_the_last_reading_again() {
+    let now = Instant::now();
+    let mut shell = TritonShell::new(BackendMode::Fake);
+    let id = bar(&shell);
+    let _ = shell.update(id, ShellMessage::StatsClicked(Device::Cpu), now);
+    let _ = shell.update(id, ShellMessage::Stats(StatsMsg::Show(Device::Disk)), now);
+    let _ = shell.update(id, ShellMessage::StatsClicked(Device::Disk), now);
+    assert!(!stats_open(&shell));
+    // `triton msg panel stats`, with no pill pressed.
+    let (reply, _) = std::sync::mpsc::channel();
+    let command = triton::IpcCommand::Panel {
+        panel: PanelKind::Stats,
+        action: triton::testing::PanelCommand::Show,
+        output: None,
+    };
+    let _ = shell.handle_event(triton::ShellEvent::Ipc { command, reply }, now);
+    assert_eq!(
+        shell.state().stats_view().map(|v| v.device),
+        Some(Device::Disk)
+    );
+}

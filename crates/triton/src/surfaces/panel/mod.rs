@@ -271,7 +271,10 @@ impl PanelView {
                 view.begin(&state.workspaces);
                 Self::Rename(view)
             }
-            PanelKind::Stats => Self::Stats(stats::State::default()),
+            PanelKind::Stats => Self::Stats(stats::State {
+                device: state.stats_device,
+                selected: None,
+            }),
         }
     }
 }

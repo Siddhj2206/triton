@@ -402,6 +402,8 @@ pub struct ShellState {
     pub prefs: Prefs,
     /// The last two minutes of them, for the graphs.
     pub monitor: crate::monitor::History,
+    /// The reading the stats popout last showed, which it opens on again.
+    pub stats_device: crate::monitor::Device,
     /// The cursor niri draws, theme and size.
     pub cursor: (String, u8),
     pub icon_theme: Option<String>,
@@ -554,6 +556,7 @@ impl ShellState {
                 Vec::new()
             },
             display_trial: None,
+            stats_device: crate::monitor::Device::default(),
             display_profiles: crate::display_profiles::Profiles::default(),
             display_set: None,
             niri_binds: shortcuts::Config::default(),

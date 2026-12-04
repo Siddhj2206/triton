@@ -175,13 +175,11 @@ impl TritonShell {
             && view.device != device
         {
             view.device = device;
+            self.state.stats_device = device;
             return vec![AppCommand::RedrawAll];
         }
-        let cmds = self.toggle_panel(PanelKind::Stats, output, now);
-        if let Some(view) = self.stats_view() {
-            view.device = device;
-        }
-        cmds
+        self.state.stats_device = device;
+        self.toggle_panel(PanelKind::Stats, output, now)
     }
 
     pub(super) fn update_stats(&mut self, msg: StatsMsg, now: Instant) -> Commands {
@@ -193,7 +191,10 @@ impl TritonShell {
         };
         let mut cmds = Vec::new();
         match msg {
-            StatsMsg::Show(device) => view.device = device,
+            StatsMsg::Show(device) => {
+                view.device = device;
+                self.state.stats_device = device;
+            }
             StatsMsg::Select(pid) => view.selected = (view.selected != Some(pid)).then_some(pid),
             StatsMsg::End(pid) => {
                 view.selected = None;
