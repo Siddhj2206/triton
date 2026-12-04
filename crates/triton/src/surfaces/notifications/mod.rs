@@ -126,6 +126,38 @@ impl Inbox {
         groups
     }
 
+    /// The notes listed, by id, in the order the center shows them.
+    pub(crate) fn listed_ids(&self) -> Vec<u32> {
+        self.groups()
+            .into_iter()
+            .flat_map(|(_, items)| items.into_iter().map(|e| e.note.id))
+            .collect()
+    }
+
+    /// [`Self::groups`] as they stood when `held` was taken: the same notes
+    /// in the same order, each as it is now, less any dealt with since. The
+    /// count is of notes that came after.
+    pub(crate) fn groups_held(&self, held: Option<&[u32]>) -> (Vec<(&str, Vec<&Entry>)>, usize) {
+        let Some(held) = held else {
+            return (self.groups(), 0);
+        };
+        let mut groups: Vec<(&str, Vec<&Entry>)> = Vec::new();
+        for entry in held
+            .iter()
+            .filter_map(|&id| self.history().find(|e| e.note.id == id))
+        {
+            match groups.iter_mut().find(|(app, _)| *app == entry.app()) {
+                Some((_, items)) => items.push(entry),
+                None => groups.push((entry.app(), vec![entry])),
+            }
+        }
+        let new = self
+            .history()
+            .filter(|e| !held.contains(&e.note.id))
+            .count();
+        (groups, new)
+    }
+
     /// Toasts with a place on screen, newest first, leaving ones included.
     pub(crate) fn toasts(&self) -> impl Iterator<Item = &Entry> {
         self.entries

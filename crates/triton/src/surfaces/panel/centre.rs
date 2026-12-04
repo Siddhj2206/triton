@@ -352,11 +352,15 @@ fn day_cell(
                 agenda::color(calendar, &state.theme)
             }
         };
+        // The plus takes the last dot's place, so the row is never wider
+        // than the circle's edge it sits on.
+        let overflow = events.len() > DOTS as usize;
+        let room = DOTS as usize - usize::from(overflow);
         let shown = events
             .iter()
-            .take(DOTS as usize)
+            .take(room)
             .map(|&calendar| box_().size(DOT, DOT).rounded(DOT * 0.5).bg(paint(calendar)));
-        let more = (events.len() > DOTS as usize).then(|| plus(if today { ink } else { on }));
+        let more = overflow.then(|| plus(if today { ink } else { on }));
         // Centred where a single dot sat.
         let height = PLUS.max(DOT);
         row()
@@ -387,6 +391,7 @@ fn day_cell(
         .size(width, m::CELL)
         .items_center()
         .justify_center()
+        .press_scale(triton_design::motion::PRESS_SCALE)
         .on_click(move || send(CentreMsg::Pick(day)))
         .child(number)
 }

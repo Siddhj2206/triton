@@ -687,8 +687,21 @@ fn the_wheel_walks_workspaces_and_steps_the_volume() {
     scroll(&mut shell, &mut session, "bar-workspaces-eDP-1", -144.0);
     assert_eq!(active(&shell), Some(1), "stops at the first");
 
+    // Over the link and sound glyphs: the battery's end turns the backlight.
     let before = shell.state().system.audio.volume;
-    scroll(&mut shell, &mut session, "bar-status-eDP-1", -36.0);
+    let pill = session
+        .frame()
+        .node_by_key(triton_engine::NodeKey::named("bar-status-eDP-1"))
+        .expect("status pill")
+        .rect;
+    let (x, y) = (pill.x + pill.w * 0.25, pill.y + pill.h * 0.5);
+    for message in session.dispatch(&triton_engine::InputEvent::Scroll {
+        x,
+        y,
+        delta_y: -36.0,
+    }) {
+        let _ = shell.update(bar, message, session.now());
+    }
     assert_eq!(shell.state().system.audio.volume, before + 5);
 }
 
@@ -791,4 +804,36 @@ fn an_island_grows_to_a_chip_that_arrives_instead_of_jumping() {
         arriving < after - 20.0,
         "it starts at the old width: {before}, {arriving}, {after}"
     );
+}
+
+#[test]
+fn the_battery_figure_keeps_its_room_as_the_charge_changes() {
+    let mut shell = TritonShell::new(BackendMode::Fake);
+    let mut session = HeadlessSession::<ShellMessage>::new((1920.0, 1080.0), 1.0);
+    let _ = shell.handle_event(ShellEvent::SetBarMode(BarMode::Pinned), session.now());
+    // Where the status pill starts, at a charge of `percent`.
+    let mut left_edge = |percent: u8| {
+        if let Some(battery) = &mut shell.state_mut().system.power.battery {
+            battery.percent = percent;
+            battery.charging = false;
+        }
+        let (id, spec) = shell
+            .surfaces()
+            .into_iter()
+            .find(|(id, _)| id.role == SurfaceRole::Bar)
+            .expect("bar");
+        session.render_surface(&mut shell, id, spec.sizing);
+        session.advance(Duration::from_secs(1));
+        session.render_surface(&mut shell, id, spec.sizing);
+        let key = triton_engine::NodeKey::named("bar-status-eDP-1");
+        session.frame().node_by_key(key).expect("status pill").rect
+    };
+    let nine = left_edge(9);
+    for percent in [10, 84, 100] {
+        let rect = left_edge(percent);
+        assert!(
+            (rect.x - nine.x).abs() < 0.5,
+            "{percent}%: {rect:?} vs {nine:?}"
+        );
+    }
 }

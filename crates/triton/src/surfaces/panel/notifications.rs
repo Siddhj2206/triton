@@ -34,6 +34,9 @@ pub struct State {
     pub dnd_menu: bool,
     /// The application whose choices are shown.
     pub menu: Option<String>,
+    /// While the pointer is in the center: the notes listed when it came,
+    /// in order. The list keeps to them until it leaves.
+    pub(crate) held: Option<Vec<u32>>,
 }
 
 /// The cards of a group that are listed.
@@ -51,7 +54,8 @@ fn shown<'a>(view: &State, app: &str, items: &[&'a Entry]) -> Vec<&'a Entry> {
 /// Every listed card, top to bottom, with its group.
 fn listed(view: &State, inbox: &Inbox) -> Vec<(u32, String)> {
     inbox
-        .groups()
+        .groups_held(view.held.as_deref())
+        .0
         .iter()
         .flat_map(|(app, items)| {
             shown(view, app, items)
@@ -132,6 +136,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
     let width = m::WIDTH;
     let inner = width - 2.0 * m::PAD;
     let dnd = state.inbox.dnd;
+    let waiting = state.inbox.groups_held(view.held.as_deref()).1;
     let header = row()
         .h(SIZE.control_m)
         .flex_shrink(0.0)
@@ -141,6 +146,23 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
             TypeStyle::TITLE_L,
             theme.scheme.on_surface,
         )))
+        .child_opt((waiting > 0).then(|| {
+            button(
+                theme,
+                ctx.interaction,
+                ctx.anim,
+                Button {
+                    key: NodeKey::named("notes-new"),
+                    label: format!("{waiting} new"),
+                    lead_icon: Some(Icon::ArrowUpward),
+                    trail_icon: None,
+                    tone: ButtonTone::Text,
+                    size: ButtonSize::M,
+                    disabled: false,
+                    on_click: Some(send(NotifyMsg::ShowNew)),
+                },
+            )
+        }))
         .child(button(
             theme,
             ctx.interaction,
@@ -202,7 +224,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
             items,
         )
     });
-    let groups = state.inbox.groups();
+    let (groups, _) = state.inbox.groups_held(view.held.as_deref());
     let body = if groups.is_empty() {
         triton_kit::empty_state(Some(Icon::Notifications), "Nothing new", None, theme)
     } else {
@@ -229,6 +251,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
     };
     let element = col()
         .id(NodeKey::named("notes-panel"))
+        .on_hover(|inside| ShellMessage::Notify(NotifyMsg::CenterPointer(inside)))
         .w(width)
         .h(height)
         .p(Edges::all(m::PAD))

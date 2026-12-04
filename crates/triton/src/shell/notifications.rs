@@ -307,6 +307,22 @@ impl TritonShell {
                 self.with_center(|view| view.menu = None);
                 return self.set_notice_app(choice, now);
             }
+            // Under the pointer the list holds still: what arrives waits
+            // behind a count in the header, so nothing moves under a click.
+            NotifyMsg::CenterPointer(inside) => {
+                let held = inside.then(|| self.state.inbox.listed_ids());
+                self.with_center(|view| view.held = held);
+                return vec![AppCommand::RedrawAll];
+            }
+            NotifyMsg::ShowNew => {
+                let held = self.state.inbox.listed_ids();
+                self.with_center(|view| {
+                    if view.held.is_some() {
+                        view.held = Some(held);
+                    }
+                });
+                return vec![AppCommand::RedrawAll];
+            }
             NotifyMsg::Hold(id, held) => {
                 inbox.hold(id, held, now);
                 Vec::new()

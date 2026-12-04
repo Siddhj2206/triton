@@ -93,6 +93,7 @@ pub(super) fn body(settings: &State, state: &ShellState, ctx: &mut ViewContext<'
             faces_row = faces_row.child(
                 box_()
                     .id(NodeKey::named(&format!("settings-face-{path}")))
+                    .press_scale(triton_design::motion::PRESS_SCALE)
                     .on_click(send(service(Command::SetAvatar(path.clone()))))
                     .child(picture(Some(face), FACE, "", state)),
             );

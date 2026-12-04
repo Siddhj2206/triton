@@ -208,15 +208,17 @@ impl Motion {
         easing: Easing::OUT_STRONG,
     };
 
-    /// A surface a key brought up: still seen to arrive, never waited for.
-    pub const KEY_ENTER: Motion = Motion::Tween {
-        duration: Duration::from_millis(110),
-        easing: Easing::OUT_STRONG,
+    /// No motion: the change is drawn in the next frame.
+    pub const INSTANT: Motion = Motion::Tween {
+        duration: Duration::ZERO,
+        easing: Easing::Linear,
     };
-    pub const KEY_EXIT: Motion = Motion::Tween {
-        duration: Duration::from_millis(80),
-        easing: Easing::OUT_STRONG,
-    };
+
+    /// A surface a key brought up (Alt+Tab, the launcher, the clipboard, a
+    /// panel by its shortcut) is there at once and gone at once. It is
+    /// summoned many times a day, and any motion is waited through each time.
+    pub const KEY_ENTER: Motion = Motion::INSTANT;
+    pub const KEY_EXIT: Motion = Motion::INSTANT;
 
     /// `spring`, or the 120 ms fade when the user asked for reduced motion.
     pub const fn pick(spring: Spring, reduce_motion: bool) -> Motion {
@@ -228,8 +230,21 @@ impl Motion {
     }
 
     /// This motion, or the 120 ms fade when the user asked for reduced motion.
+    /// What is instant stays instant: less motion never means slower.
     #[must_use]
     pub const fn or_reduced(self, reduce_motion: bool) -> Motion {
-        if reduce_motion { Motion::REDUCED } else { self }
+        if reduce_motion && !self.is_instant() {
+            Motion::REDUCED
+        } else {
+            self
+        }
+    }
+
+    /// Whether this takes no time at all.
+    pub const fn is_instant(self) -> bool {
+        match self {
+            Motion::Tween { duration, .. } | Motion::Fade(duration) => duration.is_zero(),
+            Motion::Spring(_) => false,
+        }
     }
 }

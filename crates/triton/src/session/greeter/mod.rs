@@ -205,9 +205,9 @@ impl GreeterApp {
     }
 
     /// For headless snapshots: made-up people over a drawn picture.
-    pub(crate) fn sample(clock: Clock) -> Self {
+    pub(crate) fn sample(clock: Clock, data: crate::worst_case::Dataset) -> Self {
         let mut app = Self::new(
-            demo_people(),
+            crate::worst_case::people(data).unwrap_or_else(demo_people),
             demo_sessions(),
             clock,
             Box::new(|_| {}),

@@ -894,14 +894,7 @@ impl ShellApp for TritonShell {
                         .current(&self.state.system.media)
                         .and_then(crate::media::art_key)
                         .and_then(|key| self.state.pictures.get(&key));
-                    osd::view(
-                        osd,
-                        &self.state.theme,
-                        self.state.prefs.reduce_motion,
-                        saver,
-                        art,
-                        ctx,
-                    )
+                    osd::view(osd, &self.state.theme, saver, art, ctx)
                 }
                 None => box_(),
             },

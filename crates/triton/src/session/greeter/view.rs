@@ -32,7 +32,12 @@ fn heading<M>(clock: &Clock, now: Instant, theme: &Theme, height: f32) -> Elemen
             TypeStyle::HEADLINE_M,
             ink,
         ))
-        .child(text(clock.format_time(now), FontSpec::display(size), ink))
+        // Even figures: the centred time holds still as the minutes turn.
+        .child(text(
+            clock.format_time(now),
+            FontSpec::display(size).tabular(),
+            ink,
+        ))
 }
 
 /// The avatar, the name (or a field for it), one line of news and the password.
@@ -112,7 +117,7 @@ pub(super) fn screen(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Element<Gre
 /// The chosen person's name, or the field for someone else's.
 fn who(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Element<GreeterMsg> {
     if let Some(person) = app.people.get(app.selected) {
-        return name(&person.name, &app.theme);
+        return name(person.shown_name(), &app.theme);
     }
     let input = text_input(
         &app.theme,
@@ -187,7 +192,7 @@ fn choices(app: &GreeterApp, height: f32, ctx: &mut ViewContext<'_>) -> Element<
 
 fn person(app: &GreeterApp, index: usize, ctx: &mut ViewContext<'_>) -> Element<GreeterMsg> {
     let (glyph, name) = match app.people.get(index) {
-        Some(person) => (Icon::Person, person.name.clone()),
+        Some(person) => (Icon::Person, person.shown_name().to_owned()),
         None => (Icon::Add, "Other user".to_owned()),
     };
     button(

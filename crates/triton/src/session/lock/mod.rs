@@ -250,15 +250,15 @@ impl LockApp {
 
     /// For headless snapshots: a made-up user, part of a password typed, over
     /// a drawn picture.
-    pub(crate) fn sample(clock: Clock, now: Instant) -> Self {
-        let user = User {
-            login: "ada".to_owned(),
-            name: "Ada Lovelace".to_owned(),
-        };
+    pub(crate) fn sample(clock: Clock, now: Instant, data: crate::worst_case::Dataset) -> Self {
+        let (login, name, notes) = crate::worst_case::lock_user(data);
+        let user = User { login, name };
         let mut app = Self::new(user, clock, Box::new(|_| {}));
-        app.system = triton_services::fake::state();
+        let mut shell = crate::state::ShellState::fake_dev();
+        crate::worst_case::apply(&mut shell, data, now);
+        app.system = shell.system;
         app.players.sync(&app.system.media, now);
-        app.notes = vec![("Fractal".to_owned(), 3), ("Geary".to_owned(), 2)];
+        app.notes = notes;
         "password".clone_into(&mut app.input.value);
         app.input.cursor = app.input.value.len();
         if let Some(image) = pictures::sample(0) {

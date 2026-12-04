@@ -252,11 +252,21 @@ fn field_text<M>(
     let caret_x = (focused && state.caret_visible)
         .then(|| text_engine.measure_caret_x(shown, caret_byte, &font));
 
-    let mut strip = box_().flex_1().h(20.0).items_center().clip().child(text(
-        shown.to_owned(),
-        font,
-        text_color,
-    ));
+    // A placeholder longer than the field ends in an ellipsis; a typed value
+    // scrolls under the clip instead, so its caret stays measurable.
+    let shown_text = text(shown.to_owned(), font, text_color);
+    let shown_text = if state.value.is_empty() {
+        shown_text.min_w(0.0).truncate()
+    } else {
+        shown_text
+    };
+    let mut strip = box_()
+        .flex_1()
+        .min_w(0.0)
+        .h(20.0)
+        .items_center()
+        .clip()
+        .child(shown_text);
 
     if let Some(caret_x) = caret_x {
         strip = strip.caret(caret_x + 1.0, 16.0, Rgba::from_color(theme.scheme.primary));

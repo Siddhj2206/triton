@@ -216,6 +216,7 @@ fn tile(window: &WindowInfo, active: bool, state: &ShellState) -> Element<ShellM
         .rounded(m::TILE_RADIUS)
         .bg(fill)
         .state_layers(fill, ink)
+        .press_scale(triton_design::motion::PRESS_SCALE)
         .on_click(move || ShellMessage::Preview(PreviewMsg::Focus(id)))
         .child(glyph)
         .child(

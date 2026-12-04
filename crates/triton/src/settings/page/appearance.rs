@@ -205,6 +205,7 @@ fn accents(state: &ShellState) -> Element<ShellMessage> {
             .items_center()
             .rounded(m::NAV_HEIGHT * 0.5)
             .state_layers(Rgba::TRANSPARENT, Rgba::from_color(theme.scheme.on_surface))
+            .press_scale(triton_design::motion::PRESS_SCALE)
             .on_click(send(SettingsMsg::Accent(accent)))
             .child(
                 box_()

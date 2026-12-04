@@ -232,25 +232,27 @@ pub fn button<M: 'static>(
         spec.size.padding()
     };
 
-    let mut el = row()
-        .id(spec.key)
-        .h(h)
-        .px(pad)
-        .gap(metric::button::GAP)
-        .items_center()
-        .justify_center()
-        .rounded(corners)
-        .smoothing(CORNER_SMOOTHING)
-        .bg(bg)
-        .child_opt(
-            spec.lead_icon
-                .map(|ic| icon(ic, IconStyle::Outlined, spec.size.lead_icon(), fg)),
-        )
-        .child(text(spec.label, spec.size.font(), fg))
-        .child_opt(
-            spec.trail_icon
-                .map(|ic| icon(ic, IconStyle::Outlined, spec.size.lead_icon(), fg)),
-        );
+    // A label longer than the room it is given ends in an ellipsis; the
+    // icons keep their size.
+    let mut el =
+        row()
+            .id(spec.key)
+            .h(h)
+            .min_w(0.0)
+            .px(pad)
+            .gap(metric::button::GAP)
+            .items_center()
+            .justify_center()
+            .rounded(corners)
+            .smoothing(CORNER_SMOOTHING)
+            .bg(bg)
+            .child_opt(spec.lead_icon.map(|ic| {
+                icon(ic, IconStyle::Outlined, spec.size.lead_icon(), fg).flex_shrink(0.0)
+            }))
+            .child(text(spec.label, spec.size.font(), fg).min_w(0.0).truncate())
+            .child_opt(spec.trail_icon.map(|ic| {
+                icon(ic, IconStyle::Outlined, spec.size.lead_icon(), fg).flex_shrink(0.0)
+            }));
 
     if let Some(outline) = border {
         el = el.border(1.0, outline);

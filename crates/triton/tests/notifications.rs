@@ -367,3 +367,50 @@ fn a_toast_moved_down_by_a_newer_one_slides_there() {
         "it starts from where it was, {moving} vs {after}"
     );
 }
+
+#[test]
+fn the_center_holds_still_under_the_pointer_while_notes_arrive() {
+    let mut rig = Rig::notified(1);
+    rig.notify(4);
+    rig.msg(IpcCommand::Panel {
+        panel: PanelKind::Notifications,
+        action: triton::testing::PanelCommand::Show,
+        output: None,
+    });
+    let id = rig.render(CENTER);
+    rig.session.advance(TOAST_TIMEOUT / 4);
+    rig.render(CENTER);
+    let messages = rig.session.hover_key("notes-panel").expect("panel");
+    rig.deliver(id, messages);
+    rig.render(CENTER);
+    let place = |rig: &Rig, key: &str| {
+        let key = triton_engine::NodeKey::named(key);
+        rig.session.frame().node_by_key(key).map(|n| n.rect)
+    };
+    // A group is found by its heading.
+    let heading = |rig: &Rig, app: &str| {
+        rig.session
+            .frame()
+            .nodes
+            .iter()
+            .find(|n| matches!(&n.kind, triton_engine::ui::NodeKind::Text(t) if t == app))
+            .map(|n| n.rect)
+    };
+    let before = heading(&rig, "Geary").expect("Geary listed");
+
+    // A note from an application not yet listed would go on top.
+    rig.notify(5);
+    rig.session.advance(TOAST_TIMEOUT / 4);
+    rig.render(CENTER);
+    assert_eq!(heading(&rig, "Geary"), Some(before));
+    assert!(heading(&rig, "System").is_none());
+    assert!(place(&rig, "notes-new").is_some());
+
+    // Asked for, it comes in.
+    let messages = rig.session.tap_key("notes-new").expect("new");
+    rig.deliver(id, messages);
+    rig.session.advance(TOAST_TIMEOUT / 4);
+    rig.render(CENTER);
+    assert!(heading(&rig, "System").is_some());
+    assert!(place(&rig, "notes-new").is_none());
+}

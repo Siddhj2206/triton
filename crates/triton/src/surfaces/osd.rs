@@ -238,7 +238,6 @@ pub fn surface_spec(output_name: &str) -> SurfaceSpec {
 pub fn view(
     state: &OsdState,
     theme: &Theme,
-    reduce_motion: bool,
     saver: bool,
     art: Option<ImageId>,
     ctx: &mut ViewContext<'_>,
@@ -258,22 +257,19 @@ pub fn view(
         Spring::SPATIAL_FAST,
     );
 
-    let progress = presence::surface(ctx, "osd", state.visible).clamp(0.0, 1.0);
-    // It scales up and rises while fading in; it only fades out, and under
-    // reduce_motion only fades.
-    let tf = if reduce_motion || !state.visible {
-        SubtreeTransform {
-            opacity: progress,
-            ..SubtreeTransform::IDENTITY
-        }
-    } else {
-        SubtreeTransform {
-            translate_x: 0.0,
-            translate_y: (1.0 - progress) * metric::enter::RISE,
-            scale: metric::enter::SCALE + (1.0 - metric::enter::SCALE) * progress,
-            opacity: progress,
-            ..SubtreeTransform::IDENTITY
-        }
+    // It answers a key (volume, brightness, a track, a workspace), so it is
+    // there in the frame after the press; it fades out once it has said it.
+    let progress = presence::surface_with(
+        ctx,
+        "osd",
+        state.visible,
+        triton_design::motion::Motion::INSTANT.into(),
+        triton_design::motion::Motion::EXIT.into(),
+    )
+    .clamp(0.0, 1.0);
+    let tf = SubtreeTransform {
+        opacity: progress,
+        ..SubtreeTransform::IDENTITY
     };
 
     // The shadow gutter is deeper than the gap to the screen edge, so it hangs

@@ -33,6 +33,7 @@ use crate::shell::{SurfaceId, TritonShell};
 use crate::state::{BackendMode, BarMode, FAKE_OUTPUT, ShellEvent, SurfaceRole, variant_as_str};
 use crate::surfaces::osd::OsdPayload;
 use crate::surfaces::panel::PanelKind;
+use crate::worst_case::{self, Dataset};
 
 /// Default logical→physical scale for headless rendering (design canvas).
 pub const DEFAULT_SCALE: f32 = 1.75;
@@ -106,6 +107,9 @@ pub struct HeadlessArgs {
     /// Snap the whole output: the surface in place over the Bar.
     #[arg(long, requires = "target")]
     pub composite: bool,
+    /// What the fake backend reports: the demo, the worst case, or nothing.
+    #[arg(long = "data", value_enum, default_value_t, requires = "target")]
+    pub data: Dataset,
 }
 
 impl HeadlessArgs {
@@ -144,6 +148,7 @@ impl Default for HeadlessArgs {
             reduce_motion: false,
             transparent: false,
             composite: false,
+            data: Dataset::Demo,
         }
     }
 }
@@ -242,6 +247,7 @@ pub fn run(args: &HeadlessArgs) -> Result<HeadlessReport, HeadlessError> {
 
         let mut app = TritonShell::new(BackendMode::Fake);
         app.set_bar_clock(Clock::fixed(SNAPSHOT_UNIX_SECS, 0, 0, session.now()));
+        worst_case::apply(app.state_mut(), args.data, session.now());
 
         let settle_until = session.now() + Duration::from_millis(args.settle_ms);
         let mut cmds = setup_events(&mut app, args, variant, &surfaces, session.now());
@@ -253,6 +259,9 @@ pub fn run(args: &HeadlessArgs) -> Result<HeadlessReport, HeadlessError> {
             cmds.extend(session.pointer_enter(&mut app, id, (10.0, 1.0)));
         }
         pump_commands(&mut app, &mut session, cmds, settle_until);
+        if args.data != Dataset::Demo && app.state().system.processes.is_some() {
+            app.state_mut().system.processes = Some(worst_case::processes(args.data));
+        }
         if session.now() < settle_until {
             session.advance(settle_until - session.now());
         }
@@ -272,7 +281,7 @@ pub fn run(args: &HeadlessArgs) -> Result<HeadlessReport, HeadlessError> {
                 role,
                 SurfaceRole::Bar | SurfaceRole::Monitor | SurfaceRole::Panel(PanelKind::Stats)
             ) {
-                read_machine(&mut app, session.now());
+                read_machine(&mut app, args.data, session.now());
             }
             // One panel at a time: open each as its turn comes.
             if let SurfaceRole::Panel(kind) = role {
@@ -366,8 +375,8 @@ fn own_app(role: SurfaceRole) -> Option<SnapApp> {
 
 /// The password prompt appears only when something asks.
 /// Two minutes of made-up readings, so the graphs have lines.
-fn read_machine(app: &mut TritonShell, now: Instant) {
-    let mut stats = triton_services::fake::stats();
+fn read_machine(app: &mut TritonShell, data: Dataset, now: Instant) {
+    let mut stats = worst_case::stats(data);
     let base = stats.clone();
     for i in 0..crate::monitor::HISTORY {
         let wave = |amp: f32, period: f32, phase: f32| {
@@ -427,7 +436,7 @@ fn snap_lock(
     let mut session = HeadlessSession::<LockMsg>::new(session_size(args), args.scale);
     let now = session.now();
     let clock = Clock::fixed(SNAPSHOT_UNIX_SECS, 0, 0, now);
-    let mut app = LockApp::sample(clock, now);
+    let mut app = LockApp::sample(clock, now, args.data);
     let sizing = SurfaceSize::Stretch;
     session.render_surface(&mut app, 0, sizing);
     if let Some(path) = &args.script {
@@ -476,7 +485,7 @@ fn snap_greeter(
     let target = &target;
     let mut session = HeadlessSession::<GreeterMsg>::new(session_size(args), args.scale);
     let clock = Clock::fixed(SNAPSHOT_UNIX_SECS, 0, 0, session.now());
-    let mut app = GreeterApp::sample(clock);
+    let mut app = GreeterApp::sample(clock, args.data);
     let sizing = SurfaceSize::Stretch;
     session.render_surface(&mut app, 0, sizing);
     if let Some(path) = &args.script {
@@ -749,11 +758,7 @@ fn setup_events(
         )
     });
     if notified {
-        let call = triton_services::fake::call();
-        for note in triton_services::fake::notifications()
-            .into_iter()
-            .chain([call])
-        {
+        for note in worst_case::notifications(args.data) {
             let event = triton_services::Event::Notified(Box::new(note));
             cmds.extend(app.handle_event(ShellEvent::Service(event), now));
         }
@@ -776,10 +781,18 @@ fn setup_events(
         cmds.extend(app.handle_event(ShellEvent::ScreenshotTaken(Some(path)), now));
     }
     if surfaces.contains(&SurfaceRole::Osd) {
-        let payload = args.osd.clone().unwrap_or(OsdPayload::Volume {
+        let mut payload = args.osd.clone().unwrap_or(OsdPayload::Volume {
             level: 0.65,
             muted: false,
         });
+        // The track shown is the dataset's own player's.
+        if let OsdPayload::Track { title, artist, .. } = &mut payload
+            && args.data != Dataset::Demo
+            && let Some(player) = app.state().system.media.first()
+        {
+            player.title.clone_into(title);
+            player.artist.clone_into(artist);
+        }
         cmds.extend(app.handle_event(
             ShellEvent::ShowOsd {
                 payload,

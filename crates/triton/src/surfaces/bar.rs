@@ -1103,6 +1103,7 @@ fn view_launcher_button(output_name: &str, theme: &Theme) -> Element<ShellMessag
         .wave()
         .bg(bg)
         .state_layers(bg, fg)
+        .press_scale(triton_design::motion::PRESS_SCALE)
         .on_click(|| ShellMessage::LauncherClicked)
         .child(icon(Icon::Apps, IconStyle::Outlined, SIZE.icon_m, fg))
 }
@@ -1276,6 +1277,7 @@ fn view_weather(
         .bg(fill)
         .hover_bg(hover)
         .press_bg(theme.veil_hi())
+        .press_scale(triton_design::motion::PRESS_SCALE)
         .on_click(|| ShellMessage::Centre(CentreMsg::Island(CentreView::Weather)))
         .h(metric::bar::ITEM)
         .px(metric::bar::CLOCK_PAD)
@@ -1356,6 +1358,7 @@ fn view_clock(
         .bg(fill)
         .hover_bg(hover)
         .press_bg(theme.veil_hi())
+        .press_scale(triton_design::motion::PRESS_SCALE)
         .on_click(|| ShellMessage::Centre(CentreMsg::Island(CentreView::Calendar)))
         .h(metric::bar::ITEM)
         .px(metric::bar::CLOCK_PAD)
@@ -1438,6 +1441,7 @@ fn status_items(
     fg: Rgba,
     figure: bool,
     backlight: bool,
+    text_engine: &mut triton_engine::TextEngine,
 ) -> Vec<Element<ShellMessage>> {
     let glyph = |g| icon(g, IconStyle::Filled, SIZE.icon_m, fg);
     let mut items = Vec::new();
@@ -1464,8 +1468,14 @@ fn status_items(
             .items_center()
             .child(battery)
             .child_opt(figure.then(|| {
+                // Room for "100%" from the start, so the pills beside it stay
+                // put as the charge crosses 10% and 100%.
                 let font = FontSpec::from(TypeStyle::LABEL_L).tabular();
-                text(format!("{percent}%"), font, fg)
+                let widest = text_engine.measure("100%", &font, None).width.ceil();
+                row()
+                    .min_w(widest)
+                    .justify_end()
+                    .child(text(format!("{percent}%"), font, fg))
             }));
         // The screen's brightness, over the battery that it costs.
         items.push(if backlight {
@@ -1505,6 +1515,7 @@ fn view_status_pill(
             status_fg(tone, theme),
             figure,
             state.system.brightness.is_some(),
+            ctx.text,
         ),
     )
     .on_scroll(|delta| Some(ShellMessage::ScrollVolume(delta.dy)))
@@ -1620,7 +1631,12 @@ fn view_mic_chip(
         None,
         [
             icon(glyph, IconStyle::Filled, SIZE.icon_s, ink),
-            text(app.clone(), TypeStyle::LABEL_L, ink),
+            // The app's name is for recognising it; a long one ends early
+            // rather than pushing the readings off the bar.
+            text(app.clone(), TypeStyle::LABEL_L, ink)
+                .min_w(0.0)
+                .max_w(metric::bar::CHIP_TEXT_MAX)
+                .truncate(),
         ],
     ))
 }

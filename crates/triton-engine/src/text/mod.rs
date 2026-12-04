@@ -490,23 +490,38 @@ impl TextEngine {
                 text.to_owned()
             };
             let run_key = self.ensure_shaped(&prepared, spec, None);
+            // Glyphs sit in visual order, which in right-to-left text runs
+            // from the logical end; the prefix is summed in logical order.
             let mut cut = 0usize;
             if let Some(run) = self.runs.get(&run_key)
                 && let Some(line) = run.buffer.layout_runs().next()
             {
-                for g in line.glyphs {
-                    if g.x + g.w <= budget {
-                        cut = cut.max(g.end);
+                let mut glyphs: Vec<(usize, usize, f32)> =
+                    line.glyphs.iter().map(|g| (g.start, g.end, g.w)).collect();
+                glyphs.sort_by_key(|&(start, end, _)| (start, end));
+                let mut used = 0.0;
+                for (_, end, w) in glyphs {
+                    if used + w > budget {
+                        break;
                     }
+                    used += w;
+                    cut = cut.max(end);
                 }
             }
             let mut cut = cut.min(prepared.len());
-            while cut > 0 && !prepared.is_char_boundary(cut) {
+            loop {
+                while cut > 0 && !prepared.is_char_boundary(cut) {
+                    cut -= 1;
+                }
+                let mut s = prepared[..cut].trim_end().to_owned();
+                s.push('\u{2026}');
+                // Shaping a shorter run can widen it (joined letters part);
+                // step back until it fits.
+                if cut == 0 || self.measure(&s, spec, None).width <= max_width + 0.5 {
+                    break s;
+                }
                 cut -= 1;
             }
-            let mut s = prepared[..cut].trim_end().to_owned();
-            s.push('\u{2026}');
-            s
         };
         self.ellipsized.insert(key, out.clone());
         out

@@ -44,6 +44,7 @@ pub mod surfaces;
 pub mod system_monitor;
 pub mod theme;
 pub(crate) mod util;
+pub mod worst_case;
 mod writer;
 
 pub use cli::{CliCommand, DaemonArgs, MsgArgs, parse_args};

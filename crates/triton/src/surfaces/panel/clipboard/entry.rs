@@ -104,6 +104,10 @@ pub(crate) fn title(entry: &ClipEntry) -> String {
         },
         (ClipContent::Text(text), kind) => {
             let line = text.trim().lines().next().unwrap_or_default();
+            // Copied spaces or line breaks would leave the row without a name.
+            if line.is_empty() {
+                return "Blank text".to_owned();
+            }
             let line = if kind == Kind::Link {
                 line.split_once("://").map_or(line, |(_, rest)| rest)
             } else {
@@ -192,5 +196,17 @@ mod tests {
         assert_eq!(link("see https://a.test"), None);
         assert_eq!(file_name("file:///home/me/My%20notes.md"), "My notes.md");
         assert_eq!(size(2248), "2 KB");
+    }
+
+    #[test]
+    fn copied_spaces_still_have_a_name() {
+        let entry = ClipEntry {
+            id: 1,
+            content: ClipContent::Text(" \n\t ".into()),
+            pinned: false,
+            sensitive: false,
+            copied_at: SystemTime::UNIX_EPOCH,
+        };
+        assert_eq!(title(&entry), "Blank text");
     }
 }

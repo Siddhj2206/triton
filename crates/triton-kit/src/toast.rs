@@ -317,8 +317,10 @@ fn toast_actions<M: 'static>(
 ) -> Element<M> {
     // A call's two answers share the width between them.
     let split = actions.iter().any(|a| a.tone == ButtonTone::Accept);
+    // Long labels go onto a second line rather than past the card's edge.
     let mut row_el = row()
         .w_full()
+        .wrap()
         .gap(metric::toast::GAP_ACTIONS)
         .items_center()
         .m(Edges::new(metric::toast::GAP_ACTIONS, 0.0, 0.0, 0.0));

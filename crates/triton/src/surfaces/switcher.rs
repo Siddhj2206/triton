@@ -102,6 +102,18 @@ fn window(state: &ShellState, id: u64) -> Option<&WindowInfo> {
 }
 
 /// The workspace's name, or its number on its output.
+/// The window's title, or its application's name while it has none.
+fn card_title(state: &ShellState, window: &WindowInfo) -> String {
+    if !window.title.trim().is_empty() {
+        return window.title.clone();
+    }
+    let app_id = window.app_id.as_deref().unwrap_or_default();
+    triton_services::apps::find_by_app_id(&state.apps, app_id)
+        .map(|app| app.name.clone())
+        .or_else(|| window.app_id.clone())
+        .unwrap_or_else(|| "Window".to_owned())
+}
+
 fn workspace_label(state: &ShellState, window: &WindowInfo) -> Option<String> {
     let workspace = state
         .workspaces
@@ -279,11 +291,12 @@ fn tile(window: &WindowInfo, selected: bool, state: &ShellState) -> Element<Shel
         .bg(fill)
         .border(metric::selection::RING, ring)
         .state_layers(fill, ink)
+        .press_scale(triton_design::motion::PRESS_SCALE)
         .on_click(move || ShellMessage::Switcher(SwitcherMsg::Pick(id)))
         .child(thumb)
         .child(
             col()
-                .child(line(window.title.clone(), TypeStyle::LABEL_L, ink))
+                .child(line(card_title(state, window), TypeStyle::LABEL_L, ink))
                 .child(line(caption, TypeStyle::BODY_S, ink.with_alpha(0.75))),
         )
 }

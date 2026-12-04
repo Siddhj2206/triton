@@ -147,6 +147,7 @@ fn tiles(stats: &Stats, view: &State, state: &ShellState) -> Element<ShellMessag
             .bg(bg)
             .state_layers(bg, fg)
             .clip()
+            .press_scale(triton_design::motion::PRESS_SCALE)
             .on_click(move || ShellMessage::Stats(StatsMsg::Show(device)))
             .child(
                 col()

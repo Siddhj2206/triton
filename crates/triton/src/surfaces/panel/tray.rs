@@ -278,6 +278,7 @@ fn tile(app: &TrayItem, selected: bool, width: f32, state: &ShellState) -> Eleme
         .rounded(m::RADIUS)
         .bg(fill)
         .state_layers(fill, ink)
+        .press_scale(triton_design::motion::PRESS_SCALE)
         .on_click(move || send(TrayMsg::Activate(id.clone())))
         .on_secondary_click(move || send(TrayMsg::OpenMenu(menu_of.clone())))
         .on_middle_click(move || send(TrayMsg::Secondary(other.clone())))

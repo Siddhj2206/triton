@@ -273,6 +273,7 @@ pub(crate) fn pill(
         .p(Edges::new(0.0, m::BAR_GAP, 0.0, 0.0))
         .items_center()
         .rounded(SIZE.control_s * 0.5)
+        .press_scale(triton_design::motion::PRESS_SCALE)
         .on_click(send(MediaMsg::Open))
         .child(cover);
     let words = detail != PillDetail::Compact;

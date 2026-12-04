@@ -58,17 +58,32 @@ pub fn workspace_pill<M: 'static>(
     let bg = anim.color(key.child("pill bg"), bg_t, Spring::EFFECTS_FAST);
     let fg = anim.color(key.child("pill fg"), fg_t, Spring::EFFECTS_FAST);
 
-    box_()
-        .id(key)
-        .size(w, h)
-        .items_center()
+    let label = label.into();
+    // A number fits the pill; a name widens it to its text, up to a limit
+    // past which it ends in an ellipsis.
+    let named = label.chars().count() > 2;
+    let pill = box_().id(key).h(h);
+    let pill = if named {
+        pill.min_w(w)
+            .max_w(metric::bar::WORKSPACE_NAME_MAX)
+            .px(metric::bar::STATUS_PAD)
+            .flex_shrink(0.0)
+    } else {
+        pill.w(w)
+    };
+    let label = text(label, TypeStyle::WORKSPACE, fg);
+    pill.items_center()
         .justify_center()
         .pill(h)
         .bg(bg)
         .state_layers(bg, fg)
         .press_scale(PRESS_SCALE)
         .on_click(on_click)
-        .child(text(label, TypeStyle::WORKSPACE, fg))
+        .child(if named {
+            label.min_w(0.0).truncate()
+        } else {
+            label
+        })
 }
 
 // ── Status pill ──────────────────────────────────────────────────────────────

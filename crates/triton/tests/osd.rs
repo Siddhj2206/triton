@@ -207,14 +207,11 @@ fn exit_morph_keeps_surface_mounted_until_settled_then_unmounts() {
     let _ = show_osd(&mut shell, OsdPayload::Mic { muted: false }, session.now());
     let (id, spec) = osd_spec(&shell).expect("osd mounted");
 
-    // The entry morph runs on the engine's animator and settles.
-    session.render_surface(&mut shell, id, spec.sizing);
-    assert!(session.is_animating());
-    session.advance(Duration::from_millis(900));
+    // It answers a key, so it is all there in the first frame.
     session.render_surface(&mut shell, id, spec.sizing);
     assert!(
         !session.is_animating(),
-        "entry spring settles well under a second"
+        "the pill does not animate in after a key"
     );
 
     session.advance(OSD_HOLD);

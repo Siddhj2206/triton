@@ -194,6 +194,7 @@ fn round(key: &str, size: f32, glyph: Part, msg: LockMsg, hover: Rgba) -> Part {
         .smoothing(0.0)
         .hover_bg(hover)
         .child(glyph)
+        .press_scale(triton_design::motion::PRESS_SCALE)
         .on_click(move || msg.clone())
 }
 
@@ -480,6 +481,7 @@ fn power_button(app: &LockApp) -> Part {
             20.0,
             rgba(ink),
         ))
+        .press_scale(triton_design::motion::PRESS_SCALE)
         .on_click(|| LockMsg::PowerMenu)
 }
 

@@ -50,6 +50,10 @@ pub enum NotifyMsg {
     AppMenu(String),
     /// One of those, chosen.
     AppChoice(crate::notice_apps::NoticeApp),
+    /// The pointer came into the center, or left it.
+    CenterPointer(bool),
+    /// The notes that came while the pointer was in the center, shown.
+    ShowNew,
 }
 
 /// How long Do Not Disturb stays on (dux-shell's `DndPresets.qml`).

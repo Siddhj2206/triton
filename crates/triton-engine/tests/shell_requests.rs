@@ -356,6 +356,17 @@ fn ellipsis_cuts_on_a_cluster_and_fits() {
 }
 
 #[test]
+fn right_to_left_ellipsis_keeps_the_start_and_fits() {
+    let mut engine = TextEngine::new();
+    let font = FontSpec::ui(14.0);
+    let long = "مرحبا بالعالم — هذا نص طويل من اليمين إلى اليسار";
+    let cut = engine.ellipsize(long, &font, 120.0);
+    assert!(cut.ends_with('\u{2026}'), "{cut}");
+    assert!(long.starts_with(cut.trim_end_matches('\u{2026}')), "{cut}");
+    assert!(engine.measure(&cut, &font, None).width <= 120.5, "{cut}");
+}
+
+#[test]
 fn truncating_text_shrinks_inside_a_row_instead_of_overflowing() {
     let long = "A very long media title that keeps going and going";
     let mut s = HeadlessSession::<Msg>::new((200.0, 40.0), 1.0);

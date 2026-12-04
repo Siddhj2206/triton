@@ -6,7 +6,9 @@ use triton_design::metric;
 use triton_design::metric::media as m;
 use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
-use triton_engine::{Edges, Element, Key, NodeKey, Rgba, ViewContext, box_, col, icon, row, text};
+use triton_engine::{
+    Edges, Element, FontSpec, Key, NodeKey, Rgba, ViewContext, box_, col, icon, row, text,
+};
 use triton_kit::StateLayerExt;
 use triton_kit::{
     ButtonSize, ButtonTone, IconButton, ListFill, ScrollAreaOptions, ScrollExtent, SliderOptions,
@@ -157,10 +159,15 @@ fn progress(
         row()
             .w_full()
             .justify_between()
-            .child(text(media::clock(position), TypeStyle::BODY_S, quiet))
+            // Even figures, so the running time does not wobble each second.
+            .child(text(
+                media::clock(position),
+                FontSpec::from(TypeStyle::BODY_S).tabular(),
+                quiet,
+            ))
             .child(text(
                 media::clock(player.length_us),
-                TypeStyle::BODY_S,
+                FontSpec::from(TypeStyle::BODY_S).tabular(),
                 quiet,
             )),
     )
@@ -218,6 +225,7 @@ fn play_button(player: &MediaPlayer, state: &ShellState) -> Element<ShellMessage
         .bg(fill)
         .state_layers(fill, ink)
         .wave()
+        .press_scale(triton_design::motion::PRESS_SCALE)
         .on_click(send(MediaMsg::Act(
             player.id.clone(),
             MediaAction::PlayPause,

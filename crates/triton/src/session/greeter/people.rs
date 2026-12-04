@@ -11,9 +11,19 @@ pub struct Person {
 }
 
 impl Person {
+    /// What to call them: their full name, or their login when the account
+    /// has none.
+    pub fn shown_name(&self) -> &str {
+        if self.name.trim().is_empty() {
+            &self.login
+        } else {
+            &self.name
+        }
+    }
+
     /// Their first letters, for the avatar.
     pub fn initials(&self) -> String {
-        passwd::initials(&self.name)
+        passwd::initials(self.shown_name())
     }
 }
 

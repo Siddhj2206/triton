@@ -302,6 +302,7 @@ fn thumbnail(
         .w(m::THUMB_WIDTH)
         .gap(m::CAPTION_GAP)
         .items_center()
+        .press_scale(triton_design::motion::PRESS_SCALE)
         .on_click(move || send(WallpaperMsg::Pick(at)))
         .child(frame)
         .child(
