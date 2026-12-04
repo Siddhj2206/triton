@@ -160,6 +160,25 @@ pub enum ShellMessage {
     Settings(SettingsMsg),
 }
 
+/// Where the shell keeps what outlasts it, each set by its own `set_*_file`,
+/// which also reads what the file holds.
+#[derive(Debug, Default)]
+struct Files {
+    /// The user's choices, and what the file last held.
+    prefs: Option<(PathBuf, Prefs)>,
+    /// Where Do Not Disturb is remembered, and what it last held.
+    dnd: Option<(PathBuf, String)>,
+    calendars: Option<PathBuf>,
+    weather: Option<PathBuf>,
+    /// Where the chosen wallpaper is remembered.
+    wallpaper: Option<PathBuf>,
+    color_profiles: Option<PathBuf>,
+    /// What the lock screen reads about waiting notifications.
+    lock_notes: Option<PathBuf>,
+    /// Where a lock screen that holds the session says so.
+    lock_pid: Option<PathBuf>,
+}
+
 /// Main Triton desktop shell application implementing [`ShellApp`].
 #[derive(Debug)]
 pub struct TritonShell {
@@ -184,31 +203,25 @@ pub struct TritonShell {
     /// How to start the lock screen, if this shell may.
     locker: Option<LockerCommand>,
     lock: locker::Watch,
-    /// Where a lock screen that holds the session says so.
-    lock_pid_file: Option<PathBuf>,
     /// What the light and dark schedule last said.
     was_day: Option<bool>,
     /// What no real service or niri took, and the sounds asked for, for
     /// tests and scripts. Bounded, so a long session never grows it.
     recorded: Recorder,
     /// Scroll left over from the Bar's wheel targets.
-    workspace_wheel: wheel::Wheel,
-    volume_wheel: wheel::Wheel,
-    brightness_wheel: wheel::Wheel,
+    wheels: wheel::Wheels,
+    /// The notes the shell raises itself, and what each is about.
+    own: notifications::OwnNotes,
+    /// What idle dimming and the battery have asked of the power service.
+    power: system::PowerWatch,
+    /// The files the shell keeps its state in, once told where.
+    files: Files,
+    /// The machine's readings, and its programs, are being read.
+    watching: panels::Watching,
     /// What of the workspace preview is under the pointer.
     preview_hover: preview::Hover,
-    /// The brightness to go back to after idle dimming.
-    dimmed_from: Option<u8>,
     /// Whether night light was last told to warm the screen.
     night_applied: bool,
-    /// What the lock screen reads about waiting notifications.
-    lock_notes: Option<PathBuf>,
-    /// The id of the last notification the shell raised itself.
-    own_notes: u32,
-    /// The latest of the shell's own notes, to say it once while it is up.
-    last_note: Option<(String, u32)>,
-    /// The last hold on power saver asked for, until the service answers.
-    saver_asked: Option<bool>,
     /// Deletes old trash and temporary files, in the real session.
     housekeeper: Option<crate::housekeeping::Housekeeper>,
     /// Where systemd waits to hear that the shell is up.
@@ -217,39 +230,18 @@ pub struct TritonShell {
     watchdog: Option<Duration>,
     /// Failures not yet put on screen.
     unsaid: Vec<&'static str>,
-    /// The drive each of the shell's notes offers to open or eject.
-    drive_notes: HashMap<u32, String>,
-    /// What each drive told about is called, by path.
-    drive_names: HashMap<String, String>,
-    /// The note each window asking for attention has, by window.
-    attention: HashMap<u64, u32>,
-    /// The note asking what went into each combo jack, by note, with its card.
-    jack_notes: HashMap<u32, String>,
     /// Answers to a notification, held until there is a token to send first
     /// with which its application may come to the front.
     awaiting_token: HashMap<u64, (u32, Vec<Command>)>,
-    /// The lowest battery level warned about this discharge.
-    battery_warned: Option<u8>,
     /// Where the toast stack is, while there is one.
     toasts_output: Option<String>,
     /// niri reloaded its config, which drops the sensor's turn of the
     /// built-in screen: the next read of the screens turns it again.
     reorient: bool,
-    /// Where Do Not Disturb is remembered, and what it last held.
-    dnd_file: Option<(PathBuf, String)>,
-    /// The machine's readings, and its programs, are being read.
-    watching: (bool, bool),
-    calendars_file: Option<PathBuf>,
-    color_profiles_file: Option<PathBuf>,
     calendar_links: Vec<String>,
-    weather_file: Option<PathBuf>,
-    /// Where the user's choices are kept, and what it last held.
-    prefs_file: Option<(PathBuf, Prefs)>,
     /// The choices as the writer last wrote them, which it writes the next
     /// ones over.
     prefs_saved: std::sync::Arc<std::sync::Mutex<Prefs>>,
-    /// Where the chosen wallpaper is remembered.
-    wallpaper_file: Option<PathBuf>,
     /// The colours to return to if a wallpaper preview is abandoned.
     before_preview: Option<Scheme>,
     /// The paused player's fade timer is running.
@@ -279,41 +271,28 @@ impl TritonShell {
             simulated_services: backend == BackendMode::Fake,
             locker: None,
             lock: locker::Watch::default(),
-            lock_pid_file: None,
             was_day: None,
             recorded: Recorder::default(),
-            workspace_wheel: wheel::Wheel::default(),
-            volume_wheel: wheel::Wheel::default(),
-            brightness_wheel: wheel::Wheel::default(),
+            wheels: wheel::Wheels::default(),
+            own: notifications::OwnNotes::default(),
+            power: system::PowerWatch::default(),
+            files: Files::default(),
+            // The bar shows readings from the start; `on_start` asks for them.
+            watching: panels::Watching {
+                stats: true,
+                processes: false,
+            },
             preview_hover: preview::Hover::default(),
-            dimmed_from: None,
             night_applied: false,
-            lock_notes: None,
-            battery_warned: None,
-            own_notes: 0,
-            last_note: None,
-            saver_asked: None,
             housekeeper: None,
             notify_socket: None,
             watchdog: None,
             unsaid: Vec::new(),
-            drive_notes: HashMap::new(),
-            drive_names: HashMap::new(),
-            attention: HashMap::new(),
-            jack_notes: HashMap::new(),
             awaiting_token: HashMap::new(),
             toasts_output: None,
             reorient: false,
-            dnd_file: None,
-            // The bar shows readings from the start; `on_start` asks for them.
-            watching: (true, false),
-            calendars_file: None,
-            color_profiles_file: None,
             calendar_links: Vec::new(),
-            weather_file: None,
-            prefs_file: None,
             prefs_saved: std::sync::Arc::default(),
-            wallpaper_file: None,
             before_preview: None,
             fade_armed: false,
             theme_sync: None,
@@ -342,7 +321,7 @@ impl TritonShell {
     /// redraw what shows the time.
     pub(super) fn tick_clock(&mut self, now: Instant) -> Vec<AppCommand<SurfaceId, TimerTag>> {
         let mut cmds = vec![self.next_minute(now)];
-        if self.state.bar_mode != crate::state::BarMode::Hidden {
+        if self.state.prefs.bar_mode != crate::state::BarMode::Hidden {
             cmds.push(AppCommand::RedrawAll);
         }
         cmds
@@ -397,7 +376,7 @@ impl TritonShell {
             }
             let places = crate::housekeeping::Places::of_user();
             let spawned =
-                places.map(|p| crate::housekeeping::Housekeeper::spawn(self.state.purge, p));
+                places.map(|p| crate::housekeeping::Housekeeper::spawn(self.state.prefs.purge, p));
             match spawned {
                 Some(Ok(housekeeper)) => self.housekeeper = Some(housekeeper),
                 Some(Err(err)) => tracing::warn!(%err, "no thread for housekeeping"),
@@ -443,7 +422,7 @@ impl TritonShell {
 
     /// Play `sound` if its switch is on, at the alert volume.
     pub(super) fn play(&mut self, sound: crate::sounds::Sound) {
-        if !self.state.sounds.allows(sound) {
+        if !self.state.prefs.sounds.allows(sound) {
             return;
         }
         Recorder::keep(&mut self.recorded.sounds, sound);
@@ -551,9 +530,9 @@ impl TritonShell {
             backend: self.state.backend.as_str().to_owned(),
             outputs: self.state.outputs.iter().map(|o| o.name.clone()).collect(),
             focused_output: self.state.focused_output.clone(),
-            bar_mode: self.state.bar_mode,
+            bar_mode: self.state.prefs.bar_mode,
             variant: variant_as_str(self.state.theme.variant).to_owned(),
-            reduce_motion: self.state.reduce_motion,
+            reduce_motion: self.state.prefs.reduce_motion,
             osd_active: self.state.osd.as_ref().is_some_and(|o| o.visible),
             active_surfaces,
             wallpaper,
@@ -652,15 +631,15 @@ impl TritonShell {
             ShellMessage::Preview(msg) => self.update_preview(id, msg, now),
             ShellMessage::Switcher(msg) => self.update_switcher(msg, now),
             ShellMessage::ScrollWorkspaces(dy) => {
-                let steps = self.workspace_wheel.notches(dy);
+                let steps = self.wheels.workspace.notches(dy);
                 self.walk_workspaces(id, steps)
             }
             ShellMessage::ScrollVolume(dy) => {
-                let steps = self.volume_wheel.notches(dy);
+                let steps = self.wheels.volume.notches(dy);
                 self.wheel_volume(steps, now)
             }
             ShellMessage::ScrollBrightness(dy) => {
-                let steps = self.brightness_wheel.notches(dy);
+                let steps = self.wheels.brightness.notches(dy);
                 self.wheel_brightness(steps, now)
             }
             ShellMessage::ToggleMute => self.ipc_volume(crate::ipc::LevelKey::Mute, now).1,
@@ -684,7 +663,6 @@ impl TritonShell {
             ShellMessage::Trial(msg) => self.update_trial(msg, now),
             ShellMessage::Rename(msg) => self.update_rename(msg, now),
             ShellMessage::Monitor(msg) => self.update_monitor(msg, now),
-            ShellMessage::Stats(StatsMsg::Monitor) => self.open_monitor(None, now),
             ShellMessage::NextLayout => {
                 self.niri_action(NiriAction::NextLayout);
                 Vec::new()
@@ -714,41 +692,9 @@ impl TritonShell {
             },
             ShellMessage::StatsClicked(device) => {
                 let output = self.output_name(id.output).map(str::to_owned);
-                let open = self
-                    .state
-                    .panel
-                    .as_ref()
-                    .is_some_and(|p| p.is_open() && p.kind() == PanelKind::Stats);
-                // Another reading's pill turns the open popout to it.
-                if open && self.state.stats_device != device {
-                    self.state.stats_device = device;
-                    return vec![AppCommand::RedrawAll];
-                }
-                self.state.stats_device = device;
-                self.toggle_panel(PanelKind::Stats, output, now)
+                self.stats_clicked(device, output, now)
             }
-            ShellMessage::Stats(StatsMsg::Show(device)) => {
-                self.state.stats_device = device;
-                vec![AppCommand::RedrawAll]
-            }
-            ShellMessage::Stats(StatsMsg::Select(pid)) => {
-                self.state.stats_selected = (self.state.stats_selected != Some(pid)).then_some(pid);
-                vec![AppCommand::RedrawAll]
-            }
-            ShellMessage::Stats(StatsMsg::End(pid)) => {
-                self.state.stats_selected = None;
-                let signal = triton_services::Signal::Term;
-                let mut cmds = self.send(
-                    Command::SignalProcess {
-                        pid,
-                        signal,
-                        tree: false,
-                    },
-                    now,
-                );
-                cmds.push(AppCommand::RedrawAll);
-                cmds
-            }
+            ShellMessage::Stats(msg) => self.update_stats(msg, now),
             ShellMessage::TrayClicked => {
                 let output = self.output_name(id.output).map(str::to_owned);
                 self.toggle_panel(PanelKind::Tray, output, now)
@@ -840,7 +786,7 @@ impl ShellApp for TritonShell {
                 },
                 Self::background_spec(output),
             ));
-            if let Some(bar_spec) = BarController::surface_spec(self.state.bar_mode, output) {
+            if let Some(bar_spec) = BarController::surface_spec(self.state.prefs.bar_mode, output) {
                 specs.push((
                     SurfaceId {
                         role: SurfaceRole::Bar,
@@ -876,7 +822,7 @@ impl ShellApp for TritonShell {
         if let Some(open) = self.state.panel.as_ref().filter(|p| p.is_open())
             && let Some(id) = self.surface_id(open.kind().role(), &open.output)
         {
-            specs.push((id, panel::surface_spec(open, self.state.bar_mode)));
+            specs.push((id, panel::surface_spec(open, self.state.prefs.bar_mode)));
         }
 
         if let Some(open) = self.state.switcher.as_ref().filter(|s| s.open)
@@ -940,7 +886,7 @@ impl ShellApp for TritonShell {
                     osd::view(
                         osd,
                         &self.state.theme,
-                        self.state.reduce_motion,
+                        self.state.prefs.reduce_motion,
                         saver,
                         art,
                         ctx,
@@ -1031,7 +977,7 @@ impl ShellApp for TritonShell {
         self.hold_keys();
         let mut cmds = vec![self.next_minute(now)];
         cmds.extend(self.feed_watchdog());
-        if self.watching.0 {
+        if self.watching.stats {
             cmds.extend(self.send(Command::WatchStats(true), now));
         }
         cmds.extend(self.follow_monitor(now));

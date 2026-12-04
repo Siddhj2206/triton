@@ -98,7 +98,7 @@ impl TritonShell {
     }
 
     pub(super) fn use_twelve_hour(&mut self, on: bool) {
-        self.state.twelve_hour = on;
+        self.state.prefs.twelve_hour = on;
         self.state.clock.twelve_hour = on;
     }
 
@@ -111,7 +111,7 @@ impl TritonShell {
     }
 
     pub(super) fn set_auto_zone(&mut self, on: bool) -> Commands {
-        self.state.auto_zone = on;
+        self.state.prefs.auto_zone = on;
         if on {
             if let Some(open) = &mut self.state.settings {
                 open.system.list = None;
@@ -124,7 +124,7 @@ impl TritonShell {
 
     /// GeoClue answered with where the machine is.
     pub(super) fn located(&mut self, latitude: f64, longitude: f64) {
-        if !self.state.auto_zone {
+        if !self.state.prefs.auto_zone {
             return;
         }
         let Some(zone) = schedule::nearest_zone(latitude, longitude) else {
@@ -198,12 +198,12 @@ impl TritonShell {
     }
 
     pub(super) fn drive_added(&mut self, path: String, label: String, now: Instant) -> Commands {
-        self.drive_names.insert(path.clone(), label.clone());
+        self.own.drive_names.insert(path.clone(), label.clone());
         // Counted with the shell's other notes.
-        self.own_notes = self.own_notes.wrapping_sub(1);
-        self.drive_notes.insert(self.own_notes, path);
+        let id = self.own.next_id();
+        self.own.drives.insert(id, path);
         let note = Notification {
-            id: self.own_notes,
+            id,
             app_name: "System".to_owned(),
             summary: format!("{label} connected"),
             actions: vec![
@@ -219,6 +219,7 @@ impl TritonShell {
     /// it all the same.
     pub(super) fn drive_busy(&mut self, path: String, apps: &[String], now: Instant) -> Commands {
         let label = self
+            .own
             .drive_names
             .get(&path)
             .cloned()
@@ -231,10 +232,10 @@ impl TritonShell {
                 rest.join(", ")
             ),
         };
-        self.own_notes = self.own_notes.wrapping_sub(1);
-        self.drive_notes.insert(self.own_notes, path);
+        let id = self.own.next_id();
+        self.own.drives.insert(id, path);
         let note = Notification {
-            id: self.own_notes,
+            id,
             app_name: "System".to_owned(),
             summary: format!("{label} is in use"),
             body,
@@ -272,9 +273,9 @@ impl TritonShell {
                 ),
             )
         };
-        self.own_notes = self.own_notes.wrapping_sub(1);
+        let id = self.own.next_id();
         let note = Notification {
-            id: self.own_notes,
+            id,
             app_name: "System".to_owned(),
             summary: summary.to_owned(),
             body,
@@ -285,16 +286,17 @@ impl TritonShell {
     }
 
     pub(super) fn drive_removed(&mut self, path: &str, now: Instant) -> Commands {
-        self.drive_names.remove(path);
+        self.own.drive_names.remove(path);
         let gone: Vec<u32> = self
-            .drive_notes
+            .own
+            .drives
             .iter()
             .filter(|(_, held)| *held == path)
             .map(|(id, _)| *id)
             .collect();
         let mut cmds = Vec::new();
         for id in gone {
-            self.drive_notes.remove(&id);
+            self.own.drives.remove(&id);
             cmds.extend(self.withdrawn(id, now));
         }
         cmds
@@ -305,7 +307,7 @@ impl TritonShell {
     pub(super) fn answered_drive(&mut self, command: &Command) -> bool {
         match command {
             Command::InvokeAction(id, key) => {
-                let Some(path) = self.drive_notes.get(id).cloned() else {
+                let Some(path) = self.own.drives.get(id).cloned() else {
                     return false;
                 };
                 match key.as_str() {
@@ -316,7 +318,7 @@ impl TritonShell {
                 }
                 true
             }
-            Command::CloseNotification(id, _) => self.drive_notes.remove(id).is_some(),
+            Command::CloseNotification(id, _) => self.own.drives.remove(id).is_some(),
             _ => false,
         }
     }
@@ -354,11 +356,11 @@ mod tests {
             },
             now,
         );
-        let id = shell.own_notes;
+        let id = shell.own.last_id;
         shell.send(Command::InvokeAction(id, "eject".to_owned()), now);
         shell.send(Command::CloseNotification(id, CloseReason::Dismissed), now);
         assert_eq!(sent(&shell), [Command::EjectDrive("/drive".to_owned())]);
-        assert!(shell.drive_notes.is_empty());
+        assert!(shell.own.drives.is_empty());
     }
 
     #[test]
@@ -380,7 +382,7 @@ mod tests {
             },
             now,
         );
-        let id = shell.own_notes;
+        let id = shell.own.last_id;
         let note = &shell.state.inbox.get(id).expect("shown").note;
         assert_eq!(note.summary, "Stick is in use");
         assert_eq!(note.body, "eog and nautilus still have files open on it.");

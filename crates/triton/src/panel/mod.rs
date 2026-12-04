@@ -180,7 +180,7 @@ pub enum PanelView {
     Auth(auth::State),
     KeepDisplay,
     Rename(rename::State),
-    Stats,
+    Stats(stats::State),
 }
 
 /// The open (or leaving) panel and the output it is bound to.
@@ -242,7 +242,7 @@ impl PanelView {
             PanelKind::Auth => Self::Auth(auth::State::default()),
             PanelKind::KeepDisplay => Self::KeepDisplay,
             PanelKind::Rename => Self::Rename(rename::State::default()),
-            PanelKind::Stats => Self::Stats,
+            PanelKind::Stats => Self::Stats(stats::State::default()),
         }
     }
 }
@@ -271,7 +271,7 @@ impl Panel {
             PanelView::Auth(_) => PanelKind::Auth,
             PanelView::KeepDisplay => PanelKind::KeepDisplay,
             PanelView::Rename(_) => PanelKind::Rename,
-            PanelView::Stats => PanelKind::Stats,
+            PanelView::Stats(_) => PanelKind::Stats,
         }
     }
 
@@ -298,7 +298,7 @@ impl Panel {
             | PanelView::Centre(_)
             | PanelView::Tray(_)
             | PanelView::Wallpapers(_)
-            | PanelView::Stats
+            | PanelView::Stats(_)
             | PanelView::KeepDisplay => Vec::new(),
         }
     }
@@ -319,7 +319,7 @@ impl Panel {
             | PanelView::Centre(_)
             | PanelView::Wallpapers(_)
             | PanelView::Rename(_)
-            | PanelView::Stats
+            | PanelView::Stats(_)
             | PanelView::KeepDisplay => None,
         }
     }
@@ -333,7 +333,7 @@ impl Panel {
             | PanelView::Centre(_)
             | PanelView::Clipboard(_)
             | PanelView::Rename(_)
-            | PanelView::Stats
+            | PanelView::Stats(_)
             // The countdown outlives the question and still reverts.
             | PanelView::KeepDisplay => Vec::new(),
             PanelView::PowerMenu(view) => view.stop(),
@@ -417,7 +417,7 @@ pub(crate) fn view(
         PanelView::Auth(view) => auth::card(view, state, ctx),
         PanelView::KeepDisplay => keep_display::card(state, ctx),
         PanelView::Rename(view) => rename::card(view, state, ctx),
-        PanelView::Stats => stats::card(state, ctx),
+        PanelView::Stats(view) => stats::card(view, state, ctx),
     };
     frame(panel, card, state, ctx)
 }
@@ -453,7 +453,7 @@ fn frame(
         hints,
     } = card;
     // The strip stands outside its surface and arrives a little after it.
-    let strip = (state.key_hints && !hints.is_empty()).then(|| {
+    let strip = (state.prefs.key_hints && !hints.is_empty()).then(|| {
         let shown = if panel.is_open() {
             ((opacity - 0.2) / 0.8).max(0.0)
         } else {
@@ -472,7 +472,7 @@ fn frame(
     };
     // Enter grows from what opened it; exit and reduced motion only fade.
     // The power menu moves its parts itself.
-    let transform = if state.reduce_motion || !panel.is_open() || full {
+    let transform = if state.prefs.reduce_motion || !panel.is_open() || full {
         SubtreeTransform::IDENTITY.with_opacity(opacity)
     } else {
         let from = metric::enter::SCALE;
@@ -501,7 +501,7 @@ fn frame(
             .bg(power::scrim().with_alpha(power::scrim().a * opacity)),
         Placement::Fill => root.bg(power::scrim().with_alpha(power::scrim().a * opacity)),
     };
-    let root = if leaves_the_bar(panel, state.bar_mode) {
+    let root = if leaves_the_bar(panel, state.prefs.bar_mode) {
         let (width, height) = ctx.logical_size;
         let strip = metric::bar::TOP + SIZE.bar_height;
         root.child(
@@ -579,7 +579,7 @@ fn anchor(kind: PanelKind, output: &str, state: &ShellState, screen: f32) -> f32
         PanelKind::Notifications => BarItem::Notifications,
         _ => BarItem::Status,
     };
-    match state.bar_layout.section_of(item) {
+    match state.prefs.bar_layout.section_of(item) {
         Some(Section::Left) => 0.0,
         Some(Section::Centre) => screen * 0.5,
         Some(Section::Right) | None => screen,

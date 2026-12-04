@@ -113,9 +113,9 @@ fn what_is_chosen_is_obeyed() {
     let mut rig = Rig::new();
     rig.open(None);
     rig.msg(SettingsMsg::BarMode(BarMode::Pinned));
-    assert_eq!(rig.shell.state().bar_mode, BarMode::Pinned);
+    assert_eq!(rig.shell.state().prefs.bar_mode, BarMode::Pinned);
     rig.msg(SettingsMsg::ReduceMotion(true));
-    assert!(rig.shell.state().reduce_motion);
+    assert!(rig.shell.state().prefs.reduce_motion);
     rig.msg(SettingsMsg::DoNotDisturb(true));
     assert!(rig.shell.state().inbox.dnd);
 }
@@ -546,7 +546,7 @@ fn the_built_in_screen_orientation_is_the_sensors_while_it_auto_rotates() {
         "greyed out while the sensor turns it"
     );
 
-    rig.shell.state_mut().rotation_lock = true;
+    rig.shell.state_mut().prefs.rotation_lock = true;
     assert!(
         !tap(&mut rig).is_empty(),
         "a choice again once rotation is locked"

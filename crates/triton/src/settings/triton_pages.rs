@@ -63,7 +63,7 @@ pub(super) fn appearance(
 }
 
 fn schedule(state: &ShellState, width: f32, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
-    let held = state.theme_schedule;
+    let held = state.prefs.theme_schedule;
     let (from, to) = match held {
         Schedule::Times { from, to } => (from, to),
         _ => (7 * 60, 19 * 60),
@@ -191,7 +191,7 @@ pub(crate) fn hero_key(state: &ShellState) -> Option<PictureKey> {
 
 fn accents(state: &ShellState) -> Element<ShellMessage> {
     let theme = &state.theme;
-    let current = state.accent;
+    let current = state.prefs.accent;
     let swatch = |accent: Accent, label: &str, color: Color, glyph: Option<Icon>| {
         let (fill, bright) = (Rgba::from_color(color), luminance(color) > 0.4);
         let selected = accent == current;
@@ -262,7 +262,7 @@ pub(super) fn bar(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
         [col().p(Edges::all(m::ROW_PAD)).child(cards)],
         state,
     )];
-    if state.bar_mode == BarMode::Autohide {
+    if state.prefs.bar_mode == BarMode::Autohide {
         page.push(group("", [reveal_delay(state)], state));
     }
     page.push(bar_items(state, ctx));
@@ -287,7 +287,7 @@ pub(super) fn calendar(
 /// and its place among its neighbours.
 fn bar_items(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
     use crate::bar_layout::{BarItem, Section};
-    let layout = &state.bar_layout;
+    let layout = &state.prefs.bar_layout;
     let placed = Section::ALL.into_iter().flat_map(|section| {
         layout
             .section(section)
@@ -350,7 +350,7 @@ fn bar_items(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMess
 /// Which tiles Quick Settings shows, in order, then the ones it does not.
 fn qs_tiles(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
     use crate::panel::quick_settings::TileId;
-    let tiles = &state.qs_tiles;
+    let tiles = &state.prefs.qs_tiles;
     let shown = tiles.shown();
     let hidden = TileId::ALL.into_iter().filter(|t| !tiles.is_shown(*t));
     let rows: Vec<(usize, TileId, bool)> = shown
@@ -396,7 +396,7 @@ fn qs_tiles(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessa
 
 /// Which of the machine's readings the bar shows, each its own pill.
 fn readings(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
-    let shown = state.bar_stats;
+    let shown = state.prefs.bar_stats;
     type Flip = fn(&mut crate::state::BarStats) -> &mut bool;
     let rows: [(&'static str, &str, &str, bool, Flip); 6] = [
         (
@@ -463,7 +463,7 @@ fn bar_choice(
 ) -> Element<ShellMessage> {
     let theme = &state.theme;
     let scheme = &theme.scheme;
-    let selected = state.bar_mode == mode;
+    let selected = state.prefs.bar_mode == mode;
     let (fill, ink) = if selected {
         (scheme.secondary_container, scheme.on_secondary_container)
     } else {
@@ -514,7 +514,7 @@ fn bar_choice(
 }
 
 fn reveal_delay(state: &ShellState) -> Element<ShellMessage> {
-    let held = u64::try_from(state.reveal_delay.as_millis()).unwrap_or(u64::MAX);
+    let held = u64::try_from(state.prefs.reveal_delay.as_millis()).unwrap_or(u64::MAX);
     let options = REVEAL_DELAYS.map(|ms| {
         let label = if ms == 0 {
             "None".to_owned()
@@ -544,7 +544,7 @@ pub(super) fn notifications(state: &ShellState, ctx: &mut ViewContext<'_>) -> El
         .subtitle("Only show urgent notifications")
         .control(silence)
         .build(state);
-    let lock = state.lock_notifications;
+    let lock = state.prefs.lock_notifications;
     let on_lock = toggle(
         "settings-lock-notifications",
         lock,

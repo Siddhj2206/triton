@@ -556,7 +556,7 @@ pub(crate) const AWAKE_FOR: [(u32, &str); 7] = [
 
 pub(super) fn caffeinate(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
     let theme = &state.theme;
-    let awake = state.keep_awake;
+    let awake = state.prefs.keep_awake;
     let trailing = vec![switch(
         NodeKey::named("qs-caffeinate-switch"),
         awake.on(),
@@ -594,9 +594,9 @@ pub(super) fn caffeinate(state: &ShellState, ctx: &mut ViewContext<'_>) -> Eleme
         Icon::LaptopMac,
         "Stay awake with the lid closed",
         Some("While Caffeinate is on"),
-        state.keep_awake_lid.then_some(Icon::Check),
+        state.prefs.keep_awake_lid.then_some(Icon::Check),
         false,
-        QsMessage::KeepAwakeLid(!state.keep_awake_lid),
+        QsMessage::KeepAwakeLid(!state.prefs.keep_awake_lid),
         theme,
         PANEL.fill,
     )];

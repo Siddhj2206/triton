@@ -311,7 +311,7 @@ fn install_niri_config(app: &TritonShell) {
         &config_dir,
         &state.theme.scheme,
         state.theme.variant,
-        state.bar_mode,
+        state.prefs.bar_mode,
     ) {
         Ok(()) => info!(dir = %config_dir.display(), "installed owned niri config"),
         Err(err) => {

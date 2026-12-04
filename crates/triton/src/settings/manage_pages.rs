@@ -577,14 +577,14 @@ pub(super) fn privacy(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements
             .subtitle("Lock after the screen turns off")
             .control(flip(
                 "settings-auto-lock",
-                state.auto_lock,
-                set(Privacy::AutoLock(!state.auto_lock)),
+                state.prefs.auto_lock,
+                set(Privacy::AutoLock(!state.prefs.auto_lock)),
                 state,
                 ctx,
             ))
             .build(state),
     ];
-    if state.auto_lock {
+    if state.prefs.auto_lock {
         let delays = LOCK_DELAYS.map(|seconds| {
             let label = match seconds {
                 0 => "Instant".to_owned(),
@@ -592,7 +592,7 @@ pub(super) fn privacy(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements
                 s => format!("{} min", s / 60),
             };
             let to = set(Privacy::LockDelay(seconds));
-            (label, state.lock_delay == seconds, to)
+            (label, state.prefs.lock_delay == seconds, to)
         });
         lock.push(
             Setting::new("Lock delay")
@@ -604,8 +604,8 @@ pub(super) fn privacy(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements
         Setting::new("Lock on suspend")
             .control(flip(
                 "settings-lock-suspend",
-                state.lock_on_suspend,
-                set(Privacy::LockOnSuspend(!state.lock_on_suspend)),
+                state.prefs.lock_on_suspend,
+                set(Privacy::LockOnSuspend(!state.prefs.lock_on_suspend)),
                 state,
                 ctx,
             ))
@@ -617,7 +617,7 @@ pub(super) fn privacy(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements
 /// GNOME's Trash & Temporary Files, done by the shell's housekeeping.
 fn purge(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
     let set = |choice| SettingsMsg::Privacy(choice);
-    let held = state.purge;
+    let held = state.prefs.purge;
     let mut rows = vec![
         Setting::new("Empty trash automatically")
             .glyph(Icon::DeleteSweep)

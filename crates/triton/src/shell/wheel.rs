@@ -17,6 +17,14 @@ type Commands = Vec<triton_engine::AppCommand<SurfaceId, TimerTag>>;
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Wheel(f32);
 
+/// Scroll left over from each of the Bar's wheel targets.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Wheels {
+    pub(super) workspace: Wheel,
+    pub(super) volume: Wheel,
+    pub(super) brightness: Wheel,
+}
+
 impl Wheel {
     /// Notches completed by `delta`, down being positive.
     pub(super) fn notches(&mut self, delta: f32) -> i32 {

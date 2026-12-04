@@ -307,7 +307,7 @@ impl BarController {
             .outputs
             .get(&output)
             .is_some_and(|out| out.pointer_inside && !out.revealed);
-        if state.bar_mode != BarMode::Autohide
+        if state.prefs.bar_mode != BarMode::Autohide
             || !waiting
             || output_has_fullscreen(state, output_name)
         {
@@ -328,13 +328,13 @@ impl BarController {
         output_name: &str,
         now: Instant,
     ) -> Vec<AppCommand<SurfaceId, TimerTag>> {
-        if id.role != SurfaceRole::Bar || state.bar_mode != BarMode::Autohide {
+        if id.role != SurfaceRole::Bar || state.prefs.bar_mode != BarMode::Autohide {
             return Vec::new();
         }
         let out = self
             .outputs
             .entry(id.output)
-            .or_insert_with(|| OutputBarState::new(state.reduce_motion, now));
+            .or_insert_with(|| OutputBarState::new(state.prefs.reduce_motion, now));
         out.pointer_inside = true;
 
         let mut cmds = vec![AppCommand::CancelTimer(TimerTag::Bar(
@@ -367,13 +367,13 @@ impl BarController {
         state: &ShellState,
         now: Instant,
     ) -> Vec<AppCommand<SurfaceId, TimerTag>> {
-        if id.role != SurfaceRole::Bar || state.bar_mode != BarMode::Autohide {
+        if id.role != SurfaceRole::Bar || state.prefs.bar_mode != BarMode::Autohide {
             return Vec::new();
         }
         let out = self
             .outputs
             .entry(id.output)
-            .or_insert_with(|| OutputBarState::new(state.reduce_motion, now));
+            .or_insert_with(|| OutputBarState::new(state.prefs.reduce_motion, now));
         out.pointer_inside = false;
 
         let mut cmds = vec![AppCommand::CancelTimer(TimerTag::Bar(
@@ -401,9 +401,11 @@ impl BarController {
             return Vec::new();
         };
         let reveal = match timer {
-            BarTimer::Reveal if state.bar_mode == BarMode::Autohide && out.pointer_inside => true,
+            BarTimer::Reveal if state.prefs.bar_mode == BarMode::Autohide && out.pointer_inside => {
+                true
+            }
             BarTimer::Hide
-                if state.bar_mode == BarMode::Autohide
+                if state.prefs.bar_mode == BarMode::Autohide
                     && !out.pointer_inside
                     && !out.held
                     && !out.clear =>
@@ -471,7 +473,7 @@ impl BarController {
         state: &ShellState,
         ctx: &mut ViewContext<'_>,
     ) -> Element<ShellMessage> {
-        match state.bar_mode {
+        match state.prefs.bar_mode {
             BarMode::Pinned => self.view_pinned(output_name, state, ctx),
             BarMode::Autohide | BarMode::Hidden => self.view_autohide(id, output_name, state, ctx),
         }
@@ -552,7 +554,7 @@ impl BarController {
         ctx: &mut ViewContext<'_>,
         frame: &impl Fn(Element<ShellMessage>) -> Element<ShellMessage>,
     ) -> Parts {
-        let layout = &state.bar_layout;
+        let layout = &state.prefs.bar_layout;
         let corner = |section: Section, ctx: &mut ViewContext<'_>| {
             let items: Vec<Element<ShellMessage>> = layout
                 .section(section)
@@ -704,7 +706,7 @@ impl BarController {
 
         if revealed || progress > REVEAL_EPSILON {
             let gutter = DropShadow::from(ShadowToken::FLOATING).gutter();
-            let translate_y = if state.reduce_motion {
+            let translate_y = if state.prefs.reduce_motion {
                 0.0
             } else {
                 -(SIZE.bar_height + BAR_TOP_OFFSET) * (1.0 - progress)
@@ -976,7 +978,7 @@ fn view_workspaces(
         .collect();
     workspaces.sort_by_key(|w| w.idx);
 
-    let ring = match state.bar_mode {
+    let ring = match state.prefs.bar_mode {
         BarMode::Pinned => Rgba::from_color(Material::Mica.fill_adaptive(
             &theme.scheme,
             theme.variant,
@@ -1492,11 +1494,11 @@ fn view_stats_pills(
     let theme = &state.theme;
     let open = is_open(state, output_name, PanelKind::Stats);
     let font = FontSpec::from(TypeStyle::LABEL_L).tabular();
-    let readings = monitor::bar_readings(state.bar_stats, state.system.stats.as_deref());
+    let readings = monitor::bar_readings(state.prefs.bar_stats, state.system.stats.as_deref());
     readings
         .into_iter()
         .map(|(device, figures)| {
-            let chosen = open && state.stats_device == device;
+            let chosen = open && state.stats_view().is_some_and(|v| v.device == device);
             let tone = if chosen {
                 PillStatus::Open
             } else {

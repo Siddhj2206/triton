@@ -122,7 +122,7 @@ fn bar_mode_transitions_reconcile_autohide_pinned_and_hidden() {
     // ToggleBarHidden restores the last visible mode (Pinned).
     tx.send(ShellEvent::ToggleBarHidden).unwrap();
     let _ = session.drain_events(&mut shell, &rx, TritonShell::handle_event);
-    assert_eq!(shell.state().bar_mode, BarMode::Pinned);
+    assert_eq!(shell.state().prefs.bar_mode, BarMode::Pinned);
     assert!(
         shell
             .surfaces()

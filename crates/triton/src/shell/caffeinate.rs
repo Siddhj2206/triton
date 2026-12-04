@@ -21,8 +21,8 @@ impl TritonShell {
 
     pub(super) fn set_keep_awake(&mut self, wanted: Timed, now: Instant) -> Commands {
         let wanted = wanted.at(self.wall_now(now));
-        let was = self.state.keep_awake;
-        self.state.keep_awake = wanted;
+        let was = self.state.prefs.keep_awake;
+        self.state.prefs.keep_awake = wanted;
         if was.on() != wanted.on() {
             self.hold_keys();
         }
@@ -45,7 +45,7 @@ impl TritonShell {
 
     /// The tile: off if on, else on until turned off.
     pub(super) fn toggle_keep_awake(&mut self, now: Instant) -> Commands {
-        let wanted = if self.state.keep_awake.on() {
+        let wanted = if self.state.prefs.keep_awake.on() {
             Timed::Off
         } else {
             Timed::On
@@ -54,7 +54,7 @@ impl TritonShell {
     }
 
     pub(super) fn set_keep_awake_lid(&mut self, on: bool) -> Commands {
-        self.state.keep_awake_lid = on;
+        self.state.prefs.keep_awake_lid = on;
         self.hold_keys();
         self.remember_prefs();
         redraw()
@@ -63,7 +63,7 @@ impl TritonShell {
     /// Turn Caffeinate off if its time is up, else look again when it is.
     /// A timer does not count time asleep, so waking looks again too.
     pub(super) fn follow_keep_awake(&mut self, now: Instant) -> Commands {
-        let Timed::Until(end) = self.state.keep_awake else {
+        let Timed::Until(end) = self.state.prefs.keep_awake else {
             return Vec::new();
         };
         let left = end - self.wall_now(now);
@@ -95,7 +95,7 @@ mod tests {
         let _ = shell.set_keep_awake_lid(true);
         let cmds = shell.keep_awake_for(30, start);
         assert_eq!(
-            shell.state.keep_awake,
+            shell.state.prefs.keep_awake,
             Timed::Until(1_796_100_000 + 30 * 60)
         );
         assert!(cmds.contains(&AppCommand::ScheduleTimer {
@@ -108,9 +108,9 @@ mod tests {
         }));
         // Still on a minute in; off once the half hour is up.
         let _ = shell.on_timer(TimerTag::KeepAwake, start + Duration::from_secs(60));
-        assert!(shell.state.keep_awake.on());
+        assert!(shell.state.prefs.keep_awake.on());
         let _ = shell.on_timer(TimerTag::KeepAwake, start + Duration::from_secs(31 * 60));
-        assert_eq!(shell.state.keep_awake, Timed::Off);
+        assert_eq!(shell.state.prefs.keep_awake, Timed::Off);
         assert_eq!(
             shell.sent_commands().last(),
             Some(&Command::HoldKeys {
@@ -125,9 +125,9 @@ mod tests {
         let now = Instant::now();
         let mut shell = TritonShell::new(BackendMode::Fake);
         let _ = shell.toggle_keep_awake(now);
-        assert_eq!(shell.state.keep_awake, Timed::On);
+        assert_eq!(shell.state.prefs.keep_awake, Timed::On);
         let _ = shell.toggle_keep_awake(now);
-        assert_eq!(shell.state.keep_awake, Timed::Off);
+        assert_eq!(shell.state.prefs.keep_awake, Timed::Off);
     }
 
     #[test]

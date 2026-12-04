@@ -170,6 +170,17 @@ fn joined(system: &SystemState) -> Option<Option<&str>> {
     (network.wired_connected || wifi.is_some()).then_some(wifi)
 }
 
+/// What idle dimming and the battery have asked of the power service.
+#[derive(Debug, Default)]
+pub(super) struct PowerWatch {
+    /// The lowest battery level warned about this discharge.
+    pub(super) battery_warned: Option<u8>,
+    /// The last hold on power saver asked for, until the service answers.
+    pub(super) saver_asked: Option<bool>,
+    /// The brightness to go back to after idle dimming.
+    pub(super) dimmed_from: Option<u8>,
+}
+
 impl TritonShell {
     /// Ask the system to do something.
     pub(super) fn send(&mut self, command: Command, now: Instant) -> Commands {
@@ -252,11 +263,11 @@ impl TritonShell {
                 // The screen refused what it was just asked for.
                 if ramp == Some(false) && self.night_applied {
                     self.night_applied = false;
-                    self.state.night_light_wanted = false;
+                    self.state.prefs.night_light = false;
                     self.remember_prefs();
                 }
                 // What shows is the user's switch, warm now or not.
-                let shown = ramp.map(|_| self.state.night_light_wanted);
+                let shown = ramp.map(|_| self.state.prefs.night_light);
                 let cmds = self.apply_updates(vec![Update::NightLight(shown)], now);
                 // Put night light back as it was once it can be had.
                 self.follow_night();
@@ -293,7 +304,7 @@ impl TritonShell {
                 }
                 self.refresh_weather();
                 // The machine may have woken somewhere else.
-                if self.state.auto_zone {
+                if self.state.prefs.auto_zone {
                     self.tell(Command::Locate);
                 }
                 // The time has jumped: draw it and re-aim the clock.
@@ -381,16 +392,16 @@ impl TritonShell {
         let summary = summary.into();
         // A dragged slider fails many times over: one note says it.
         let said = self
-            .last_note
+            .own
+            .last_said
             .as_ref()
             .filter(|(text, id)| *text == summary && self.state.inbox.get(*id).is_some())
             .map(|(_, id)| *id);
         let id = said.unwrap_or_else(|| {
             // Counted down from the top, clear of the ids the server hands out.
-            self.own_notes = self.own_notes.wrapping_sub(1);
-            self.own_notes
+            self.own.next_id()
         });
-        self.last_note = Some((summary.clone(), id));
+        self.own.last_said = Some((summary.clone(), id));
         let note = Notification {
             id,
             app_name: "System".to_owned(),
@@ -413,29 +424,29 @@ impl TritonShell {
             {
                 self.niri_action(NiriAction::PowerOffMonitors);
             }
-            Idle::Waited(_) if self.state.keep_awake.on() => {}
+            Idle::Waited(_) if self.state.prefs.keep_awake.on() => {}
             Idle::Waited(minutes) => {
-                if minutes == self.state.dim_after
+                if minutes == self.state.prefs.dim_after
                     && let Some(level) = self.state.system.brightness
-                    && self.dimmed_from.is_none()
+                    && self.power.dimmed_from.is_none()
                 {
-                    self.dimmed_from = Some(level);
+                    self.power.dimmed_from = Some(level);
                     self.backlight((level * 3 / 10).max(1));
                 }
-                if minutes == self.state.blank_after {
-                    if self.state.auto_lock && self.state.lock_delay == 0 {
+                if minutes == self.state.prefs.blank_after {
+                    if self.state.prefs.auto_lock && self.state.prefs.lock_delay == 0 {
                         self.lock_screen();
-                    } else if self.state.auto_lock {
+                    } else if self.state.prefs.auto_lock {
                         cmds.push(AppCommand::ScheduleTimer {
                             tag: lock_later,
-                            delay: Duration::from_secs(u64::from(self.state.lock_delay)),
+                            delay: Duration::from_secs(u64::from(self.state.prefs.lock_delay)),
                         });
                     }
                     self.niri_action(NiriAction::PowerOffMonitors);
                 }
                 let on_battery = (self.state.system.power.battery.as_ref())
                     .is_some_and(|battery| !battery.charging);
-                let after = self.state.suspend;
+                let after = self.state.prefs.suspend;
                 let wanted = if on_battery {
                     after.battery
                 } else {
@@ -449,7 +460,7 @@ impl TritonShell {
             // niri turns the screens back on by itself.
             Idle::Active => {
                 cmds.push(AppCommand::CancelTimer(lock_later));
-                if let Some(level) = self.dimmed_from.take() {
+                if let Some(level) = self.power.dimmed_from.take() {
                     self.backlight(level);
                 }
             }
@@ -461,7 +472,7 @@ impl TritonShell {
     /// power the machine is on; 0 for never sooner than usual.
     fn locked_off(&self) -> u32 {
         let on_battery = (self.state.system.power.battery.as_ref()).is_some_and(|b| !b.charging);
-        let after = self.state.locked_off;
+        let after = self.state.prefs.locked_off;
         if on_battery {
             after.battery
         } else {
@@ -538,7 +549,7 @@ impl TritonShell {
             cmds.extend(self.auth_changed(now));
         }
         // The first reading: the zone may be out of date since last time.
-        if before.time.is_none() && self.state.system.time.is_some() && self.state.auto_zone {
+        if before.time.is_none() && self.state.system.time.is_some() && self.state.prefs.auto_zone {
             self.tell(Command::Locate);
         }
         if before.tray != self.state.system.tray {
@@ -606,11 +617,11 @@ impl TritonShell {
         let low = power
             .battery
             .is_some_and(|b| !b.charging && b.percent <= LOW_BATTERY);
-        let wanted = self.state.low_battery_saver
+        let wanted = self.state.prefs.low_battery_saver
             && low
             && power.profiles.contains(&PowerProfile::PowerSaver);
-        if wanted != power.saver_held && self.saver_asked != Some(wanted) {
-            self.saver_asked = Some(wanted);
+        if wanted != power.saver_held && self.power.saver_asked != Some(wanted) {
+            self.power.saver_asked = Some(wanted);
             self.tell(Command::HoldPowerSaver(wanted));
         }
     }
@@ -619,7 +630,7 @@ impl TritonShell {
     fn watch_battery(&mut self) -> Commands {
         self.hold_saver();
         let battery = self.state.system.power.battery;
-        if let Some(warning) = battery_warning(&mut self.battery_warned, battery) {
+        if let Some(warning) = battery_warning(&mut self.power.battery_warned, battery) {
             self.play(Sound::LowBattery);
             return self.show_osd(warning, None);
         }

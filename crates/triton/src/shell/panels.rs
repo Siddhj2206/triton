@@ -16,6 +16,7 @@ use crate::panel::launcher::LauncherMsg;
 use crate::panel::power::{Greeting, PowerMsg};
 use crate::panel::quick_settings::QsMessage;
 use crate::panel::rename::RenameMsg;
+use crate::panel::stats::StatsMsg;
 use crate::panel::tray::TrayMsg;
 use crate::panel::wallpapers::WallpaperMsg;
 use crate::panel::{Effect, Panel, PanelKind, PanelView, tray};
@@ -38,6 +39,15 @@ const TERMINALS: [&str; 8] = [
 ];
 
 type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
+
+/// What the services are asked to keep reading.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Watching {
+    /// The machine's readings.
+    pub(super) stats: bool,
+    /// Its programs.
+    pub(super) processes: bool,
+}
 
 impl TritonShell {
     pub(super) fn panel_command(
@@ -162,6 +172,62 @@ impl TritonShell {
         self.refresh_pictures();
         cmds.extend(self.centre_wallpaper());
         cmds.extend(self.follow_monitor(now));
+        cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+
+    /// The open stats popout's view.
+    fn stats_view(&mut self) -> Option<&mut crate::panel::stats::State> {
+        match &mut self.state.panel.as_mut().filter(|p| p.is_open())?.view {
+            PanelView::Stats(view) => Some(view),
+            _ => None,
+        }
+    }
+
+    /// A reading's pill on the bar or in Quick Settings: it opens the popout
+    /// on that reading, turns an open one to it, or closes it if it shows it.
+    pub(super) fn stats_clicked(
+        &mut self,
+        device: crate::monitor::Device,
+        output: Option<String>,
+        now: Instant,
+    ) -> Commands {
+        if let Some(view) = self.stats_view()
+            && view.device != device
+        {
+            view.device = device;
+            return vec![AppCommand::RedrawAll];
+        }
+        let cmds = self.toggle_panel(PanelKind::Stats, output, now);
+        if let Some(view) = self.stats_view() {
+            view.device = device;
+        }
+        cmds
+    }
+
+    pub(super) fn update_stats(&mut self, msg: StatsMsg, now: Instant) -> Commands {
+        if msg == StatsMsg::Monitor {
+            return self.open_monitor(None, now);
+        }
+        let Some(view) = self.stats_view() else {
+            return Vec::new();
+        };
+        let mut cmds = Vec::new();
+        match msg {
+            StatsMsg::Show(device) => view.device = device,
+            StatsMsg::Select(pid) => view.selected = (view.selected != Some(pid)).then_some(pid),
+            StatsMsg::End(pid) => {
+                view.selected = None;
+                let signal = triton_services::Signal::Term;
+                let end = Command::SignalProcess {
+                    pid,
+                    signal,
+                    tree: false,
+                };
+                cmds.extend(self.send(end, now));
+            }
+            StatsMsg::Monitor => {}
+        }
         cmds.push(AppCommand::RedrawAll);
         cmds
     }
@@ -306,20 +372,21 @@ impl TritonShell {
             .filter(|p| p.is_open())
             .map(Panel::kind);
         let monitor = matches!(open, Some(PanelKind::Stats)) || self.state.system_monitor.is_some();
-        let tiles = open == Some(PanelKind::QuickSettings) && self.state.qs_tiles.any_reading();
-        let bar = self.state.bar_stats.any()
-            && self.state.bar_mode != BarMode::Hidden
-            && (self.state.bar_layout)
+        let tiles =
+            open == Some(PanelKind::QuickSettings) && self.state.prefs.qs_tiles.any_reading();
+        let bar = self.state.prefs.bar_stats.any()
+            && self.state.prefs.bar_mode != BarMode::Hidden
+            && (self.state.prefs.bar_layout)
                 .section_of(crate::bar_layout::BarItem::Readings)
                 .is_some();
         let mut cmds = Vec::new();
         let stats = bar || tiles || monitor;
-        if stats != self.watching.0 {
-            self.watching.0 = stats;
+        if stats != self.watching.stats {
+            self.watching.stats = stats;
             cmds.extend(self.send(Command::WatchStats(stats), now));
         }
-        if monitor != self.watching.1 {
-            self.watching.1 = monitor;
+        if monitor != self.watching.processes {
+            self.watching.processes = monitor;
             cmds.extend(self.send(Command::WatchProcesses(monitor), now));
         }
         cmds
@@ -340,7 +407,7 @@ impl TritonShell {
             .as_ref()
             .and_then(|p| self.name_to_key.get(&p.output).copied());
         match key {
-            Some(key) if self.state.bar_mode == BarMode::Autohide => {
+            Some(key) if self.state.prefs.bar_mode == BarMode::Autohide => {
                 self.bar.set_held(key, held, now)
             }
             _ => Vec::new(),
@@ -650,7 +717,7 @@ impl TritonShell {
             QsMessage::KeepAwakeFor(minutes) => return self.keep_awake_for(minutes, now),
             QsMessage::KeepAwakeLid(on) => return self.set_keep_awake_lid(on),
             QsMessage::ToggleAutoRotate => {
-                return self.set_rotation_lock(!self.state.rotation_lock);
+                return self.set_rotation_lock(!self.state.prefs.rotation_lock);
             }
             _ => {}
         }

@@ -113,7 +113,7 @@ fn round_trips_status_bar_commands_over_unix_socket() {
     );
     assert!(matches!(resp, IpcResponse::Ok { .. }));
     assert!(cmds.contains(&AppCommand::RedrawAll));
-    assert_eq!(shell.state().bar_mode, BarMode::Pinned);
+    assert_eq!(shell.state().prefs.bar_mode, BarMode::Pinned);
 
     let (resp, _) = dispatch_one(
         &socket_path,
@@ -125,7 +125,7 @@ fn round_trips_status_bar_commands_over_unix_socket() {
         &rx,
     );
     assert!(matches!(resp, IpcResponse::Ok { .. }));
-    assert_eq!(shell.state().bar_mode, BarMode::Hidden);
+    assert_eq!(shell.state().prefs.bar_mode, BarMode::Hidden);
 
     drop(server);
     assert!(!socket_path.exists(), "socket file cleaned up on drop");
@@ -180,7 +180,7 @@ fn round_trips_wallpaper_theme_and_quit_commands_over_unix_socket() {
         &rx,
     );
     assert!(matches!(resp, IpcResponse::Ok { .. }));
-    assert!(shell.state().reduce_motion);
+    assert!(shell.state().prefs.reduce_motion);
     assert!(cmds.contains(&AppCommand::SetReduceMotion(true)));
 
     // 6. quit

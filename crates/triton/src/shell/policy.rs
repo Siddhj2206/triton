@@ -58,17 +58,17 @@ impl TritonShell {
         if self.state.system.night_light.is_none() {
             return;
         }
-        let night = match self.state.night_schedule {
+        let night = match self.state.prefs.night_schedule {
             Schedule::Off => true,
             hours => hours.is_day(&Zoned::now()) == Some(false),
         };
-        let wanted = self.state.night_light_wanted && night;
+        let wanted = self.state.prefs.night_light && night;
         if wanted == self.night_applied {
             return;
         }
         self.night_applied = wanted;
         if wanted {
-            let kelvin = self.state.night_temperature;
+            let kelvin = self.state.prefs.night_temperature;
             self.tell(Command::SetNightLightTemperature(kelvin));
         }
         self.tell(Command::SetNightLight(wanted));
@@ -79,7 +79,7 @@ impl TritonShell {
         if self.state.system.night_light.is_none() {
             return Vec::new();
         }
-        self.state.night_light_wanted = on;
+        self.state.prefs.night_light = on;
         self.state.system.night_light = Some(on);
         self.remember_prefs();
         self.follow_night();
@@ -87,14 +87,14 @@ impl TritonShell {
     }
 
     pub(super) fn set_night_schedule(&mut self, schedule: Schedule) -> Commands {
-        self.state.night_schedule = schedule;
+        self.state.prefs.night_schedule = schedule;
         self.remember_prefs();
         self.follow_night();
         Vec::new()
     }
 
     pub(super) fn set_night_temperature(&mut self, kelvin: u32) -> Commands {
-        self.state.night_temperature = kelvin;
+        self.state.prefs.night_temperature = kelvin;
         self.remember_prefs();
         self.tell(Command::SetNightLightTemperature(kelvin));
         Vec::new()
@@ -118,34 +118,34 @@ impl TritonShell {
 
     /// What is deleted by itself, passed on to the thread that deletes it.
     pub(super) fn set_purge(&mut self, purge: Purge) {
-        if purge != self.state.purge
+        if purge != self.state.prefs.purge
             && let Some(housekeeper) = &self.housekeeper
         {
             housekeeper.set(purge);
         }
-        self.state.purge = purge;
+        self.state.prefs.purge = purge;
     }
 
     pub(super) fn set_privacy(&mut self, choice: Privacy) -> Commands {
         match choice {
-            Privacy::AutoLock(on) => self.state.auto_lock = on,
-            Privacy::LockDelay(seconds) => self.state.lock_delay = seconds,
-            Privacy::LockOnSuspend(on) => self.state.lock_on_suspend = on,
+            Privacy::AutoLock(on) => self.state.prefs.auto_lock = on,
+            Privacy::LockDelay(seconds) => self.state.prefs.lock_delay = seconds,
+            Privacy::LockOnSuspend(on) => self.state.prefs.lock_on_suspend = on,
             Privacy::LockNotifications(on) => {
-                self.state.lock_notifications = on;
+                self.state.prefs.lock_notifications = on;
                 self.tell_lock_screen();
             }
             Privacy::EmptyTrash(on) => self.set_purge(Purge {
                 trash: on,
-                ..self.state.purge
+                ..self.state.prefs.purge
             }),
             Privacy::DeleteTempFiles(on) => self.set_purge(Purge {
                 temp: on,
-                ..self.state.purge
+                ..self.state.prefs.purge
             }),
             Privacy::DeleteAfter(days) => self.set_purge(Purge {
                 after_days: days,
-                ..self.state.purge
+                ..self.state.prefs.purge
             }),
         }
         self.remember_prefs();
@@ -154,12 +154,12 @@ impl TritonShell {
 
     /// Where the lock screen reads what is waiting from.
     pub fn set_lock_notes(&mut self, file: PathBuf) {
-        self.lock_notes = Some(file);
+        self.files.lock_notes = Some(file);
     }
 
     /// While locked, leave the lock screen a count per application.
     pub(super) fn tell_lock_screen(&mut self) {
-        let Some(file) = &self.lock_notes else {
+        let Some(file) = &self.files.lock_notes else {
             return;
         };
         let file = file.clone();
@@ -175,7 +175,7 @@ impl TritonShell {
         }
         // Written empty rather than removed: the lock watches for writes.
         let mut counts = BTreeMap::<&str, usize>::new();
-        if self.state.lock_notifications {
+        if self.state.prefs.lock_notifications {
             for entry in self.state.inbox.history() {
                 *counts.entry(entry.app()).or_default() += 1;
             }

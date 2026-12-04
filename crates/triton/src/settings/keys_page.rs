@@ -339,8 +339,8 @@ pub(super) fn body(
     }
     let hints = super::pages::toggle(
         "settings-key-hints",
-        state.key_hints,
-        send(SettingsMsg::KeyHints(!state.key_hints)),
+        state.prefs.key_hints,
+        send(SettingsMsg::KeyHints(!state.prefs.key_hints)),
         state,
         ctx,
     );

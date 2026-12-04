@@ -340,7 +340,7 @@ pub fn view(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessa
 
     let progress = presence::surface(ctx, "screenshot", shot.open);
     // It rises in, and only fades out.
-    let rise = if state.reduce_motion || !shot.open {
+    let rise = if state.prefs.reduce_motion || !shot.open {
         0.0
     } else {
         (1.0 - progress) * metric::enter::RISE

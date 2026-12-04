@@ -614,15 +614,15 @@ struct Tile {
 
 /// When Caffeinate ends, as the clock reads: `Until 14:30`.
 fn awake_until(state: &ShellState) -> Option<String> {
-    let crate::prefs::Timed::Until(end) = state.keep_awake else {
+    let crate::prefs::Timed::Until(end) = state.prefs.keep_awake else {
         return None;
     };
-    crate::panel::until_label(end, state.twelve_hour)
+    crate::panel::until_label(end, state.prefs.twelve_hour)
 }
 
 /// Caffeinate's state in a sentence, while it is on.
 pub(super) fn awake_status(state: &ShellState) -> Option<String> {
-    match state.keep_awake {
+    match state.prefs.keep_awake {
         crate::prefs::Timed::Off => None,
         crate::prefs::Timed::On => Some("On until turned off".to_owned()),
         crate::prefs::Timed::Until(_) => awake_until(state).map(|until| format!("On · {until}")),
@@ -635,6 +635,7 @@ fn on_off(on: bool) -> String {
 
 fn tile_list(state: &ShellState) -> Vec<Tile> {
     state
+        .prefs
         .qs_tiles
         .shown()
         .into_iter()
@@ -771,14 +772,14 @@ fn tile(id: TileId, state: &ShellState) -> Option<Tile> {
             key: "qs-caffeinate",
             glyph: Icon::Coffee,
             title: "Caffeinate",
-            subtitle: awake_until(state).unwrap_or_else(|| on_off(state.keep_awake.on())),
-            on: state.keep_awake.on(),
+            subtitle: awake_until(state).unwrap_or_else(|| on_off(state.prefs.keep_awake.on())),
+            on: state.prefs.keep_awake.on(),
             toggle: qs(QsMessage::ToggleKeepAwake),
             page: Some(Page::Caffeinate),
         },
         TileId::AutoRotate => {
             system.orientation?;
-            let on = !state.rotation_lock;
+            let on = !state.prefs.rotation_lock;
             Tile {
                 key: "qs-rotate",
                 glyph: Icon::ScreenRotation,

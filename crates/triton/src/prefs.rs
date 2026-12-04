@@ -117,6 +117,7 @@ pub struct Prefs {
     pub locked_off: SuspendAfter,
     /// When light and dark swap by themselves.
     pub theme_schedule: Schedule,
+    /// Whether night light was left on; the compositor forgets.
     pub night_light: bool,
     /// When night light is warm while it is on; `Times` is day between `from`
     /// and `to`. `Off` is warm around the clock.

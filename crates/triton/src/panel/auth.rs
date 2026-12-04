@@ -127,7 +127,7 @@ fn field(
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
-    let shake = if request.failures > 0 && !state.reduce_motion {
+    let shake = if request.failures > 0 && !state.prefs.reduce_motion {
         crate::signin::shake("auth-shake", request.failures.into(), ctx)
     } else {
         0.0

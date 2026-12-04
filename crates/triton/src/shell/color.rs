@@ -39,7 +39,7 @@ impl TritonShell {
         self.state.color_profiles = std::fs::read_to_string(&file)
             .map(|held| load(&held))
             .unwrap_or_default();
-        self.color_profiles_file = Some(file);
+        self.files.color_profiles = Some(file);
     }
 
     fn tell_profiles(&mut self) {
@@ -88,7 +88,7 @@ impl TritonShell {
         if self.state.color_profiles == before {
             return redraw();
         }
-        if let Some(file) = self.color_profiles_file.clone() {
+        if let Some(file) = self.files.color_profiles.clone() {
             let contents = text(&self.state.color_profiles);
             let to = file.clone();
             let work = move || {

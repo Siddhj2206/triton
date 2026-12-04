@@ -80,7 +80,7 @@ impl TritonShell {
     }
 
     pub(super) fn set_rotation_lock(&mut self, locked: bool) -> Commands {
-        self.state.rotation_lock = locked;
+        self.state.prefs.rotation_lock = locked;
         self.remember_prefs();
         self.follow_orientation();
         redraw()

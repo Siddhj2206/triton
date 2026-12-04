@@ -376,7 +376,7 @@ pub(crate) fn card(
         }
         None => {
             // Leaving is a plain fade of the whole menu, so the clock stays in.
-            let clock = if state.reduce_motion {
+            let clock = if state.prefs.reduce_motion {
                 1.0
             } else {
                 presence::surface_with(ctx, "power-parts", true, PARTS_IN, PARTS_IN)

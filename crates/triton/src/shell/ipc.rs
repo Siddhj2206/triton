@@ -121,7 +121,7 @@ impl TritonShell {
             BarCommand::Toggle => ShellEvent::ToggleBarHidden,
         };
         let cmds = self.dispatch_event(event, now);
-        let mode = self.state.bar_mode;
+        let mode = self.state.prefs.bar_mode;
         (IpcResponse::ok(format!("bar mode set to {mode:?}")), cmds)
     }
 
@@ -272,7 +272,7 @@ impl TritonShell {
         let on = match action {
             SwitchCommand::On => true,
             SwitchCommand::Off => false,
-            SwitchCommand::Toggle => !self.state.keep_awake.on(),
+            SwitchCommand::Toggle => !self.state.prefs.keep_awake.on(),
         };
         let wanted = if on { Timed::On } else { Timed::Off };
         let mut cmds = self.set_keep_awake(wanted, now);

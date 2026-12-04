@@ -27,7 +27,7 @@ impl TritonShell {
         if let Ok(held) = std::fs::read_to_string(&file) {
             self.state.weather = WeatherPrefs::parse(&held);
         }
-        self.weather_file = Some(file);
+        self.files.weather = Some(file);
     }
 
     /// Start reporting, once the services are up.
@@ -79,7 +79,7 @@ impl TritonShell {
 
     fn keep_weather(&mut self) {
         if self.state.backend == BackendMode::RealServices
-            && let Some(file) = self.weather_file.clone()
+            && let Some(file) = self.files.weather.clone()
         {
             let contents = self.state.weather.write();
             let to = file.clone();

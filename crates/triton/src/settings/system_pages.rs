@@ -499,7 +499,7 @@ pub(super) fn date_time(
 ) -> Elements {
     let mut page = Elements::new();
     if let Some(time) = &state.system.time {
-        let auto = state.auto_zone;
+        let auto = state.prefs.auto_zone;
         let mut rows = Vec::new();
         if time.can_ntp {
             rows.push(
@@ -548,7 +548,7 @@ pub(super) fn date_time(
         }
         page.push(group("", rows, state));
     }
-    let twelve = state.twelve_hour;
+    let twelve = state.prefs.twelve_hour;
     let options = [(false, "24-hour"), (true, "AM / PM")].map(|(value, label)| {
         (
             label.to_owned(),

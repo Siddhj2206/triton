@@ -19,6 +19,7 @@ impl TritonShell {
     pub(super) fn follow_attention(&mut self, windows: &[WindowInfo], now: Instant) -> Commands {
         let mut cmds = Vec::new();
         let settled: Vec<(u64, u32)> = self
+            .own
             .attention
             .iter()
             .filter(|(window, _)| {
@@ -30,12 +31,12 @@ impl TritonShell {
             .map(|(w, n)| (*w, *n))
             .collect();
         for (window, note) in settled {
-            self.attention.remove(&window);
+            self.own.attention.remove(&window);
             cmds.extend(self.withdrawn(note, now));
         }
         let asking: Vec<&WindowInfo> = windows
             .iter()
-            .filter(|w| w.is_urgent && !w.is_focused && !self.attention.contains_key(&w.id))
+            .filter(|w| w.is_urgent && !w.is_focused && !self.own.attention.contains_key(&w.id))
             .collect();
         for window in asking {
             let app_id = window.app_id.clone().unwrap_or_default();
@@ -46,9 +47,8 @@ impl TritonShell {
             } else {
                 name
             };
-            self.own_notes = self.own_notes.wrapping_sub(1);
-            let id = self.own_notes;
-            self.attention.insert(window.id, id);
+            let id = self.own.next_id();
+            self.own.attention.insert(window.id, id);
             let note = Notification {
                 id,
                 app_name: name.clone(),
@@ -67,7 +67,7 @@ impl TritonShell {
     pub(super) fn answered_attention(&self, command: &Command) -> bool {
         match command {
             Command::CloseNotification(id, _) | Command::InvokeAction(id, _) => {
-                self.attention.values().any(|n| n == id)
+                self.own.attention.values().any(|n| n == id)
             }
             _ => false,
         }
@@ -76,6 +76,7 @@ impl TritonShell {
     /// The window a note asks for, brought up.
     pub(super) fn attend(&mut self, note: u32) -> bool {
         let Some(window) = self
+            .own
             .attention
             .iter()
             .find(|(_, n)| **n == note)

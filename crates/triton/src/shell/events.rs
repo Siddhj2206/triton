@@ -35,7 +35,7 @@ impl TritonShell {
     /// Tell each Autohide bar whether a window wants its place: any tiled one on
     /// the workspace shown, or a floating one reaching under it.
     fn sync_bar_clearance(&mut self, now: Instant) -> Commands {
-        if self.state.bar_mode != BarMode::Autohide {
+        if self.state.prefs.bar_mode != BarMode::Autohide {
             return Vec::new();
         }
         let state = &self.state;
@@ -104,7 +104,7 @@ impl TritonShell {
             }
             ShellEvent::SetBarMode(mode) => self.set_bar_mode(mode, now),
             ShellEvent::ToggleBarHidden => {
-                let previous = self.state.bar_mode;
+                let previous = self.state.prefs.bar_mode;
                 let mode = self.state.toggle_bar_hidden();
                 self.bar_mode_changed(previous != mode, now)
             }
@@ -221,7 +221,7 @@ impl TritonShell {
     }
 
     pub(super) fn set_bar_mode(&mut self, mode: BarMode, now: Instant) -> Commands {
-        let changed = mode != self.state.bar_mode;
+        let changed = mode != self.state.prefs.bar_mode;
         self.state.set_bar_mode(mode);
         self.bar_mode_changed(changed, now)
     }
@@ -231,14 +231,14 @@ impl TritonShell {
             self.sync_layer_rules();
         }
         let mut cmds = self.close_preview(now);
-        cmds.extend(self.bar.on_mode_changed(self.state.bar_mode, now));
+        cmds.extend(self.bar.on_mode_changed(self.state.prefs.bar_mode, now));
         cmds.push(AppCommand::RedrawAll);
         self.remember_prefs();
         cmds
     }
 
     pub(super) fn set_reduce_motion(&mut self, enabled: bool, now: Instant) -> Commands {
-        self.state.reduce_motion = enabled;
+        self.state.prefs.reduce_motion = enabled;
         self.remember_prefs();
         self.desktop_setting(
             crate::accessibility::INTERFACE,
@@ -269,6 +269,7 @@ impl TritonShell {
             scheme: next_scheme,
             variant: next_variant,
         };
+        self.state.prefs.variant = next_variant;
         if let Some(lum) = mean_luminance {
             self.state.wallpaper.mean_luminance = lum;
         }
@@ -406,7 +407,7 @@ impl TritonShell {
         let active_keys: HashSet<OutputKey> = self.key_to_name.keys().copied().collect();
         self.wallpapers.retain_outputs(|k| active_keys.contains(k));
         self.bar
-            .sync_outputs(&active_keys, self.state.reduce_motion, now)
+            .sync_outputs(&active_keys, self.state.prefs.reduce_motion, now)
     }
 }
 

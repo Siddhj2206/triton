@@ -268,7 +268,7 @@ fn power_mode_and_caffeinate_tiles() {
     rig.press(Key::Escape, None);
 
     rig.tap("qs-caffeinate");
-    assert!(rig.shell.state().keep_awake.on());
+    assert!(rig.shell.state().prefs.keep_awake.on());
     let before = rig.sent().len();
     rig.event(ShellEvent::Service(Event::Idle(Idle::Waited(5))));
     assert_eq!(rig.sent().len(), before, "nothing dims, locks or suspends");
@@ -277,13 +277,13 @@ fn power_mode_and_caffeinate_tiles() {
     let preset = |i: usize| NodeKey::named("qs-awake-for").child(("seg cell", i));
     rig.tap_node(preset(2));
     assert!(matches!(
-        rig.shell.state().keep_awake,
+        rig.shell.state().prefs.keep_awake,
         triton::prefs::Timed::Until(_)
     ));
     assert_eq!(rig.shell.state().keep_awake_chosen, Some(60));
     // The last one is until turned off.
     rig.tap_node(preset(6));
-    assert_eq!(rig.shell.state().keep_awake, triton::prefs::Timed::On);
+    assert_eq!(rig.shell.state().prefs.keep_awake, triton::prefs::Timed::On);
     // Every preset and the lid row fit on the card.
     for i in 0..7 {
         let cell = rig.session.hit_rect_key(preset(i)).expect("preset shown");
@@ -634,10 +634,10 @@ fn a_login_page_is_offered_when_the_network_asks_for_one() {
 #[test]
 fn a_reading_tile_turns_the_popout_into_its_graph() {
     let mut rig = Rig::new();
-    rig.shell.state_mut().qs_tiles =
+    rig.shell.state_mut().prefs.qs_tiles =
         triton::panel::quick_settings::Tiles::parse("memory processor dark-mode");
     // Nothing else shows the readings, so the tiles start the watch.
-    rig.shell.state_mut().bar_stats = triton::state::BarStats {
+    rig.shell.state_mut().prefs.bar_stats = triton::state::BarStats {
         cpu: false,
         cpu_temp: false,
         memory: false,
@@ -655,5 +655,8 @@ fn a_reading_tile_turns_the_popout_into_its_graph() {
     rig.tap("qs-reading-cpu");
     let panel = rig.shell.state().panel.as_ref().expect("open");
     assert_eq!(panel.kind(), PanelKind::Stats);
-    assert_eq!(rig.shell.state().stats_device, triton::monitor::Device::Cpu);
+    assert_eq!(
+        rig.shell.state().stats_view().map(|v| v.device),
+        Some(triton::monitor::Device::Cpu)
+    );
 }

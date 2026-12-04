@@ -145,7 +145,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
                 key: NodeKey::named("notes-dnd"),
                 label: state
                     .dnd_until
-                    .and_then(|end| crate::panel::until_label(end, state.twelve_hour))
+                    .and_then(|end| crate::panel::until_label(end, state.prefs.twelve_hour))
                     .unwrap_or_else(|| "DND".to_owned()),
                 lead_icon: Some(Icon::Bedtime),
                 trail_icon: None,

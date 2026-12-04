@@ -316,7 +316,7 @@ fn shell_commands_change_the_shell() {
     let mut rig = Rig::open();
     rig.type_text(">hide the bar");
     rig.press(Key::Enter, None);
-    assert_eq!(rig.shell.state().bar_mode, BarMode::Hidden);
+    assert_eq!(rig.shell.state().prefs.bar_mode, BarMode::Hidden);
 }
 
 #[test]

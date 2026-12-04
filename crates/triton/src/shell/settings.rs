@@ -34,7 +34,11 @@ impl TritonShell {
             .page;
         // Opening the page runs what it starts, so a first open counts too.
         // Settings opens where it was left, as GNOME's does.
-        let was = if first { self.state.settings_page } else { was };
+        let was = if first {
+            self.state.prefs.settings_page
+        } else {
+            was
+        };
         let page = page.unwrap_or(was);
         if first || page != was {
             cmds.extend(self.show_page(page, now));
@@ -80,7 +84,7 @@ impl TritonShell {
             return Vec::new();
         };
         open.page = page;
-        self.state.settings_page = page;
+        self.state.prefs.settings_page = page;
         open.browsing = false;
         open.query = triton_kit::TextInputState::new("");
         // Scanning and discovery run only while their page is up.
@@ -190,36 +194,36 @@ impl TritonShell {
             SettingsMsg::BarMode(mode) => self.set_bar_mode(mode, now),
             SettingsMsg::RevealDelay(delay) => self.set_reveal(delay),
             SettingsMsg::KeyHints(on) => {
-                self.state.key_hints = on;
+                self.state.prefs.key_hints = on;
                 self.remember_prefs();
                 vec![AppCommand::RedrawAll]
             }
             SettingsMsg::BarPlace(item, section) => {
-                self.state.bar_layout.place(item, section);
+                self.state.prefs.bar_layout.place(item, section);
                 self.remember_prefs();
                 let mut cmds = self.follow_monitor(now);
                 cmds.push(AppCommand::RedrawAll);
                 cmds
             }
             SettingsMsg::QsTile(tile, on) => {
-                self.state.qs_tiles.show(tile, on);
+                self.state.prefs.qs_tiles.show(tile, on);
                 self.remember_prefs();
                 let mut cmds = self.follow_monitor(now);
                 cmds.push(AppCommand::RedrawAll);
                 cmds
             }
             SettingsMsg::QsTileRaise(tile) => {
-                self.state.qs_tiles.raise(tile);
+                self.state.prefs.qs_tiles.raise(tile);
                 self.remember_prefs();
                 vec![AppCommand::RedrawAll]
             }
             SettingsMsg::BarRaise(item) => {
-                self.state.bar_layout.raise(item);
+                self.state.prefs.bar_layout.raise(item);
                 self.remember_prefs();
                 vec![AppCommand::RedrawAll]
             }
             SettingsMsg::BarStats(shown) => {
-                self.state.bar_stats = shown;
+                self.state.prefs.bar_stats = shown;
                 self.remember_prefs();
                 let mut cmds = self.follow_monitor(now);
                 cmds.push(AppCommand::RedrawAll);
@@ -230,19 +234,19 @@ impl TritonShell {
             SettingsMsg::Idle(dim, blank) => self.set_idle(dim, blank),
             SettingsMsg::LidSuspends(on) => self.set_lid(on),
             SettingsMsg::LockedOff(after) => {
-                self.state.locked_off = after;
+                self.state.prefs.locked_off = after;
                 self.remember_prefs();
                 vec![AppCommand::RedrawAll]
             }
             SettingsMsg::Sounds(sounds) => {
-                self.state.sounds = sounds;
+                self.state.prefs.sounds = sounds;
                 self.remember_prefs();
                 vec![AppCommand::RedrawAll]
             }
             SettingsMsg::A11y(change) => self.set_a11y(change),
             SettingsMsg::HoverFocus(on) => self.set_hover_focus(on, now),
             SettingsMsg::LowBatterySaver(on) => {
-                self.state.low_battery_saver = on;
+                self.state.prefs.low_battery_saver = on;
                 self.remember_prefs();
                 self.hold_saver();
                 vec![AppCommand::RedrawAll]
@@ -373,7 +377,7 @@ impl TritonShell {
     }
 
     fn set_over_amplify(&mut self, on: bool, now: Instant) -> Commands {
-        self.state.over_amplify = on;
+        self.state.prefs.over_amplify = on;
         self.remember_prefs();
         // As GNOME's slider does, the volume comes down to the new top.
         let max = self.state.max_volume();

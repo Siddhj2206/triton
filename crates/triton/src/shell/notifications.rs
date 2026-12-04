@@ -1,6 +1,7 @@
 //! Notifications: what arrives, what the user does with it, and the timer that
 //! takes toasts down.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -20,6 +21,31 @@ use crate::state::{BarMode, SurfaceRole};
 use crate::timer::TimerTag;
 
 type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
+
+/// The notes the shell raises itself, and what each one is about. Their ids
+/// count down from the top, clear of the ids the server hands out.
+#[derive(Debug, Default)]
+pub(super) struct OwnNotes {
+    /// The id last handed out.
+    pub(super) last_id: u32,
+    /// The latest note said, to say it once while it is up.
+    pub(super) last_said: Option<(String, u32)>,
+    /// The drive each note offers to open or eject.
+    pub(super) drives: HashMap<u32, String>,
+    /// What each drive told about is called, by path.
+    pub(super) drive_names: HashMap<String, String>,
+    /// The note asking what went into each combo jack, by note, with its card.
+    pub(super) jacks: HashMap<u32, String>,
+    /// The note each window asking for attention has, by window.
+    pub(super) attention: HashMap<u64, u32>,
+}
+
+impl OwnNotes {
+    pub(super) fn next_id(&mut self) -> u32 {
+        self.last_id = self.last_id.wrapping_sub(1);
+        self.last_id
+    }
+}
 
 impl TritonShell {
     fn center_open(&self) -> bool {
@@ -149,7 +175,7 @@ impl TritonShell {
         };
         self.state.inbox.dnd = dnd;
         self.state.dnd_until = until;
-        self.dnd_file = Some((file, dnd_word(dnd, until)));
+        self.files.dnd = Some((file, dnd_word(dnd, until)));
     }
 
     /// Write down the choices for each application.
@@ -172,7 +198,7 @@ impl TritonShell {
 
     fn remember_dnd(&mut self) {
         let word = dnd_word(self.state.inbox.dnd, self.state.dnd_until);
-        let Some((file, held)) = &mut self.dnd_file else {
+        let Some((file, held)) = &mut self.files.dnd else {
             return;
         };
         if *held == word {
@@ -338,7 +364,7 @@ impl TritonShell {
         };
         let mut cmds = Vec::new();
         if let Some(token) = token
-            && !self.drive_notes.contains_key(&id)
+            && !self.own.drives.contains_key(&id)
         {
             cmds.extend(self.send(Command::ActivationToken(id, token), now));
         }
@@ -438,7 +464,8 @@ impl TritonShell {
     /// Space above the first toast: under an Autohide bar that is showing,
     /// which covers windows rather than moving them.
     pub(super) fn toast_top(&self, id: SurfaceId) -> f32 {
-        let covered = self.state.bar_mode == BarMode::Autohide && self.bar.is_revealed(id.output);
+        let covered =
+            self.state.prefs.bar_mode == BarMode::Autohide && self.bar.is_revealed(id.output);
         if covered {
             triton_design::metric::popover::TOP
         } else {

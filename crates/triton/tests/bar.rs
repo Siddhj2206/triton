@@ -275,7 +275,7 @@ fn pinned_mode_renders_36px_mica_strip_with_adaptive_bright_backdrop_and_hidden_
 
     tx.send(ShellEvent::ToggleBarHidden).unwrap();
     let _ = session.drain_events(&mut shell, &rx, TritonShell::handle_event);
-    assert_eq!(shell.state().bar_mode, BarMode::Pinned);
+    assert_eq!(shell.state().prefs.bar_mode, BarMode::Pinned);
     assert!(
         shell
             .surfaces()
@@ -741,7 +741,7 @@ fn items_sit_in_the_sections_they_are_given() {
     layout.place(BarItem::Clock, Some(Section::Left));
     layout.place(BarItem::Status, Some(Section::Centre));
     layout.place(BarItem::Workspaces, None);
-    shell.state_mut().bar_layout = layout;
+    shell.state_mut().prefs.bar_layout = layout;
     let _ = shell.handle_event(ShellEvent::SetBarMode(BarMode::Pinned), session.now());
     let (bar_id, bar_spec) = shell
         .surfaces()

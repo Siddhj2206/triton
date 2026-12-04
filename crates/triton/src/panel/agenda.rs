@@ -249,7 +249,7 @@ pub(super) fn view(
     }
 
     let zone = TimeZone::system();
-    let listed = |date: Date| on(calendars, date, &zone, state.twelve_hour);
+    let listed = |date: Date| on(calendars, date, &zone, state.prefs.twelve_hour);
     let mut days = col().w_full().flex_shrink(0.0).gap(m::DAY_GAP);
     if view.picked == view.today {
         days = days.child(day("Today".to_owned(), &listed(view.today), theme));

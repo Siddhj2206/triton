@@ -21,7 +21,7 @@ impl TritonShell {
     /// Switch between light and dark when day turns to night or back; a change
     /// by hand lasts until the next turn.
     pub(super) fn follow_schedule(&mut self, now: Instant) -> Commands {
-        let day = self.state.theme_schedule.is_day(&Zoned::now());
+        let day = self.state.prefs.theme_schedule.is_day(&Zoned::now());
         if day == self.was_day {
             return Vec::new();
         }
@@ -42,7 +42,7 @@ impl TritonShell {
     }
 
     pub(super) fn set_schedule(&mut self, schedule: Schedule, now: Instant) -> Commands {
-        self.state.theme_schedule = schedule;
+        self.state.prefs.theme_schedule = schedule;
         self.was_day = None;
         self.remember_prefs();
         self.follow_schedule(now)

@@ -195,7 +195,7 @@ fn night_light(
     if !on {
         return group("", rows, state);
     }
-    let held = state.night_schedule;
+    let held = state.prefs.night_schedule;
     // `Times` is day between `from` and `to`; night light is the rest.
     let (day_from, day_to) = match held {
         Schedule::Times { from, to } => (from, to),
@@ -243,7 +243,7 @@ fn night_light(
     }
     let (low, high) = NIGHT_KELVIN;
     let span = (high - low) as f32;
-    let kelvin = state.night_temperature.clamp(low, high);
+    let kelvin = state.prefs.night_temperature.clamp(low, high);
     let warmth = slider(
         NodeKey::named("settings-night-temperature"),
         // Further right is warmer.
@@ -573,7 +573,7 @@ pub(super) fn sound(
         .control(toggle("settings-sound", !audio.muted, mute, state, ctx))
         .below(volume_level)
         .build(state);
-    let amplify = state.over_amplify;
+    let amplify = state.prefs.over_amplify;
     let over = Setting::new("Over-amplification")
         .subtitle(format!(
             "Up to {}%; louder, and may distort",
@@ -653,7 +653,7 @@ pub(super) fn sound(
 
 /// Which of the shell's own sounds play, at the alert volume.
 fn event_sounds(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
-    let held = state.sounds;
+    let held = state.prefs.sounds;
     type Flip = fn(&mut Sounds) -> &mut bool;
     let mut rows: Vec<(&'static str, &'static str, Option<&'static str>, Flip)> = vec![
         (
@@ -917,7 +917,7 @@ pub(super) fn power(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
 
 /// GNOME's Automatic Power Saver, and why power saver is on while it holds.
 fn low_battery_saver(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
-    let on = state.low_battery_saver;
+    let on = state.prefs.low_battery_saver;
     let subtitle = if state.system.power.saver_held {
         "On because the battery is low; the mode before comes back once it charges"
     } else {
@@ -1009,7 +1009,7 @@ fn screen_idle(state: &ShellState) -> Element<ShellMessage> {
         0 => "Never".to_owned(),
         m => format!("{m} min"),
     };
-    let (dim, blank) = (state.dim_after, state.blank_after);
+    let (dim, blank) = (state.prefs.dim_after, state.prefs.blank_after);
     let mut rows = Elements::new();
     if state.system.brightness.is_some() {
         let options = DIM_CHOICES.map(|m| (label(m), m == dim, SettingsMsg::Idle(m, blank)));
@@ -1018,12 +1018,12 @@ fn screen_idle(state: &ShellState) -> Element<ShellMessage> {
     }
     let options = BLANK_CHOICES.map(|m| (label(m), m == blank, SettingsMsg::Idle(dim, m)));
     let mut row = Setting::new("Turn off screen").below(choice("settings-blank", options, state));
-    if state.auto_lock && state.lock_delay == 0 {
+    if state.prefs.auto_lock && state.prefs.lock_delay == 0 {
         row = row.subtitle("Also locks the screen");
     }
     rows.push(row.build(state));
     // Sooner once locked, as dux-shell's post-lock monitor timeout.
-    let held = state.locked_off;
+    let held = state.prefs.locked_off;
     let soon = |minutes: u32| match minutes {
         0 => "As usual".to_owned(),
         m => format!("{m} min"),
@@ -1058,7 +1058,7 @@ fn screen_idle(state: &ShellState) -> Element<ShellMessage> {
 fn buttons(state: &ShellState) -> Element<ShellMessage> {
     let mut rows = Elements::new();
     if state.system.power.battery.is_some() {
-        let held = state.lid_suspends;
+        let held = state.prefs.lid_suspends;
         let options = [(true, "Suspend"), (false, "Do nothing")]
             .map(|(on, label)| (label.to_owned(), on == held, SettingsMsg::LidSuspends(on)));
         let row = Setting::new("Lid close").below(choice("settings-lid", options, state));
@@ -1078,7 +1078,7 @@ fn buttons(state: &ShellState) -> Element<ShellMessage> {
 
 /// How long idle before suspending, on battery and plugged in.
 fn suspend(state: &ShellState) -> Element<ShellMessage> {
-    let held = state.suspend;
+    let held = state.prefs.suspend;
     let options = |wanted: u32, with: fn(SuspendAfter, u32) -> SuspendAfter| {
         SUSPEND_CHOICES.map(|minutes| {
             let label = match minutes {

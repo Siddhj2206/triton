@@ -156,7 +156,7 @@ impl TritonShell {
     /// Keep the Bar up while the preview hangs from it. A panel on the same
     /// Bar keeps its own hold.
     fn hold_for_preview(&mut self, held: bool, now: Instant) -> Commands {
-        if self.state.bar_mode != BarMode::Autohide {
+        if self.state.prefs.bar_mode != BarMode::Autohide {
             return Vec::new();
         }
         let Some(preview) = &self.state.preview else {

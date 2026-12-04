@@ -324,7 +324,7 @@ mod tests {
         let file = root.path().join("config.kdl");
         let mut shell = shell(root.path());
         shell.set_prefs_file(file.clone());
-        assert!(shell.state.key_hints);
+        assert!(shell.state.prefs.key_hints);
         shell.writes.prefs = shell.writes.done + 1;
         let job = shell.writes.prefs;
 
@@ -332,9 +332,12 @@ mod tests {
         // holds now is not the choice the user just made.
         std::fs::write(&file, "bar {\n    key-hints #false\n}\n").expect("write");
         let _ = shell.prefs_edited(Instant::now());
-        assert!(shell.state.key_hints, "not taken up yet");
+        assert!(shell.state.prefs.key_hints, "not taken up yet");
 
         let _ = shell.written(Written { job, failed: None }, Instant::now());
-        assert!(!shell.state.key_hints, "taken up once the write is done");
+        assert!(
+            !shell.state.prefs.key_hints,
+            "taken up once the write is done"
+        );
     }
 }

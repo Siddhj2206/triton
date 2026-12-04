@@ -123,7 +123,7 @@ impl TritonShell {
 
     pub(super) fn commit_wallpaper(&mut self, path: PathBuf, now: Instant) -> Commands {
         self.before_preview = None;
-        if let Some(file) = self.wallpaper_file.clone() {
+        if let Some(file) = self.files.wallpaper.clone() {
             let path = path.clone();
             let to = file.clone();
             let work = move || {
@@ -170,7 +170,7 @@ impl TritonShell {
         if let Some(path) = wallpaper_library::load_choice(&file) {
             self.state.wallpaper.default_path = Some(path);
         }
-        self.wallpaper_file = Some(file);
+        self.files.wallpaper = Some(file);
     }
 
     /// A decoded wallpaper landed from the worker thread: queue its GPU upload
@@ -190,7 +190,7 @@ impl TritonShell {
     fn settle_timer(&self) -> AppCommand<SurfaceId, TimerTag> {
         AppCommand::ScheduleTimer {
             tag: TimerTag::WallpaperSettle,
-            delay: crossfade_duration(self.state.reduce_motion),
+            delay: crossfade_duration(self.state.prefs.reduce_motion),
         }
     }
 
@@ -338,7 +338,7 @@ impl TritonShell {
         if self.state.backend != BackendMode::RealServices {
             return;
         }
-        let (variant, bar_mode) = (self.state.theme.variant, self.state.bar_mode);
+        let (variant, bar_mode) = (self.state.theme.variant, self.state.prefs.bar_mode);
         let write = move |dir: PathBuf| owned::write_layer_rules(&dir, variant, bar_mode).map(drop);
         let failed = "Could not update niri's layer rules";
         self.write_niri(Target::Other, "layer-rules.kdl", failed, write);

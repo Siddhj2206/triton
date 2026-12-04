@@ -29,6 +29,14 @@ use crate::monitor::{self, Device, Gauge, HISTORY, Level};
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
 
+/// What the popout shows: the device it is turned to, and the program
+/// picked in its list.
+#[derive(Debug, Clone, Default)]
+pub struct State {
+    pub device: Device,
+    pub selected: Option<u32>,
+}
+
 /// Programs listed.
 const ROWS: usize = 8;
 
@@ -106,7 +114,7 @@ fn summary(device: Device, stats: &Stats, state: &ShellState) -> (String, Level,
 }
 
 /// The row of devices; the chosen one is lit.
-fn tiles(stats: &Stats, state: &ShellState) -> Element<ShellMessage> {
+fn tiles(stats: &Stats, view: &State, state: &ShellState) -> Element<ShellMessage> {
     let theme = &state.theme;
     let s = &theme.scheme;
     let devices: Vec<Device> = Device::ALL
@@ -116,7 +124,7 @@ fn tiles(stats: &Stats, state: &ShellState) -> Element<ShellMessage> {
     let count = devices.len().max(1) as f32;
     let width = (inner_width() - m::TILE_GAP * (count - 1.0)) / count;
     let tiles = devices.into_iter().map(|device| {
-        let chosen = device == state.stats_device;
+        let chosen = device == view.device;
         let (figure, level, values) = summary(device, stats, state);
         // On glass the resting tile is a veil, as Quick Settings' are.
         let (bg, fg) = if chosen {
@@ -515,10 +523,10 @@ fn cell(p: &Process, device: Device) -> String {
 }
 
 /// The programs taking the most of the chosen device.
-fn programs(stats: &Stats, state: &ShellState) -> Option<Element<ShellMessage>> {
+fn programs(stats: &Stats, view: &State, state: &ShellState) -> Option<Element<ShellMessage>> {
     let theme = &state.theme;
     let list = state.system.processes.as_ref()?;
-    let device = state.stats_device;
+    let device = view.device;
     let columns: Vec<_> = COLUMNS
         .into_iter()
         .filter(|(_, d)| *d != Device::Gpu || Device::Gpu.present(stats))
@@ -552,7 +560,7 @@ fn programs(stats: &Stats, state: &ShellState) -> Option<Element<ShellMessage>> 
     let header = table_header(theme, TableDensity::Compact, heads);
     let rows = top.into_iter().take(ROWS).map(|p| {
         let pid = p.pid;
-        let picked = state.stats_selected == Some(pid);
+        let picked = view.selected == Some(pid);
         let (fg, muted) = row_inks(picked, theme);
         let name = row()
             .min_w(0.0)
@@ -588,7 +596,7 @@ fn programs(stats: &Stats, state: &ShellState) -> Option<Element<ShellMessage>> 
     )
 }
 
-pub(crate) fn card(state: &ShellState, ctx: &mut ViewContext<'_>) -> Card {
+pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Card {
     let theme = &state.theme;
     let muted = Rgba::from_color(theme.scheme.on_surface_variant);
     let mut body = col()
@@ -598,8 +606,8 @@ pub(crate) fn card(state: &ShellState, ctx: &mut ViewContext<'_>) -> Card {
         .gap(m::GAP);
     match state.system.stats.as_deref() {
         Some(stats) => {
-            let device = if state.stats_device.present(stats) {
-                state.stats_device
+            let device = if view.device.present(stats) {
+                view.device
             } else {
                 Device::Cpu
             };
@@ -614,15 +622,15 @@ pub(crate) fn card(state: &ShellState, ctx: &mut ViewContext<'_>) -> Card {
                 .then(|| threads(stats, theme))
                 .flatten();
             body = body
-                .child(tiles(stats, state))
+                .child(tiles(stats, view, state))
                 .child_opt(pane.map(|p| pane_view(p, extra, theme)))
-                .child_opt(programs(stats, state));
+                .child_opt(programs(stats, view, state));
         }
         None => {
             body = body.child(loading_state("Reading…", theme, ctx.anim));
         }
     }
-    let picked = state.stats_selected.and_then(|pid| {
+    let picked = view.selected.and_then(|pid| {
         state
             .system
             .processes

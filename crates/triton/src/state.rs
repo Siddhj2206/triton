@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use crate::locale::Locales;
 use crate::niri::layout;
@@ -29,10 +29,9 @@ use crate::niri::input;
 use crate::niri::shortcuts;
 use crate::notifications::Inbox;
 use crate::osd::{OsdPayload, OsdState};
-use crate::panel::{Panel, PanelKind};
+use crate::panel::{Panel, PanelKind, PanelView};
 use crate::pictures::Pictures;
-use crate::prefs::{Accent, Prefs, SuspendAfter};
-use crate::schedule::Schedule;
+use crate::prefs::Prefs;
 use crate::themes::Installed;
 use crate::wallpaper::{BRIGHT_BACKDROP_THRESHOLD, WallpaperImage};
 use crate::wallpaper_library::{self, Folder};
@@ -360,14 +359,9 @@ pub struct ShellState {
     /// Where on the bar each popout was last opened from: the output and
     /// the middle of what was pressed. A popout hangs under it.
     pub anchors: std::collections::HashMap<PanelKind, (String, f32)>,
-    /// The reading the stats popout shows and sorts by.
-    pub stats_device: crate::monitor::Device,
-    /// The program picked in the stats popout's list.
-    pub stats_selected: Option<u32>,
     pub backend: BackendMode,
     pub outputs: Vec<OutputInfo>,
     pub focused_output: Option<String>,
-    pub bar_mode: BarMode,
     pub last_visible_bar_mode: BarMode,
     pub workspaces: Vec<WorkspaceInfo>,
     /// All windows, most recently focused first.
@@ -400,41 +394,19 @@ pub struct ShellState {
     pub media: Media,
     pub pictures: Pictures,
     pub wallpaper: WallpaperState,
+    /// The colours everything is drawn in: `prefs.variant` with the scheme
+    /// the accent and the wallpaper give.
     pub theme: Theme,
-    /// The built-in screen does not follow the accelerometer.
-    pub rotation_lock: bool,
-    pub reduce_motion: bool,
-    /// Show what the keys of a keyboard surface do.
-    pub key_hints: bool,
-    /// Which of the machine's readings the bar shows.
-    pub bar_stats: BarStats,
-    /// What the bar holds, and where.
-    pub bar_layout: crate::bar_layout::BarLayout,
-    /// The tiles Quick Settings shows, and their order.
-    pub qs_tiles: crate::panel::quick_settings::Tiles,
+    /// What the user chose, kept in `config.kdl`. The one copy: Settings
+    /// reads and writes it here.
+    pub prefs: Prefs,
     /// The last two minutes of them, for the graphs.
     pub monitor: crate::monitor::History,
-    /// Where the theme's colours come from.
-    pub accent: Accent,
-    /// How long the pointer rests at the top edge before the Bar shows.
-    pub reveal_delay: Duration,
-    pub suspend: SuspendAfter,
-    pub dim_after: u32,
-    pub blank_after: u32,
-    pub lid_suspends: bool,
-    pub theme_schedule: Schedule,
     /// The cursor niri draws, theme and size.
     pub cursor: (String, u8),
     pub icon_theme: Option<String>,
     /// The themes there are to choose from.
     pub(crate) themes: Installed,
-    /// Whether night light was left on; the compositor forgets.
-    pub night_light_wanted: bool,
-    /// Nothing dims, locks or suspends for being idle, until turned off or
-    /// for a while (Caffeinate).
-    pub keep_awake: crate::prefs::Timed,
-    /// Caffeinate holds the lid's suspend off too.
-    pub keep_awake_lid: bool,
     /// The preset Caffeinate was last turned on for, in minutes, so its
     /// picker can show it while that time runs.
     pub keep_awake_chosen: Option<u32>,
@@ -442,33 +414,15 @@ pub struct ShellState {
     pub dnd_until: Option<i64>,
     /// The preset Do Not Disturb was last turned on for, shown while it runs.
     pub dnd_chosen: Option<crate::notifications::card::DndFor>,
-    pub night_schedule: Schedule,
-    pub night_temperature: u32,
-    pub auto_lock: bool,
-    pub lock_delay: u32,
-    pub lock_on_suspend: bool,
-    pub lock_notifications: bool,
-    /// Old trash and temporary files deleted by themselves.
-    pub purge: crate::housekeeping::Purge,
     /// Each screen's colour profile, by connector.
     pub color_profiles: std::collections::BTreeMap<String, std::path::PathBuf>,
     /// The display profiles installed: where, what each is called, and
     /// whether it carries a calibration.
     pub icc_profiles: Vec<(std::path::PathBuf, String, bool)>,
-    /// The volume may go past 100 %.
-    pub over_amplify: bool,
     /// The middle button pastes what is selected, as GNOME's setting says.
     pub middle_paste: bool,
     /// GNOME's accessibility settings, as last read or set.
     pub a11y: crate::accessibility::A11y,
-    /// Power saver while the battery is low.
-    pub low_battery_saver: bool,
-    /// Which event sounds play.
-    pub sounds: crate::sounds::Sounds,
-    /// Minutes idle on the lock screen before the screens go off.
-    pub locked_off: crate::prefs::SuspendAfter,
-    /// The Settings page last open.
-    pub settings_page: crate::settings::Page,
     /// Who has notified, and what they may do.
     pub notice_apps: NoticeApps,
     /// niri's layout and Triton's window rules.
@@ -500,13 +454,11 @@ pub struct ShellState {
     pub display_profiles: crate::display_profiles::Profiles,
     /// The screens last seen connected, by their `output` names.
     pub display_set: Option<Vec<String>>,
-    pub twelve_hour: bool,
     /// The calendar's first column, 0 for Sunday.
     pub week_start: u8,
     pub weather: WeatherPrefs,
     /// The locale measures in Fahrenheit and miles.
     pub imperial: bool,
-    pub auto_zone: bool,
     /// The time zones to choose from.
     pub(crate) zones: Vec<String>,
     /// The pictures offered for the account.
@@ -521,12 +473,20 @@ impl ShellState {
     /// The sensor turns the built-in screen: there is one and the rotation is
     /// not locked. Its orientation is then not a choice (GNOME greys it out).
     pub fn auto_rotating(&self) -> bool {
-        self.system.orientation.is_some() && !self.rotation_lock
+        self.system.orientation.is_some() && !self.prefs.rotation_lock
+    }
+
+    /// The stats popout, while it is open.
+    pub fn stats_view(&self) -> Option<&crate::panel::stats::State> {
+        match &self.panel.as_ref().filter(|p| p.is_open())?.view {
+            PanelView::Stats(view) => Some(view),
+            _ => None,
+        }
     }
 
     /// The loudest the volume goes, in percent.
     pub fn max_volume(&self) -> u8 {
-        if self.over_amplify {
+        if self.prefs.over_amplify {
             crate::prefs::AMPLIFIED
         } else {
             100
@@ -537,12 +497,9 @@ impl ShellState {
         Self {
             clock: crate::clock::Clock::system(),
             anchors: std::collections::HashMap::new(),
-            stats_device: crate::monitor::Device::Cpu,
-            stats_selected: None,
             backend,
             outputs: Vec::new(),
             focused_output: None,
-            bar_mode: BarMode::Autohide,
             last_visible_bar_mode: BarMode::Autohide,
             workspaces: Vec::new(),
             windows: Vec::new(),
@@ -568,48 +525,23 @@ impl ShellState {
             pictures: Pictures::default(),
             wallpaper: WallpaperState::default(),
             theme: Theme::dark(),
-            rotation_lock: false,
-            reduce_motion: false,
-            key_hints: true,
-            bar_stats: BarStats::default(),
-            bar_layout: crate::bar_layout::BarLayout::default(),
-            qs_tiles: crate::panel::quick_settings::Tiles::default(),
+            // Without a config file (tests, snaps) night light keeps no
+            // hours, so nothing depends on the time of day.
+            prefs: Prefs {
+                night_schedule: crate::schedule::Schedule::Off,
+                ..Prefs::default()
+            },
             monitor: crate::monitor::History::default(),
-            accent: Accent::Wallpaper,
-            reveal_delay: Prefs::default().reveal_delay,
-            suspend: SuspendAfter::default(),
-            dim_after: 4,
-            blank_after: 5,
-            lid_suspends: true,
-            theme_schedule: Schedule::Off,
             cursor: ("default".to_owned(), 24),
             icon_theme: None,
             themes: Installed::default(),
-            night_light_wanted: false,
-            keep_awake: crate::prefs::Timed::Off,
-            keep_awake_lid: false,
             keep_awake_chosen: None,
             dnd_chosen: None,
             dnd_until: None,
-            night_schedule: Schedule::Off,
-            night_temperature: 2700,
-            auto_lock: true,
-            lock_delay: 0,
-            lock_on_suspend: true,
-            lock_notifications: true,
-            purge: crate::housekeeping::Purge::default(),
             color_profiles: std::collections::BTreeMap::new(),
             icc_profiles: Vec::new(),
-            over_amplify: false,
             middle_paste: true,
             a11y: crate::accessibility::A11y::default(),
-            low_battery_saver: true,
-            sounds: crate::sounds::Sounds::default(),
-            locked_off: crate::prefs::SuspendAfter {
-                battery: 5,
-                mains: 1,
-            },
-            settings_page: crate::settings::Page::Appearance,
             notice_apps: NoticeApps::default(),
             window_layout: layout::Layout::default(),
             default_apps: Vec::new(),
@@ -631,11 +563,9 @@ impl ShellState {
             layouts: Vec::new(),
             layout: 0,
             display_check: None,
-            twelve_hour: false,
             week_start: 1,
             weather: WeatherPrefs::default(),
             imperial: false,
-            auto_zone: false,
             zones: Vec::new(),
             faces: Vec::new(),
             locales: Locales::default(),
@@ -751,22 +681,22 @@ impl ShellState {
         if mode != BarMode::Hidden {
             self.last_visible_bar_mode = mode;
         }
-        self.bar_mode = mode;
+        self.prefs.bar_mode = mode;
     }
 
     /// Toggle between `BarMode::Hidden` and the last visible mode (`Super+B`).
     pub fn toggle_bar_hidden(&mut self) -> BarMode {
-        if self.bar_mode == BarMode::Hidden {
+        if self.prefs.bar_mode == BarMode::Hidden {
             let restored = match self.last_visible_bar_mode {
                 BarMode::Hidden => BarMode::Autohide,
                 other => other,
             };
-            self.bar_mode = restored;
+            self.prefs.bar_mode = restored;
         } else {
-            self.last_visible_bar_mode = self.bar_mode;
-            self.bar_mode = BarMode::Hidden;
+            self.last_visible_bar_mode = self.prefs.bar_mode;
+            self.prefs.bar_mode = BarMode::Hidden;
         }
-        self.bar_mode
+        self.prefs.bar_mode
     }
 
     /// Returns the name of the currently focused output, falling back to the

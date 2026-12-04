@@ -33,7 +33,7 @@ impl TritonShell {
     /// after [`Self::set_locker`].
     pub fn resume_lock(&mut self, pid_file: PathBuf) {
         let found = locker::find(&pid_file);
-        self.lock_pid_file = Some(pid_file);
+        self.files.lock_pid = Some(pid_file);
         match found {
             Found::Nothing => {}
             Found::Running(adopted) => self.adopt_locker(adopted),
@@ -45,7 +45,7 @@ impl TritonShell {
     }
 
     fn adopt_locker(&mut self, adopted: Adopted) {
-        let (Some(file), Some(events)) = (self.lock_pid_file.clone(), self.event_sender.clone())
+        let (Some(file), Some(events)) = (self.files.lock_pid.clone(), self.event_sender.clone())
         else {
             return;
         };
@@ -133,7 +133,7 @@ impl TritonShell {
                 After::Refused => {
                     // Perhaps one started by a key while this shell ran.
                     warn!("the compositor would not lock: another lock screen holds the session");
-                    if let Some(file) = &self.lock_pid_file
+                    if let Some(file) = &self.files.lock_pid
                         && let Found::Running(adopted) = locker::find(file)
                     {
                         self.adopt_locker(adopted);
@@ -157,7 +157,7 @@ impl TritonShell {
 
     /// The machine is about to sleep and logind is waiting for the lock.
     pub(super) fn sleep_pending(&mut self) {
-        if !self.state.lock_on_suspend && self.lock.state() == LockState::Unlocked {
+        if !self.state.prefs.lock_on_suspend && self.lock.state() == LockState::Unlocked {
             self.tell(Command::ReleaseSleep);
         } else if self.lock.state().is_locked() {
             self.tell(Command::Locked(true));

@@ -137,7 +137,7 @@ pub(crate) fn view(
         Motion::KEY_ENTER.into(),
         Motion::KEY_EXIT.into(),
     );
-    let scale = if state.reduce_motion || !switcher.open {
+    let scale = if state.prefs.reduce_motion || !switcher.open {
         1.0
     } else {
         metric::enter::SCALE + (1.0 - metric::enter::SCALE) * progress
@@ -148,7 +148,7 @@ pub(crate) fn view(
         opacity: progress.clamp(0.0, 1.0),
         ..SubtreeTransform::IDENTITY
     };
-    if !state.key_hints {
+    if !state.prefs.key_hints {
         return root.child(shadow_gutter(card).transform(grow));
     }
     // A little after the panel, and leaving with it.

@@ -34,14 +34,23 @@ fn each_pill_turns_the_one_popout_to_itself() {
     let id = bar(&shell);
     let _ = shell.update(id, ShellMessage::StatsClicked(Device::Memory), now);
     assert!(stats_open(&shell));
-    assert_eq!(shell.state().stats_device, Device::Memory);
+    assert_eq!(
+        shell.state().stats_view().map(|v| v.device),
+        Some(Device::Memory)
+    );
     // Another pill turns it rather than closing it.
     let _ = shell.update(id, ShellMessage::StatsClicked(Device::Cpu), now);
     assert!(stats_open(&shell));
-    assert_eq!(shell.state().stats_device, Device::Cpu);
+    assert_eq!(
+        shell.state().stats_view().map(|v| v.device),
+        Some(Device::Cpu)
+    );
     // A tile inside does the same.
     let _ = shell.update(id, ShellMessage::Stats(StatsMsg::Show(Device::Disk)), now);
-    assert_eq!(shell.state().stats_device, Device::Disk);
+    assert_eq!(
+        shell.state().stats_view().map(|v| v.device),
+        Some(Device::Disk)
+    );
     // The pill of what it shows closes it.
     let _ = shell.update(id, ShellMessage::StatsClicked(Device::Disk), now);
     assert!(!stats_open(&shell));
@@ -54,9 +63,12 @@ fn a_program_picked_in_the_popout_can_be_ended() {
     let id = bar(&shell);
     let _ = shell.update(id, ShellMessage::StatsClicked(Device::Cpu), now);
     let _ = shell.update(id, ShellMessage::Stats(StatsMsg::Select(3120)), now);
-    assert_eq!(shell.state().stats_selected, Some(3120));
+    assert_eq!(
+        shell.state().stats_view().and_then(|v| v.selected),
+        Some(3120)
+    );
     let _ = shell.update(id, ShellMessage::Stats(StatsMsg::End(3120)), now);
-    assert_eq!(shell.state().stats_selected, None);
+    assert_eq!(shell.state().stats_view().and_then(|v| v.selected), None);
     assert!(shell.sent_commands().contains(&Command::SignalProcess {
         pid: 3120,
         signal: Signal::Term,
@@ -85,7 +97,7 @@ fn the_machine_is_read_only_while_the_bar_shows_some_of_it() {
         ShellMessage::Settings(triton::settings::SettingsMsg::BarStats(none)),
         now,
     );
-    assert!(!shell.state().bar_stats.any());
+    assert!(!shell.state().prefs.bar_stats.any());
     assert_eq!(
         shell.sent_commands().last(),
         Some(&Command::WatchStats(false))

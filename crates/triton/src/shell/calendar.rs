@@ -26,7 +26,7 @@ impl TritonShell {
         self.calendar_links = std::fs::read_to_string(&file)
             .map(|held| held.lines().filter_map(calendar_link).collect())
             .unwrap_or_default();
-        self.calendars_file = Some(file);
+        self.files.calendars = Some(file);
     }
 
     /// Start reading them, once the services are up.
@@ -53,7 +53,7 @@ impl TritonShell {
         if self.calendar_links == before {
             return redraw();
         }
-        if let Some(file) = self.calendars_file.clone() {
+        if let Some(file) = self.files.calendars.clone() {
             let contents = self.calendar_links.join("\n");
             let to = file.clone();
             let work = move || {

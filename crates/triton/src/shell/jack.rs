@@ -32,13 +32,14 @@ impl TritonShell {
         };
         let mut cmds = Vec::new();
         let out: Vec<u32> = self
-            .jack_notes
+            .own
+            .jacks
             .iter()
             .filter(|(_, card)| plugged(&self.state.system, card) != Some(true))
             .map(|(id, _)| *id)
             .collect();
         for id in out {
-            self.jack_notes.remove(&id);
+            self.own.jacks.remove(&id);
             cmds.extend(self.withdrawn(id, now));
         }
         let asking: Vec<(String, triton_services::ComboJack)> = self
@@ -60,9 +61,8 @@ impl TritonShell {
                 })
                 .map(|(key, label, _)| ((*key).to_owned(), (*label).to_owned()))
                 .collect();
-            self.own_notes = self.own_notes.wrapping_sub(1);
-            let id = self.own_notes;
-            self.jack_notes.insert(id, card);
+            let id = self.own.next_id();
+            self.own.jacks.insert(id, card);
             let note = Notification {
                 id,
                 app_name: "System".to_owned(),
@@ -82,13 +82,13 @@ impl TritonShell {
     pub(super) fn answered_jack(&mut self, command: &Command, now: Instant) -> Option<Commands> {
         match command {
             Command::InvokeAction(id, key) => {
-                let card = self.jack_notes.remove(id)?;
+                let card = self.own.jacks.remove(id)?;
                 if let Some((_, _, what)) = CHOICES.iter().find(|(k, _, _)| k == key) {
                     self.tell(Command::UseJack { card, what: *what });
                 }
                 Some(self.withdrawn(*id, now))
             }
-            Command::CloseNotification(id, _) => self.jack_notes.remove(id).map(|_| Vec::new()),
+            Command::CloseNotification(id, _) => self.own.jacks.remove(id).map(|_| Vec::new()),
             _ => None,
         }
     }
@@ -117,18 +117,18 @@ mod tests {
         let mut shell = TritonShell::new(BackendMode::Fake);
         shell.state.system = fake::state();
         plug(&mut shell, true, now);
-        let (&id, _) = shell.jack_notes.iter().next().expect("asked");
+        let (&id, _) = shell.own.jacks.iter().next().expect("asked");
         let note = shell.state.inbox.get(id).expect("shown");
         let keys: Vec<&str> = note.note.actions.iter().map(|(k, _)| k.as_str()).collect();
         assert_eq!(keys, ["headphones", "headset"]);
         plug(&mut shell, false, now);
-        assert!(shell.jack_notes.is_empty());
+        assert!(shell.own.jacks.is_empty());
         assert!(shell.state.inbox.history().all(|e| e.note.id != id));
 
         plug(&mut shell, true, now);
-        let (&id, _) = shell.jack_notes.iter().next().expect("asked again");
+        let (&id, _) = shell.own.jacks.iter().next().expect("asked again");
         shell.send(Command::InvokeAction(id, "headset".to_owned()), now);
-        assert!(shell.jack_notes.is_empty());
+        assert!(shell.own.jacks.is_empty());
         assert!(shell.state.inbox.history().all(|e| e.note.id != id));
     }
 }

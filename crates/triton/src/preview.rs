@@ -94,7 +94,7 @@ fn card_left(state: &ShellState, preview: &Preview, width: f32) -> f32 {
         .collect();
     strip.sort_by_key(|w| w.idx);
     // The launcher button comes before the strip.
-    let inset = if state.bar_mode == BarMode::Pinned {
+    let inset = if state.prefs.bar_mode == BarMode::Pinned {
         bar::DOCKED_START
     } else {
         bar::SIDE + bar::PAD
@@ -160,7 +160,7 @@ pub(crate) fn view(
 
     let progress = presence::surface(ctx, "preview", preview.open);
     let from = metric::enter::SCALE;
-    let scale = if preview.open && !state.reduce_motion {
+    let scale = if preview.open && !state.prefs.reduce_motion {
         from + (1.0 - from) * progress
     } else {
         1.0

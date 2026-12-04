@@ -485,6 +485,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
     let (width, height) = (ctx.logical_size.0 as f32, ctx.logical_size.1 as f32);
     let dock = dock(view, width - 2.0 * m::MARGIN, state, ctx);
     let strip = state
+        .prefs
         .key_hints
         .then(|| hint_strip(&hints(view, state), &state.theme).input_opaque());
     let bottom = col()
