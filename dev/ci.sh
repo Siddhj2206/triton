@@ -18,7 +18,7 @@ what=${1:-check}
 deps() {
     if command -v dnf >/dev/null 2>&1; then
         dnf install -y -q --setopt=install_weak_deps=False --setopt=keepcache=1 \
-            gcc git-core curl zstd tar dbus-daemon \
+            gcc pkgconf-pkg-config git-core curl zstd tar dbus-daemon \
             libxkbcommon pam libwayland-client libwayland-egl libwayland-server \
             mesa-libEGL mesa-libGLES mesa-dri-drivers
     fi
@@ -36,7 +36,7 @@ deps() {
 [ "${SKIP_DEPS:-0}" = 1 ] || deps
 export PATH="$HOME/.cargo/bin:$PATH"
 sh dev/setup.sh
-export LIBRARY_PATH="$PWD/dev/lib"
+export LIBRARY_PATH="$PWD/dev/lib" PKG_CONFIG_PATH="$PWD/dev/lib/pkgconfig"
 # git refuses a checkout owned by another user (the container's runner).
 git config --global --add safe.directory "$PWD"
 

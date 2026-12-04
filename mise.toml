@@ -8,9 +8,10 @@ rust = { version = "1.100.0", components = "rustfmt,clippy", mr_boxington = true
 [env]
 # Triton links only libxkbcommon and PAM (Wayland and EGL are dlopened), and
 # needs no -devel packages: `mise run setup` puts link-only names for the
-# host's own runtime libraries in dev/lib. Works on mutable and image-based
+# host's own runtime libraries (and a pkg-config entry) in dev/lib. Works on mutable and image-based
 # distros alike; what runs is always the host's library.
 LIBRARY_PATH = "{{config_root}}/dev/lib"
+PKG_CONFIG_PATH = "{{config_root}}/dev/lib/pkgconfig"
 RUST_LOG = "{{env.RUST_LOG | default(value='triton_engine=debug,info')}}"
 
 # ── setup ────────────────────────────────────────────────────────────────────

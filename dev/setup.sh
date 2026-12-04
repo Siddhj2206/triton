@@ -6,10 +6,13 @@
 # Triton needs no -devel packages. It dlopens Wayland and EGL, and links only
 # libxkbcommon and PAM, which every desktop with niri already has at runtime.
 # This finds those runtime libraries and puts link-only names for them in
-# dev/lib (gitignored), which mise.toml hands the linker. What runs is always
-# the host's own library. It also installs the commit-msg hook.
+# dev/lib (gitignored), which mise.toml hands the linker, and a pkg-config
+# entry for xkbcommon in dev/lib/pkgconfig, which smithay-client-toolkit's
+# build asks for. What runs is always the host's own library. It also
+# installs the commit-msg hook.
 #
-# Needs: a C toolchain (the Rust linker driver and glibc's start files).
+# Needs: a C toolchain (the Rust linker driver and glibc's start files) and
+# pkg-config.
 set -eu
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -66,6 +69,24 @@ for pair in xkbcommon:libxkbcommon.so.0 pam:libpam.so.0 pam_misc:libpam_misc.so.
     fi
     ln -sfn "$target" "$lib/lib$name.so"
 done
+
+# smithay-client-toolkit's build script asks pkg-config for xkbcommon; it only
+# needs the link flags, which point at the name above.
+mkdir -p "$lib/pkgconfig"
+cat >"$lib/pkgconfig/xkbcommon.pc" <<PC
+# Written by dev/setup.sh: links the host's libxkbcommon through dev/lib.
+Name: xkbcommon
+Description: link-only entry for the host's libxkbcommon
+Version: 1.0.0
+Libs: -L$lib -lxkbcommon
+Cflags:
+PC
+
+if ! command -v pkg-config >/dev/null 2>&1; then
+    warn "no pkg-config: the Wayland toolkit's build asks it for xkbcommon"
+    hint pkgconf-pkg-config pkg-config pkgconf
+    missing=1
+fi
 
 # ── C toolchain ──────────────────────────────────────────────────────────────
 if ! command -v cc >/dev/null 2>&1; then
