@@ -420,12 +420,6 @@ need the real session or a nested dev session:
 
 ### Left open on purpose
 
-- **Shortcuts are stored as comments in `binds.kdl`.** They are kept as
-  `// yours` and `// removed` lines. Moving them to their own file needs a
-  migration that reads the comments from existing files, and a mistake there
-  would silently drop Sid's shortcuts. It deserves its own change with a
-  migration test. Multi-line or hand-reformatted binds are still dropped,
-  with a warning.
 - **A panic in any `triton-services` task aborts the shell.** This follows
   the abort rule. Before, it froze that domain quietly. A flaky watcher will
   now show up as a shell restart.
@@ -481,6 +475,7 @@ need the real session or a nested dev session:
 | `288dab5` | A lock screen found dead at startup counts as a crash: one that will not start keeps the session locked, and its retry reaches the loop. |
 | `7322ab5` | The stats popout opens on its last reading, by pill or by `triton msg`. |
 | `5fa1b62` | The text-field family takes its context first (§11). |
+| next commit | Shortcut changes have their own file, `triton/shortcuts.kdl`, read as KDL, so binds over several lines are kept. Old `// yours` and `// removed` lines move there at startup, before `binds.kdl` is written over. |
 
 ### Notes for audit 3
 

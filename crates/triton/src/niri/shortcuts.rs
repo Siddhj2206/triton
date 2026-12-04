@@ -1,5 +1,6 @@
 //! Keyboard shortcuts: what niri will do for each key, read from its config,
-//! and Triton's own changes to that, kept in `triton/binds.kdl`.
+//! and Triton's own changes to that, kept in `triton/shortcuts.kdl` and
+//! written out into `triton/binds.kdl`.
 //!
 //! niri reads the config in order and a later bind replaces an earlier one on
 //! the same keys. It has no way to unbind, so a shortcut from the user's own
@@ -13,10 +14,17 @@ use triton_engine::Chord;
 
 use crate::niri::files::{self, Found, literal, node_text, quoted};
 
-/// Marks a line of `binds.kdl` as the user's choice.
-const YOURS: &str = " // yours";
-/// A shipped shortcut the user took away.
-const REMOVED: &str = "// removed ";
+/// How `binds.kdl` used to mark a line as the user's choice, before the
+/// changes had a file of their own.
+const LEGACY_YOURS: &str = " // yours";
+/// How it used to mark a shipped shortcut the user took away.
+const LEGACY_REMOVED: &str = "// removed ";
+/// The top of `shortcuts.kdl`.
+const CHANGES_HEADER: &str =
+    "// Your keyboard shortcut changes, kept by Triton: the shortcuts you set
+// (yours) and the shipped ones you took away (removed). niri does not read
+// this file; triton/binds.kdl is written from it.
+";
 /// What a turned off shortcut does.
 const NOTHING: &str = "spawn \"true\";";
 
@@ -354,12 +362,33 @@ pub struct Changes {
 }
 
 impl Changes {
-    pub fn parse(file: &str) -> Self {
+    /// Read `shortcuts.kdl`.
+    pub fn parse(file: &str) -> Result<Self, kdl::KdlError> {
+        let doc = KdlDocument::parse_v1(file)?;
+        let mut changes = Self::default();
+        for node in doc.nodes() {
+            match node.name().value() {
+                "yours" => changes.yours.extend(section_binds(node)),
+                "removed" => changes.removed.extend(
+                    node.entries()
+                        .iter()
+                        .filter(|e| e.name().is_none())
+                        .filter_map(|e| e.value().as_string().map(str::to_owned)),
+                ),
+                other => warn!(node = other, "unknown section in shortcuts.kdl"),
+            }
+        }
+        Ok(changes)
+    }
+
+    /// Read the changes the way `binds.kdl` used to hold them, as marked
+    /// lines among the shipped ones.
+    pub fn parse_legacy(file: &str) -> Self {
         let mut changes = Self::default();
         for line in file.lines().map(str::trim) {
-            if let Some(key) = line.strip_prefix(REMOVED) {
+            if let Some(key) = line.strip_prefix(LEGACY_REMOVED) {
                 changes.removed.push(key.to_owned());
-            } else if let Some(bind) = line.strip_suffix(YOURS) {
+            } else if let Some(bind) = line.strip_suffix(LEGACY_YOURS) {
                 match KdlDocument::parse_v1(bind) {
                     Ok(doc) => changes.yours.extend(doc.nodes().iter().map(bind_from)),
                     Err(err) => warn!(line = bind, error = %err, "unreadable shortcut"),
@@ -367,6 +396,29 @@ impl Changes {
             }
         }
         changes
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.yours.is_empty() && self.removed.is_empty()
+    }
+
+    /// `shortcuts.kdl` holding these changes.
+    pub fn render(&self) -> String {
+        let mut out = String::from(CHANGES_HEADER);
+        out.push_str("yours {\n");
+        for bind in &self.yours {
+            out.push_str(&format!("    {}\n", bind.line()));
+        }
+        out.push_str("}\n");
+        if !self.removed.is_empty() {
+            out.push_str("removed");
+            for key in &self.removed {
+                out.push(' ');
+                out.push_str(&quoted(key));
+            }
+            out.push('\n');
+        }
+        out
     }
 
     /// The shipped binds with these changes, as the lines inside `binds { }`.
@@ -385,10 +437,7 @@ impl Changes {
             }
         }
         for bind in &self.yours {
-            out.push_str(&format!("    {}{YOURS}\n", line(bind)));
-        }
-        for key in &self.removed {
-            out.push_str(&format!("    {REMOVED}{key}\n"));
+            out.push_str(&format!("    {}\n", line(bind)));
         }
         out
     }
@@ -618,8 +667,33 @@ mod tests {
         let mut changes = Changes::default();
         changes.set(term.clone(), None, &shipped());
         changes.removed.push("Super+X".to_owned());
-        let again = Changes::parse(&changes.lines(&shipped(), &Config::default()));
+        let again = Changes::parse(&changes.render()).expect("parses");
         assert_eq!(again, changes);
+    }
+
+    #[test]
+    fn changes_written_the_old_way_are_read() {
+        let old = "binds {\n    Super+A { spawn \"x\"; }\n    \
+                   Mod+T hotkey-overlay-title=\"Term\" { spawn \"foot\"; } // yours\n    \
+                   // removed Super+X\n}\n";
+        let changes = Changes::parse_legacy(old);
+        assert_eq!(changes.removed, ["Super+X"]);
+        assert_eq!(changes.yours.len(), 1);
+        assert_eq!(changes.yours[0].key, "Mod+T");
+        assert_eq!(changes.yours[0].title, Some(Some("Term".to_owned())));
+    }
+
+    #[test]
+    fn a_shortcut_written_over_several_lines_is_kept() {
+        let file = "yours {\n    Mod+T {\n        spawn \"foot\";\n    }\n}\nremoved \"Super+X\" \"Super+A\"\n";
+        let changes = Changes::parse(file).expect("parses");
+        assert_eq!(changes.yours.len(), 1);
+        assert_eq!(changes.yours[0].action, "spawn \"foot\";");
+        assert_eq!(changes.removed, ["Super+X", "Super+A"]);
+        assert!(
+            Changes::parse("yours {").is_err(),
+            "a broken file is not read as empty"
+        );
     }
 
     #[test]

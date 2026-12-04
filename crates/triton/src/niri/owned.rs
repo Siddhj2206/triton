@@ -101,17 +101,41 @@ include optional=true \"cursor.kdl\"\n"
     )
 }
 
-/// The user's changes as `binds.kdl` holds them.
+/// Where the user's shortcut changes are kept. niri does not read it.
+const CHANGES_FILE: &str = "shortcuts.kdl";
+
+/// The user's shortcut changes: `shortcuts.kdl`, or, before that file
+/// existed, the lines `binds.kdl` marked as theirs. A `shortcuts.kdl` that
+/// does not parse is set aside as `shortcuts.kdl.unreadable`, so the next
+/// change does not write over it.
 pub fn read_changes(config_dir: &Path) -> Changes {
-    fs::read_to_string(config_dir.join(OWNED_DIR).join("binds.kdl"))
-        .map_or_else(|_| Changes::default(), |file| Changes::parse(&file))
+    let owned = config_dir.join(OWNED_DIR);
+    let path = owned.join(CHANGES_FILE);
+    match fs::read_to_string(&path) {
+        Ok(file) => Changes::parse(&file).unwrap_or_else(|err| {
+            tracing::warn!(%err, path = %path.display(), "unreadable shortcuts; set aside");
+            let aside = owned.join(format!("{CHANGES_FILE}.unreadable"));
+            if !aside.exists() {
+                let _ = fs::rename(&path, aside);
+            }
+            Changes::default()
+        }),
+        Err(_) => fs::read_to_string(owned.join("binds.kdl"))
+            .map_or_else(|_| Changes::default(), |file| Changes::parse_legacy(&file)),
+    }
 }
 
-/// Keep these shortcut changes, if niri accepts the file they make.
+/// Keep these shortcut changes, if niri accepts the file they make: the
+/// changes are saved first, then `binds.kdl` is written from them.
 pub fn write_binds(config_dir: &Path, changes: &Changes) -> Result<(), NiriConfigError> {
     let owned = ensure_owned_dir(config_dir)?;
     let binds = render_binds_with(changes, &Config::read(config_dir));
-    write_checked(&owned.join("binds.kdl"), &binds)
+    let path = owned.join("binds.kdl");
+    if !unchanged(&path, &binds) {
+        check(&path, &binds)?;
+    }
+    atomic_write(&owned.join(CHANGES_FILE), &changes.render())?;
+    atomic_write(&path, &binds)
 }
 
 /// Replace `path` only with something niri accepts: a file it refuses would
@@ -120,14 +144,21 @@ fn write_checked(path: &Path, contents: &str) -> Result<(), NiriConfigError> {
     if unchanged(path, contents) {
         return Ok(());
     }
+    check(path, contents)?;
+    atomic_write(path, contents)
+}
+
+/// Whether niri would take `contents` in place of `path`.
+fn check(path: &Path, contents: &str) -> Result<(), NiriConfigError> {
     let trial = path.with_extension("kdl.check");
     atomic_write(&trial, contents)?;
     let accepted = niri_accepts(&trial);
     let _ = fs::remove_file(&trial);
-    if !accepted {
-        return Err(NiriConfigError::Rejected(path.to_path_buf()));
+    if accepted {
+        Ok(())
+    } else {
+        Err(NiriConfigError::Rejected(path.to_path_buf()))
     }
-    atomic_write(path, contents)
 }
 
 /// Atomically write all five owned files under `<config_dir>/triton/`.
@@ -141,8 +172,15 @@ pub fn write_owned_files(
 ) -> Result<PathBuf, NiriConfigError> {
     let owned = ensure_owned_dir(config_dir)?;
     atomic_write(&owned.join("index.kdl"), &render_index())?;
-    // The user's shortcuts live in this file; carry them over.
-    let binds = render_binds_with(&read_changes(config_dir), &Config::read(config_dir));
+    // Changes still marked in an old `binds.kdl` get their own file before
+    // it is written over without them.
+    let changes = read_changes(config_dir);
+    let kept = owned.join(CHANGES_FILE);
+    if !kept.exists() && !changes.is_empty() {
+        atomic_write(&kept, &changes.render())?;
+        tracing::info!(path = %kept.display(), "moved your shortcut changes out of binds.kdl");
+    }
+    let binds = render_binds_with(&changes, &Config::read(config_dir));
     // A shortcut of the user's that niri no longer takes would take the
     // whole config with it.
     write_checked(&owned.join("binds.kdl"), &binds)?;

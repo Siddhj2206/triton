@@ -388,3 +388,71 @@ fn run_niri_validate(config: &Path) {
         config.display()
     );
 }
+
+#[test]
+fn shortcut_changes_marked_in_an_old_binds_file_move_to_their_own() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let owned = owned_dir(dir.path());
+    fs::create_dir_all(&owned).expect("owned dir");
+    let old = "// Written by triton.\nbinds {\n    Super+A { spawn \"triton\" \"msg\" \"panel\" \"quick-settings\"; }\n    \
+               Mod+T hotkey-overlay-title=\"Terminal\" { spawn \"foot\"; } // yours\n    \
+               // removed Super+X\n}\n";
+    fs::write(owned.join("binds.kdl"), old).expect("old binds");
+
+    owned::write_owned_files(
+        dir.path(),
+        &Scheme::reference(Variant::Dark),
+        Variant::Dark,
+        BarMode::Autohide,
+    )
+    .expect("written");
+
+    let kept = read(&owned.join("shortcuts.kdl"));
+    assert!(
+        kept.contains("Mod+T hotkey-overlay-title=\"Terminal\" { spawn \"foot\"; }"),
+        "{kept}"
+    );
+    assert!(kept.contains("removed \"Super+X\""), "{kept}");
+    let binds = read(&owned.join("binds.kdl"));
+    assert!(
+        binds.contains("    Mod+T hotkey-overlay-title=\"Terminal\" { spawn \"foot\"; }\n"),
+        "{binds}"
+    );
+    assert!(
+        !binds.contains("// yours") && !binds.contains("// removed"),
+        "{binds}"
+    );
+    assert!(
+        !binds.contains("Super+X {"),
+        "taken away stays away: {binds}"
+    );
+
+    // From now on the changes are read from their own file, and survive the
+    // next write unchanged.
+    let changes = owned::read_changes(dir.path());
+    assert_eq!(changes.removed, ["Super+X"]);
+    assert_eq!(changes.yours.len(), 1);
+    owned::write_owned_files(
+        dir.path(),
+        &Scheme::reference(Variant::Dark),
+        Variant::Dark,
+        BarMode::Autohide,
+    )
+    .expect("written again");
+    assert_eq!(read(&owned.join("shortcuts.kdl")), kept);
+    assert_eq!(owned::read_changes(dir.path()), changes);
+}
+
+#[test]
+fn an_unreadable_shortcuts_file_is_set_aside_not_written_over() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let owned = owned_dir(dir.path());
+    fs::create_dir_all(&owned).expect("owned dir");
+    fs::write(
+        owned.join("shortcuts.kdl"),
+        "yours {\n    Mod+T { spawn \"foot\";\n",
+    )
+    .expect("broken");
+    assert!(owned::read_changes(dir.path()).is_empty());
+    assert!(read(&owned.join("shortcuts.kdl.unreadable")).contains("Mod+T"));
+}
