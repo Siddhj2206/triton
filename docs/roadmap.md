@@ -237,8 +237,6 @@ session will find bugs no nested session can.
     seconds, the drive's taking 11 ms; they ask only the processor's now. A
     full process reading is about 40 ms, only while the Monitor or the
     readings panel is open.
-  - [ ] Bar wheel as dux-shell: volume over the player, windows over the
-    title, and a notch or swipe moving one workspace.
 
 ## 4. Shell basics
 
