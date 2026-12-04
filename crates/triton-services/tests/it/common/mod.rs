@@ -1,8 +1,7 @@
 //! A private `dbus-daemon` plus a collector for service events. Nothing here
 //! touches the real session or system bus.
 
-// Each test binary uses a different part of this.
-#![allow(dead_code, reason = "each test binary uses only part of this")]
+#![allow(dead_code, reason = "not every helper is used yet")]
 
 pub mod compositor;
 
@@ -115,6 +114,7 @@ impl Bus {
             rfkill_root: self.dir.path().join("rfkill"),
             ddcutil: self.dir.path().join("no-ddcutil"),
             curl: self.dir.path().join("no-curl"),
+            pw_dump: self.dir.path().join("no-pw-dump"),
             calendar_cache: None,
             weather: WeatherSource {
                 forecast: "http://127.0.0.1:9".to_owned(),
@@ -202,6 +202,27 @@ impl Collector {
             }
         }
     }
+}
+
+/// Write an executable script. The file is written by a short-lived `sh`, so
+/// no thread of this process forking at the same moment can hold the file
+/// open for writing, which would make running it fail with "text file busy".
+pub fn executable(path: &std::path::Path, body: &str) {
+    use std::io::Write as _;
+    let mut writer = Command::new("sh")
+        .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+        .arg(path)
+        .stdin(Stdio::piped())
+        .spawn()
+        .expect("sh");
+    let mut stdin = writer.stdin.take().expect("stdin");
+    stdin.write_all(body.as_bytes()).expect("write script");
+    drop(stdin);
+    assert!(
+        writer.wait().expect("sh").success(),
+        "writing {}",
+        path.display()
+    );
 }
 
 /// Block until `done`, re-checking as the fake service records calls.

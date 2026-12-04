@@ -7,10 +7,10 @@
     reason = "test helpers outside #[test] functions unwrap too"
 )]
 
-mod common;
+use crate::common;
 
 use std::collections::HashMap;
-use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+use std::os::unix::fs::MetadataExt as _;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -42,14 +42,12 @@ impl Authority {
 /// Reads the cookie, asks for a password and accepts "open sesame".
 fn helper(dir: &Path) -> PolkitHelper {
     let program = dir.join("helper.sh");
-    std::fs::write(
+    common::executable(
         &program,
         "#!/bin/sh\nread -r cookie\n[ \"$cookie\" = jar ] || { echo FAILURE; exit; }\n\
          echo 'PAM_PROMPT_ECHO_OFF Password: '\nread -r password\n\
          if [ \"$password\" = 'open sesame' ]; then echo SUCCESS; else echo FAILURE; fi\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     PolkitHelper {
         socket: None,
         program,

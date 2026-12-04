@@ -1,6 +1,6 @@
 //! Idle notification against a compositor made of just enough of one.
 
-mod common;
+use crate::common;
 
 use std::os::unix::net::UnixListener;
 use std::time::Duration;

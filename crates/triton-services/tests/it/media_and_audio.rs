@@ -6,10 +6,9 @@
     reason = "test helpers outside #[test] functions unwrap too"
 )]
 
-mod common;
+use crate::common;
 
 use std::collections::HashMap;
-use std::os::unix::fs::PermissionsExt;
 use std::sync::{Arc, Mutex};
 
 use common::{Bus, eventually};
@@ -158,8 +157,7 @@ case "$*" in
   *) echo "$*" >> "$d/writes" ;;
 esac
 "#;
-    std::fs::write(&script, body).unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::executable(&script, body);
     script
 }
 

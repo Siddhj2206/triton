@@ -1,6 +1,6 @@
 //! Clipboard history against a compositor made of just enough of one.
 
-mod common;
+use crate::common;
 
 use std::fs::File;
 use std::io::{Read, Write};

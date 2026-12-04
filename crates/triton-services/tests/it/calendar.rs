@@ -5,7 +5,7 @@
     reason = "test helpers outside #[test] functions unwrap too"
 )]
 
-mod common;
+use crate::common;
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;

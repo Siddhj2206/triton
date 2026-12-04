@@ -7,7 +7,7 @@
     reason = "test helpers outside #[test] functions unwrap too"
 )]
 
-mod common;
+use crate::common;
 
 use common::Bus;
 use zbus::connection::Builder;

@@ -195,7 +195,7 @@ fn a_lock_screen_that_crashed_before_or_after_the_restart_is_put_back() {
     assert_eq!(shell.lock_state(), LockState::Locked);
 
     // It was gone before the shell started: a stale claim.
-    let (mut fresh, _received) = crate::shell("echo locked; sleep 2");
+    let (mut fresh, _received) = self::shell("echo locked; sleep 2");
     assert_eq!(fresh.lock_state(), LockState::Unlocked);
     fresh.resume_lock(claim);
     assert_eq!(fresh.lock_state(), LockState::Locking);

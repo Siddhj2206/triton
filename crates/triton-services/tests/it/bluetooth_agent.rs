@@ -6,7 +6,7 @@
     reason = "test helpers outside #[test] functions unwrap too"
 )]
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 
