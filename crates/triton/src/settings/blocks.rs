@@ -119,12 +119,20 @@ impl Setting {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Every group heading built, so a test can check search reaches each.
+    pub(super) static GROUPS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// A titled run of connected rows.
 pub(super) fn group(
     title: &str,
     rows: impl IntoIterator<Item = Element<ShellMessage>>,
     state: &ShellState,
 ) -> Element<ShellMessage> {
+    #[cfg(test)]
+    GROUPS.with(|g| g.borrow_mut().push(title.to_owned()));
     let theme = &state.theme;
     section(
         title,

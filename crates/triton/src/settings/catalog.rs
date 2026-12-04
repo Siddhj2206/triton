@@ -643,8 +643,10 @@ mod tests {
         }
     }
 
-    /// The text of every page, as the pretend machine shows it.
-    fn pages() -> Vec<(Page, Vec<String>)> {
+    /// The text and group headings of every page, as the pretend machine
+    /// shows them.
+    fn pages() -> Vec<(Page, Vec<String>, Vec<String>)> {
+        use crate::settings::blocks::GROUPS;
         let mut shell = TritonShell::new(BackendMode::Fake);
         shell.state_mut().a11y.has_orca = true;
         let mut session = HeadlessSession::new((1200.0, 900.0), 1.0);
@@ -659,22 +661,26 @@ mod tests {
             .expect("settings open");
         let mut show = |shell: &mut TritonShell, msg: SettingsMsg| {
             let _ = shell.update(id, ShellMessage::Settings(msg), session.now());
+            GROUPS.with(|g| g.borrow_mut().clear());
             session.render_surface(shell, id, SurfaceSize::Fixed(1200, 900));
             let tree = serde_json::from_str(&session.tree_json()).expect("tree");
             let mut found = Vec::new();
             texts(&tree, &mut found);
-            found
+            let groups = GROUPS.with(|g| std::mem::take(&mut *g.borrow_mut()));
+            (found, groups)
         };
         Page::ALL
             .into_iter()
             .map(|page| {
-                let mut found = show(&mut shell, SettingsMsg::Show(page));
+                let (mut found, mut groups) = show(&mut shell, SettingsMsg::Show(page));
                 if page == Page::Displays {
                     // The external screen has the modes the built-in lacks.
                     let other = DisplayMsg::Select("DP-1".to_owned());
-                    found.extend(show(&mut shell, SettingsMsg::Display(other)));
+                    let (more, more_groups) = show(&mut shell, SettingsMsg::Display(other));
+                    found.extend(more);
+                    groups.extend(more_groups);
                 }
-                (page, found)
+                (page, found, groups)
             })
             .collect()
     }
@@ -689,7 +695,7 @@ mod tests {
                     .iter()
                     .find(|(title, _)| *title == entry.title)
                     .map_or(entry.title, |(_, row)| row);
-                let (_, found) = pages.iter().find(|(page, _)| *page == entry.page)?;
+                let (_, found, _) = pages.iter().find(|(page, _, _)| *page == entry.page)?;
                 (!found.iter().any(|text| text == row)).then_some((entry.title, row, entry.page))
             })
             .collect();
@@ -700,6 +706,58 @@ mod tests {
                 "{title} is no longer an entry"
             );
         }
+    }
+
+    /// Group headings search need not reach: category labels whose rows have
+    /// entries of their own, and device names from the pretend machine. A new
+    /// group gets an entry instead, unless it is one of these kinds.
+    const UNLISTED: &[&str] = &[
+        "",
+        "Connected",
+        "Built-in display",
+        "Dell Inc. U2720Q",
+        "Speakers",
+        "Alerts",
+        "When idle",
+        "General",
+        "Mouse",
+        "Special keys",
+        "Typing",
+        "Shell",
+        "Windows",
+        "Media and hardware keys",
+        "System",
+        "Cursor and icons",
+        "Layout",
+        "Seeing",
+        "Pointing & clicking",
+        "Trash & temporary files",
+        "Sign-in",
+    ];
+
+    /// The other direction: a group added to a page is found by search, by
+    /// its own title or a row alias on the same page.
+    #[test]
+    fn every_group_is_found_by_search() {
+        let mut missing = Vec::new();
+        for (page, _, headings) in pages() {
+            for heading in headings {
+                let entry = ENTRIES.iter().any(|e| {
+                    e.page == page
+                        && (e.title == heading
+                            || ALIASES
+                                .iter()
+                                .any(|(t, row)| *t == e.title && *row == heading))
+                });
+                if !entry && !UNLISTED.contains(&heading.as_str()) {
+                    missing.push((page, heading));
+                }
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "groups search cannot find; add an entry to ENTRIES: {missing:?}"
+        );
     }
 
     #[test]
