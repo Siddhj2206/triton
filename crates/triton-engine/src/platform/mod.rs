@@ -20,6 +20,7 @@ pub(crate) mod egl;
 mod handlers;
 mod keys;
 mod lock;
+pub(crate) mod memory;
 pub(crate) mod outputs;
 mod present;
 mod region;

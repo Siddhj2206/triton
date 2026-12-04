@@ -431,7 +431,9 @@ impl TextEngine {
     pub fn new() -> Self {
         let mut font_system = FontSystem::new();
         for data in triton_design::fonts::ALL {
-            font_system.db_mut().load_font_data(data.to_vec());
+            // Read where the binary holds them, not copied to the heap.
+            let source = cosmic_text::fontdb::Source::Binary(std::sync::Arc::new(data));
+            font_system.db_mut().load_font_source(source);
         }
         Self {
             font_system,

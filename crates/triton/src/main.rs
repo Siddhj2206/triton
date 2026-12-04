@@ -41,6 +41,7 @@ fn main() -> ExitCode {
 }
 
 fn run_cli() -> Result<()> {
+    triton_engine::tune_allocator();
     let command = parse_args(std::env::args_os().skip(1)).unwrap_or_else(|err| err.exit());
     match command {
         CliCommand::Msg(args) => run_msg(&args),
