@@ -451,10 +451,11 @@ need the real session or a nested dev session:
     when a third appears);
   - the clipboard's message panel stays as the board draws it;
   - the lock's status tick stays custom.
-- **A scroller's own gutter** is the one engine gap left in
-  `docs/engine-requests.md`. A gutter inside the scroller would make its
-  rows narrower than the rows beside it, so it waits on a design choice.
-  The Taffy hoisting bug should also go upstream. Locally it is guarded by
+- **No scroller gutter, by choice.** A gutter inside the scroller would make
+  its rows narrower than the rows and headings beside it, so the thumb stays
+  in the parent's padding (`ScrollAreaOptions::bleed`, as GNOME's overlay
+  scrollbars sit outside the content). Every caller bleeds by its own
+  column's padding. The Taffy hoisting bug should also go upstream. Locally it is guarded by
   the rebuild rule and the random test.
 - **Wrong earlier:** the hotspot key's "modulo bias" claim was wrong (32
   divides 256), and so was the claim that looping motion keeps frames coming
