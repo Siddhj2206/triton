@@ -9,9 +9,10 @@ fn read_trim(path: &Path) -> Option<String> {
     Some(std::fs::read_to_string(path).ok()?.trim().to_owned())
 }
 
-/// Every reading of every chip, by chip then label.
 /// The chips [`cpu_temp`] looks in.
 pub(super) const CPU_CHIPS: &[&str] = &["k10temp", "zenpower", "coretemp", "cpu_thermal", "acpitz"];
+/// Drives' own sensors: each read is a command the drive wakes for.
+pub(super) const DRIVE_CHIPS: &[&str] = &["nvme", "drivetemp"];
 
 /// Every reading of the chips named in `only`, or of all of them.
 pub(super) fn read(sys: &Path, only: Option<&[&str]>) -> Vec<Sensor> {

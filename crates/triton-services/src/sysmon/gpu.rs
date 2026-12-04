@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::Mutex;
 use std::time::Instant;
 
 use super::{Gpu, Tenths};
@@ -25,46 +25,54 @@ fn number(path: &Path) -> Option<u64> {
     read_trim(path)?.parse().ok()
 }
 
-/// `pci.ids`: vendor and device names by id.
-fn pci_names() -> &'static HashMap<(u16, u16), String> {
-    static NAMES: OnceLock<HashMap<(u16, u16), String>> = OnceLock::new();
-    NAMES.get_or_init(|| {
-        let text = ["/usr/share/hwdata/pci.ids", "/usr/share/misc/pci.ids"]
-            .iter()
-            .find_map(|p| std::fs::read_to_string(p).ok())
-            .unwrap_or_default();
-        parse_pci_ids(&text)
-    })
+/// The name `pci.ids` gives device `id` of vendor `vendor`. The cards found
+/// are remembered, not the whole list: it names tens of thousands.
+fn pci_name(vendor: u16, id: u16) -> Option<String> {
+    /// A vendor and device id, and the name found for them.
+    type Named = ((u16, u16), Option<String>);
+    static NAMES: Mutex<Vec<Named>> = Mutex::new(Vec::new());
+    let mut names = NAMES.lock().ok()?;
+    if let Some((_, name)) = names.iter().find(|(key, _)| *key == (vendor, id)) {
+        return name.clone();
+    }
+    let text = ["/usr/share/hwdata/pci.ids", "/usr/share/misc/pci.ids"]
+        .iter()
+        .find_map(|p| std::fs::read_to_string(p).ok())
+        .unwrap_or_default();
+    let name = find_pci_name(&text, vendor, id);
+    names.push(((vendor, id), name.clone()));
+    name
 }
 
-fn parse_pci_ids(text: &str) -> HashMap<(u16, u16), String> {
-    let mut names = HashMap::new();
-    let mut vendor: Option<u16> = None;
+fn find_pci_name(text: &str, vendor: u16, id: u16) -> Option<String> {
+    let mut in_vendor = false;
     for line in text.lines() {
         if line.starts_with('#') || line.is_empty() {
             continue;
         }
         // Classes come last; nothing after them is a device.
         if line.starts_with("C ") {
-            break;
+            return None;
         }
         if let Some(rest) = line.strip_prefix('\t') {
-            if rest.starts_with('\t') {
+            if !in_vendor || rest.starts_with('\t') {
                 continue;
             }
-            let (Some(v), Some((id, name))) = (vendor, rest.split_once("  ")) else {
+            let Some((device, name)) = rest.split_once("  ") else {
                 continue;
             };
-            if let Ok(id) = u16::from_str_radix(id, 16) {
-                names.insert((v, id), name.trim().to_owned());
+            if u16::from_str_radix(device, 16) == Ok(id) {
+                return Some(name.trim().to_owned());
             }
+        } else if in_vendor {
+            return None;
         } else {
-            vendor = line
+            in_vendor = line
                 .split_once("  ")
-                .and_then(|(id, _)| u16::from_str_radix(id, 16).ok());
+                .is_some_and(|(v, _)| u16::from_str_radix(v, 16) == Ok(vendor));
         }
     }
-    names
+    None
 }
 
 /// A short name: the bracketed marketing name when there is one.
@@ -97,7 +105,7 @@ pub(super) fn devices(sys: &Path) -> Vec<Gpu> {
                 .to_owned();
             let ids = (hex(&dev.join("vendor")), hex(&dev.join("device")));
             let name = match ids {
-                (Some(v), Some(d)) => pci_names().get(&(v, d)).map(|n| short_name(n)),
+                (Some(v), Some(d)) => pci_name(v, d).map(|n| short_name(&n)),
                 _ => None,
             }
             .unwrap_or_else(|| driver.clone());
@@ -236,12 +244,13 @@ mod tests {
     #[test]
     fn device_names_come_from_the_pci_list() {
         let ids = "# comment\n1002  Advanced Micro Devices, Inc. [AMD/ATI]\n\t15e7  Barcelo\n\t\t1043 1e12  Zenbook\n10de  NVIDIA Corporation\n\t2684  AD102 [GeForce RTX 4090]\nC 00  Unclassified device\n";
-        let names = parse_pci_ids(ids);
         assert_eq!(
-            names.get(&(0x1002, 0x15e7)).map(String::as_str),
+            find_pci_name(ids, 0x1002, 0x15e7).as_deref(),
             Some("Barcelo")
         );
-        assert_eq!(short_name(&names[&(0x10de, 0x2684)]), "GeForce RTX 4090");
+        let nvidia = find_pci_name(ids, 0x10de, 0x2684).expect("named");
+        assert_eq!(short_name(&nvidia), "GeForce RTX 4090");
+        assert_eq!(find_pci_name(ids, 0x1002, 0x2684), None, "another vendor's");
     }
 
     #[test]
