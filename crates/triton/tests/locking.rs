@@ -363,3 +363,34 @@ fn the_screen_goes_off_sooner_once_locked() {
         [triton::testing::NiriAction::PowerOffMonitors]
     );
 }
+
+#[test]
+fn a_dead_lock_screen_that_cannot_be_put_back_keeps_the_session_locked_and_retries() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let claim = triton::session::locker::pid_file(dir.path());
+    let mut earlier = earlier_locker();
+    std::fs::write(&claim, earlier.id().to_string()).expect("claim");
+    drop(earlier.stdin.take());
+    earlier.wait().expect("wait");
+
+    // Nothing to report through yet, so the lock screen cannot be started.
+    let mut shell = TritonShell::new(BackendMode::RealServices);
+    shell.simulate_services();
+    shell.set_locker(LockerCommand {
+        program: "/bin/true".into(),
+        args: Vec::new(),
+    });
+    shell.resume_lock(claim);
+    assert_eq!(shell.lock_state(), LockState::Orphaned, "never let go");
+    let start = shell.on_start(Instant::now());
+    assert!(
+        start.iter().any(|c| matches!(
+            c,
+            triton_engine::AppCommand::ScheduleTimer {
+                tag: TimerTag::LockerRetry,
+                ..
+            }
+        )),
+        "the retry reaches the loop: {start:?}"
+    );
+}

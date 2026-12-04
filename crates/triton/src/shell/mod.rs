@@ -207,6 +207,9 @@ pub struct TritonShell {
     /// How to start the lock screen, if this shell may.
     locker: Option<LockerCommand>,
     lock: locker::Watch,
+    /// What was asked of the loop before it ran (a lock screen to retry),
+    /// handed to it at the start.
+    at_start: Vec<AppCommand<SurfaceId, TimerTag>>,
     /// What the light and dark schedule last said.
     was_day: Option<bool>,
     /// What no real service or niri took, and the sounds asked for, for
@@ -277,6 +280,7 @@ impl TritonShell {
             simulated_services: backend == BackendMode::Fake,
             locker: None,
             lock: locker::Watch::default(),
+            at_start: Vec::new(),
             was_day: None,
             recorded: Recorder::default(),
             wheels: wheel::Wheels::default(),
@@ -980,7 +984,8 @@ impl ShellApp for TritonShell {
         self.refresh_pictures();
         self.read_input();
         self.hold_keys();
-        let mut cmds = vec![self.next_minute(now)];
+        let mut cmds = std::mem::take(&mut self.at_start);
+        cmds.push(self.next_minute(now));
         cmds.extend(self.feed_watchdog());
         if self.watching.stats {
             cmds.extend(self.send(Command::WatchStats(true), now));

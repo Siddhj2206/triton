@@ -42,9 +42,14 @@ impl TritonShell {
             Found::Running(adopted) => self.adopt_locker(adopted),
             Found::Dead => {
                 warn!("the lock screen ended without unlocking; starting it again");
-                // Called before the loop runs, and a first start schedules
-                // nothing: a retry is only ever after a crash.
-                let _ = self.lock_screen();
+                if self.locker.is_none() {
+                    return;
+                }
+                self.lock.died_before(Instant::now());
+                // Before the loop runs: a retry, if it will not start, waits
+                // for the loop.
+                let cmds = self.start_locker();
+                self.at_start.extend(cmds);
             }
         }
     }

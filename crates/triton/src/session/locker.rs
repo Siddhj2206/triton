@@ -164,6 +164,15 @@ impl Watch {
         }
     }
 
+    /// A lock screen held the session and died without unlocking it, before
+    /// this shell started: the next one is a restart after a crash, so it is
+    /// tried again if it will not start, and the session stays locked.
+    pub(crate) fn died_before(&mut self, now: Instant) {
+        self.state = LockState::Locking;
+        self.crashes = vec![now];
+        self.retries = 0;
+    }
+
     /// The pause after a crash loop is over. `true` when a locker should be
     /// started.
     pub(crate) fn retry(&mut self) -> bool {
