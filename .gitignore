@@ -1,2 +1,5 @@
 /target
 /refs
+/dev/lib
+/dist-out
+/dev/image/*.tar.zst*
