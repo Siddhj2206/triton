@@ -147,7 +147,7 @@ size items; the rest closed with the loose ends after it.
 | `4640c2f`, `5a7633c` | The lock, system monitor and kit literal sizes are tokens. |
 | `ac544e7` | `scroll_area` takes a `ScrollExtent`, so no surface works out its list height. |
 | `28f7dea` | Settings: catalog titles match their rows, single-row groups are folded in, US spelling, the schedule order, the missing search entries. |
-| next commit | Small transitions: a bar island springs to its new width as a chip comes or goes and a new island fades in; toasts and the notification center's groups and cards spring to their new place when one comes or goes; the power menu's notes and restart targets open out and fold away; the menu and the countdown fade in as they take turns. |
+| `62dc507` | Small transitions: a bar island springs to its new width as a chip comes or goes and a new island fades in; toasts and the notification center's groups and cards spring to their new place when one comes or goes; the power menu's notes and restart targets open out and fold away; the menu and the countdown fade in as they take turns. |
 
 The Quick Settings card height already springs when changing page (the
 shared popout glass, `7aee921`).
