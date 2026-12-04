@@ -24,3 +24,7 @@ The wallpaper crossfade (`crates/triton/src/wallpaper.rs`, `Crossfade { start, d
 
 `ClickHandler<M>` is a bare `Box<dyn Fn() -> M>`, so every kit spec struct that holds one writes its `Debug` by hand (about fifteen of them, `crates/triton-kit/src/*.rs`). A newtype in the engine with a `Debug` that prints `ClickHandler` (and `From<F: Fn() -> M>`) would let them derive it.
 
+
+## A size that springs to fit its content
+
+The OSD pill (`crates/triton/src/osd.rs`) animates its width, so it must know how wide its content is before layout: it measures each text with `TextEngine::measure_caret_x` and asks the kit for a button's width (`triton_kit::button_width`), then adds the gaps by hand. Needed: a node whose width (or height) springs towards its intrinsic size (`.w_auto_animated(key, spring)` or the like), resolved in layout, so `measure`, `button_width` and the hand-added gaps go. Meanwhile the OSD measures.

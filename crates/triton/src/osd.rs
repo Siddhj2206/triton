@@ -529,23 +529,16 @@ fn battery_content(
         return beside(warning, text_lines, text_width);
     }
     let label = "Saver";
-    let button_width = measure(label, TypeStyle::LABEL_L, ctx) + 2.0 * metric::button::PAD_S;
-    let press = button(
-        theme,
-        ctx.interaction,
-        ctx.anim,
-        Button {
-            key: NodeKey::named("osd-saver"),
-            label: label.to_owned(),
-            lead_icon: None,
-            trail_icon: None,
-            tone: ButtonTone::Filled,
-            size: ButtonSize::S,
-            disabled: false,
-            on_click: Some(Box::new(|| ShellMessage::PowerSaver)),
-        },
-    )
-    .w(button_width);
+    let spec = Button {
+        key: NodeKey::named("osd-saver"),
+        label: label.to_owned(),
+        tone: ButtonTone::Filled,
+        size: ButtonSize::S,
+        on_click: Some(Box::new(|| ShellMessage::PowerSaver)),
+        ..Button::default()
+    };
+    let width = triton_kit::button_width(ctx.text, &spec);
+    let press = button(theme, ctx.interaction, ctx.anim, spec).w(width);
     let body = row()
         .gap(metric::osd::GAP)
         .items_center()
@@ -554,7 +547,7 @@ fn battery_content(
     Content {
         end: inset(SIZE.control_s),
         interactive: true,
-        ..beside(warning, body, text_width + metric::osd::GAP + button_width)
+        ..beside(warning, body, text_width + metric::osd::GAP + width)
     }
 }
 

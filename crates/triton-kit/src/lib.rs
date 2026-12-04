@@ -39,7 +39,7 @@ mod window;
 
 pub use button::{
     Button, ButtonSize, ButtonTone, Chip, ChipKind, IconButton, SegmentedItem, SegmentedStyle,
-    ToggleTile, button, chip, icon_button, segmented, toggle_tile,
+    ToggleTile, button, button_width, chip, icon_button, segmented, toggle_tile,
 };
 pub use chart::{area_chart, chart_card};
 pub use chrome::{

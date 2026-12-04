@@ -24,8 +24,8 @@ use triton_engine::ui::{
 use triton_kit::Theme;
 use triton_kit::{
     Button, ButtonSize, ButtonTone, Chip, ChipKind, IconButton, PowerCellTone, PowerItem,
-    SegmentedItem, SegmentedStyle, ToggleTile, button, chip, icon_button, power_menu, segmented,
-    toggle_tile,
+    SegmentedItem, SegmentedStyle, ToggleTile, button, button_width, chip, icon_button, power_menu,
+    segmented, toggle_tile,
 };
 
 const EPS: f32 = 1e-3;
@@ -1551,4 +1551,49 @@ fn a_button_without_a_key_is_caught() {
             ..Default::default()
         },
     );
+}
+
+#[test]
+fn button_width_is_the_width_the_button_takes() {
+    let theme = Theme::dark();
+    let interaction = InteractionState::default();
+    let mut text = TextEngine::new();
+    for (size, tone, lead, trail) in [
+        (ButtonSize::S, ButtonTone::Filled, None, None),
+        (ButtonSize::M, ButtonTone::Tonal, Some(Icon::Add), None),
+        (
+            ButtonSize::L,
+            ButtonTone::Text,
+            Some(Icon::Add),
+            Some(Icon::ChevronRight),
+        ),
+    ] {
+        let spec = || Button::<()> {
+            key: NodeKey::named("b"),
+            label: "Power saver".to_owned(),
+            lead_icon: lead,
+            trail_icon: trail,
+            tone,
+            size,
+            on_click: Some(Box::new(|| ())),
+            ..Button::default()
+        };
+        let expected = button_width(&mut text, &spec());
+        let mut anim = Animator::new();
+        anim.begin_frame(Instant::now(), false);
+        let mut dl = DrawList::default();
+        let frame = paint(
+            triton_engine::ui::row().child(button(&theme, &interaction, &mut anim, spec())),
+            (600.0, 200.0),
+            1.0,
+            &interaction,
+            &mut text,
+            &mut dl,
+        );
+        let laid = hit_rect(&frame, "b").w;
+        assert!(
+            (laid - expected).abs() <= 1.0,
+            "{size:?} {tone:?}: laid out {laid}, button_width {expected}"
+        );
+    }
 }
