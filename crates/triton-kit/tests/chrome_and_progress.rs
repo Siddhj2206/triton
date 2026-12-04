@@ -20,9 +20,9 @@ use triton_engine::ui::{
 };
 use triton_kit::Theme;
 use triton_kit::{
-    Badge, CapPart, KeyHint, KeycapStyle, MeterMode, PillStatus, Progress, badge, badged,
-    hint_strip, keycap, level_meter, overflow_pill, status_pill, wave_avatar, wave_avatar_image,
-    wavy_progress, wavy_ring, workspace_pill,
+    Badge, CapPart, KeyHint, KeycapStyle, MeterMode, PillStatus, Progress, TagSize, badge, badged,
+    hint_strip, keycap, level_meter, overflow_pill, status_pill, tag, wave_avatar,
+    wave_avatar_image, wavy_progress, wavy_ring, workspace_pill,
 };
 
 const EPS: f32 = 1e-3;
@@ -1116,4 +1116,49 @@ fn clock_uses_animator_epoch_so_prewarm_timestamps_are_deterministic() {
         &mut dl,
     );
     assert!(anim.is_animating());
+}
+
+#[test]
+fn a_tag_is_a_pill_in_its_tone_at_either_size() {
+    let theme = Theme::dark();
+    let interaction = InteractionState::default();
+    let mut text = TextEngine::new();
+    for (size, height, glyph) in [
+        (TagSize::S, metric::tag::S, None),
+        (
+            TagSize::M,
+            metric::tag::M,
+            Some(triton_design::icon::Icon::Warning),
+        ),
+    ] {
+        let mut dl = DrawList::default();
+        paint(
+            triton_engine::ui::row().child(tag::<Msg>(
+                "Waiting",
+                glyph,
+                PillStatus::Attention,
+                size,
+                &theme,
+            )),
+            (300.0, 100.0),
+            1.0,
+            &interaction,
+            &mut text,
+            &mut dl,
+        );
+        let fill = Rgba::from_color(theme.scheme.tertiary_container).to_array();
+        let pill = quads(&dl)
+            .into_iter()
+            .find(|q| fill_is(q, fill))
+            .expect("the tag is filled in its tone");
+        assert!(
+            (pill.dst[3] - height).abs() < EPS,
+            "{size:?} is {height} tall"
+        );
+        assert!(
+            (pill.radii[0] - height * 0.5).abs() < EPS,
+            "{size:?} is a pill"
+        );
+        assert!(glyph_count(&dl) > 0);
+    }
 }

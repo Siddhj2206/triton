@@ -141,10 +141,10 @@ fn tiles(stats: &Stats, state: &ShellState) -> Element<ShellMessage> {
             .on_click(move || ShellMessage::Stats(StatsMsg::Show(device)))
             .child(
                 col()
-                    .p(Edges::new(8.0, 10.0, 0.0, 10.0))
+                    .p(Edges::new(m::TILE_TOP, m::TILE_PAD, 0.0, m::TILE_PAD))
                     .child(
                         row()
-                            .gap(4.0)
+                            .gap(m::TILE_LABEL_GAP)
                             .items_center()
                             .child(icon(device.icon(), IconStyle::Outlined, SIZE.icon_s, fg))
                             .child(text(device.short(), TypeStyle::LABEL_S, fg).truncate()),
@@ -411,7 +411,7 @@ fn pane_view(
     ];
     // What the lines are, and what they read now, beside the name.
     let legend = col()
-        .gap(2.0)
+        .gap(m::LEGEND_GAP)
         .items_end()
         .children(pane.lines.iter().zip(colors).map(|(line, color)| {
             row()

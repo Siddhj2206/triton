@@ -257,25 +257,25 @@ fn waiting(app: &LockApp) -> Option<Part> {
     let few = app.notes.len() <= 3;
     let mut pill = row()
         .h(m::NOTES_HEIGHT)
-        .px(12.0)
-        .gap(16.0)
+        .px(m::NOTES_PAD)
+        .gap(m::NOTES_GAP)
         .items_center()
         .material(Material::Glass, theme)
         .rounded(m::NOTES_HEIGHT / 2.0)
         .smoothing(0.0);
     for (name, count) in app.notes.iter().take(3) {
         let mut one = row()
-            .gap(6.0)
+            .gap(m::NOTE_GAP)
             .items_center()
             .child(icon(
                 Icon::Notifications,
                 IconStyle::Filled,
-                16.0,
+                SIZE.icon_m,
                 rgba(s.on_surface_variant),
             ))
             .child(
                 text(name.clone(), TypeStyle::LABEL_M, rgba(s.on_surface))
-                    .max_w(160.0)
+                    .max_w(m::NOTE_MAX)
                     .truncate(),
             );
         if few {
@@ -283,7 +283,7 @@ fn waiting(app: &LockApp) -> Option<Part> {
                 row()
                     .h(m::COUNT)
                     .min_w(m::COUNT)
-                    .px(5.0)
+                    .px(m::COUNT_PAD)
                     .items_center()
                     .justify_center()
                     .rounded(m::COUNT / 2.0)
@@ -338,7 +338,7 @@ fn player(app: &LockApp) -> Option<Part> {
     let middle = round(
         "lock-play",
         m::STATUS_BUTTON,
-        icon(which, IconStyle::Filled, 16.0, dark),
+        icon(which, IconStyle::Filled, SIZE.icon_m, dark),
         LockMsg::Media(player.id.clone(), MediaAction::PlayPause),
         INK,
     )
@@ -413,7 +413,7 @@ fn battery(app: &LockApp) -> Option<Part> {
     };
     Some(
         row()
-            .gap(6.0)
+            .gap(m::STATUS_ITEM_GAP)
             .items_center()
             .child(glyph(which, tone))
             .child(text(
@@ -527,7 +527,7 @@ pub(super) fn screen(app: &LockApp, ctx: &mut ViewContext<'_>) -> Part {
     let face = wave_avatar(app.user.initials(), m::FACE, &app.theme);
     let date = text(
         app.clock.format_short_date(ctx.now),
-        FontSpec::ui(20.0).weight(Weight::Medium),
+        FontSpec::ui(m::DATE).weight(Weight::Medium),
         INK,
     );
     let field = pill(app, ctx);

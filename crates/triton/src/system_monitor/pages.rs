@@ -4,20 +4,18 @@
 //! their filesystems; the System page is what the machine is, to copy into a
 //! bug report.
 
-use triton_design::icon::{Icon, IconStyle};
+use triton_design::icon::Icon;
 use triton_design::metric::system_monitor as m;
-use triton_design::shape::{RADII, SIZE};
+use triton_design::shape::RADII;
 use triton_design::typography::TypeStyle;
-use triton_engine::{
-    Edges, Element, FontSpec, NodeKey, Rgba, ViewContext, box_, col, icon, row, text,
-};
+use triton_engine::{Edges, Element, FontSpec, NodeKey, Rgba, ViewContext, box_, col, row, text};
 use triton_kit::SectionStyle;
 use triton_kit::loading_state;
 use triton_kit::{
     Button, ButtonSize, ButtonTone, ListFill, ScrollAreaOptions, button, chart_card, list_group,
     scroll_area,
 };
-use triton_kit::{NavItem, nav_item_inner_width, page_heading, row_inks};
+use triton_kit::{NavItem, PillStatus, TagSize, nav_item_inner_width, page_heading, row_inks};
 use triton_kit::{ScrollExtent, Theme};
 use triton_services::sysmon::{Disk, Network, SensorKind};
 use triton_services::{DriveHealth, Stats};
@@ -28,7 +26,7 @@ use crate::shell::ShellMessage;
 use crate::state::ShellState;
 
 /// Inside a row of a grouped list.
-const ROW_PAD: f32 = 12.0;
+const ROW_PAD: f32 = triton_design::metric::list::PAD_X;
 
 fn ink(theme: &Theme) -> (Rgba, Rgba) {
     (
@@ -296,7 +294,7 @@ fn threads(state: &ShellState, width: f32) -> Option<Element<ShellMessage>> {
                 .w(cell)
                 .flex_shrink(0.0)
                 .p(Edges::all(ROW_PAD))
-                .gap(6.0)
+                .gap(m::CHART_GAP)
                 .rounded(RADII.lg)
                 .bg(Rgba::from_color(theme.scheme.surface_container))
                 .child(chart_card(
@@ -505,28 +503,14 @@ fn meter(share: u16, width: f32, color: Rgba, theme: &Theme) -> Element<ShellMes
 
 fn health_rows(health: &DriveHealth, width: f32, theme: &Theme) -> Element<ShellMessage> {
     let (strong, muted) = ink(theme);
-    let s = &theme.scheme;
     let inner = width - 2.0 * ROW_PAD;
     let (word, level) = verdict(health);
-    let (bg, fg, mark) = match level {
-        Level::Calm => (
-            s.primary_container,
-            s.on_primary_container,
-            Icon::CheckCircle,
-        ),
-        Level::Warn => (s.tertiary_container, s.on_tertiary_container, Icon::Warning),
-        Level::Danger => (s.error_container, s.on_error_container, Icon::Error),
+    let (tone, mark) = match level {
+        Level::Calm => (PillStatus::Primary, Icon::CheckCircle),
+        Level::Warn => (PillStatus::Attention, Icon::Warning),
+        Level::Danger => (PillStatus::Urgent, Icon::Error),
     };
-    let fg = Rgba::from_color(fg);
-    let badge = row()
-        .h(28.0)
-        .px(10.0)
-        .gap(6.0)
-        .items_center()
-        .rounded(14.0)
-        .bg(Rgba::from_color(bg))
-        .child(icon(mark, IconStyle::Filled, SIZE.icon_s, fg))
-        .child(text(word, TypeStyle::LABEL_L, fg));
+    let badge = triton_kit::tag(&word, Some(mark), tone, TagSize::M, theme);
     let used = health
         .used
         .map_or_else(|| "—".to_owned(), |u| format!("{u}%"));
@@ -573,7 +557,7 @@ fn health_rows(health: &DriveHealth, width: f32, theme: &Theme) -> Element<Shell
     );
     col()
         .w(width)
-        .gap(m::SMALL_GAP / 2.0)
+        .gap(m::TIGHT_GAP)
         .child(group(vec![top], theme))
         .child(properties(facts, width, theme))
 }
@@ -597,7 +581,7 @@ fn filesystem_rows(
             col()
                 .w(width)
                 .p(Edges::all(ROW_PAD))
-                .gap(6.0)
+                .gap(m::CHART_GAP)
                 .child(
                     row()
                         .w(inner)

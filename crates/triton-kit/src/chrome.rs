@@ -111,6 +111,44 @@ impl PillStatus {
     }
 }
 
+/// How big a [`tag`] is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TagSize {
+    /// `tag.s` tall, `LABEL_S`: a word beside a name in a row (a process's
+    /// state).
+    #[default]
+    S,
+    /// `tag.m` tall, `LABEL_L`: a verdict standing on its own (a drive's
+    /// health).
+    M,
+}
+
+/// A small pill that names a state, toned like a [`status_pill`]; a glyph
+/// goes before the word.
+pub fn tag<M>(
+    label: &str,
+    glyph: Option<Icon>,
+    tone: PillStatus,
+    size: TagSize,
+    theme: &Theme,
+) -> Element<M> {
+    let (bg, fg) = tone.colors(theme);
+    let (height, pad, font) = match size {
+        TagSize::S => (metric::tag::S, metric::tag::S_PAD, TypeStyle::LABEL_S),
+        TagSize::M => (metric::tag::M, metric::tag::M_PAD, TypeStyle::LABEL_L),
+    };
+    row()
+        .h(height)
+        .flex_shrink(0.0)
+        .px(pad)
+        .gap(metric::tag::GAP)
+        .items_center()
+        .rounded(height * 0.5)
+        .bg(bg)
+        .child_opt(glyph.map(|g| icon(g, IconStyle::Filled, SIZE.icon_s, fg)))
+        .child(text(label, font, fg))
+}
+
 /// `.stat` bar status pill: a bar-item-high pill (icons + battery cluster). Children are arbitrary rows/icons/text;
 /// passing `on_click` adds the hover/press state layer and hit target.
 pub fn status_pill<M: 'static>(

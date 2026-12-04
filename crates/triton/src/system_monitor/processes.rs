@@ -4,6 +4,7 @@
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
+use triton_kit::{PillStatus, TagSize};
 use triton_kit::{empty_state, loading_state};
 
 use triton_design::icon::{Icon, IconStyle};
@@ -194,7 +195,6 @@ fn process_row(
     picked: bool,
     state: &ShellState,
 ) -> Element<ShellMessage> {
-    let s = &state.theme.scheme;
     let (ink, sub) = row_inks(picked, &state.theme);
     let figures = FontSpec::from(TypeStyle::BODY_M).tabular();
     let indent = m::INDENT * depth.min(8) as f32;
@@ -213,19 +213,13 @@ fn process_row(
     }
     name = name.child(text(p.name.clone(), TypeStyle::BODY_M, ink).truncate());
     if let Some(tag) = state_tag(p) {
-        name = name.child(
-            row()
-                .px(6.0)
-                .h(18.0)
-                .items_center()
-                .rounded(9.0)
-                .bg(Rgba::from_color(s.tertiary_container))
-                .child(text(
-                    tag,
-                    TypeStyle::LABEL_S,
-                    Rgba::from_color(s.on_tertiary_container),
-                )),
-        );
+        name = name.child(triton_kit::tag(
+            tag,
+            None,
+            PillStatus::Attention,
+            TagSize::S,
+            &state.theme,
+        ));
     }
     let pid = p.pid;
     let cells = std::iter::once((name, None))
@@ -399,22 +393,23 @@ fn detail(
         0 => 1,
         _ => 2,
     };
-    let priorities = row()
-        .gap(4.0)
-        .items_center()
-        .children(levels.iter().enumerate().map(|(i, &(label, nice))| {
-            chip(
-                theme,
-                Chip {
-                    key: NodeKey::named(&format!("monitor-priority-{label}")),
-                    label: label.to_owned(),
-                    kind: ChipKind::Filter,
-                    selected: i == current,
-                    on_click: Some(Box::new(send(MonitorMsg::Priority { pid, nice }))),
-                    ..Chip::default()
-                },
-            )
-        }));
+    let priorities =
+        row()
+            .gap(m::TIGHT_GAP)
+            .items_center()
+            .children(levels.iter().enumerate().map(|(i, &(label, nice))| {
+                chip(
+                    theme,
+                    Chip {
+                        key: NodeKey::named(&format!("monitor-priority-{label}")),
+                        label: label.to_owned(),
+                        kind: ChipKind::Filter,
+                        selected: i == current,
+                        on_click: Some(Box::new(send(MonitorMsg::Priority { pid, nice }))),
+                        ..Chip::default()
+                    },
+                )
+            }));
     let heading = row()
         .w_full()
         .gap(m::SMALL_GAP)
@@ -433,7 +428,7 @@ fn detail(
     let per_row = ((width - 2.0 * m::CARD_PAD) / m::LABEL).floor().max(1.0) as usize;
     let grid = col()
         .w_full()
-        .gap(4.0)
+        .gap(m::TIGHT_GAP)
         .children(cells.chunks(per_row).map(|chunk| {
             row().w_full().children(chunk.iter().map(|(label, value)| {
                 col()

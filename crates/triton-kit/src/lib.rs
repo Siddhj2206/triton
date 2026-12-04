@@ -43,8 +43,8 @@ pub use button::{
 };
 pub use chart::{area_chart, chart_card};
 pub use chrome::{
-    Badge, CapPart, KeyHint, KeycapStyle, PillStatus, badge, badged, hint_strip, keycap,
-    overflow_pill, status_pill, wave_avatar, wave_avatar_image, workspace_pill,
+    Badge, CapPart, KeyHint, KeycapStyle, PillStatus, TagSize, badge, badged, hint_strip, keycap,
+    overflow_pill, status_pill, tag, wave_avatar, wave_avatar_image, workspace_pill,
 };
 pub use control::{SliderMode, SliderOptions, SliderSurface, slider, switch};
 pub use input::{

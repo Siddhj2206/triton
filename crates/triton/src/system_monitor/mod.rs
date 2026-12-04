@@ -337,7 +337,7 @@ fn sidebar(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Eleme
             width: m::SIDEBAR,
             head: Some(title),
             items,
-            item_gap: m::SMALL_GAP / 2.0,
+            item_gap: m::TIGHT_GAP,
         },
     )
 }
@@ -349,7 +349,7 @@ pub(crate) fn view(
 ) -> Element<ShellMessage> {
     let width = ctx.logical_size.0 as f32;
     let theme = &state.theme;
-    let content = (width - m::SIDEBAR - 2.0 * m::PAD).max(240.0);
+    let content = (width - m::SIDEBAR - 2.0 * m::PAD).max(m::MIN_CONTENT);
     let pane = match open.page.resolved(state) {
         Page::Processes => processes::page(open, state, content, ctx),
         page => pages::device(&page, state, content, ctx),
