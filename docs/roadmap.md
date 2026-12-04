@@ -228,6 +228,8 @@ session will find bugs no nested session can.
   - [x] Ghostty kept dux-shell's last colours. Triton writes
     `ghostty/themes/triton` from the wallpaper's, moves a config off
     `dankcolors`, and sends running terminals SIGUSR2 to reload.
+  - [x] Triton grew to 800 MB and more: every wallpaper tried in the picker
+    stayed decoded at up to 4K. One no output shows or wants is forgotten now.
   - [ ] System Monitor: memory for a process reads well under what
     Resources shows (60 MB against 100 MB for Triton); check what it counts
     and what reading costs.

@@ -241,8 +241,8 @@ impl Crossfade {
     }
 }
 
-/// Decoded wallpaper entry in [`WallpaperSet`]: pixels kept cached for quick
-/// re-display, with a GPU texture slot while any output references it.
+/// Decoded wallpaper entry in [`WallpaperSet`]: its pixels and GPU texture,
+/// kept while an output shows it, fades from it, or wants it.
 #[derive(Debug)]
 struct Loaded {
     image: Arc<WallpaperImage>,
@@ -435,6 +435,7 @@ impl WallpaperSet {
     /// Drain queued uploads/releases into `store` and start crossfades whose
     /// pixels just became GPU-resident. Called by `ShellApp::sync_images`.
     pub fn sync(&mut self, store: &mut ImageStore) {
+        self.prune();
         for id in self.pending_releases.drain(..) {
             store.remove(id);
         }
@@ -457,6 +458,31 @@ impl WallpaperSet {
                 self.begin_transition(key, id, upload.ready_at);
             }
         }
+    }
+
+    /// Forget every wallpaper no output shows, fades from or wants, pixels and
+    /// texture. Each one tried in the picker is decoded at up to 4K, so
+    /// keeping them ran to hundreds of megabytes; going back to one decodes it
+    /// again.
+    fn prune(&mut self) {
+        let wanted: BTreeSet<PathBuf> = self.outputs.values().map(|e| e.desired.clone()).collect();
+        let releases = &mut self.pending_releases;
+        self.loaded.retain(|path, loaded| {
+            let keep = loaded.refs > 0 || wanted.contains(path);
+            if !keep && let Some(id) = loaded.id.take() {
+                releases.push(id);
+            }
+            keep
+        });
+        let loaded = &self.loaded;
+        self.pending_uploads
+            .retain(|upload| loaded.contains_key(&upload.path));
+    }
+
+    /// How many wallpapers are held decoded.
+    #[cfg(test)]
+    fn held(&self) -> usize {
+        self.loaded.len()
     }
 
     /// Release fade sources whose deadline passed by `now`. Returns the
@@ -527,8 +553,6 @@ impl WallpaperSet {
                 if loaded.refs == 0
                     && let Some(dropped) = loaded.id.take()
                 {
-                    // Pixels stay cached in `loaded` for fast re-display; only
-                    // the GPU texture is released.
                     let _ = path;
                     self.pending_releases.push(dropped);
                 }
@@ -582,5 +606,35 @@ mod tests {
         std::fs::rename(&named, &bare).expect("rename");
         let loaded = WallpaperImage::decode(&bare).expect("decode");
         assert_eq!((loaded.data.width, loaded.data.height), (4, 2));
+    }
+
+    #[test]
+    fn wallpapers_tried_and_left_are_forgotten() {
+        let picture = |name: &str| {
+            let data = ImageData::from_rgba(2, 2, vec![128; 16]).expect("pixels");
+            Arc::new(WallpaperImage::from_data(PathBuf::from(name), data))
+        };
+        let mut set = WallpaperSet::default();
+        let mut store = ImageStore::new();
+        let output = OutputKey(1);
+        let start = Instant::now();
+        set.request(output, Path::new("/a"), start);
+        set.on_decoded(picture("/a"), start);
+        set.sync(&mut store);
+        // Try three others on, one after the other, then go back.
+        let mut now = start;
+        for name in ["/b", "/c", "/d", "/a"] {
+            now += Duration::from_secs(5);
+            set.request(output, Path::new(name), now);
+            if set.image_for_path(Path::new(name)).is_none() {
+                set.on_decoded(picture(name), now);
+            }
+            set.sync(&mut store);
+            now += Duration::from_secs(5);
+            set.settle(now);
+            set.sync(&mut store);
+            assert_eq!(set.held(), 1, "only {name} is held");
+        }
+        assert!(set.image_for_path(Path::new("/a")).is_some());
     }
 }
