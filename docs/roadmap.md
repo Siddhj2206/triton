@@ -421,7 +421,7 @@ session will find bugs no nested session can.
 - [x] `triton init` for any distro, mutable or image-based: niri config
   (a thin starter over `triton/base.kdl`), theming prerequisites, the service;
   `--root` seeds an image's `/etc/skel` and enables it for every user.
-- [ ] Neptuno ships Triton from the latest release instead of DMS.
+- [x] Neptuno ships Triton from the latest release instead of DMS.
 
 ## Later
 
