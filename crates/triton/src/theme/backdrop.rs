@@ -12,7 +12,7 @@ use triton_engine::{
 use triton_kit::Theme;
 
 use crate::theme::pipeline::scheme_from_seed;
-use crate::theme::wallpaper::WallpaperImage;
+use crate::theme::wallpaper::{COVER_4K, WallpaperImage};
 
 const BLUR: f32 = 0.6;
 /// How much of the surface colour lies over the picture.
@@ -112,7 +112,7 @@ impl Backdrop {
 
 /// Read the picture at `path` and take dark colours from it. Blocking.
 pub(crate) fn decode(path: &Path) -> Option<(ImageData, Theme)> {
-    match WallpaperImage::decode(path) {
+    match WallpaperImage::decode(path, COVER_4K) {
         Ok(image) => {
             let theme = Theme {
                 scheme: scheme_from_seed(image.seed, Variant::Dark),

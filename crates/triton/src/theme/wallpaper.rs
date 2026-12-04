@@ -34,9 +34,8 @@ pub const BRIGHT_BACKDROP_THRESHOLD: f32 = 0.6;
 
 /// What decoding one picture may take; a 16K one needs most of this.
 const MAX_DECODE_BYTES: u64 = 1536 * 1024 * 1024;
-/// A wallpaper is not kept any larger than covers this.
-const COVER_WIDTH: u32 = 3840;
-const COVER_HEIGHT: u32 = 2160;
+/// What a wallpaper is decoded to cover when the outputs are not known: 4K.
+pub const COVER_4K: (u32, u32) = (3840, 2160);
 
 /// Failures decoding a wallpaper file into GPU-ready RGBA8 pixels.
 #[derive(Debug, Error)]
@@ -83,16 +82,17 @@ impl WallpaperError {
     }
 }
 
-/// A decoded wallpaper: GPU-ready straight RGBA8 pixels plus derived metrics.
+/// A decoded wallpaper: GPU-ready straight RGBA8 pixels plus what the theme
+/// takes from them.
 ///
-/// The raw pixels stay available on [`WallpaperImage::data`] so downstream
-/// consumers (#19 `material-colors` extraction) can read `data.rgba` directly
-/// without re-decoding.
+/// The pixels travel from the decoder to [`WallpaperSet`], which hands them to
+/// the GPU and keeps only the rest: a 4K picture is tens of megabytes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WallpaperImage {
     /// Source path the image was decoded from.
     pub path: PathBuf,
-    /// Decoded straight RGBA8 pixels (`width * height * 4` bytes).
+    /// Decoded straight RGBA8 pixels (`width * height * 4` bytes), empty once
+    /// [`WallpaperSet`] has taken them for the GPU.
     pub data: ImageData,
     /// Mean relative luminance in `0.0..=1.0` (WCAG, alpha-weighted);
     /// values `> BRIGHT_BACKDROP_THRESHOLD` engage adaptive Mica alpha.
@@ -121,15 +121,16 @@ impl WallpaperImage {
     /// Blocking file I/O and pixel decoding — call off the UI thread (see
     /// [`spawn_decode`]). A decoder that panics on the file fails it, and
     /// only it.
-    pub fn decode(path: &Path) -> Result<Self, WallpaperError> {
-        crate::crash::contained(|| Self::read(path)).unwrap_or_else(|| {
+    /// It is kept no larger than covers `cover`, the largest output in pixels.
+    pub fn decode(path: &Path, cover: (u32, u32)) -> Result<Self, WallpaperError> {
+        crate::crash::contained(|| Self::read(path, cover)).unwrap_or_else(|| {
             Err(WallpaperError::Panicked {
                 path: path.to_path_buf(),
             })
         })
     }
 
-    fn read(path: &Path) -> Result<Self, WallpaperError> {
+    fn read(path: &Path, cover: (u32, u32)) -> Result<Self, WallpaperError> {
         let path = path.to_path_buf();
         // By what is in the file: the login screen's copy has no extension.
         let mut reader = image::ImageReader::open(&path)
@@ -145,17 +146,17 @@ impl WallpaperImage {
             path: path.clone(),
             source,
         })?;
-        // Keep only what still covers a 4K output.
+        // Keep only what still covers the largest output.
         let (width, height) = (decoded.width(), decoded.height());
         let scale = f64::max(
-            f64::from(COVER_WIDTH) / f64::from(width),
-            f64::from(COVER_HEIGHT) / f64::from(height),
+            f64::from(cover.0.max(1)) / f64::from(width),
+            f64::from(cover.1.max(1)) / f64::from(height),
         );
         if scale < 1.0 {
-            let fit = |side: u32| (f64::from(side) * scale).round() as u32;
+            let fit = |side: u32| (f64::from(side) * scale).ceil() as u32;
             decoded = decoded.thumbnail_exact(fit(width), fit(height));
         }
-        let rgba = decoded.to_rgba8();
+        let rgba = decoded.into_rgba8();
         let (width, height) = rgba.dimensions();
         let data = ImageData::from_rgba(width, height, rgba.into_raw())
             .ok_or(WallpaperError::InvalidData { path: path.clone() })?;
@@ -191,11 +192,12 @@ pub fn mean_relative_luminance(data: &ImageData) -> f32 {
 /// can block on decode completion deterministically.
 pub fn spawn_decode(
     path: PathBuf,
+    cover: (u32, u32),
     sender: EventSender<ShellEvent>,
 ) -> std::io::Result<JoinHandle<()>> {
     thread::Builder::new()
         .name("triton-wallpaper".to_owned())
-        .spawn(move || match WallpaperImage::decode(&path) {
+        .spawn(move || match WallpaperImage::decode(&path, cover) {
             Ok(image) => {
                 if sender
                     .send(ShellEvent::WallpaperReady {
@@ -241,17 +243,21 @@ impl Crossfade {
     }
 }
 
-/// Decoded wallpaper entry in [`WallpaperSet`]: its pixels and GPU texture,
-/// kept while an output shows it, fades from it, or wants it.
+/// Decoded wallpaper entry in [`WallpaperSet`]: what the theme takes from it
+/// and its GPU texture, kept while an output shows it, fades from it, or
+/// wants it.
 #[derive(Debug)]
 struct Loaded {
     image: Arc<WallpaperImage>,
     id: Option<ImageId>,
     /// Output reference count across `current` and `Crossfade::from` slots.
     refs: usize,
+    /// The size it was decoded to cover: a larger output decodes it again.
+    cover: (u32, u32),
 }
 
-/// Decoded pixels queued for the next [`WallpaperSet::sync`] upload.
+/// Decoded pixels queued for the next [`WallpaperSet::sync`] upload, the only
+/// copy the CPU keeps.
 #[derive(Debug)]
 struct PendingUpload {
     path: PathBuf,
@@ -276,14 +282,17 @@ struct OutputEntry {
 /// Queues decoded pixels for GPU upload in [`Self::sync`], tracks which
 /// [`ImageId`] each output displays or fades between with reference counting
 /// (a texture shared by two outputs survives until both release it), and
-/// queues GPU deletions once a transition settles.
+/// lets a texture go once no output shows, fades from or wants it.
 #[derive(Debug, Default)]
 pub struct WallpaperSet {
     loaded: BTreeMap<PathBuf, Loaded>,
     outputs: BTreeMap<OutputKey, OutputEntry>,
     pending_uploads: Vec<PendingUpload>,
     pending_releases: Vec<ImageId>,
-    pending_decodes: BTreeSet<PathBuf>,
+    /// Paths being decoded, and the size each is to cover.
+    pending_decodes: BTreeMap<PathBuf, (u32, u32)>,
+    /// The size a wallpaper is decoded to cover: the largest output's.
+    cover: (u32, u32),
 }
 
 impl WallpaperSet {
@@ -301,41 +310,36 @@ impl WallpaperSet {
             }
         }
 
-        let resident = self.loaded.get(path).and_then(|l| l.id);
-        match resident {
-            Some(id) => self.begin_transition(output, id, now),
-            None => {
-                // Cached pixels without a live texture: re-upload on next sync.
-                if let Some(loaded) = self.loaded.get(path)
-                    && !self.pending_uploads.iter().any(|u| u.path == path)
-                {
-                    self.pending_uploads.push(PendingUpload {
-                        path: path.to_path_buf(),
-                        data: loaded.image.data.clone(),
-                        ready_at: now,
-                    });
-                }
-            }
+        // Otherwise its pixels are on their way: `sync` starts the fade.
+        if let Some(id) = self.loaded.get(path).and_then(|l| l.id) {
+            self.begin_transition(output, id, now);
         }
     }
 
-    /// Store a freshly decoded image and queue it for GPU upload.
+    /// Take a freshly decoded image's pixels for the GPU and keep the rest.
     pub fn on_decoded(&mut self, image: Arc<WallpaperImage>, ready_at: Instant) {
+        let mut image = Arc::unwrap_or_clone(image);
+        let empty = ImageData {
+            width: image.data.width,
+            height: image.data.height,
+            rgba: Vec::new(),
+        };
+        let data = std::mem::replace(&mut image.data, empty);
         let path = image.path.clone();
-        self.pending_decodes.remove(&path);
-        match self.loaded.entry(path.clone()) {
-            std::collections::btree_map::Entry::Occupied(mut e) => {
-                e.get_mut().image = image;
-            }
-            std::collections::btree_map::Entry::Vacant(e) => {
-                e.insert(Loaded {
-                    image,
-                    id: None,
-                    refs: 0,
-                });
-            }
-        }
-        let data = self.loaded[&path].image.data.clone();
+        let cover = (self.pending_decodes.remove(&path)).unwrap_or((data.width, data.height));
+        let image = Arc::new(image);
+        self.loaded
+            .entry(path.clone())
+            .and_modify(|l| {
+                l.image = Arc::clone(&image);
+                l.cover = cover;
+            })
+            .or_insert(Loaded {
+                image,
+                id: None,
+                refs: 0,
+                cover,
+            });
         self.pending_uploads.push(PendingUpload {
             path,
             data,
@@ -343,9 +347,25 @@ impl WallpaperSet {
         });
     }
 
+    /// Decode wallpapers to cover `cover` pixels from now on; one already
+    /// decoded smaller is decoded again.
+    pub fn set_cover(&mut self, cover: (u32, u32)) {
+        self.cover = cover;
+    }
+
+    /// The size the next decode is to cover.
+    pub fn cover(&self) -> (u32, u32) {
+        if self.cover == (0, 0) {
+            COVER_4K
+        } else {
+            self.cover
+        }
+    }
+
     /// Mark `path` as having a decode worker in flight (dedups requests).
     pub fn mark_decoding(&mut self, path: &Path) {
-        self.pending_decodes.insert(path.to_path_buf());
+        self.pending_decodes
+            .insert(path.to_path_buf(), self.cover());
     }
 
     /// Clear the in-flight marker after a failed decode; outputs keep their
@@ -354,13 +374,17 @@ impl WallpaperSet {
         self.pending_decodes.remove(path);
     }
 
-    /// Desired output paths with neither decoded pixels nor an in-flight decode.
+    /// Desired output paths with no in-flight decode and nothing decoded,
+    /// or decoded too small for the largest output.
     pub fn undecoded_desires(&self) -> Vec<PathBuf> {
+        let (width, height) = self.cover();
         let mut paths = BTreeSet::new();
         for entry in self.outputs.values() {
-            if !self.loaded.contains_key(&entry.desired)
-                && !self.pending_decodes.contains(&entry.desired)
-            {
+            let covered = self
+                .loaded
+                .get(&entry.desired)
+                .is_some_and(|l| l.cover.0 >= width && l.cover.1 >= height);
+            if !covered && !self.pending_decodes.contains_key(&entry.desired) {
                 paths.insert(entry.desired.clone());
             }
         }
@@ -395,7 +419,7 @@ impl WallpaperSet {
         self.outputs.get(&output).map(|e| e.desired.clone())
     }
 
-    /// Decoded image for `path`, when resident or pixel-cached.
+    /// Decoded image for `path`, when resident or on its way to the GPU.
     pub fn image_for_path(&self, path: &Path) -> Option<Arc<WallpaperImage>> {
         self.loaded.get(path).map(|l| Arc::clone(&l.image))
     }
@@ -443,8 +467,10 @@ impl WallpaperSet {
             let Some(loaded) = self.loaded.get_mut(&upload.path) else {
                 continue;
             };
-            if loaded.id.is_some() {
-                continue; // already GPU-resident
+            // Decoded again for a larger output: new pixels, same texture.
+            if let Some(id) = loaded.id {
+                store.update(id, upload.data);
+                continue;
             }
             let id = store.insert(upload.data);
             loaded.id = Some(id);
@@ -545,19 +571,11 @@ impl WallpaperSet {
         }
     }
 
-    /// Drop one output reference to `id`; queues GPU release when it hits zero.
+    /// Drop one output reference to `id`; `prune` lets it go once no output
+    /// wants it either.
     fn unref(&mut self, id: ImageId) {
-        for (path, loaded) in &mut self.loaded {
-            if loaded.id == Some(id) {
-                loaded.refs = loaded.refs.saturating_sub(1);
-                if loaded.refs == 0
-                    && let Some(dropped) = loaded.id.take()
-                {
-                    let _ = path;
-                    self.pending_releases.push(dropped);
-                }
-                return;
-            }
+        if let Some(loaded) = self.loaded.values_mut().find(|l| l.id == Some(id)) {
+            loaded.refs = loaded.refs.saturating_sub(1);
         }
     }
 }
@@ -604,7 +622,7 @@ mod tests {
         image::RgbaImage::new(4, 2).save(&named).expect("save");
         let bare = dir.path().join("wallpaper");
         std::fs::rename(&named, &bare).expect("rename");
-        let loaded = WallpaperImage::decode(&bare).expect("decode");
+        let loaded = WallpaperImage::decode(&bare, COVER_4K).expect("decode");
         assert_eq!((loaded.data.width, loaded.data.height), (4, 2));
     }
 

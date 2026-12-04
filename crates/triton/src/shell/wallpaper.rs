@@ -215,6 +215,15 @@ impl TritonShell {
                 Some((key, path))
             })
             .collect();
+        // The largest output, in pixels: a wallpaper is decoded no larger.
+        let cover = (self.state.outputs.iter())
+            .filter_map(|o| {
+                let (w, h) = o.logical_size?;
+                let scale = u32::try_from(o.scale_factor.max(1)).unwrap_or(1);
+                Some((w * scale, h * scale))
+            })
+            .fold((0, 0), |(w, h), (ow, oh)| (w.max(ow), h.max(oh)));
+        self.wallpapers.set_cover(cover);
         for (key, path) in targets {
             self.wallpapers.request(key, &path, now);
         }
@@ -230,7 +239,10 @@ impl TritonShell {
         };
         for path in self.wallpapers.undecoded_desires() {
             self.wallpapers.mark_decoding(&path);
-            if let Err(err) = crate::theme::wallpaper::spawn_decode(path.clone(), sender.clone()) {
+            let cover = self.wallpapers.cover();
+            let spawned =
+                crate::theme::wallpaper::spawn_decode(path.clone(), cover, sender.clone());
+            if let Err(err) = spawned {
                 warn!(path = %path.display(), error = %err, "failed to spawn wallpaper decode");
                 self.wallpapers.on_decode_failed(&path);
             }
@@ -347,10 +359,20 @@ fn share_with_greeter(path: PathBuf) {
     }
     let copy = move || {
         use std::os::unix::fs::PermissionsExt;
+        // The copy is newer than the picture it was made from: already shared.
+        let shared = dir.join("wallpaper");
+        let same = |from: std::fs::Metadata, to: std::fs::Metadata| {
+            from.len() == to.len() && from.modified().ok() <= to.modified().ok()
+        };
+        if let (Ok(from), Ok(to)) = (std::fs::metadata(&path), std::fs::metadata(&shared))
+            && same(from, to)
+        {
+            return;
+        }
         let new = dir.join(".wallpaper");
         let done = std::fs::copy(&path, &new)
             .and_then(|_| std::fs::set_permissions(&new, PermissionsExt::from_mode(0o644)))
-            .and_then(|()| std::fs::rename(&new, dir.join("wallpaper")));
+            .and_then(|()| std::fs::rename(&new, &shared));
         if let Err(err) = done {
             warn!(%err, "the login screen keeps its old picture");
         }

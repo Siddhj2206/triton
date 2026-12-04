@@ -157,14 +157,16 @@ fn wallpaper_decodes_uploads_and_displays_per_output() {
     assert_eq!(batches[0].0, current);
     assert_eq!(batches[0].1, None);
 
-    // The decoded image is exposed for #19 via shell state.
+    // The theme reads the decoded image from shell state; its pixels went to
+    // the GPU and are not held twice.
     let active = shell
         .state()
         .wallpaper
         .active_image
         .as_ref()
         .expect("active image");
-    assert_eq!(active.data.rgba.len(), 8 * 8 * 4);
+    assert_eq!((active.data.width, active.data.height), (8, 8));
+    assert!(active.data.rgba.is_empty());
 }
 
 #[test]
