@@ -248,7 +248,11 @@ fn unsafe_only_in_the_engine() {
     rust_files(&root().join("crates"), &mut files);
     for file in files
         .into_iter()
-        .filter(|f| f.components().any(|c| c.as_os_str() == "src"))
+        // Judged from the repo root: a checkout may itself sit under a `src`.
+        .filter(|f| {
+            f.strip_prefix(root())
+                .is_ok_and(|rel| rel.components().any(|c| c.as_os_str() == "src"))
+        })
     {
         let text = fs::read_to_string(&file).unwrap_or_default();
         let engine = file.components().any(|c| c.as_os_str() == "triton-engine");
