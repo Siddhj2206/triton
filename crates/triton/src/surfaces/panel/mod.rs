@@ -162,6 +162,8 @@ impl PanelKind {
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
+        // Both spellings, so a bind written either way works.
+        let name = if name == "center" { "centre" } else { name };
         Self::ALL.into_iter().find(|kind| kind.as_str() == name)
     }
 }

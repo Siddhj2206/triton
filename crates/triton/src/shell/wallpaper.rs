@@ -303,7 +303,7 @@ impl TritonShell {
         self.write(
             Target::Other,
             key,
-            "Could not give apps the new colours",
+            "Could not give apps the new colors",
             work,
         );
         if cfg.apply_gsettings

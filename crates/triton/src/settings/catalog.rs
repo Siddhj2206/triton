@@ -194,8 +194,8 @@ const fn entry(title: &'static str, keywords: &'static str, page: Page) -> Entry
 const ENTRIES: &[Entry] = &[
     entry("Wi-Fi", "network wireless internet password", Page::Network),
     entry(
-        "Hidden network",
-        "wifi enterprise 802.1x peap ttls",
+        "Join other network",
+        "wifi enterprise 802.1x peap ttls hidden",
         Page::Network,
     ),
     entry("VPN", "wireguard openvpn network", Page::Network),
@@ -215,6 +215,11 @@ const ENTRIES: &[Entry] = &[
     entry("Proxy", "http https socks pac network", Page::Network),
     entry("Bluetooth", "pair devices headphones", Page::Bluetooth),
     entry("Resolution", "screen monitor size display", Page::Displays),
+    entry(
+        "Remembered arrangements",
+        "display profiles saved layouts monitors docking",
+        Page::Displays,
+    ),
     entry("Scale", "scaling size hidpi display", Page::Displays),
     entry("Refresh rate", "hz vrr variable display", Page::Displays),
     entry("Orientation", "rotate portrait display", Page::Displays),
@@ -256,7 +261,11 @@ const ENTRIES: &[Entry] = &[
         "inhibitors sleep idle prevent",
         Page::Power,
     ),
-    entry("Screen blank", "idle dim off timeout lock", Page::Power),
+    entry(
+        "Turn off screen",
+        "idle dim off timeout lock blank",
+        Page::Power,
+    ),
     entry(
         "Screen off once locked",
         "lock screen monitor display timeout",
@@ -277,7 +286,11 @@ const ENTRIES: &[Entry] = &[
     entry("Compose key", "special characters accents", Page::Keyboard),
     entry("Caps Lock", "ctrl escape remap key", Page::Keyboard),
     entry("Key repeat", "keyboard delay rate speed", Page::Keyboard),
-    entry("Num Lock", "keyboard numpad start", Page::Keyboard),
+    entry(
+        "Num Lock on startup",
+        "keyboard numpad start",
+        Page::Keyboard,
+    ),
     entry(
         "Pointer speed",
         "mouse touchpad acceleration",
@@ -289,6 +302,12 @@ const ENTRIES: &[Entry] = &[
         Page::Pointer,
     ),
     entry("Tap to click", "touchpad trackpad", Page::Pointer),
+    entry("Touchpad", "trackpad on off enable disable", Page::Pointer),
+    entry(
+        "Acceleration",
+        "mouse touchpad pointer speed flat adaptive",
+        Page::Pointer,
+    ),
     entry("Disable while typing", "touchpad palm", Page::Pointer),
     entry(
         "Primary button",
@@ -307,8 +326,8 @@ const ENTRIES: &[Entry] = &[
         "keys bindings hotkeys",
         Page::Shortcuts,
     ),
-    entry("Dark and light", "theme mode style", Page::Appearance),
-    entry("Accent color", "theme colour palette", Page::Appearance),
+    entry("Dark mode", "theme mode style light", Page::Appearance),
+    entry("Accent", "theme colour palette color", Page::Appearance),
     entry("Wallpaper", "background picture", Page::Appearance),
     entry(
         "Dark style schedule",
@@ -356,6 +375,11 @@ const ENTRIES: &[Entry] = &[
     entry("Bar", "autohide pinned hidden top panel", Page::Bar),
     entry("Reveal delay", "bar edge hover", Page::Bar),
     entry(
+        "System readings",
+        "processor cpu memory temperature network speed",
+        Page::Bar,
+    ),
+    entry(
         "Bar items",
         "move widgets left centre center right order clock weather media player tray status",
         Page::Bar,
@@ -388,7 +412,11 @@ const ENTRIES: &[Entry] = &[
         Page::Windows,
     ),
     entry("Corner radius", "window rounded corners", Page::Windows),
-    entry("Column width", "window size default center", Page::Windows),
+    entry(
+        "New window width",
+        "window size default center column",
+        Page::Windows,
+    ),
     entry("Window rules", "floating maximized app", Page::Windows),
     entry(
         "App notifications",
@@ -400,7 +428,11 @@ const ENTRIES: &[Entry] = &[
         "browser mail music video photos",
         Page::Apps,
     ),
-    entry("Autostart", "startup login launch", Page::Apps),
+    entry(
+        "Start at sign-in",
+        "startup login launch autostart",
+        Page::Apps,
+    ),
     entry(
         "Screen lock",
         "automatic delay suspend security",
@@ -428,6 +460,11 @@ const ENTRIES: &[Entry] = &[
     ),
     entry("Alert sound", "bell beep event notification", Page::Sound),
     entry(
+        "Event sounds",
+        "login alert sounds bell effects",
+        Page::Sound,
+    ),
+    entry(
         "Alert volume",
         "bell beep event sounds loudness",
         Page::Sound,
@@ -437,7 +474,11 @@ const ENTRIES: &[Entry] = &[
         "touchpad two finger",
         Page::Pointer,
     ),
-    entry("Left-handed mouse", "primary button swap", Page::Pointer),
+    entry(
+        "Primary button",
+        "primary button swap left-handed mouse",
+        Page::Pointer,
+    ),
     entry(
         "Click method",
         "touchpad secondary right click areas",
@@ -445,8 +486,8 @@ const ENTRIES: &[Entry] = &[
     ),
     entry("Dim screen", "idle brightness", Page::Power),
     entry(
-        "Automatic suspend",
-        "sleep idle battery plugged",
+        "Suspend when idle",
+        "sleep idle battery plugged automatic",
         Page::Power,
     ),
     entry("Variable refresh rate", "vrr adaptive sync", Page::Displays),
@@ -487,8 +528,8 @@ const ENTRIES: &[Entry] = &[
     ),
     entry("Time zone", "location automatic city", Page::DateTime),
     entry(
-        "Automatic date and time",
-        "ntp network clock",
+        "Set time automatically",
+        "ntp network clock automatic date",
         Page::DateTime,
     ),
     entry("Time format", "12 24 hour am pm clock", Page::DateTime),
@@ -540,13 +581,15 @@ mod tests {
     /// the text on the page they stand for. Rows shown only in a state the
     /// pretend machine is not in stand for the row they appear under.
     const ALIASES: &[(&str, &str)] = &[
-        ("Hidden network", "Join other network"),
         ("Import VPN", "Import from file"),
+        ("VPN", "VPN and proxy"),
         // In the connection's details.
         ("IP address", "Details"),
         ("DNS", "Details"),
         ("Metered connection", "Details"),
         ("Arrange displays", "1  Built-in display"),
+        // Shown once an arrangement has been remembered.
+        ("Remembered arrangements", "1  Built-in display"),
         // Shown while night light is on.
         ("Night light temperature", "Night light"),
         ("Night light schedule", "Night light"),
@@ -554,24 +597,18 @@ mod tests {
         ("Input device", "Input"),
         ("Test speakers", "Test"),
         ("Per-app volume", "Applications"),
-        ("Screen blank", "Turn off screen"),
         (
             "Screen off once locked",
             "Screen off once locked, on battery",
         ),
         ("Lid and power button", "Buttons"),
-        ("Automatic suspend", "Suspend when idle"),
         ("Keyboard layout", "Layouts"),
         // Shown with two layouts or more.
         ("Switch layouts", "Layouts"),
         ("Key repeat", "Repeat delay"),
-        ("Num Lock", "Num Lock on startup"),
         ("Test settings", "Test"),
         ("Natural scrolling and speed", "Natural scrolling"),
-        ("Left-handed mouse", "Primary button"),
         ("Keyboard shortcuts", "Shortcuts"),
-        ("Dark and light", "Dark mode"),
-        ("Accent color", "Accent"),
         ("Dark style schedule", "Schedule"),
         ("Bar items", "Items"),
         // Each application that has notified gets its own group.
@@ -581,10 +618,7 @@ mod tests {
             "Lock screen notifications",
         ),
         ("Focus ring and border", "Focus ring"),
-        ("Column width", "New window width"),
-        ("Autostart", "Start at sign-in"),
         ("Profile picture", "Picture"),
-        ("Automatic date and time", "Set time automatically"),
         ("About Triton", "Triton"),
     ];
 

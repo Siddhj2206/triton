@@ -63,10 +63,11 @@ fn schedule(state: &ShellState, width: f32, ctx: &mut ViewContext<'_>) -> Elemen
         Schedule::Times { from, to } => (from, to),
         _ => (7 * 60, 19 * 60),
     };
+    // In night light's order: the schedules, then none.
     let options = [
-        (Schedule::Off, "Manual"),
         (Schedule::Sun, "Sunset to sunrise"),
         (Schedule::Times { from, to }, "Set times"),
+        (Schedule::Off, "Manual"),
     ]
     .map(|(wanted, label)| {
         let msg = SettingsMsg::Schedule(wanted);

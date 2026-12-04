@@ -58,7 +58,7 @@ pub(super) fn body(settings: &State, state: &ShellState, ctx: &mut ViewContext<'
         .subtitle("Temperature, distance and other measurements")
         .below(choice("settings-units", units, state))
         .build(state);
-    let mut page = vec![group("", rows, state), group("", [units], state)];
+    let mut page = vec![group("", rows.into_iter().chain([units]), state)];
     page.push(note(
         "Changes apply the next time you sign in.",
         false,

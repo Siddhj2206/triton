@@ -20,7 +20,7 @@ const PROGRAMS: [(&str, &str); 7] = [
     ("pactl", "sound"),
     ("rfkill", "airplane mode"),
     ("curl", "weather and calendar links"),
-    ("gsettings", "colours and fonts of GTK apps"),
+    ("gsettings", "colors and fonts of GTK apps"),
     ("gapplication", "starting D-Bus activated apps"),
     ("passwd", "changing the password"),
     ("ddcutil", "brightness of external monitors"),

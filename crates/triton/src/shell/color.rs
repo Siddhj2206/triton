@@ -98,7 +98,7 @@ impl TritonShell {
             self.write(
                 Target::Other,
                 file,
-                "Could not save the colour profile",
+                "Could not save the color profile",
                 work,
             );
         }

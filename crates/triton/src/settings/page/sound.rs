@@ -186,7 +186,7 @@ fn speakers(
     if sides("left") && sides("right") {
         let balance = audio.balance;
         let about = match balance {
-            0 => "Centred".to_owned(),
+            0 => "Centered".to_owned(),
             b if b < 0 => format!("{}% to the left", b.unsigned_abs()),
             b => format!("{b}% to the right"),
         };
@@ -247,11 +247,11 @@ fn speaker_name(position: &str) -> String {
         "mono" => "Mono",
         "front-left" => "Left",
         "front-right" => "Right",
-        "front-center" => "Centre",
+        "front-center" => "Center",
         "lfe" => "Subwoofer",
         "rear-left" => "Rear left",
         "rear-right" => "Rear right",
-        "rear-center" => "Rear centre",
+        "rear-center" => "Rear center",
         "side-left" => "Side left",
         "side-right" => "Side right",
         other => {

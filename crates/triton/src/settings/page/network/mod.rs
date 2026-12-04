@@ -513,11 +513,15 @@ fn import(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Me
 pub(super) fn rest(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
     let net = &state.system.network;
     let mut page = Elements::new();
+    let mut joins = Elements::new();
     if net.wired_present {
-        page.push(group("", [wired(state, ctx)], state));
+        joins.push(wired(state, ctx));
     }
     if net.wifi_present && net.wifi_enabled {
-        page.push(group("", [other(settings, state, ctx)], state));
+        joins.push(other(settings, state, ctx));
+    }
+    if !joins.is_empty() {
+        page.push(group("", joins, state));
     }
     let open = settings.network.details.as_ref();
     let links: Elements = net
@@ -545,8 +549,8 @@ pub(super) fn rest(settings: &State, state: &ShellState, ctx: &mut ViewContext<'
         vpns.push(row.build(state));
     }
     vpns.push(import(settings, state, ctx));
-    page.push(group("VPN", vpns, state));
-    page.push(group("", [proxy(settings, state, ctx)], state));
+    vpns.push(proxy(settings, state, ctx));
+    page.push(group("VPN and proxy", vpns, state));
     page
 }
 

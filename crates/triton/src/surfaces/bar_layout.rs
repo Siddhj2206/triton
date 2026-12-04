@@ -113,7 +113,7 @@ impl Section {
     pub const fn title(self) -> &'static str {
         match self {
             Self::Left => "Left",
-            Self::Centre => "Centre",
+            Self::Centre => "Center",
             Self::Right => "Right",
         }
     }

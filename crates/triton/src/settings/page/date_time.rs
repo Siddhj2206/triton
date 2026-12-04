@@ -10,10 +10,9 @@ use triton_engine::ViewContext;
 use triton_services::Command;
 
 pub(super) fn body(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
-    let mut page = Elements::new();
+    let mut rows = Vec::new();
     if let Some(time) = &state.system.time {
         let auto = state.prefs.auto_zone;
-        let mut rows = Vec::new();
         if time.can_ntp {
             rows.push(
                 Setting::new("Set time automatically")
@@ -59,7 +58,6 @@ pub(super) fn body(settings: &State, state: &ShellState, ctx: &mut ViewContext<'
                 ctx,
             ));
         }
-        page.push(group("", rows, state));
     }
     let twelve = state.prefs.twelve_hour;
     let options = [(false, "24-hour"), (true, "AM / PM")].map(|(value, label)| {
@@ -72,6 +70,6 @@ pub(super) fn body(settings: &State, state: &ShellState, ctx: &mut ViewContext<'
     let format = Setting::new("Time format")
         .below(choice("settings-time-format", options, state))
         .build(state);
-    page.push(group("", [format], state));
-    page
+    rows.push(format);
+    vec![group("", rows, state)]
 }

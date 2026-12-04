@@ -36,7 +36,7 @@ pub(super) fn body(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
         switch_row(
             "settings-a11y-contrast",
             "High contrast",
-            "Stronger lines and colours in applications",
+            "Stronger lines and colors in applications",
             a11y.high_contrast,
             a(Change::HighContrast(!a11y.high_contrast)),
             state,
@@ -73,7 +73,7 @@ pub(super) fn body(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
             ctx,
         ),
     ];
-    let typing = vec![switch_row(
+    let blinking = switch_row(
         "settings-a11y-blink",
         "Cursor blinking",
         "The text cursor blinks in text fields",
@@ -81,7 +81,7 @@ pub(super) fn body(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
         a(Change::CursorBlink(!a11y.cursor_blink)),
         state,
         ctx,
-    )];
+    );
     let hover = state.input.hover_focus();
     let mut hover_row = Setting::new("Activate windows on hover");
     hover_row = if state.input.hover_focus_theirs() {
@@ -108,25 +108,21 @@ pub(super) fn body(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
             .below(choice("settings-a11y-double-click", delays, state))
             .build(state),
     ];
-    let mut page = vec![
-        group("Seeing", seeing, state),
-        group("Typing", typing, state),
-        group("Pointing & clicking", pointing, state),
-    ];
+    let mut seeing = seeing;
     if a11y.has_orca {
-        page.push(group(
+        seeing.push(switch_row(
+            "settings-a11y-reader",
             "Screen reader",
-            [switch_row(
-                "settings-a11y-reader",
-                "Screen reader",
-                "Orca reads out what is on the screen",
-                a11y.screen_reader,
-                a(Change::ScreenReader(!a11y.screen_reader)),
-                state,
-                ctx,
-            )],
+            "Orca reads out what is on the screen",
+            a11y.screen_reader,
+            a(Change::ScreenReader(!a11y.screen_reader)),
             state,
+            ctx,
         ));
     }
-    page
+    seeing.push(blinking);
+    vec![
+        group("Seeing", seeing, state),
+        group("Pointing & clicking", pointing, state),
+    ]
 }
