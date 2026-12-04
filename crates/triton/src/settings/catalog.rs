@@ -648,7 +648,14 @@ mod tests {
     fn pages() -> Vec<(Page, Vec<String>, Vec<String>)> {
         use crate::settings::blocks::GROUPS;
         let mut shell = TritonShell::new(BackendMode::Fake);
-        shell.state_mut().a11y.has_orca = true;
+        let state = shell.state_mut();
+        state.a11y.has_orca = true;
+        // What the host has installed: the same here as on any machine.
+        state.locales.all = vec![(
+            "en_US.UTF-8".to_owned(),
+            "English (United States)".to_owned(),
+        )];
+        state.alerts = vec![("Bark".to_owned(), "/usr/share/sounds/bark.oga".into())];
         let mut session = HeadlessSession::new((1200.0, 900.0), 1.0);
         let (reply, _rx) = std::sync::mpsc::channel();
         let command = IpcCommand::Settings { page: None };
@@ -661,6 +668,11 @@ mod tests {
             .expect("settings open");
         let mut show = |shell: &mut TritonShell, msg: SettingsMsg| {
             let _ = shell.update(id, ShellMessage::Settings(msg), session.now());
+            // A page reads what the host has installed as it opens: the same
+            // here as on any machine (a CI container has no locales or sounds).
+            let state = shell.state_mut();
+            state.locales.all = vec![("en_US.UTF-8".to_owned(), "English".to_owned())];
+            state.alerts = vec![("Bark".to_owned(), "/usr/share/sounds/bark.oga".into())];
             GROUPS.with(|g| g.borrow_mut().clear());
             session.render_surface(shell, id, SurfaceSize::Fixed(1200, 900));
             let tree = serde_json::from_str(&session.tree_json()).expect("tree");
