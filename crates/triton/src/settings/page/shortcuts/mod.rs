@@ -292,9 +292,8 @@ fn entry_row(
         .on_click(msg(ShortcutMsg::Open(key)))
 }
 
-fn matches(bind: &Bind, filter: &str) -> bool {
-    let keys = key_labels(&bind.key).join(" ");
-    filter.is_empty() || fuzzy::score(filter, &bind.name(), &keys).is_some()
+fn matches(bind: &Bind, name: &str, filter: &str) -> bool {
+    filter.is_empty() || fuzzy::score(filter, name, &key_labels(&bind.key).join(" ")).is_some()
 }
 
 pub(super) fn body(
@@ -362,25 +361,33 @@ pub(super) fn body(
     }
     groups.extend(form(settings, state, ctx));
 
-    let mut found = false;
-    for category in Category::ALL {
-        let mut here: Vec<&Entry> = entries
-            .iter()
-            .filter(|e| e.bind.category() == category && matches(&e.bind, filter))
-            .collect();
-        if here.is_empty() {
+    // Naming and sorting a bind parse its action: once each, not per category
+    // and per comparison.
+    let order = |c: Category| Category::ALL.iter().position(|&a| a == c);
+    let mut shown: Vec<(Option<usize>, String, &Entry)> = entries
+        .iter()
+        .filter_map(|e| {
+            let name = e.bind.name();
+            matches(&e.bind, &name, filter).then(|| (order(e.bind.category()), name, e))
+        })
+        .collect();
+    shown.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+    let mut found = !shown.is_empty();
+    for here in shown.chunk_by(|a, b| a.0 == b.0) {
+        let Some(category) = here[0].0.map(|i| Category::ALL[i]) else {
             continue;
-        }
-        found = true;
-        here.sort_by_key(|e| e.bind.name());
+        };
         let rows: Vec<Message> = here
-            .into_iter()
-            .map(|e| entry_row(e, settings, state, ctx))
+            .iter()
+            .map(|(_, _, e)| entry_row(e, settings, state, ctx))
             .collect();
         groups.push(group(category.title(), rows, state));
     }
 
-    let off: Vec<&Bind> = off.iter().filter(|b| matches(b, filter)).collect();
+    let off: Vec<&Bind> = off
+        .iter()
+        .filter(|b| matches(b, &b.name(), filter))
+        .collect();
     if !off.is_empty() {
         found = true;
         let rows: Vec<Message> = off
