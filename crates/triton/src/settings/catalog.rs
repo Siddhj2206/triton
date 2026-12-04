@@ -438,7 +438,6 @@ const ENTRIES: &[Entry] = &[
         Page::Pointer,
     ),
     entry("Left-handed mouse", "primary button swap", Page::Pointer),
-    entry("Scroll method", "two finger edge touchpad", Page::Pointer),
     entry(
         "Click method",
         "touchpad secondary right click areas",
@@ -525,4 +524,179 @@ pub fn search(query: &str) -> Vec<Entry> {
         .collect();
     found.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
     found.into_iter().map(|(_, e)| e).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use triton_engine::{HeadlessSession, ShellApp, SurfaceSize};
+
+    use super::*;
+    use crate::ipc::IpcCommand;
+    use crate::settings::{DisplayMsg, SettingsMsg};
+    use crate::state::{BackendMode, ShellEvent, SurfaceRole};
+    use crate::{ShellMessage, TritonShell};
+
+    /// Entries named for what they are about rather than by their row, and
+    /// the text on the page they stand for. Rows shown only in a state the
+    /// pretend machine is not in stand for the row they appear under.
+    const ALIASES: &[(&str, &str)] = &[
+        ("Hidden network", "Join other network"),
+        ("Import VPN", "Import from file"),
+        // In the connection's details.
+        ("IP address", "Details"),
+        ("DNS", "Details"),
+        ("Metered connection", "Details"),
+        ("Arrange displays", "1  Built-in display"),
+        // Shown while night light is on.
+        ("Night light temperature", "Night light"),
+        ("Night light schedule", "Night light"),
+        ("Output device", "Output"),
+        ("Input device", "Input"),
+        ("Test speakers", "Test"),
+        ("Per-app volume", "Applications"),
+        ("Screen blank", "Turn off screen"),
+        (
+            "Screen off once locked",
+            "Screen off once locked, on battery",
+        ),
+        ("Lid and power button", "Buttons"),
+        ("Automatic suspend", "Suspend when idle"),
+        ("Keyboard layout", "Layouts"),
+        // Shown with two layouts or more.
+        ("Switch layouts", "Layouts"),
+        ("Key repeat", "Repeat delay"),
+        ("Num Lock", "Num Lock on startup"),
+        ("Test settings", "Test"),
+        ("Natural scrolling and speed", "Natural scrolling"),
+        ("Left-handed mouse", "Primary button"),
+        ("Keyboard shortcuts", "Shortcuts"),
+        ("Dark and light", "Dark mode"),
+        ("Accent color", "Accent"),
+        ("Dark style schedule", "Schedule"),
+        ("Bar items", "Items"),
+        // Each application that has notified gets its own group.
+        ("App notifications", "Notifications"),
+        (
+            "Notifications on the lock screen",
+            "Lock screen notifications",
+        ),
+        ("Focus ring and border", "Focus ring"),
+        ("Column width", "New window width"),
+        ("Autostart", "Start at sign-in"),
+        ("Profile picture", "Picture"),
+        ("Automatic date and time", "Set time automatically"),
+        ("About Triton", "Triton"),
+    ];
+
+    fn texts(tree: &serde_json::Value, into: &mut Vec<String>) {
+        match tree {
+            serde_json::Value::Object(map) => {
+                for (key, value) in map {
+                    match value {
+                        serde_json::Value::String(text) if key == "text" => {
+                            into.push(text.clone());
+                        }
+                        _ => texts(value, into),
+                    }
+                }
+            }
+            serde_json::Value::Array(items) => {
+                for item in items {
+                    texts(item, into);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The text of every page, as the pretend machine shows it.
+    fn pages() -> Vec<(Page, Vec<String>)> {
+        let mut shell = TritonShell::new(BackendMode::Fake);
+        shell.state_mut().a11y.has_orca = true;
+        let mut session = HeadlessSession::new((1200.0, 900.0), 1.0);
+        let (reply, _rx) = std::sync::mpsc::channel();
+        let command = IpcCommand::Settings { page: None };
+        let _ = shell.handle_event(ShellEvent::Ipc { command, reply }, session.now());
+        let id = shell
+            .surfaces()
+            .into_iter()
+            .map(|(id, _)| id)
+            .find(|id| id.role == SurfaceRole::Settings)
+            .expect("settings open");
+        let mut show = |shell: &mut TritonShell, msg: SettingsMsg| {
+            let _ = shell.update(id, ShellMessage::Settings(msg), session.now());
+            session.render_surface(shell, id, SurfaceSize::Fixed(1200, 900));
+            let tree = serde_json::from_str(&session.tree_json()).expect("tree");
+            let mut found = Vec::new();
+            texts(&tree, &mut found);
+            found
+        };
+        Page::ALL
+            .into_iter()
+            .map(|page| {
+                let mut found = show(&mut shell, SettingsMsg::Show(page));
+                if page == Page::Displays {
+                    // The external screen has the modes the built-in lacks.
+                    let other = DisplayMsg::Select("DP-1".to_owned());
+                    found.extend(show(&mut shell, SettingsMsg::Display(other)));
+                }
+                (page, found)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn every_entry_names_a_row_on_its_page() {
+        let pages = pages();
+        let missing: Vec<_> = ENTRIES
+            .iter()
+            .filter_map(|entry| {
+                let row = ALIASES
+                    .iter()
+                    .find(|(title, _)| *title == entry.title)
+                    .map_or(entry.title, |(_, row)| row);
+                let (_, found) = pages.iter().find(|(page, _)| *page == entry.page)?;
+                (!found.iter().any(|text| text == row)).then_some((entry.title, row, entry.page))
+            })
+            .collect();
+        assert!(missing.is_empty(), "entries with no row: {missing:?}");
+        for (title, _) in ALIASES {
+            assert!(
+                ENTRIES.iter().any(|entry| entry.title == *title),
+                "{title} is no longer an entry"
+            );
+        }
+    }
+
+    #[test]
+    fn every_page_is_in_the_sidebar() {
+        // A new page fails to compile here; give it the next number and
+        // list it in `Page::ALL`.
+        let number = |page: Page| match page {
+            Page::Network => 0,
+            Page::Bluetooth => 1,
+            Page::Displays => 2,
+            Page::Sound => 3,
+            Page::Power => 4,
+            Page::Pointer => 5,
+            Page::Keyboard => 6,
+            Page::Shortcuts => 7,
+            Page::Printers => 8,
+            Page::Appearance => 9,
+            Page::Windows => 10,
+            Page::Bar => 11,
+            Page::Calendar => 12,
+            Page::Notifications => 13,
+            Page::Apps => 14,
+            Page::Accessibility => 15,
+            Page::Privacy => 16,
+            Page::Users => 17,
+            Page::DateTime => 18,
+            Page::Region => 19,
+            Page::About => 20,
+        };
+        let mut listed: Vec<usize> = Page::ALL.into_iter().map(number).collect();
+        listed.sort_unstable();
+        assert_eq!(listed, (0..=20).collect::<Vec<_>>());
+    }
 }
