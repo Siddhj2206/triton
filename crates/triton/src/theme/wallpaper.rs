@@ -17,7 +17,9 @@ use triton_design::color::{self, Color};
 use triton_design::material::Material;
 use triton_design::motion::Motion;
 use triton_design::shape::RADII;
-use triton_engine::{Element, EventSender, ImageData, ImageId, ImageStore, ImageStyle};
+use triton_engine::{
+    Animator, Element, EventSender, ImageData, ImageId, ImageStore, ImageStyle, NodeKey,
+};
 use triton_kit::Theme;
 use triton_kit::panel;
 
@@ -29,15 +31,6 @@ pub const CROSSFADE_DURATION: Duration = Duration::from_millis(200);
 /// Mean relative luminance above which `bright_backdrop` engages adaptive
 /// Mica alpha (`+0.08` dark / `+0.06` light).
 pub const BRIGHT_BACKDROP_THRESHOLD: f32 = 0.6;
-
-/// The crossfade duration to use for a transition starting now.
-pub const fn crossfade_duration(reduce_motion: bool) -> Duration {
-    if reduce_motion {
-        Motion::REDUCED_FADE
-    } else {
-        CROSSFADE_DURATION
-    }
-}
 
 /// What decoding one picture may take; a 16K one needs most of this.
 const MAX_DECODE_BYTES: u64 = 1536 * 1024 * 1024;
@@ -222,11 +215,9 @@ pub fn spawn_decode(
         })
 }
 
-/// A linear crossfade between two GPU-resident wallpaper images.
-///
-/// Deterministic and time-as-argument: `progress(now)` drives the blend and
-/// `is_settled(now)` lets the engine stop frame callbacks once the transition
-/// completes (0% idle CPU).
+/// A crossfade between two GPU-resident wallpaper images. The blend itself
+/// runs on the engine's [`Animator`] in [`view_background`] (with reduced
+/// motion); this only keeps the outgoing texture alive until it is done.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Crossfade {
     /// Texture shown at `t = 0` (the outgoing wallpaper).
@@ -235,45 +226,18 @@ pub struct Crossfade {
     pub to: ImageId,
     /// When the fade began.
     pub start: Instant,
-    /// Total fade duration.
-    pub duration: Duration,
 }
 
 impl Crossfade {
-    /// Begin a fade `from -> to` at `start` with the duration appropriate for
-    /// the current `reduce_motion` setting.
-    pub fn new(from: ImageId, to: ImageId, start: Instant, reduce_motion: bool) -> Self {
-        Self {
-            from,
-            to,
-            start,
-            duration: crossfade_duration(reduce_motion),
-        }
-    }
-
-    /// Clamped linear progress `0.0..=1.0` at `now`.
-    pub fn progress(&self, now: Instant) -> f32 {
-        let elapsed = now.saturating_duration_since(self.start);
-        (elapsed.as_secs_f32() / self.duration.as_secs_f32()).clamp(0.0, 1.0)
-    }
-
-    /// `true` once the fade completed at or before `now`.
-    pub fn is_settled(&self, now: Instant) -> bool {
-        now.saturating_duration_since(self.start) >= self.duration
-    }
-
-    /// Time at which the fade completes.
+    /// When the outgoing texture may go: the fade is over by then under
+    /// either motion setting.
     pub fn deadline(&self) -> Instant {
-        self.start + self.duration
+        self.start + CROSSFADE_DURATION
     }
 
-    /// The [`ImageStyle`] blending `from` into `to` at `now`.
-    pub fn style(&self, now: Instant) -> ImageStyle {
-        ImageStyle {
-            crossfade_to: Some(self.to),
-            crossfade_t: self.progress(now),
-            ..ImageStyle::default()
-        }
+    /// The fade's own animation key: a new fade starts from 0.
+    fn key(&self) -> NodeKey {
+        NodeKey::named(&format!("wallpaper-fade-{}-{}", self.from.0, self.to.0))
     }
 }
 
@@ -320,15 +284,9 @@ pub struct WallpaperSet {
     pending_uploads: Vec<PendingUpload>,
     pending_releases: Vec<ImageId>,
     pending_decodes: BTreeSet<PathBuf>,
-    reduce_motion: bool,
 }
 
 impl WallpaperSet {
-    /// Update the motion mode used for crossfades started from now on.
-    pub fn set_reduce_motion(&mut self, reduce_motion: bool) {
-        self.reduce_motion = reduce_motion;
-    }
-
     /// Record that `output` should display `path`, beginning the transition
     /// immediately when the image is already GPU-resident.
     pub fn request(&mut self, output: OutputKey, path: &Path, now: Instant) {
@@ -422,15 +380,6 @@ impl WallpaperSet {
         self.outputs.values().any(|e| e.fade.is_some())
     }
 
-    /// `true` while `output` is crossfading (drives `is_animating` and the
-    /// 200 ms vsync redraw window).
-    pub fn is_animating(&self, output: OutputKey, now: Instant) -> bool {
-        self.outputs
-            .get(&output)
-            .and_then(|e| e.fade.as_ref())
-            .is_some_and(|f| !f.is_settled(now))
-    }
-
     /// The active [`Crossfade`] on `output`, if any.
     pub fn fade_for(&self, output: OutputKey) -> Option<Crossfade> {
         self.outputs.get(&output).and_then(|e| e.fade.clone())
@@ -476,14 +425,11 @@ impl WallpaperSet {
         }
     }
 
-    /// What the background surface for `output` should draw at `now`:
-    /// `(base_image, style)` where a live fade reports `crossfade_to`/`t`.
-    pub fn style_for(&self, output: OutputKey, now: Instant) -> Option<(ImageId, ImageStyle)> {
+    /// What the background surface for `output` draws: its image, and the
+    /// fade into it while one runs.
+    fn shown(&self, output: OutputKey) -> Option<(ImageId, Option<&Crossfade>)> {
         let entry = self.outputs.get(&output)?;
-        if let Some(fade) = entry.fade.as_ref().filter(|f| !f.is_settled(now)) {
-            return Some((fade.from, fade.style(now)));
-        }
-        entry.current.map(|id| (id, ImageStyle::default()))
+        entry.current.map(|id| (id, entry.fade.as_ref()))
     }
 
     /// Drain queued uploads/releases into `store` and start crossfades whose
@@ -521,7 +467,7 @@ impl WallpaperSet {
         let mut released = Vec::new();
         for entry in self.outputs.values_mut() {
             if let Some(fade) = entry.fade.take() {
-                if fade.is_settled(now) {
+                if now >= fade.deadline() {
                     released.push(fade.from);
                 } else {
                     let remaining = fade.deadline().saturating_duration_since(now);
@@ -555,13 +501,12 @@ impl WallpaperSet {
             self.unref(old_fade.from);
         }
 
-        let reduce_motion = self.reduce_motion;
         let Some(entry) = self.outputs.get_mut(&output) else {
             return;
         };
         entry.fade = from
             .filter(|&f| f != to)
-            .map(|from_id| Crossfade::new(from_id, to, start, reduce_motion));
+            .map(|from| Crossfade { from, to, start });
         if entry.current != Some(to) {
             entry.current = Some(to);
             self.ref_id(to);
@@ -600,9 +545,24 @@ pub fn view_background<M>(
     wallpapers: &WallpaperSet,
     output: OutputKey,
     theme: &Theme,
-    now: Instant,
+    anim: &mut Animator,
 ) -> Element<M> {
-    if let Some((id, style)) = wallpapers.style_for(output, now) {
+    if let Some((id, fade)) = wallpapers.shown(output) {
+        let style = match fade {
+            Some(fade) => {
+                let t = anim.animate_from(fade.key(), 0.0, 1.0, Motion::Fade(CROSSFADE_DURATION));
+                if t < 1.0 {
+                    let blend = ImageStyle {
+                        crossfade_to: Some(fade.to),
+                        crossfade_t: t,
+                        ..ImageStyle::default()
+                    };
+                    return triton_engine::image(fade.from, blend).w_full().h_full();
+                }
+                ImageStyle::default()
+            }
+            None => ImageStyle::default(),
+        };
         triton_engine::image(id, style).w_full().h_full()
     } else {
         panel(Material::Solid, RADII.tiled, theme).w_full().h_full()

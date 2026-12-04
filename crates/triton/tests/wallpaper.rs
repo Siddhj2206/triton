@@ -146,7 +146,7 @@ fn wallpaper_decodes_uploads_and_displays_per_output() {
     assert_eq!(session.images().dimensions(current), Some((8, 8)));
 
     // First wallpaper shows immediately (no crossfade without a predecessor).
-    assert!(!shell.wallpapers().is_animating(key, session.now()));
+    assert!(shell.wallpapers().fade_for(key).is_none());
     let (bg_id, bg_sizing) = (
         background_id(&shell, "eDP-1"),
         triton_engine::SurfaceSize::Stretch,
@@ -211,10 +211,10 @@ fn wallpaper_crossfades_200ms_and_releases_old_image_on_settle() {
     // Fade starts at t=0 blending old -> new.
     let fade = shell.wallpapers().fade_for(key).expect("crossfade active");
     assert_eq!(fade.from, old_id);
-    assert!(shell.is_animating(background_id(&shell, "eDP-1"), session.now()));
 
     let bg_id = background_id(&shell, "eDP-1");
     session.render_surface(&mut shell, bg_id, triton_engine::SurfaceSize::Stretch);
+    assert!(session.is_animating(), "the fade runs on the animator");
     let batches = image_batches(&session);
     assert_eq!(batches[0].0, old_id);
     assert_eq!(batches[0].1, shell.wallpapers().current_for(key));
@@ -222,13 +222,15 @@ fn wallpaper_crossfades_200ms_and_releases_old_image_on_settle() {
 
     // Mid-fade: ~50% blend, still animating.
     session.advance(Duration::from_millis(100));
-    assert!(shell.is_animating(bg_id, session.now()));
     session.render_surface(&mut shell, bg_id, triton_engine::SurfaceSize::Stretch);
+    assert!(session.is_animating());
     let t = image_batches(&session)[0].2;
     assert!(t > 0.4 && t < 0.6, "mid-fade t ≈ 0.5, got {t}");
 
     // Past the deadline the fade settles visually and animation stops (0% idle).
     session.advance(Duration::from_millis(150));
+    session.render_surface(&mut shell, bg_id, triton_engine::SurfaceSize::Stretch);
+    assert!(!session.is_animating());
     assert!(!shell.is_animating(bg_id, session.now()));
 
     // The settle timer releases the outgoing texture once the fade completes.
@@ -260,6 +262,7 @@ fn wallpaper_crossfade_uses_120ms_under_reduce_motion() {
     let key = key_of(&shell, "eDP-1");
 
     tx.send(ShellEvent::SetReduceMotion(true)).unwrap();
+    session.set_reduce_motion(true);
     tx.send(ShellEvent::SetWallpaper {
         path: PathBuf::from("/tmp/wp-a.png"),
         output: None,
@@ -286,13 +289,20 @@ fn wallpaper_crossfade_uses_120ms_under_reduce_motion() {
 
     assert!(cmds.contains(&AppCommand::ScheduleTimer {
         tag: triton::TimerTag::WallpaperSettle,
-        delay: Duration::from_millis(120),
+        delay: Duration::from_millis(200),
     }));
 
-    // 120 ms linear fade settles earlier than the normal 200 ms window.
-    session.advance(Duration::from_millis(125));
+    // The animator shortens the fade to 120 ms: done before the normal
+    // 200 ms, showing the new image alone.
     let bg_id = background_id(&shell, "eDP-1");
-    assert!(!shell.is_animating(bg_id, session.now()));
+    session.render_surface(&mut shell, bg_id, triton_engine::SurfaceSize::Stretch);
+    session.advance(Duration::from_millis(125));
+    session.render_surface(&mut shell, bg_id, triton_engine::SurfaceSize::Stretch);
+    assert!(!session.is_animating());
+    let batches = image_batches(&session);
+    assert_eq!(batches[0].0, shell.wallpapers().current_for(key).unwrap());
+    assert_eq!(batches[0].1, None);
+    session.advance(Duration::from_millis(80));
     let _ = shell.on_timer(triton::TimerTag::WallpaperSettle, session.now());
     assert!(shell.wallpapers().fade_for(key).is_none());
 }

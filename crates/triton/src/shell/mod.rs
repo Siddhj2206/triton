@@ -867,7 +867,7 @@ impl ShellApp for TritonShell {
         let here = |output: &str| self.output_name(id.output) == Some(output);
         match id.role {
             SurfaceRole::Background => {
-                view_background(&self.wallpapers, id.output, &self.state.theme, ctx.now)
+                view_background(&self.wallpapers, id.output, &self.state.theme, ctx.anim)
             }
             SurfaceRole::Bar => {
                 let output_name = self.output_name(id.output).unwrap_or("");
@@ -951,10 +951,11 @@ impl ShellApp for TritonShell {
 
     fn is_animating(&self, id: Self::SurfaceId, now: Instant) -> bool {
         match id.role {
-            SurfaceRole::Background => self.wallpapers.is_animating(id.output, now),
             SurfaceRole::Bar => self.bar.is_animating(id.output, now),
-            // Enter and exit run on the engine's animator.
-            SurfaceRole::Osd
+            // Enter and exit, and the wallpaper's crossfade, run on the
+            // engine's animator.
+            SurfaceRole::Background
+            | SurfaceRole::Osd
             | SurfaceRole::Preview
             | SurfaceRole::Switcher
             | SurfaceRole::Lock

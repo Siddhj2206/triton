@@ -245,7 +245,6 @@ impl TritonShell {
             "enable-animations",
             (!enabled).to_string(),
         );
-        self.wallpapers.set_reduce_motion(enabled);
         self.bar.set_reduce_motion(enabled, now);
         self.state.inbox.set_reduce_motion(enabled, now);
         vec![AppCommand::SetReduceMotion(enabled), AppCommand::RedrawAll]

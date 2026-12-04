@@ -18,7 +18,7 @@ use crate::niri::owned::OWNED_DIR;
 use crate::state::{BackendMode, OutputKey, ShellEvent};
 use crate::surfaces::panel::PanelView;
 use crate::theme::pipeline;
-use crate::theme::wallpaper::{WallpaperImage, crossfade_duration};
+use crate::theme::wallpaper::{CROSSFADE_DURATION, WallpaperImage};
 use crate::theme::wallpaper_library::{self, Choice, Folder};
 
 type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
@@ -183,7 +183,7 @@ impl TritonShell {
     fn settle_timer(&self) -> AppCommand<SurfaceId, TimerTag> {
         AppCommand::ScheduleTimer {
             tag: TimerTag::WallpaperSettle,
-            delay: crossfade_duration(self.state.prefs.reduce_motion),
+            delay: CROSSFADE_DURATION,
         }
     }
 
