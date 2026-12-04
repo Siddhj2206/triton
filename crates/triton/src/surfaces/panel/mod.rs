@@ -598,8 +598,15 @@ fn frame(
 /// Where on the bar `kind` hangs from on `output`: the middle of what last
 /// opened it there; opened by a key, the section its item sits in (the
 /// screen's left end, middle or right end), and the right end without one.
+/// The centre panel hangs under a centred clock whichever island opened it,
+/// so the player and the weather do not throw it off the middle.
 fn anchor(kind: PanelKind, output: &str, state: &ShellState, screen: f32) -> f32 {
     use crate::surfaces::bar_layout::{BarItem, Section};
+    if kind == PanelKind::Centre
+        && state.prefs.bar_layout.section_of(BarItem::Clock) == Some(Section::Centre)
+    {
+        return screen * 0.5;
+    }
     if let Some((at, center)) = state.anchors.get(&kind)
         && at == output
     {

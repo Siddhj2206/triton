@@ -219,6 +219,19 @@ session will find bugs no nested session can.
   - [x] Password prompt covers the whole screen; it should come up like the
     launcher. A password typed while the fingerprint reader has its turn was
     dropped.
+  - [x] Bar: a long window title took the date, the battery figure and the
+    weather with it, though only the left side was short of room. Only the
+    side that runs out gives anything up now: the title first, then the
+    player, then the date, battery figure and weather.
+  - [x] The centre panel hung off-centre when the player or weather opened
+    it; it hangs under the clock now.
+  - [ ] Ghostty keeps dux-shell's last colours: write a `triton` theme
+    from the wallpaper's, as dux-shell's matugen template does.
+  - [ ] System Monitor: memory for a process reads well under what
+    Resources shows (60 MB against 100 MB for Triton); check what it counts
+    and what reading costs.
+  - [ ] Bar wheel as dux-shell: volume over the player, windows over the
+    title, and a notch or swipe moving one workspace.
 
 ## 4. Shell basics
 

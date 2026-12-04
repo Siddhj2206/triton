@@ -45,7 +45,7 @@ use crate::shell::{ShellMessage, SurfaceId};
 use crate::state::{
     BarMode, NetworkGlyph, OutputKey, ShellState, StatusSummary, SurfaceRole, WorkspaceInfo,
 };
-use crate::surfaces::bar_layout::{BarItem, Section};
+use crate::surfaces::bar_layout::{BarItem, BarLayout, Section};
 use crate::surfaces::panel::centre::{CentreMsg, CentreView};
 use crate::surfaces::panel::{PanelKind, PanelView};
 use crate::surfaces::preview::PreviewMsg;
@@ -522,8 +522,9 @@ impl BarController {
 
     /// What the bar holds, cut down to what the output has room for. The clock
     /// stays in the exact centre when it is there, so each side has half of
-    /// what it leaves: the date goes first, then the battery figure, then the
-    /// weather, then the player's artist and title. `frame` puts a cluster in
+    /// what it leaves. Only the side that runs out gives anything up: the
+    /// window's title first, then the player's artist and title, then the
+    /// date, the battery figure and the weather. `frame` puts a cluster in
     /// whatever it sits in.
     fn parts(
         &self,
@@ -536,12 +537,13 @@ impl BarController {
         let mut fit = Fit::FULL;
         loop {
             let parts = self.build(output_name, state, &fit, None, ctx, &frame);
-            let Some(smaller) = fit.smaller() else {
-                break;
-            };
-            if parts.fits(screen, ctx) {
+            let over = parts.over(screen, ctx);
+            if over == Side::Neither {
                 break;
             }
+            let Some(smaller) = fit.smaller(over, &state.prefs.bar_layout) else {
+                break;
+            };
             fit = smaller;
         }
         // Measured at the sizes they are going to, then drawn on the way.
@@ -631,7 +633,9 @@ impl BarController {
         match item {
             BarItem::Launcher => vec![view_launcher_button(output_name, &state.theme)],
             BarItem::Workspaces => vec![view_workspaces(output_name, state, ctx)],
-            BarItem::Title => view_focused_title(output_name, state).into_iter().collect(),
+            BarItem::Title => view_focused_title(output_name, state, fit.title)
+                .into_iter()
+                .collect(),
             BarItem::Media => state
                 .media
                 .on_bar(&state.system.media)
@@ -791,8 +795,9 @@ struct Parts {
 }
 
 impl Parts {
-    /// Whether the corners clear the centre on an output `screen` wide.
-    fn fits(&self, screen: f32, ctx: &mut ViewContext<'_>) -> bool {
+    /// Which halves of an output `screen` wide the corners and the centre
+    /// overrun.
+    fn over(&self, screen: f32, ctx: &mut ViewContext<'_>) -> Side {
         let gap = metric::bar::ISLAND_GAP;
         let corner = |el: &Option<Element<ShellMessage>>, ctx: &mut ViewContext<'_>| {
             el.as_ref()
@@ -803,15 +808,69 @@ impl Parts {
         let widths: Vec<f32> = self.centre.iter().map(|el| width_of(el, ctx)).collect();
         let run = |w: &[f32]| w.iter().map(|w| w + gap).sum::<f32>();
         let half = screen * 0.5;
-        match self.pivot.and_then(|at| Some((at, *widths.get(at)?))) {
+        let (left, right) = match self.pivot.and_then(|at| Some((at, *widths.get(at)?))) {
             Some((at, pivot)) => {
                 let middle = pivot * 0.5;
-                left + run(&widths[..at]) + middle <= half
-                    && right + run(&widths[at + 1..]) + middle <= half
+                (
+                    left + run(&widths[..at]) + middle,
+                    right + run(&widths[at + 1..]) + middle,
+                )
             }
             None => {
                 let middle = run(&widths) * 0.5;
-                left + middle <= half && right + middle <= half
+                (left + middle, right + middle)
+            }
+        };
+        Side::of(left > half, right > half)
+    }
+}
+
+/// A half of the bar, either, or both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Side {
+    Neither,
+    Left,
+    Right,
+    Both,
+}
+
+impl Side {
+    const fn of(left: bool, right: bool) -> Self {
+        match (left, right) {
+            (false, false) => Self::Neither,
+            (true, false) => Self::Left,
+            (false, true) => Self::Right,
+            (true, true) => Self::Both,
+        }
+    }
+
+    const fn meets(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::Neither, _) | (_, Self::Neither) => false,
+            (Self::Both, _) | (_, Self::Both) => true,
+            (a, b) => matches!(
+                (a, b),
+                (Self::Left, Self::Left) | (Self::Right, Self::Right)
+            ),
+        }
+    }
+
+    /// The half `item` takes room from: its corner's, or in the centre the
+    /// clock's side it sits on; the clock itself, or a centre without one,
+    /// takes from both.
+    fn holding(item: BarItem, layout: &BarLayout) -> Self {
+        match layout.section_of(item) {
+            None => Self::Neither,
+            Some(Section::Left) => Self::Left,
+            Some(Section::Right) => Self::Right,
+            Some(Section::Centre) => {
+                let centre = layout.section(Section::Centre);
+                let at = |i: BarItem| centre.iter().position(|c| *c == i);
+                match (at(item), at(BarItem::Clock)) {
+                    (Some(i), Some(clock)) if i < clock => Self::Left,
+                    (Some(i), Some(clock)) if i > clock => Self::Right,
+                    _ => Self::Both,
+                }
             }
         }
     }
@@ -820,6 +879,8 @@ impl Parts {
 /// How much detail the bar keeps, from all of it down.
 #[derive(Debug, Clone, Copy)]
 struct Fit {
+    /// How wide the focused window's document may be; none at zero.
+    title: f32,
     date: bool,
     figure: bool,
     weather: bool,
@@ -828,43 +889,61 @@ struct Fit {
 
 impl Fit {
     const FULL: Self = Self {
+        title: metric::bar::TITLE_MAX,
         date: true,
         figure: true,
         weather: true,
         media: PillDetail::Full,
     };
 
-    /// The next thing to give up, in the order the spec gives.
-    fn smaller(self) -> Option<Self> {
-        if self.date {
+    /// The next thing to give up from the side `over` that has run out of
+    /// room: the title, the player, the date, the battery figure, the weather.
+    fn smaller(self, over: Side, layout: &BarLayout) -> Option<Self> {
+        let on = |item: BarItem| Side::holding(item, layout).meets(over);
+        if self.title > 0.0 && on(BarItem::Title) {
+            let title = if self.title > metric::bar::TITLE_MAX * 0.5 {
+                metric::bar::TITLE_MAX * 0.5
+            } else {
+                0.0
+            };
+            return Some(Self { title, ..self });
+        }
+        if on(BarItem::Media) {
+            match self.media {
+                PillDetail::Full => {
+                    return Some(Self {
+                        media: PillDetail::NoArtist,
+                        ..self
+                    });
+                }
+                PillDetail::NoArtist => {
+                    return Some(Self {
+                        media: PillDetail::Compact,
+                        ..self
+                    });
+                }
+                PillDetail::Compact => {}
+            }
+        }
+        if self.date && on(BarItem::Clock) {
             return Some(Self {
                 date: false,
                 ..self
             });
         }
-        if self.figure {
+        if self.figure && on(BarItem::Status) {
             return Some(Self {
                 figure: false,
                 ..self
             });
         }
-        if self.weather {
+        if self.weather && on(BarItem::Weather) {
             return Some(Self {
                 weather: false,
                 ..self
             });
         }
-        match self.media {
-            PillDetail::Full => Some(Self {
-                media: PillDetail::NoArtist,
-                ..self
-            }),
-            PillDetail::NoArtist => Some(Self {
-                media: PillDetail::Compact,
-                ..self
-            }),
-            PillDetail::Compact => None,
-        }
+        None
     }
 }
 
@@ -1107,7 +1186,11 @@ fn window_names(win: &crate::state::FocusedWindow, state: &ShellState) -> (Strin
 
 /// Divider, app icon, app name and document. The document fades out on the
 /// right, only when it does not fit.
-fn view_focused_title(output_name: &str, state: &ShellState) -> Option<Element<ShellMessage>> {
+fn view_focused_title(
+    output_name: &str,
+    state: &ShellState,
+    room: f32,
+) -> Option<Element<ShellMessage>> {
     let win = &titled_window(state, output_name)?;
     let (name, document) = window_names(win, state);
     if name.is_empty() {
@@ -1124,14 +1207,14 @@ fn view_focused_title(output_name: &str, state: &ShellState) -> Option<Element<S
             TypeStyle::LABEL_L,
             Rgba::from_color(theme.scheme.on_surface),
         ));
-    if !document.is_empty() {
+    if !document.is_empty() && room > 0.0 {
         let body = text(
             document,
             TypeStyle::BODY_S,
             Rgba::from_color(theme.scheme.on_surface_variant),
         )
         .text_overflow(TextOverflow::Fade(metric::bar::TITLE_FADE as u16));
-        title = title.child(box_().max_w(metric::bar::TITLE_MAX).child(body));
+        title = title.child(box_().max_w(room).child(body));
     }
 
     Some(
@@ -1705,5 +1788,41 @@ fn view_notification_bell(
         badged(bell, Badge::Dot(ring), theme)
     } else {
         bell
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Everything `over` gives up, in turn.
+    fn giving_up(over: Side) -> Vec<Fit> {
+        let layout = BarLayout::default();
+        std::iter::successors(Some(Fit::FULL), |fit| fit.smaller(over, &layout))
+            .skip(1)
+            .collect()
+    }
+
+    #[test]
+    fn a_crowded_left_keeps_the_right_whole() {
+        let steps = giving_up(Side::Left);
+        let last = steps.last().expect("gives something up");
+        assert!(last.figure && last.weather, "the right keeps its own");
+        assert!(!last.date, "the clock is on both sides");
+        assert_eq!(last.title, 0.0);
+        assert_eq!(last.media, PillDetail::Compact);
+        // The title goes before the player, and the player before the date.
+        assert!(steps[0].title < metric::bar::TITLE_MAX && steps[0].media == PillDetail::Full);
+        let player = steps.iter().position(|f| f.media != PillDetail::Full);
+        let date = steps.iter().position(|f| !f.date);
+        assert!(player < date);
+    }
+
+    #[test]
+    fn a_crowded_right_keeps_the_title_and_player() {
+        let last = *giving_up(Side::Right).last().expect("gives something up");
+        assert_eq!(last.title, metric::bar::TITLE_MAX);
+        assert_eq!(last.media, PillDetail::Full);
+        assert!(!last.date && !last.figure && !last.weather);
     }
 }
