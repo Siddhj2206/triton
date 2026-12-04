@@ -6,6 +6,7 @@
 
 use std::cmp::Reverse;
 use std::collections::VecDeque;
+use triton_engine::ui::ClickHandler;
 use triton_kit::StateLayerExt;
 use triton_kit::loading_state;
 
@@ -553,7 +554,9 @@ fn programs(stats: &Stats, view: &State, state: &ShellState) -> Option<Element<S
         label: label.to_owned(),
         width: Some(m::COLUMN),
         sorted: (d == sorted_by).then_some(SortDir::Descending),
-        on_click: Some(Box::new(move || ShellMessage::Stats(StatsMsg::Show(d)))),
+        on_click: Some(ClickHandler::new(move || {
+            ShellMessage::Stats(StatsMsg::Show(d))
+        })),
         ..TableColumn::default()
     }))
     .collect();
@@ -579,7 +582,9 @@ fn programs(stats: &Stats, view: &State, state: &ShellState) -> Option<Element<S
             TableDensity::Compact,
             picked,
             theme,
-            Some(Box::new(move || ShellMessage::Stats(StatsMsg::Select(pid)))),
+            Some(ClickHandler::new(move || {
+                ShellMessage::Stats(StatsMsg::Select(pid))
+            })),
             cells,
         )
     });
@@ -661,7 +666,9 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
                         key: NodeKey::named("stats-end"),
                         label: "End process".to_owned(),
                         tone: ButtonTone::Destructive,
-                        on_click: Some(Box::new(move || ShellMessage::Stats(StatsMsg::End(pid)))),
+                        on_click: Some(ClickHandler::new(move || {
+                            ShellMessage::Stats(StatsMsg::End(pid))
+                        })),
                         ..Button::default()
                     },
                 ))
@@ -683,7 +690,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
             key: NodeKey::named("stats-monitor"),
             label: "System monitor".to_owned(),
             tone: ButtonTone::Tonal,
-            on_click: Some(Box::new(|| ShellMessage::Stats(StatsMsg::Monitor))),
+            on_click: Some(ClickHandler::new(|| ShellMessage::Stats(StatsMsg::Monitor))),
             ..Button::default()
         },
     );

@@ -2,6 +2,7 @@
 //! picked, from the calendar links.
 
 use std::collections::HashMap;
+use triton_engine::ui::ClickHandler;
 use triton_kit::{SectionStyle, section};
 
 use jiff::civil::{Date, DateTime};
@@ -237,7 +238,9 @@ pub(super) fn view(
                 label: "Add a calendar".to_owned(),
                 tone: ButtonTone::Tonal,
                 size: ButtonSize::S,
-                on_click: Some(Box::new(|| ShellMessage::Centre(CentreMsg::AddCalendar))),
+                on_click: Some(ClickHandler::new(|| {
+                    ShellMessage::Centre(CentreMsg::AddCalendar)
+                })),
                 ..Button::default()
             },
         );

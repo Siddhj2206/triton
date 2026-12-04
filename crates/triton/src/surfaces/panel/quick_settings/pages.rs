@@ -5,6 +5,7 @@ use triton_design::metric::quick_settings as m;
 use triton_design::motion::Motion;
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
+use triton_engine::ui::ClickHandler;
 use triton_engine::{Element, NodeKey, Rgba, SubtreeTransform, ViewContext, col, icon, row, text};
 use triton_kit::Theme;
 use triton_kit::{
@@ -273,7 +274,7 @@ fn device_details(
             host.fill,
             false,
             theme,
-            Some(Box::new(message(toggle.clone()))),
+            Some(ClickHandler::new(message(toggle.clone()))),
             [
                 icon(
                     Icon::Sync,
@@ -328,7 +329,7 @@ fn device_details(
                 tone: ButtonTone::Destructive,
                 size: ButtonSize::S,
                 disabled: false,
-                on_click: Some(Box::new(message(QsMessage::ForgetDevice(id)))),
+                on_click: Some(ClickHandler::new(message(QsMessage::ForgetDevice(id)))),
             },
         );
         body = body.child(row().justify_end().child(forget));
@@ -406,7 +407,7 @@ fn port_picker(
         .map(|port| SegmentedItem {
             icon: None,
             label: Some(port.label.clone()),
-            on_click: Some(Box::new(message(QsMessage::SetPort(
+            on_click: Some(ClickHandler::new(message(QsMessage::SetPort(
                 input,
                 device.id.clone(),
                 port.name.clone(),
@@ -579,7 +580,7 @@ pub(super) fn caffeinate(state: &ShellState, ctx: &mut ViewContext<'_>) -> Eleme
         .map(|&(minutes, label)| SegmentedItem {
             icon: (minutes == 0).then_some(Icon::Infinity),
             label: (minutes != 0).then(|| label.to_owned()),
-            on_click: Some(Box::new(message(QsMessage::KeepAwakeFor(minutes)))),
+            on_click: Some(ClickHandler::new(message(QsMessage::KeepAwakeFor(minutes)))),
         })
         .collect();
     let presets = segmented(
@@ -706,7 +707,7 @@ fn icon_action(
             tone: ButtonTone::Text,
             size: ButtonSize::S,
             disabled,
-            on_click: Some(Box::new(message(action))),
+            on_click: Some(ClickHandler::new(message(action))),
         },
     )
 }
@@ -789,7 +790,7 @@ fn entry(
         fill,
         selected,
         theme,
-        Some(Box::new(message(action))),
+        Some(ClickHandler::new(message(action))),
         children,
     )
 }
@@ -867,7 +868,7 @@ fn hotspot_row(
                 tone: ButtonTone::Text,
                 size: ButtonSize::S,
                 disabled: false,
-                on_click: Some(Box::new(message(QsMessage::ShareWifi(Some(
+                on_click: Some(ClickHandler::new(message(QsMessage::ShareWifi(Some(
                     name.to_owned(),
                 ))))),
             },
@@ -890,7 +891,7 @@ fn hotspot_row(
             host.fill,
             false,
             theme,
-            Some(Box::new(message(QsMessage::SetHotspot(!on)))),
+            Some(ClickHandler::new(message(QsMessage::SetHotspot(!on)))),
             children,
         )],
     )
@@ -918,7 +919,7 @@ fn share_card(
             label: "Done".to_owned(),
             tone: ButtonTone::Tonal,
             size: ButtonSize::S,
-            on_click: Some(Box::new(message(QsMessage::ShareWifi(None)))),
+            on_click: Some(ClickHandler::new(message(QsMessage::ShareWifi(None)))),
             ..Button::default()
         },
     );
@@ -1028,7 +1029,7 @@ fn connected_buttons(
                 label: label.to_owned(),
                 tone: ButtonTone::Text,
                 size: ButtonSize::S,
-                on_click: Some(Box::new(message(msg))),
+                on_click: Some(ClickHandler::new(message(msg))),
                 ..Button::default()
             },
         )
@@ -1071,8 +1072,8 @@ fn join_row(
             revealed: join.revealed,
             error: failed.then(|| "Wrong password".to_owned()),
             caps_lock_override: None,
-            on_toggle_reveal: Some(Box::new(message(QsMessage::JoinReveal))),
-            on_submit: Some(Box::new(message(QsMessage::JoinSubmit))),
+            on_toggle_reveal: Some(ClickHandler::new(message(QsMessage::JoinReveal))),
+            on_submit: Some(ClickHandler::new(message(QsMessage::JoinSubmit))),
             on_event: Some(Box::new(|event| {
                 KeyPress::from_event(event)
                     .map(|press| ShellMessage::QuickSettings(QsMessage::JoinKey(press)))
@@ -1181,7 +1182,7 @@ fn device_row(
                 tone: ButtonTone::Text,
                 size: ButtonSize::S,
                 disabled: false,
-                on_click: Some(Box::new(message(QsMessage::DeviceDetails(Some(
+                on_click: Some(ClickHandler::new(message(QsMessage::DeviceDetails(Some(
                     device.id.clone(),
                 ))))),
             },
@@ -1203,7 +1204,7 @@ fn device_row(
         fill,
         connected,
         theme,
-        Some(Box::new(message(QsMessage::ToggleDevice(
+        Some(ClickHandler::new(message(QsMessage::ToggleDevice(
             device.id.clone(),
         )))),
         children,

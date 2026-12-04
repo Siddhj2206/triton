@@ -5,6 +5,7 @@
 //! deterministic `Animator::begin_frame`, dark and light `Theme`.
 
 use std::time::{Duration, Instant};
+use triton_engine::ui::ClickHandler;
 
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
@@ -124,7 +125,7 @@ fn plain_button(tone: ButtonTone, size: ButtonSize, theme: &Theme) -> Element<Ms
             label: "Go".into(),
             tone,
             size,
-            on_click: Some(Box::new(|| Msg::Click("b"))),
+            on_click: Some(ClickHandler::new(|| Msg::Click("b"))),
             ..Default::default()
         },
     )
@@ -263,7 +264,7 @@ fn button_click_dispatches_and_disabled_suppresses() {
                 key: "dis".into(),
                 label: "Nope".into(),
                 disabled: true,
-                on_click: Some(Box::new(|| Msg::Click("dis"))),
+                on_click: Some(ClickHandler::new(|| Msg::Click("dis"))),
                 ..Default::default()
             },
         ),
@@ -329,7 +330,7 @@ fn a_pressed_button_shrinks_at_once_and_lets_go() {
             Button {
                 key: "press".into(),
                 label: "Hold".into(),
-                on_click: Some(Box::new(|| Msg::Click("press"))),
+                on_click: Some(ClickHandler::new(|| Msg::Click("press"))),
                 ..Default::default()
             },
         );
@@ -377,7 +378,7 @@ fn button_hover_and_press_apply_state_layers() {
             Button {
                 key: "hp".into(),
                 label: "Hi".into(),
-                on_click: Some(Box::new(|| Msg::Click("hp"))),
+                on_click: Some(ClickHandler::new(|| Msg::Click("hp"))),
                 ..Default::default()
             },
         )
@@ -493,7 +494,7 @@ fn icon_btn(toggled: bool, interaction: &InteractionState, anim: &mut Animator) 
             key: "ib".into(),
             icon: Icon::Settings,
             toggled,
-            on_click: Some(Box::new(|| Msg::Click("ib"))),
+            on_click: Some(ClickHandler::new(|| Msg::Click("ib"))),
             ..Default::default()
         },
     )
@@ -643,7 +644,7 @@ fn icon_button_disabled_suppresses_click() {
                 key: "ibd".into(),
                 icon: Icon::Lock,
                 disabled: true,
-                on_click: Some(Box::new(|| Msg::Click("ibd"))),
+                on_click: Some(ClickHandler::new(|| Msg::Click("ibd"))),
                 ..Default::default()
             },
         ),
@@ -686,7 +687,7 @@ fn icon_button_disabled_outlined_keeps_hairline_border() {
                 icon: Icon::Lock,
                 tone: ButtonTone::Outlined,
                 disabled: true,
-                on_click: Some(Box::new(|| Msg::Click("ibo"))),
+                on_click: Some(ClickHandler::new(|| Msg::Click("ibo"))),
                 ..Default::default()
             },
         ),
@@ -723,7 +724,7 @@ fn chip_filter_outlines_at_rest_and_fills_when_selected() {
                     Chip {
                         key: "c".into(),
                         label: "Filter".into(),
-                        on_click: Some(Box::new(|| Msg::Click("c"))),
+                        on_click: Some(ClickHandler::new(|| Msg::Click("c"))),
                         ..Default::default()
                     },
                 ),
@@ -760,7 +761,7 @@ fn chip_filter_outlines_at_rest_and_fills_when_selected() {
                     key: "c".into(),
                     label: "Filter".into(),
                     selected: true,
-                    on_click: Some(Box::new(|| Msg::Click("c"))),
+                    on_click: Some(ClickHandler::new(|| Msg::Click("c"))),
                     ..Default::default()
                 },
             );
@@ -841,8 +842,8 @@ fn chip_click_and_dismiss_are_separate_hit_areas() {
             Chip {
                 key: "in".into(),
                 label: "Tag".into(),
-                on_click: Some(Box::new(|| Msg::Click("chip"))),
-                on_dismiss: Some(Box::new(|| Msg::Click("dismiss"))),
+                on_click: Some(ClickHandler::new(|| Msg::Click("chip"))),
+                on_dismiss: Some(ClickHandler::new(|| Msg::Click("dismiss"))),
                 ..Default::default()
             },
         ),
@@ -894,8 +895,8 @@ fn tile(on: bool, anim: &mut Animator) -> Element<Msg> {
             title: "Wi-Fi".into(),
             subtitle: Some("Neptuno-5G".into()),
             on,
-            on_click: Some(Box::new(|| Msg::Click("tile"))),
-            on_sub_page: Some(Box::new(|| Msg::Click("chevron"))),
+            on_click: Some(ClickHandler::new(|| Msg::Click("tile"))),
+            on_sub_page: Some(ClickHandler::new(|| Msg::Click("chevron"))),
         },
     )
 }
@@ -1084,7 +1085,7 @@ fn seg(style: SegmentedStyle, selected: Option<usize>, theme: &Theme) -> Element
             .map(|i| SegmentedItem {
                 icon: Some(Icon::Settings),
                 label: Some(format!("S{i}")),
-                on_click: Some(Box::new(move || Msg::Index(i))),
+                on_click: Some(ClickHandler::new(move || Msg::Index(i))),
             })
             .collect(),
     )
@@ -1310,7 +1311,7 @@ fn power(focused: usize, anim: &mut Animator) -> Element<Msg> {
                 label: "Lock".into(),
                 hint: None,
                 tone: PowerCellTone::Primary,
-                on_click: Some(Box::new(|| Msg::Index(0))),
+                on_click: Some(ClickHandler::new(|| Msg::Index(0))),
                 on_hold: None,
                 held: 0.0,
             },
@@ -1319,7 +1320,7 @@ fn power(focused: usize, anim: &mut Animator) -> Element<Msg> {
                 label: "Sleep".into(),
                 hint: None,
                 tone: PowerCellTone::Secondary,
-                on_click: Some(Box::new(|| Msg::Index(1))),
+                on_click: Some(ClickHandler::new(|| Msg::Index(1))),
                 on_hold: None,
                 held: 0.0,
             },
@@ -1328,7 +1329,7 @@ fn power(focused: usize, anim: &mut Animator) -> Element<Msg> {
                 label: "Shut down".into(),
                 hint: Some("Press Enter".into()),
                 tone: PowerCellTone::Tertiary,
-                on_click: Some(Box::new(|| Msg::Index(2))),
+                on_click: Some(ClickHandler::new(|| Msg::Index(2))),
                 on_hold: None,
                 held: 0.0,
             },
@@ -1575,7 +1576,7 @@ fn button_width_is_the_width_the_button_takes() {
             trail_icon: trail,
             tone,
             size,
-            on_click: Some(Box::new(|| ())),
+            on_click: Some(ClickHandler::new(|| ())),
             ..Button::default()
         };
         let expected = button_width(&mut text, &spec());

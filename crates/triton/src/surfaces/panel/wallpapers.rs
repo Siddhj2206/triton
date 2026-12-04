@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
+use triton_engine::ui::ClickHandler;
 
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::Material;
@@ -333,7 +334,7 @@ fn dock(
             tone: ButtonTone::Veil,
             size: ButtonSize::S,
             disabled: listed.path.parent().is_none(),
-            on_click: Some(Box::new(|| send(WallpaperMsg::Up))),
+            on_click: Some(ClickHandler::new(|| send(WallpaperMsg::Up))),
         },
     );
     let header = row()

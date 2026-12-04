@@ -14,6 +14,7 @@ use triton_engine::style::{Edges, Rgba};
 use triton_engine::ui::{ClickHandler, Element, InteractionState, NodeKey, col, icon, row, text};
 
 /// One page in a [`window_sidebar`].
+#[derive(Debug)]
 pub struct NavItem<M> {
     pub key: NodeKey,
     pub icon: Icon,
@@ -41,17 +42,6 @@ impl<M> Default for NavItem<M> {
             selected: false,
             on_click: None,
         }
-    }
-}
-
-impl<M> std::fmt::Debug for NavItem<M> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("NavItem")
-            .field("key", &self.key)
-            .field("label", &self.label)
-            .field("height", &self.height)
-            .field("selected", &self.selected)
-            .finish_non_exhaustive()
     }
 }
 
@@ -109,6 +99,7 @@ pub fn nav_item_inner_width(width: f32) -> f32 {
 }
 
 /// Content of a [`window_sidebar`].
+#[derive(Debug)]
 pub struct WindowSidebar<M> {
     /// The key of its scrolling list.
     pub key: NodeKey,
@@ -130,16 +121,6 @@ impl<M> Default for WindowSidebar<M> {
             items: Vec::new(),
             item_gap: 0.0,
         }
-    }
-}
-
-impl<M> std::fmt::Debug for WindowSidebar<M> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("WindowSidebar")
-            .field("key", &self.key)
-            .field("width", &self.width)
-            .field("items", &self.items.len())
-            .finish_non_exhaustive()
     }
 }
 

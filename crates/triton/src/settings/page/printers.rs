@@ -8,6 +8,7 @@ use crate::shell::ShellMessage;
 use crate::state::ShellState;
 use triton_design::icon::Icon;
 use triton_design::metric::settings as m;
+use triton_engine::ui::ClickHandler;
 use triton_engine::{Element, NodeKey, ViewContext, row};
 use triton_kit::{Button, ButtonSize, ButtonTone, button};
 use triton_services::{Command, Printer, PrinterState};
@@ -31,7 +32,7 @@ fn small(
             label: label.to_owned(),
             tone,
             size: ButtonSize::S,
-            on_click: Some(Box::new(send(SettingsMsg::Service(command)))),
+            on_click: Some(ClickHandler::new(send(SettingsMsg::Service(command)))),
             ..Button::default()
         },
     )

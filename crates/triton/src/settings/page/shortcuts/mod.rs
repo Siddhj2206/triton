@@ -13,6 +13,7 @@ use crate::util::fuzzy;
 use triton_design::icon::Icon;
 use triton_design::metric::settings as m;
 use triton_design::typography::TypeStyle;
+use triton_engine::ui::ClickHandler;
 use triton_engine::{Element, InputEvent, NodeKey, ViewContext, col, row, text};
 use triton_kit::{
     Button, ButtonSize, ButtonTone, KeycapStyle, SearchField, SearchMode, SegmentedItem,
@@ -42,7 +43,7 @@ fn action(
             label: label.to_owned(),
             tone,
             size: ButtonSize::S,
-            on_click: Some(Box::new(msg(on))),
+            on_click: Some(ClickHandler::new(msg(on))),
             ..Button::default()
         },
     )
@@ -170,7 +171,7 @@ fn form(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Opti
             .map(|(niri_action, label)| SegmentedItem {
                 icon: None,
                 label: Some(label.to_owned()),
-                on_click: Some(Box::new(msg(ShortcutMsg::Kind(niri_action)))),
+                on_click: Some(ClickHandler::new(msg(ShortcutMsg::Kind(niri_action)))),
             })
             .collect(),
     );

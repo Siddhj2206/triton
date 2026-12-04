@@ -1,6 +1,7 @@
 //! One notification as a card, floating as a toast or as a row of the center.
 
 use std::time::Duration;
+use triton_engine::ui::ClickHandler;
 
 use triton_design::icon::Icon;
 use triton_design::metric;
@@ -100,8 +101,8 @@ impl DndFor {
     }
 }
 
-pub(crate) fn send(message: NotifyMsg) -> Box<dyn Fn() -> ShellMessage> {
-    Box::new(move || ShellMessage::Notify(message.clone()))
+pub(crate) fn send(message: NotifyMsg) -> ClickHandler<ShellMessage> {
+    ClickHandler::new(move || ShellMessage::Notify(message.clone()))
 }
 
 pub fn card_key(id: u32) -> NodeKey {

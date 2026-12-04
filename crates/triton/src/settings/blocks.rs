@@ -8,6 +8,7 @@ use crate::surfaces::panel::quick_settings::{Host, QsMessage};
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric::settings as m;
 use triton_design::shape::SIZE;
+use triton_engine::ui::ClickHandler;
 use triton_engine::{Edges, Element, NodeKey, Rgba, ViewContext, col, icon, row};
 use triton_kit::{
     Button, ButtonSize, ButtonTone, ListFill, SectionStyle, SegmentedItem, SegmentedStyle,
@@ -228,7 +229,7 @@ pub(super) fn picker_or(
             label: held,
             tone: ButtonTone::Tonal,
             size: ButtonSize::S,
-            on_click: Some(Box::new(send(toggle))),
+            on_click: Some(ClickHandler::new(send(toggle))),
             ..Button::default()
         },
     );
@@ -251,7 +252,7 @@ pub(super) fn options(
             ListFill::Raised,
             held,
             theme,
-            Some(Box::new(send(msg))),
+            Some(ClickHandler::new(send(msg))),
             [list_row_text(&label, None, held, theme)],
         )
     });
@@ -304,7 +305,7 @@ pub(super) fn choice<const N: usize>(
             .map(|(label, _, msg)| SegmentedItem {
                 icon: None,
                 label: Some(label),
-                on_click: Some(Box::new(send(msg))),
+                on_click: Some(ClickHandler::new(send(msg))),
             })
             .collect(),
     )
@@ -353,7 +354,7 @@ pub(super) fn small(
             label: label.to_owned(),
             tone,
             size: ButtonSize::S,
-            on_click: Some(Box::new(send(on))),
+            on_click: Some(ClickHandler::new(send(on))),
             ..Button::default()
         },
     )

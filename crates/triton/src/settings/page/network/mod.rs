@@ -13,6 +13,7 @@ use crate::surfaces::panel::quick_settings::wifi_content;
 use triton_design::icon::Icon;
 use triton_design::metric::settings as m;
 use triton_design::typography::TypeStyle;
+use triton_engine::ui::ClickHandler;
 use triton_engine::{Element, InputEvent, NodeKey, ViewContext, col, row, text};
 use triton_kit::{
     Button, ButtonSize, ButtonTone, PasswordField, SearchField, SearchMode, SectionStyle,
@@ -102,7 +103,7 @@ fn action(
             label: label.to_owned(),
             tone,
             size: ButtonSize::S,
-            on_click: Some(Box::new(send(msg(on)))),
+            on_click: Some(ClickHandler::new(send(msg(on)))),
             ..Button::default()
         },
     )
@@ -166,8 +167,8 @@ fn other(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Mes
                 revealed: form.revealed,
                 error: None,
                 caps_lock_override: None,
-                on_toggle_reveal: Some(Box::new(send(msg(NetworkMsg::Reveal)))),
-                on_submit: Some(Box::new(send(msg(NetworkMsg::Join)))),
+                on_toggle_reveal: Some(ClickHandler::new(send(msg(NetworkMsg::Reveal)))),
+                on_submit: Some(ClickHandler::new(send(msg(NetworkMsg::Join)))),
                 on_event: Some(Box::new(|event| typed(NetField::Password, event))),
                 ..PasswordField::default()
             },

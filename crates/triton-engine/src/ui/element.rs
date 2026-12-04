@@ -73,7 +73,34 @@ impl Default for ScrollbarStyle {
     }
 }
 
-pub type ClickHandler<M> = Box<dyn Fn() -> M>;
+/// A click callback: what a click on an element (or a kit control's spec)
+/// sends. Any `Fn() -> M` converts into one, and its `Debug` prints only the
+/// type name, so a spec holding one can derive `Debug`.
+pub struct ClickHandler<M>(Box<dyn Fn() -> M>);
+
+impl<M> ClickHandler<M> {
+    pub fn new(f: impl Fn() -> M + 'static) -> Self {
+        Self(Box::new(f))
+    }
+
+    /// The message this click sends.
+    pub fn call(&self) -> M {
+        (self.0)()
+    }
+}
+
+impl<M, F: Fn() -> M + 'static> From<F> for ClickHandler<M> {
+    fn from(f: F) -> Self {
+        Self::new(f)
+    }
+}
+
+impl<M> std::fmt::Debug for ClickHandler<M> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ClickHandler")
+    }
+}
+
 pub type DragHandler<M> = Box<dyn Fn(f32, f32, Rect) -> M>;
 pub type DragGestureHandler<M> = Box<dyn Fn(DragEvent) -> Option<M>>;
 pub type KeyHandler<M> = Box<dyn Fn(&InputEvent) -> Option<M>>;
@@ -793,23 +820,23 @@ impl<M> Element<M> {
 
     // ── interaction ──────────────────────────────────────────────────────────
 
-    pub fn on_click(mut self, f: impl Fn() -> M + 'static) -> Self {
-        self.handlers.on_click = Some(Box::new(f));
+    pub fn on_click(mut self, f: impl Into<ClickHandler<M>>) -> Self {
+        self.handlers.on_click = Some(f.into());
         self.captures_input = true;
         self
     }
 
     /// Right-button click. Without it a right click on this element does
     /// nothing (it never falls back to [`Self::on_click`]).
-    pub fn on_secondary_click(mut self, f: impl Fn() -> M + 'static) -> Self {
-        self.handlers.on_secondary_click = Some(Box::new(f));
+    pub fn on_secondary_click(mut self, f: impl Into<ClickHandler<M>>) -> Self {
+        self.handlers.on_secondary_click = Some(f.into());
         self.captures_input = true;
         self
     }
 
     /// Middle-button click.
-    pub fn on_middle_click(mut self, f: impl Fn() -> M + 'static) -> Self {
-        self.handlers.on_middle_click = Some(Box::new(f));
+    pub fn on_middle_click(mut self, f: impl Into<ClickHandler<M>>) -> Self {
+        self.handlers.on_middle_click = Some(f.into());
         self.captures_input = true;
         self
     }

@@ -5,6 +5,7 @@
 //! and light `Theme`.
 
 use std::time::Instant;
+use triton_engine::ui::ClickHandler;
 
 use triton_design::metric;
 use triton_engine::TextEngine;
@@ -219,12 +220,12 @@ fn menu_item_click_activates_and_disabled_suppresses() {
         open_submenu: None,
         entries: vec![
             MenuEntry::Item(MenuItem {
-                on_click: Some(Box::new(|| Msg::Activate("open"))),
+                on_click: Some(ClickHandler::new(|| Msg::Activate("open"))),
                 ..item("open", "Open")
             }),
             MenuEntry::Item(MenuItem {
                 disabled: true,
-                on_click: Some(Box::new(|| Msg::Activate("locked"))),
+                on_click: Some(ClickHandler::new(|| Msg::Activate("locked"))),
                 ..item("locked", "Locked")
             }),
         ],
@@ -643,11 +644,11 @@ fn toast_action_dismiss_and_activate_route_distinct_messages() {
         actions: vec![Button {
             key: NodeKey::named("reply"),
             label: "Reply".to_owned(),
-            on_click: Some(Box::new(|| Msg::Action("reply"))),
+            on_click: Some(ClickHandler::new(|| Msg::Action("reply"))),
             ..Default::default()
         }],
-        on_dismiss: Some(Box::new(|| Msg::Dismiss)),
-        on_activate: Some(Box::new(|| Msg::Activate("toast"))),
+        on_dismiss: Some(ClickHandler::new(|| Msg::Dismiss)),
+        on_activate: Some(ClickHandler::new(|| Msg::Activate("toast"))),
         ..standard_toast("toast")
     };
     let frame = paint::<Msg>(
@@ -702,10 +703,10 @@ fn a_toast_stays_hovered_over_dismiss_and_action_children() {
         actions: vec![Button {
             key: NodeKey::named("reply"),
             label: "Reply".to_owned(),
-            on_click: Some(Box::new(|| Msg::Action("reply"))),
+            on_click: Some(ClickHandler::new(|| Msg::Action("reply"))),
             ..Default::default()
         }],
-        on_dismiss: Some(Box::new(|| Msg::Dismiss)),
+        on_dismiss: Some(ClickHandler::new(|| Msg::Dismiss)),
         ..standard_toast("toast")
     };
     let frame = paint::<Msg>(
@@ -781,7 +782,7 @@ fn a_critical_toast_draws_its_filled_action_inverse() {
         actions: vec![Button {
             key: NodeKey::named("open"),
             label: "Open".to_owned(),
-            on_click: Some(Box::new(|| Msg::Action("open"))),
+            on_click: Some(ClickHandler::new(|| Msg::Action("open"))),
             ..Default::default()
         }],
         ..standard_toast("toast")
@@ -819,13 +820,13 @@ fn menu_rows_outside_a_panel_light_the_keyboard_row_and_lead_on_in_place() {
         MenuEntry::Item(MenuItem {
             highlighted: true,
             checked: Some(true),
-            on_click: Some(Box::new(|| Msg::Activate("pause"))),
+            on_click: Some(ClickHandler::new(|| Msg::Activate("pause"))),
             ..item("pause", "Pause")
         }),
         MenuEntry::Separator,
         MenuEntry::Item(MenuItem {
             leads_on: true,
-            on_click: Some(Box::new(|| Msg::Activate("schedule"))),
+            on_click: Some(ClickHandler::new(|| Msg::Activate("schedule"))),
             ..item("schedule", "Schedule")
         }),
     ];

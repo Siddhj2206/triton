@@ -12,6 +12,7 @@ use crate::shell::ShellMessage;
 use crate::state::ShellState;
 use triton_design::metric::settings as m;
 use triton_design::typography::TypeStyle;
+use triton_engine::ui::ClickHandler;
 use triton_engine::{Element, InputEvent, NodeKey, ViewContext, col, text};
 use triton_kit::{
     ButtonTone, ListFill, SearchField, SearchMode, list_group, list_row, list_row_text,
@@ -120,7 +121,7 @@ pub(super) fn searched<'a>(
                     ListFill::Raised,
                     false,
                     theme,
-                    Some(Box::new(send(with(code)))),
+                    Some(ClickHandler::new(send(with(code)))),
                     [list_row_text(&name, None, false, theme)],
                 )
             })

@@ -4,6 +4,7 @@
 //! deterministic `Animator::begin_frame`, dark and light `Theme`.
 
 use std::time::{Duration, Instant};
+use triton_engine::ui::ClickHandler;
 
 use triton_design::icon::Icon;
 use triton_design::metric;
@@ -318,7 +319,7 @@ fn status_pill_click_dispatches() {
             PillStatus::Urgent,
             &theme,
             &mut anim,
-            Some(Box::new(|| Msg::Open)),
+            Some(ClickHandler::new(|| Msg::Open)),
             [box_().w(80.0).h(20.0)],
         ),
         (200.0, 60.0),

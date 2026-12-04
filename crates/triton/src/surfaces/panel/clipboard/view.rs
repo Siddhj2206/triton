@@ -2,6 +2,7 @@
 //! list on the left, the selection in full on the right.
 
 use std::time::SystemTime;
+use triton_engine::ui::ClickHandler;
 use triton_kit::{SectionStyle, section_header};
 
 use triton_design::icon::{Icon, IconStyle};
@@ -34,8 +35,8 @@ const PREVIEW: usize = 1200;
 const BODY: f32 = m::HEIGHT;
 const PREVIEW_WIDTH: f32 = m::WIDTH - m::LIST - 3.0 * m::PAD;
 
-fn send(message: ClipMsg) -> Box<dyn Fn() -> ShellMessage> {
-    Box::new(move || ShellMessage::Clipboard(message.clone()))
+fn send(message: ClipMsg) -> ClickHandler<ShellMessage> {
+    ClickHandler::new(move || ShellMessage::Clipboard(message.clone()))
 }
 
 fn section(entry: &ClipEntry) -> &'static str {

@@ -3,6 +3,7 @@
 //! session to start, and the way to turn the machine off.
 
 use std::time::Instant;
+use triton_engine::ui::ClickHandler;
 
 use triton_design::icon::Icon;
 use triton_design::material::Material;
@@ -140,8 +141,8 @@ fn field(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Element<GreeterMsg> {
             revealed: app.revealed,
             error: None,
             caps_lock_override: None,
-            on_toggle_reveal: Some(Box::new(|| GreeterMsg::Reveal)),
-            on_submit: Some(Box::new(|| GreeterMsg::Submit)),
+            on_toggle_reveal: Some(ClickHandler::new(|| GreeterMsg::Reveal)),
+            on_submit: Some(ClickHandler::new(|| GreeterMsg::Submit)),
             on_event: Some(Box::new(|event| {
                 KeyPress::from_event(event).map(GreeterMsg::Key)
             })),
@@ -199,7 +200,7 @@ fn person(app: &GreeterApp, index: usize, ctx: &mut ViewContext<'_>) -> Element<
             lead_icon: Some(glyph),
             tone: ButtonTone::Veil,
             size: ButtonSize::M,
-            on_click: Some(Box::new(move || GreeterMsg::Pick(index))),
+            on_click: Some(ClickHandler::new(move || GreeterMsg::Pick(index))),
             ..Button::default()
         },
     )
@@ -225,7 +226,7 @@ fn session_picker(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Element<Greete
             trail_icon: Some(arrow),
             tone: ButtonTone::Veil,
             size: ButtonSize::M,
-            on_click: Some(Box::new(|| GreeterMsg::SessionMenu)),
+            on_click: Some(ClickHandler::new(|| GreeterMsg::SessionMenu)),
             ..Button::default()
         },
     );
@@ -240,7 +241,7 @@ fn session_picker(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Element<Greete
                     key: NodeKey::named(&format!("greeter-session-{index}")),
                     icon: (index == app.session).then_some(Icon::Check),
                     label: session.name.clone(),
-                    on_click: Some(Box::new(move || GreeterMsg::Session(index))),
+                    on_click: Some(ClickHandler::new(move || GreeterMsg::Session(index))),
                     ..MenuItem::default()
                 })
             })
@@ -277,7 +278,7 @@ fn power(
                 tone: ButtonTone::Veil,
                 size: ButtonSize::M,
                 disabled: false,
-                on_click: Some(Box::new(move || msg.clone())),
+                on_click: Some(ClickHandler::new(move || msg.clone())),
             },
         )
     };

@@ -8,6 +8,7 @@ use triton_design::icon::Icon;
 use triton_design::metric::system_monitor as m;
 use triton_design::shape::RADII;
 use triton_design::typography::TypeStyle;
+use triton_engine::ui::ClickHandler;
 use triton_engine::{Edges, Element, FontSpec, NodeKey, Rgba, ViewContext, box_, col, row, text};
 use triton_kit::SectionStyle;
 use triton_kit::loading_state;
@@ -197,7 +198,7 @@ pub(super) fn nav_item(page: &Page, selected: bool, state: &ShellState) -> Eleme
             below: graph,
             height: m::NAV,
             selected,
-            on_click: Some(Box::new(send(MonitorMsg::Show(page.clone())))),
+            on_click: Some(ClickHandler::new(send(MonitorMsg::Show(page.clone())))),
         },
     )
 }
@@ -797,7 +798,7 @@ fn system(state: &ShellState, width: f32, ctx: &mut ViewContext<'_>) -> Vec<Elem
                 lead_icon: Some(Icon::ContentCopy),
                 tone: ButtonTone::Tonal,
                 size: ButtonSize::S,
-                on_click: Some(Box::new(send(MonitorMsg::Copy(copy)))),
+                on_click: Some(ClickHandler::new(send(MonitorMsg::Copy(copy)))),
                 ..Button::default()
             },
         ));

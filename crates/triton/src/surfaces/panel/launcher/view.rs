@@ -6,6 +6,7 @@ use triton_design::material::Material;
 use triton_design::metric::{self, launcher as m, picker};
 use triton_design::shape::RADII;
 use triton_design::typography::TypeStyle;
+use triton_engine::ui::ClickHandler;
 use triton_engine::{
     Edges, Element, ImageStyle, NodeKey, Rgba, ViewContext, box_, col, icon, image, row, text,
 };
@@ -24,8 +25,8 @@ use crate::shell::ShellMessage;
 use crate::state::ShellState;
 use crate::surfaces::panel::{Card, Placement};
 
-fn send(message: LauncherMsg) -> Box<dyn Fn() -> ShellMessage> {
-    Box::new(move || ShellMessage::Launcher(message.clone()))
+fn send(message: LauncherMsg) -> ClickHandler<ShellMessage> {
+    ClickHandler::new(move || ShellMessage::Launcher(message.clone()))
 }
 
 /// The best match is shown large only when there is something to match.

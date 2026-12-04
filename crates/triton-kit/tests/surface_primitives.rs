@@ -4,6 +4,7 @@
 //! `Animator::begin_frame`, dark and light `Theme`.
 
 use std::time::{Duration, Instant};
+use triton_engine::ui::ClickHandler;
 
 use triton_design::color::STATE_LAYER;
 use triton_design::material::{Material, ShadowToken};
@@ -312,7 +313,7 @@ fn action_button(
             key: key.into(),
             label: label.into(),
             tone,
-            on_click: Some(Box::new(move || Msg::Action(tag))),
+            on_click: Some(ClickHandler::new(move || Msg::Action(tag))),
             ..Default::default()
         },
     )
@@ -335,7 +336,7 @@ fn scrim_blocks_clicks_scrolls_and_hover_below() {
         triton_kit::Button {
             key: "below".into(),
             label: "Below".into(),
-            on_click: Some(Box::new(|| Msg::Action("below"))),
+            on_click: Some(ClickHandler::new(|| Msg::Action("below"))),
             ..Default::default()
         },
     );
@@ -484,7 +485,7 @@ fn destructive_button_tone_uses_error_container() {
                 key: "d".into(),
                 label: "X".into(),
                 tone: triton_kit::ButtonTone::Destructive,
-                on_click: Some(Box::new(|| Msg::Dismiss)),
+                on_click: Some(ClickHandler::new(|| Msg::Dismiss)),
                 ..Default::default()
             },
         ),
@@ -1049,7 +1050,7 @@ fn a_table_lines_figures_up_under_their_heads_and_picks_a_row() {
                 width: Some(80.0),
                 sorted: Some(SortDir::Descending),
                 total: Some("12%".into()),
-                on_click: Some(Box::new(|| Msg::Action("sort"))),
+                on_click: Some(ClickHandler::new(|| Msg::Action("sort"))),
             },
         ],
     );
@@ -1058,7 +1059,7 @@ fn a_table_lines_figures_up_under_their_heads_and_picks_a_row() {
         TableDensity::Regular,
         true,
         &theme,
-        Some(Box::new(|| Msg::Action("pick"))),
+        Some(ClickHandler::new(|| Msg::Action("pick"))),
         vec![(figure(40.0), None), (figure(20.0), Some(80.0))],
     );
     let frame = paint(
@@ -1187,7 +1188,7 @@ fn a_window_sidebar_lists_its_pages_and_lights_the_one_shown() {
                 label: key.to_owned(),
                 selected,
                 below,
-                on_click: Some(Box::new(move || Msg::Action(key))),
+                on_click: Some(ClickHandler::new(move || Msg::Action(key))),
                 ..NavItem::default()
             },
         )

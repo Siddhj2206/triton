@@ -1,6 +1,7 @@
 //! "Keep these display settings?", with the time left before they revert.
 
 use triton_design::icon::Icon;
+use triton_engine::ui::ClickHandler;
 use triton_engine::{Element, Key, NodeKey, ViewContext, col};
 use triton_kit::{Button, ButtonTone, DialogCard, button, dialog_card};
 
@@ -17,8 +18,8 @@ pub enum TrialMsg {
     Ignore,
 }
 
-fn send(msg: TrialMsg) -> Box<dyn Fn() -> ShellMessage> {
-    Box::new(move || ShellMessage::Trial(msg))
+fn send(msg: TrialMsg) -> ClickHandler<ShellMessage> {
+    ClickHandler::new(move || ShellMessage::Trial(msg))
 }
 
 fn dialog(

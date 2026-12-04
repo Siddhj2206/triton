@@ -62,6 +62,7 @@ pub enum ToastIdentity {
 }
 
 /// Content and behavior of a [`toast_card`] notification (`.nc`).
+#[derive(Debug)]
 pub struct ToastCard<M> {
     /// Hit-test + hover-pause key; the card is marked [`Element::hoverable`]
     /// so `InteractionState::is_hovered_within(key)` stays true over its child
@@ -117,27 +118,6 @@ impl<M> Default for ToastCard<M> {
             body_lines: 2,
             extra: None,
         }
-    }
-}
-
-impl<M> std::fmt::Debug for ToastCard<M> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ToastCard")
-            .field("key", &self.key)
-            .field("width", &self.width)
-            .field("variant", &self.variant)
-            .field("identity", &self.identity)
-            .field("title", &self.title)
-            .field("timestamp", &self.timestamp)
-            .field("body", &self.body)
-            .field("actions", &self.actions.len())
-            .field("on_dismiss", &self.on_dismiss.is_some())
-            .field("on_activate", &self.on_activate.is_some())
-            .field("row", &self.row)
-            .field("selected", &self.selected)
-            .field("body_lines", &self.body_lines)
-            .field("extra", &self.extra.is_some())
-            .finish()
     }
 }
 

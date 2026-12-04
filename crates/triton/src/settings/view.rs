@@ -8,6 +8,7 @@ use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric;
 use triton_design::metric::settings as m;
 use triton_design::shape::SIZE;
+use triton_engine::ui::ClickHandler;
 use triton_engine::{Edges, Element, InputEvent, Key, NodeKey, Rgba, ViewContext, col, icon, row};
 use triton_kit::{
     ButtonSize, ButtonTone, IconButton, NavItem, ScrollAreaOptions, ScrollExtent, SearchField,
@@ -100,7 +101,7 @@ fn sidebar(
                 icon: page.icon(),
                 label: page.title().to_owned(),
                 selected,
-                on_click: Some(Box::new(move || {
+                on_click: Some(ClickHandler::new(move || {
                     ShellMessage::Settings(SettingsMsg::Show(page))
                 })),
                 ..NavItem::default()
@@ -144,7 +145,9 @@ fn pane_view(
                 tone: ButtonTone::Veil,
                 size: ButtonSize::M,
                 disabled: false,
-                on_click: Some(Box::new(|| ShellMessage::Settings(SettingsMsg::Browse))),
+                on_click: Some(ClickHandler::new(|| {
+                    ShellMessage::Settings(SettingsMsg::Browse)
+                })),
             },
         )));
     }
@@ -200,7 +203,7 @@ fn results(settings: &State, state: &ShellState) -> Element<ShellMessage> {
             triton_kit::ListFill::Container,
             false,
             theme,
-            Some(Box::new(move || {
+            Some(ClickHandler::new(move || {
                 ShellMessage::Settings(SettingsMsg::Show(page))
             })),
             [

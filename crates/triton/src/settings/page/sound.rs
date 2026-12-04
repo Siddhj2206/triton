@@ -10,6 +10,7 @@ use crate::state::ShellState;
 use crate::surfaces::panel::quick_settings::{QsMessage, sound_content};
 use triton_design::icon::Icon;
 use triton_design::metric::settings as m;
+use triton_engine::ui::ClickHandler;
 use triton_engine::{Element, NodeKey, Rgba, Spring, ViewContext, box_, row};
 use triton_kit::{Button, ButtonSize, ButtonTone, SliderOptions, button, slider, switch};
 use triton_services::{AudioStream, Command};
@@ -222,9 +223,9 @@ fn speakers(
                     label: speaker_name(position),
                     tone: ButtonTone::Tonal,
                     size: ButtonSize::S,
-                    on_click: Some(Box::new(send(SettingsMsg::Service(Command::TestSpeaker(
-                        position.clone(),
-                    ))))),
+                    on_click: Some(ClickHandler::new(send(SettingsMsg::Service(
+                        Command::TestSpeaker(position.clone()),
+                    )))),
                     ..Button::default()
                 },
             )

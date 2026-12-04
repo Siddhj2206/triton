@@ -8,6 +8,7 @@ use crate::state::ShellState;
 use triton_design::icon::Icon;
 use triton_design::metric::settings as m;
 use triton_design::typography::TypeStyle;
+use triton_engine::ui::ClickHandler;
 use triton_engine::{Element, InputEvent, Key, NodeKey, ViewContext, col, row, text};
 use triton_kit::{
     Button, ButtonSize, ButtonTone, SearchField, SearchMode, TextInputAction, TextInputState,
@@ -110,7 +111,7 @@ fn small(
             label: label.to_owned(),
             tone,
             size: ButtonSize::S,
-            on_click: Some(Box::new(send(calendar(msg)))),
+            on_click: Some(ClickHandler::new(send(calendar(msg)))),
             ..Button::default()
         },
     )

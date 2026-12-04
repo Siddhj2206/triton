@@ -4,6 +4,7 @@
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
+use triton_engine::ui::ClickHandler;
 use triton_kit::{PillStatus, TagSize};
 use triton_kit::{empty_state, loading_state};
 
@@ -167,7 +168,7 @@ fn header(view: &State, state: &ShellState) -> Element<ShellMessage> {
             SortDir::Ascending
         }),
         total: total(column, state),
-        on_click: Some(Box::new(send(MonitorMsg::Sort(column)))),
+        on_click: Some(ClickHandler::new(send(MonitorMsg::Sort(column)))),
     };
     let columns = std::iter::once(head(Column::Name, "Name", None))
         .chain(
@@ -240,7 +241,7 @@ fn process_row(
         TableDensity::Regular,
         picked,
         &state.theme,
-        Some(Box::new(send(MonitorMsg::Select(pid)))),
+        Some(ClickHandler::new(send(MonitorMsg::Select(pid)))),
         cells,
     )
 }
@@ -255,7 +256,7 @@ fn filters(view: &State, theme: &Theme) -> [Element<ShellMessage>; 2] {
                 icon: Some(Icon::AccountTree),
                 kind: ChipKind::Filter,
                 selected: view.tree,
-                on_click: Some(Box::new(send(MonitorMsg::Tree(!view.tree)))),
+                on_click: Some(ClickHandler::new(send(MonitorMsg::Tree(!view.tree)))),
                 ..Chip::default()
             },
         ),
@@ -266,7 +267,9 @@ fn filters(view: &State, theme: &Theme) -> [Element<ShellMessage>; 2] {
                 label: "All users".to_owned(),
                 kind: ChipKind::Filter,
                 selected: view.everyone,
-                on_click: Some(Box::new(send(MonitorMsg::Everyone(!view.everyone)))),
+                on_click: Some(ClickHandler::new(send(MonitorMsg::Everyone(
+                    !view.everyone,
+                )))),
                 ..Chip::default()
             },
         ),
@@ -343,7 +346,7 @@ fn detail(
                 lead_icon: Some(glyph),
                 tone,
                 size: ButtonSize::S,
-                on_click: Some(Box::new(send(msg))),
+                on_click: Some(ClickHandler::new(send(msg))),
                 ..Button::default()
             },
         )
@@ -405,7 +408,7 @@ fn detail(
                         label: label.to_owned(),
                         kind: ChipKind::Filter,
                         selected: i == current,
-                        on_click: Some(Box::new(send(MonitorMsg::Priority { pid, nice }))),
+                        on_click: Some(ClickHandler::new(send(MonitorMsg::Priority { pid, nice }))),
                         ..Chip::default()
                     },
                 )

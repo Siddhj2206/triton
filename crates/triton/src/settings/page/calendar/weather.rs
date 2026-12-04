@@ -9,6 +9,7 @@ use crate::weather::Units;
 use triton_design::icon::Icon;
 use triton_design::metric::settings as m;
 use triton_design::typography::TypeStyle;
+use triton_engine::ui::ClickHandler;
 use triton_engine::{Element, InputEvent, Key, NodeKey, ViewContext, col, text};
 use triton_kit::{
     ListFill, SearchField, SearchMode, TextInputAction, TextInputState, list_group, list_row,
@@ -106,7 +107,7 @@ fn found(draft: &Draft, state: &ShellState) -> Option<Element<ShellMessage>> {
                     ListFill::Raised,
                     false,
                     theme,
-                    Some(Box::new(send(msg))),
+                    Some(ClickHandler::new(send(msg))),
                     [list_row_text(
                         &place.name,
                         Some(&place.region),

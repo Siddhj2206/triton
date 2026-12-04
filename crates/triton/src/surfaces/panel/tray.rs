@@ -6,6 +6,7 @@
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric::{self, tray as m};
 use triton_design::typography::TypeStyle;
+use triton_engine::ui::ClickHandler;
 use triton_engine::{
     Edges, Element, ImageStyle, Key, NodeKey, Rgba, ViewContext, box_, col, icon, image, row, text,
 };
@@ -344,7 +345,7 @@ fn menu_entry(entry: &TrayEntry, selected: bool) -> MenuEntry<ShellMessage> {
         leads_on: entry.submenu,
         checked: entry.checked,
         highlighted: selected,
-        on_click: Some(Box::new(move || send(TrayMsg::Choose(id)))),
+        on_click: Some(ClickHandler::new(move || send(TrayMsg::Choose(id)))),
         ..MenuItem::default()
     })
 }
@@ -376,7 +377,7 @@ fn heading(app: &str, state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<
             tone: ButtonTone::Text,
             size: ButtonSize::S,
             disabled: false,
-            on_click: Some(Box::new(|| send(TrayMsg::Back))),
+            on_click: Some(ClickHandler::new(|| send(TrayMsg::Back))),
         },
     );
     row()

@@ -524,7 +524,7 @@ impl<M> BuiltFrame<M> {
                             && entry.contains(x, y)
                             && let Some(on_click) = &entry.on_click
                         {
-                            msgs.push(on_click());
+                            msgs.push(on_click.call());
                         }
                     }
                     return (msgs, dirty);
@@ -533,7 +533,7 @@ impl<M> BuiltFrame<M> {
                     && (was_pressed.is_none() || entry.key == was_pressed)
                     && let Some(on_click) = entry.click_handler(button)
                 {
-                    msgs.push(on_click());
+                    msgs.push(on_click.call());
                 }
             }
             InputEvent::Scroll { x, y, delta_y } => {

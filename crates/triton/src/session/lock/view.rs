@@ -3,6 +3,7 @@
 //! right and the power button bottom left.
 
 use std::sync::OnceLock;
+use triton_engine::ui::ClickHandler;
 
 use triton_design::fonts::CLOCK_DIGITS;
 use triton_design::icon::{Icon, IconStyle};
@@ -232,8 +233,8 @@ fn pill(app: &LockApp, ctx: &mut ViewContext<'_>) -> Part {
             caps_lock: CapsHint::Hidden,
             placeholder: "Password".to_owned(),
             revealed: app.revealed,
-            on_toggle_reveal: Some(Box::new(|| LockMsg::Reveal)),
-            on_submit: Some(Box::new(|| LockMsg::Submit)),
+            on_toggle_reveal: Some(ClickHandler::new(|| LockMsg::Reveal)),
+            on_submit: Some(ClickHandler::new(|| LockMsg::Submit)),
             on_event: Some(Box::new(|event| {
                 KeyPress::from_event(event).map(LockMsg::Key)
             })),
@@ -490,7 +491,7 @@ fn power_menu(app: &LockApp) -> Part {
                 key: NodeKey::named(label),
                 icon: Some(which),
                 label: label.to_owned(),
-                on_click: Some(Box::new(move || LockMsg::Power(action))),
+                on_click: Some(ClickHandler::new(move || LockMsg::Power(action))),
                 ..MenuItem::default()
             })
         })

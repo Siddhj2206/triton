@@ -3,6 +3,7 @@
 
 use triton_design::icon::Icon;
 use triton_design::metric::launcher;
+use triton_engine::ui::ClickHandler;
 use triton_engine::{Element, NodeKey, ViewContext};
 use triton_kit::{
     Button, ButtonTone, DialogCard, TextInput, TextInputAction, TextInputState, button,
@@ -66,8 +67,8 @@ impl State {
     }
 }
 
-fn send(message: RenameMsg) -> Box<dyn Fn() -> ShellMessage> {
-    Box::new(move || ShellMessage::Rename(message.clone()))
+fn send(message: RenameMsg) -> ClickHandler<ShellMessage> {
+    ClickHandler::new(move || ShellMessage::Rename(message.clone()))
 }
 
 fn dialog(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {

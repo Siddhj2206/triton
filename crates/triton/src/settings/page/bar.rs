@@ -10,6 +10,7 @@ use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric::settings as m;
 use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
+use triton_engine::ui::ClickHandler;
 use triton_engine::{Edges, Element, NodeKey, Rgba, ViewContext, box_, col, icon, row, text};
 use triton_kit::{ButtonSize, ButtonTone, StateLayerExt};
 
@@ -92,7 +93,7 @@ fn bar_items(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMess
                     tone: ButtonTone::Text,
                     size: ButtonSize::S,
                     disabled: false,
-                    on_click: Some(Box::new(send(SettingsMsg::BarRaise(item)))),
+                    on_click: Some(ClickHandler::new(send(SettingsMsg::BarRaise(item)))),
                 },
             )
         });
@@ -132,7 +133,7 @@ fn qs_tiles(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessa
                     tone: ButtonTone::Text,
                     size: ButtonSize::S,
                     disabled: false,
-                    on_click: Some(Box::new(send(SettingsMsg::QsTileRaise(tile)))),
+                    on_click: Some(ClickHandler::new(send(SettingsMsg::QsTileRaise(tile)))),
                 },
             )
         });

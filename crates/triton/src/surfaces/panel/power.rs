@@ -3,6 +3,7 @@
 //! anything that ends the session. Always dark.
 
 use std::time::{Duration, Instant};
+use triton_engine::ui::ClickHandler;
 
 use triton_design::color::{Scheme, Variant};
 use triton_design::icon::{Icon, IconStyle};
@@ -333,8 +334,8 @@ impl State {
     }
 }
 
-fn send(message: PowerMsg) -> Box<dyn Fn() -> ShellMessage> {
-    Box::new(move || ShellMessage::Power(message.clone()))
+fn send(message: PowerMsg) -> ClickHandler<ShellMessage> {
+    ClickHandler::new(move || ShellMessage::Power(message.clone()))
 }
 
 fn dark(theme: &Theme) -> Theme {

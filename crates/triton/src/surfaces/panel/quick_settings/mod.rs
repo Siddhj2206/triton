@@ -15,6 +15,7 @@ use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric::quick_settings as m;
 use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
+use triton_engine::ui::ClickHandler;
 use triton_engine::{Edges, Element, NodeKey, ViewContext, box_, col, icon, row, text};
 use triton_kit::Theme;
 use triton_kit::{
@@ -582,7 +583,7 @@ fn header(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage
                 tone: ButtonTone::Veil,
                 size: ButtonSize::M,
                 disabled: false,
-                on_click: Some(Box::new(message(msg))),
+                on_click: Some(ClickHandler::new(message(msg))),
             },
         )
     };
@@ -879,10 +880,10 @@ fn tiles(state: &ShellState, ctx: &mut ViewContext<'_>) -> Option<Element<ShellM
                 title: tile.title.to_owned(),
                 subtitle: Some(tile.subtitle),
                 on: tile.on,
-                on_click: Some(Box::new(move || tile.toggle.clone())),
-                on_sub_page: tile.page.map(|page| {
-                    Box::new(message(QsMessage::Show(page))) as Box<dyn Fn() -> ShellMessage>
-                }),
+                on_click: Some(ClickHandler::new(move || tile.toggle.clone())),
+                on_sub_page: tile
+                    .page
+                    .map(|page| ClickHandler::new(message(QsMessage::Show(page)))),
             };
             // A long network or device name must not widen its column.
             row()
@@ -934,7 +935,7 @@ fn mute_button(muted: bool, theme: &Theme, ctx: &mut ViewContext<'_>) -> Element
             tone: ButtonTone::Text,
             size: ButtonSize::M,
             disabled: false,
-            on_click: Some(Box::new(message(QsMessage::ToggleMute))),
+            on_click: Some(ClickHandler::new(message(QsMessage::ToggleMute))),
         },
     )
 }

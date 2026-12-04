@@ -16,6 +16,7 @@ use crate::surfaces::panel::quick_settings::QsMessage;
 use triton_design::icon::Icon;
 use triton_design::metric::settings as m;
 use triton_design::typography::TypeStyle;
+use triton_engine::ui::ClickHandler;
 use triton_engine::{
     DragEvent, DragPhase, Element, NodeKey, Rgba, ViewContext, box_, col, row, text,
 };
@@ -165,7 +166,7 @@ fn arrangements(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
                     label: "Forget".to_owned(),
                     tone: ButtonTone::Text,
                     size: ButtonSize::S,
-                    on_click: Some(Box::new(send(SettingsMsg::ForgetArrangement(at)))),
+                    on_click: Some(ClickHandler::new(send(SettingsMsg::ForgetArrangement(at)))),
                     ..Button::default()
                 },
             );
@@ -282,7 +283,7 @@ fn apply_bar(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMess
                 key: NodeKey::named(key),
                 label: label.to_owned(),
                 tone,
-                on_click: Some(Box::new(display_msg(msg))),
+                on_click: Some(ClickHandler::new(display_msg(msg))),
                 ..Button::default()
             },
         )
@@ -388,7 +389,9 @@ fn arrangement(
             .map(|d| SegmentedItem {
                 icon: None,
                 label: Some(d.name.clone()),
-                on_click: Some(Box::new(display_msg(DisplayMsg::Select(d.name.clone())))),
+                on_click: Some(ClickHandler::new(display_msg(DisplayMsg::Select(
+                    d.name.clone(),
+                )))),
             })
             .collect(),
     );

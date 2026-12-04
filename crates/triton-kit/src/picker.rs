@@ -22,6 +22,7 @@ pub fn picker_disc<M>(size: f32, content: Element<M>, theme: &Theme) -> Element<
 }
 
 /// Content and behavior of a [`picker_row`].
+#[derive(Debug)]
 pub struct PickerRow<M> {
     pub key: NodeKey,
     /// Usually a [`picker_disc`].
@@ -33,16 +34,6 @@ pub struct PickerRow<M> {
     /// A marker or key hint at the far end.
     pub trailing: Option<Element<M>>,
     pub on_click: Option<ClickHandler<M>>,
-}
-
-impl<M> std::fmt::Debug for PickerRow<M> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PickerRow")
-            .field("title", &self.title)
-            .field("selected", &self.selected)
-            .field("on_click", &self.on_click.is_some())
-            .finish_non_exhaustive()
-    }
 }
 
 /// One result of a picker: the bare style of the kit's selectable row, where

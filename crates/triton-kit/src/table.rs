@@ -43,6 +43,7 @@ pub enum SortDir {
 }
 
 /// One column's head in a [`table_header`].
+#[derive(Debug)]
 pub struct TableColumn<M> {
     pub label: String,
     /// `None` for the flexible first column, else its fixed width.
@@ -65,18 +66,6 @@ impl<M> Default for TableColumn<M> {
             total: None,
             on_click: None,
         }
-    }
-}
-
-impl<M> std::fmt::Debug for TableColumn<M> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("TableColumn")
-            .field("label", &self.label)
-            .field("width", &self.width)
-            .field("sorted", &self.sorted)
-            .field("total", &self.total)
-            .field("on_click", &self.on_click.is_some())
-            .finish()
     }
 }
 

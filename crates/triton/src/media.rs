@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
+use triton_engine::ui::ClickHandler;
 
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric::media as m;
@@ -42,8 +43,8 @@ pub enum MediaMsg {
     Key(KeyPress),
 }
 
-pub(crate) fn send(message: MediaMsg) -> Box<dyn Fn() -> ShellMessage> {
-    Box::new(move || ShellMessage::Media(message.clone()))
+pub(crate) fn send(message: MediaMsg) -> ClickHandler<ShellMessage> {
+    ClickHandler::new(move || ShellMessage::Media(message.clone()))
 }
 
 /// The next mode the repeat button switches to.

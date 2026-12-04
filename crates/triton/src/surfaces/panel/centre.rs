@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::time::Duration;
+use triton_engine::ui::ClickHandler;
 
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
@@ -226,7 +227,7 @@ fn calendar(
                 label: "Today".to_owned(),
                 tone: ButtonTone::Text,
                 size: ButtonSize::S,
-                on_click: Some(Box::new(|| send(CentreMsg::Today))),
+                on_click: Some(ClickHandler::new(|| send(CentreMsg::Today))),
                 ..Button::default()
             },
         )
@@ -243,7 +244,7 @@ fn calendar(
                 tone: ButtonTone::Text,
                 size: ButtonSize::S,
                 disabled: false,
-                on_click: Some(Box::new(move || send(CentreMsg::Month(months)))),
+                on_click: Some(ClickHandler::new(move || send(CentreMsg::Month(months)))),
             },
         )
     };

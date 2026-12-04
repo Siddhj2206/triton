@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use triton_design::icon::Icon;
 use triton_design::metric::settings as m;
 use triton_design::typography::TypeStyle;
+use triton_engine::ui::ClickHandler;
 use triton_engine::{ImageStyle, NodeKey, ViewContext, box_, col, row, text};
 use triton_kit::{ButtonTone, PasswordField, password_field, wave_avatar, wave_avatar_image};
 use triton_services::Command;
@@ -147,8 +148,8 @@ fn sign_in(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> E
                     revealed: form.revealed,
                     error: None,
                     caps_lock_override: None,
-                    on_toggle_reveal: Some(Box::new(send(system(SystemMsg::Reveal)))),
-                    on_submit: Some(Box::new(send(system(SystemMsg::ChangePassword)))),
+                    on_toggle_reveal: Some(ClickHandler::new(send(system(SystemMsg::Reveal)))),
+                    on_submit: Some(ClickHandler::new(send(system(SystemMsg::ChangePassword)))),
                     on_event: Some(Box::new(move |event| typed(field, event))),
                     ..PasswordField::default()
                 },

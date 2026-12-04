@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use triton_engine::ui::ClickHandler;
 
 use triton_design::icon::Icon;
 use triton_design::material::{Material, ShadowToken};
@@ -160,8 +161,8 @@ fn key(part: &str) -> NodeKey {
     NodeKey::named(&format!("{CARD}-{part}"))
 }
 
-fn send(message: ShotMsg) -> Box<dyn Fn() -> ShellMessage> {
-    Box::new(move || ShellMessage::Screenshot(message))
+fn send(message: ShotMsg) -> ClickHandler<ShellMessage> {
+    ClickHandler::new(move || ShellMessage::Screenshot(message))
 }
 
 fn round(

@@ -15,6 +15,7 @@ use crate::keyboard::Rules;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 use triton_design::color::STATE_LAYER;
+use triton_engine::ui::ClickHandler;
 use triton_kit::StateLayerExt;
 
 use jiff::Timestamp;
@@ -1353,7 +1354,7 @@ fn view_status_pill(
         tone,
         theme,
         ctx.anim,
-        Some(Box::new(|| ShellMessage::StatusPillClicked)),
+        Some(ClickHandler::new(|| ShellMessage::StatusPillClicked)),
         status_items(
             status,
             status_fg(tone, theme),
@@ -1540,7 +1541,9 @@ fn view_stats_pills(
                 tone,
                 theme,
                 ctx.anim,
-                Some(Box::new(move || ShellMessage::StatsClicked(device))),
+                Some(ClickHandler::new(move || {
+                    ShellMessage::StatsClicked(device)
+                })),
                 items,
             );
             anchors(pill, PanelKind::Stats, output_name)
@@ -1572,7 +1575,7 @@ fn view_tray_button(
             },
             size: ButtonSize::S,
             disabled: false,
-            on_click: Some(Box::new(|| ShellMessage::TrayClicked)),
+            on_click: Some(ClickHandler::new(|| ShellMessage::TrayClicked)),
         },
     );
     Some(anchors(button, PanelKind::Tray, output_name))
@@ -1597,7 +1600,7 @@ fn view_layout_button(
             label: Rules::system().short(name),
             tone: ButtonTone::Text,
             size: ButtonSize::S,
-            on_click: Some(Box::new(|| ShellMessage::NextLayout)),
+            on_click: Some(ClickHandler::new(|| ShellMessage::NextLayout)),
             ..Button::default()
         },
     ))
@@ -1631,7 +1634,7 @@ fn view_notification_bell(
             },
             size: ButtonSize::S,
             disabled: false,
-            on_click: Some(Box::new(|| ShellMessage::NotificationBellClicked)),
+            on_click: Some(ClickHandler::new(|| ShellMessage::NotificationBellClicked)),
         },
     );
     let bell = anchors(bell, PanelKind::Notifications, output_name);

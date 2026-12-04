@@ -10,6 +10,7 @@
 //! empty and every click and drag passes through to windows underneath.
 
 use std::time::Duration;
+use triton_engine::ui::ClickHandler;
 
 use serde::{Deserialize, Serialize};
 use triton_design::color::Color;
@@ -534,7 +535,7 @@ fn battery_content(
         label: label.to_owned(),
         tone: ButtonTone::Filled,
         size: ButtonSize::S,
-        on_click: Some(Box::new(|| ShellMessage::PowerSaver)),
+        on_click: Some(ClickHandler::new(|| ShellMessage::PowerSaver)),
         ..Button::default()
     };
     let width = triton_kit::button_width(ctx.text, &spec);

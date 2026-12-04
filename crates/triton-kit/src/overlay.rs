@@ -25,6 +25,7 @@ const MENU_PRESS_ALPHA: f32 = metric::menu::PRESS_ALPHA;
 const SUBMENU_GAP: f32 = metric::menu::SUBMENU_GAP;
 
 /// Content and behavior of a [`menu`] panel.
+#[derive(Debug)]
 pub struct Menu<M> {
     /// Hit-test key for the panel itself (padding clicks stop here, so a press
     /// started inside the menu can never release onto content beneath it).
@@ -49,19 +50,9 @@ impl<M> Default for Menu<M> {
     }
 }
 
-impl<M> std::fmt::Debug for Menu<M> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Menu")
-            .field("key", &self.key)
-            .field("width", &self.width)
-            .field("entries", &self.entries.len())
-            .field("open_submenu", &self.open_submenu)
-            .finish()
-    }
-}
-
 /// One row of a [`menu`]: either an interactive [`MenuItem`] or a
 /// [`Separator`](MenuEntry::Separator) hairline between sections.
+#[derive(Debug)]
 pub enum MenuEntry<M> {
     Item(MenuItem<M>),
     /// 1px [`divider`] in the on-glass tone, inset like the board's
@@ -69,16 +60,8 @@ pub enum MenuEntry<M> {
     Separator,
 }
 
-impl<M> std::fmt::Debug for MenuEntry<M> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Item(item) => f.debug_tuple("Item").field(item).finish(),
-            Self::Separator => f.write_str("Separator"),
-        }
-    }
-}
-
 /// Content and behavior of a single `.mi` menu row.
+#[derive(Debug)]
 pub struct MenuItem<M> {
     /// Hit-test key — also matches against [`Menu::open_submenu`].
     pub key: NodeKey,
@@ -122,24 +105,6 @@ impl<M> Default for MenuItem<M> {
             highlighted: false,
             on_click: None,
         }
-    }
-}
-
-impl<M> std::fmt::Debug for MenuItem<M> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("MenuItem")
-            .field("key", &self.key)
-            .field("icon", &self.icon)
-            .field("label", &self.label)
-            .field("shortcut", &self.shortcut)
-            .field("disabled", &self.disabled)
-            .field("danger", &self.danger)
-            .field("submenu", &self.submenu.is_some())
-            .field("leads_on", &self.leads_on)
-            .field("checked", &self.checked)
-            .field("highlighted", &self.highlighted)
-            .field("on_click", &self.on_click.is_some())
-            .finish()
     }
 }
 

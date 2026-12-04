@@ -97,6 +97,7 @@ pub fn scrim<M>() -> Element<M> {
 /// Destructive actions always use `error_container` styling — build them with
 /// [`crate::button`] and `ButtonTone::Destructive`, never `Filled`
 /// (Containers board: "Move to Trash" pattern).
+#[derive(Debug)]
 pub struct DialogCard<M> {
     /// The card's key; the card is input-opaque, so a press that starts on it
     /// never releases onto whatever lies behind.
@@ -124,20 +125,6 @@ impl<M> Default for DialogCard<M> {
             content: Vec::new(),
             actions: Vec::new(),
         }
-    }
-}
-
-impl<M> std::fmt::Debug for DialogCard<M> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("DialogCard")
-            .field("key", &self.key)
-            .field("icon", &self.icon)
-            .field("title", &self.title)
-            .field("subtitle", &self.subtitle)
-            .field("body", &self.body)
-            .field("content", &self.content.len())
-            .field("actions", &self.actions.len())
-            .finish()
     }
 }
 

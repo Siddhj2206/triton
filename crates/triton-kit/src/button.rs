@@ -160,6 +160,7 @@ fn disabled_colors(tone: ButtonTone, theme: &Theme) -> (Option<Rgba>, Rgba, Opti
 // ── button ───────────────────────────────────────────────────────────────────
 
 /// Content and behavior of a [`button`].
+#[derive(Debug)]
 pub struct Button<M> {
     /// Hit-test and animation key.
     pub key: NodeKey,
@@ -187,21 +188,6 @@ impl<M> Default for Button<M> {
             disabled: false,
             on_click: None,
         }
-    }
-}
-
-impl<M> std::fmt::Debug for Button<M> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Button")
-            .field("key", &self.key)
-            .field("label", &self.label)
-            .field("lead_icon", &self.lead_icon)
-            .field("trail_icon", &self.trail_icon)
-            .field("tone", &self.tone)
-            .field("size", &self.size)
-            .field("disabled", &self.disabled)
-            .field("on_click", &self.on_click.is_some())
-            .finish()
     }
 }
 
@@ -303,6 +289,7 @@ pub fn button_width<M>(text: &mut TextEngine, spec: &Button<M>) -> f32 {
 // ── icon_button ──────────────────────────────────────────────────────────────
 
 /// Content and behavior of an [`icon_button`].
+#[derive(Debug)]
 pub struct IconButton<M> {
     /// Hit-test and animation key.
     pub key: NodeKey,
@@ -327,20 +314,6 @@ impl<M> Default for IconButton<M> {
             disabled: false,
             on_click: None,
         }
-    }
-}
-
-impl<M> std::fmt::Debug for IconButton<M> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("IconButton")
-            .field("key", &self.key)
-            .field("icon", &self.icon)
-            .field("toggled", &self.toggled)
-            .field("tone", &self.tone)
-            .field("size", &self.size)
-            .field("disabled", &self.disabled)
-            .field("on_click", &self.on_click.is_some())
-            .finish()
     }
 }
 
@@ -442,6 +415,7 @@ pub enum ChipKind {
 }
 
 /// Content and behavior of a [`chip`].
+#[derive(Debug)]
 pub struct Chip<M> {
     /// Hit-test key.
     pub key: NodeKey,
@@ -467,20 +441,6 @@ impl<M> Default for Chip<M> {
             on_click: None,
             on_dismiss: None,
         }
-    }
-}
-
-impl<M> std::fmt::Debug for Chip<M> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Chip")
-            .field("key", &self.key)
-            .field("label", &self.label)
-            .field("icon", &self.icon)
-            .field("kind", &self.kind)
-            .field("selected", &self.selected)
-            .field("on_click", &self.on_click.is_some())
-            .field("on_dismiss", &self.on_dismiss.is_some())
-            .finish()
     }
 }
 
@@ -579,6 +539,7 @@ pub fn chip<M: 'static>(theme: &Theme, spec: Chip<M>) -> Element<M> {
 // ── toggle_tile ──────────────────────────────────────────────────────────────
 
 /// Content and behavior of a [`toggle_tile`] Quick Settings tile.
+#[derive(Debug)]
 pub struct ToggleTile<M> {
     /// Hit-test and animation key.
     pub key: NodeKey,
@@ -604,20 +565,6 @@ impl<M> Default for ToggleTile<M> {
             on_click: None,
             on_sub_page: None,
         }
-    }
-}
-
-impl<M> std::fmt::Debug for ToggleTile<M> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ToggleTile")
-            .field("key", &self.key)
-            .field("icon", &self.icon)
-            .field("title", &self.title)
-            .field("subtitle", &self.subtitle)
-            .field("on", &self.on)
-            .field("on_click", &self.on_click.is_some())
-            .field("on_sub_page", &self.on_sub_page.is_some())
-            .finish()
     }
 }
 
@@ -762,21 +709,12 @@ impl SegmentedStyle {
 }
 
 /// One cell of a [`segmented`] group.
+#[derive(Debug)]
 pub struct SegmentedItem<M> {
     /// Leading glyph.
     pub icon: Option<Icon>,
     pub label: Option<String>,
     pub on_click: Option<ClickHandler<M>>,
-}
-
-impl<M> std::fmt::Debug for SegmentedItem<M> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SegmentedItem")
-            .field("icon", &self.icon)
-            .field("label", &self.label)
-            .field("on_click", &self.on_click.is_some())
-            .finish()
-    }
 }
 
 /// `.t-seg` connected button group: `flex:1` cells with a small gap and

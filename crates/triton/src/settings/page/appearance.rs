@@ -12,6 +12,7 @@ use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric::settings as m;
 use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
+use triton_engine::ui::ClickHandler;
 use triton_engine::{
     Edges, Element, ImageStyle, NodeKey, Rgba, ViewContext, box_, col, icon, image, row, text,
 };
@@ -41,7 +42,7 @@ pub(super) fn body(
             .map(|(variant, glyph, label)| SegmentedItem {
                 icon: Some(glyph),
                 label: Some(label.to_owned()),
-                on_click: Some(Box::new(send(SettingsMsg::Variant(variant)))),
+                on_click: Some(ClickHandler::new(send(SettingsMsg::Variant(variant)))),
             })
             .collect(),
     );
@@ -155,7 +156,7 @@ fn hero(width: f32, state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<Sh
             lead_icon: Some(Icon::Wallpaper),
             tone: ButtonTone::Tonal,
             size: ButtonSize::S,
-            on_click: Some(Box::new(send(SettingsMsg::ChooseWallpaper))),
+            on_click: Some(ClickHandler::new(send(SettingsMsg::ChooseWallpaper))),
             ..Button::default()
         },
     );

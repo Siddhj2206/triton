@@ -5,6 +5,7 @@
 //! `Animator::begin_frame`, dark and light `Theme`.
 
 use std::time::{Duration, Instant};
+use triton_engine::ui::ClickHandler;
 
 use triton_design::icon::Icon;
 use triton_design::metric;
@@ -515,7 +516,7 @@ fn search_field_keycap_hint_and_clear_button() {
             &state,
             SearchField {
                 keycap_hint: Some("Tab".to_owned()),
-                on_clear: Some(Box::new(|| Msg::Clear)),
+                on_clear: Some(ClickHandler::new(|| Msg::Clear)),
                 ..sf_spec()
             },
             &theme,
@@ -556,7 +557,7 @@ fn search_field_keycap_hint_and_clear_button() {
             &state,
             SearchField {
                 keycap_hint: Some("Tab".to_owned()),
-                on_clear: Some(Box::new(|| Msg::Clear)),
+                on_clear: Some(ClickHandler::new(|| Msg::Clear)),
                 ..sf_spec()
             },
             &theme,
@@ -623,8 +624,8 @@ fn pw_spec() -> PasswordField<Msg> {
     PasswordField {
         key: NodeKey::named("pw"),
         placeholder: "Password".to_owned(),
-        on_toggle_reveal: Some(Box::new(|| Msg::Reveal)),
-        on_submit: Some(Box::new(|| Msg::Submit)),
+        on_toggle_reveal: Some(ClickHandler::new(|| Msg::Reveal)),
+        on_submit: Some(ClickHandler::new(|| Msg::Submit)),
         on_event: Some(Box::new(|ev| Some(Msg::Input(ev.clone())))),
         ..Default::default()
     }

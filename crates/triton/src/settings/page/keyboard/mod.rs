@@ -11,6 +11,7 @@ use crate::state::ShellState;
 use triton_design::icon::Icon;
 use triton_design::metric::settings as m;
 use triton_design::typography::TypeStyle;
+use triton_engine::ui::ClickHandler;
 use triton_engine::{Element, InputEvent, NodeKey, ViewContext, col, row, text};
 use triton_kit::{
     Button, ButtonSize, ButtonTone, IconButton, ListFill, SearchField, SearchMode, SliderOptions,
@@ -48,7 +49,7 @@ fn small(
             tone: ButtonTone::Text,
             size: ButtonSize::S,
             disabled: false,
-            on_click: Some(Box::new(send(change(on)))),
+            on_click: Some(ClickHandler::new(send(change(on)))),
         },
     )
 }
@@ -103,7 +104,7 @@ fn add(
             label: if open { "Cancel" } else { "Add" }.to_owned(),
             tone: ButtonTone::Tonal,
             size: ButtonSize::S,
-            on_click: Some(Box::new(send(toggle))),
+            on_click: Some(ClickHandler::new(send(toggle))),
             ..Button::default()
         },
     );
@@ -142,7 +143,7 @@ fn add(
                         ListFill::Raised,
                         false,
                         theme,
-                        Some(Box::new(send(change(Change::Add(layout.clone()))))),
+                        Some(ClickHandler::new(send(change(Change::Add(layout.clone()))))),
                         [list_row_text(name, None, false, theme)],
                     )
                 })
