@@ -240,6 +240,48 @@ fn render_svg(path: &Path, side: u32) -> Option<ImageData> {
     ImageData::from_rgba(width, height, rgba)
 }
 
+/// A wallpaper's thumbnail: from `cache` when it was made before, else
+/// decoded from the whole picture and kept there. Blocking.
+pub(crate) fn thumbnail(path: &Path, cache: Option<&Path>) -> Option<ImageData> {
+    let meta = std::fs::metadata(path).ok()?;
+    let kept = cache.map(|dir| {
+        let mut hasher = DefaultHasher::new();
+        (path, meta.len(), meta.modified().ok()).hash(&mut hasher);
+        dir.join(format!("{:016x}.png", hasher.finish()))
+    });
+    if let Some(data) = kept.as_deref().and_then(|kept| load(kept, THUMB_SIDE)) {
+        return Some(data);
+    }
+    let data = load(path, THUMB_SIDE)?;
+    if let Some(kept) = kept {
+        keep(&kept, &data);
+    }
+    Some(data)
+}
+
+/// Save a thumbnail for next time; a cache that cannot be written is skipped.
+fn keep(file: &Path, data: &ImageData) {
+    let Some(dir) = file.parent() else { return };
+    use image::ImageEncoder as _;
+    use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+    let tmp = file.with_extension("tmp");
+    // Fast to write: a thumbnail is small whatever the compression.
+    let encode = |out: std::fs::File| {
+        PngEncoder::new_with_quality(out, CompressionType::Fast, FilterType::Adaptive).write_image(
+            &data.rgba,
+            data.width,
+            data.height,
+            image::ExtendedColorType::Rgba8,
+        )
+    };
+    let saved = std::fs::create_dir_all(dir).is_ok()
+        && std::fs::File::create(&tmp).is_ok_and(|out| encode(out).is_ok())
+        && std::fs::rename(&tmp, file).is_ok();
+    if !saved {
+        let _ = std::fs::remove_file(&tmp);
+    }
+}
+
 /// A two-tone gradient, a different pair for each sample.
 pub(crate) fn sample(index: usize) -> Option<ImageData> {
     const PAIRS: [([u8; 3], [u8; 3]); 7] = [
@@ -440,6 +482,29 @@ mod tests {
         pictures.retain(HashSet::new());
         pictures.sync(&mut store);
         assert_eq!(store.dimensions(id), None);
+    }
+
+    #[test]
+    fn a_thumbnail_is_made_once_and_kept() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let picture = dir.path().join("wide.png");
+        image::RgbaImage::new(1280, 640)
+            .save(&picture)
+            .expect("write");
+        let cache = dir.path().join("cache");
+        let made = thumbnail(&picture, Some(&cache)).expect("made");
+        assert_eq!((made.width, made.height), (THUMB_SIDE, THUMB_SIDE / 2));
+        let kept: Vec<_> = std::fs::read_dir(&cache)
+            .expect("cache")
+            .flatten()
+            .collect();
+        assert_eq!(kept.len(), 1, "one file, no temp left");
+        // The next one comes from the cache, whatever is in it.
+        image::RgbaImage::new(4, 2)
+            .save_with_format(kept[0].path(), image::ImageFormat::Png)
+            .expect("swap");
+        let again = thumbnail(&picture, Some(&cache)).expect("kept");
+        assert_eq!((again.width, again.height), (4, 2));
     }
 
     #[test]

@@ -897,12 +897,16 @@ impl TritonShell {
     }
 
     /// A shelf can hold hundreds of wallpapers: take its thumbnails out of
-    /// `new` and decode them one after another on a single worker.
-    fn decode_shelf(&self, new: &mut Vec<PictureKey>) {
+    /// `new` and make them one after another on a single worker, from the
+    /// cache when it has them, until the picker is gone.
+    fn decode_shelf(&mut self, new: &mut Vec<PictureKey>) {
         let Some(sender) = self.event_sender.clone() else {
             return;
         };
         let Some(PanelView::Wallpapers(view)) = self.state.panel.as_ref().map(|p| &p.view) else {
+            if let Some(stop) = self.shelf_stop.take() {
+                stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
             return;
         };
         let mut asked: HashSet<_> = new.iter().cloned().collect();
@@ -916,11 +920,26 @@ impl TritonShell {
         }
         let taken: HashSet<_> = shelf.iter().cloned().collect();
         new.retain(|key| !taken.contains(key));
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stopped = std::sync::Arc::clone(&stop);
+        if let Some(old) = self.shelf_stop.replace(stop) {
+            old.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        let cache = triton_services::xdg::cache_home().map(|c| c.join("triton/thumbnails"));
         let spawned = thread::Builder::new()
             .name("triton-thumbnails".to_owned())
             .spawn(move || {
                 for key in shelf {
-                    let decoded = pictures::decode(key);
+                    if stopped.load(std::sync::atomic::Ordering::Relaxed) {
+                        return;
+                    }
+                    let decoded = match &key {
+                        PictureKey::Thumbnail(path) => pictures::Decoded {
+                            data: pictures::thumbnail(path, cache.as_deref()),
+                            key,
+                        },
+                        _ => pictures::decode(key),
+                    };
                     if sender.send(ShellEvent::PictureReady(decoded)).is_err() {
                         return;
                     }

@@ -195,6 +195,8 @@ pub struct TritonShell {
     event_sender: Option<EventSender<ShellEvent>>,
     /// Decode pictures off the event loop, started with the first one.
     decoders: Option<crate::pictures::Decoders>,
+    /// Set to stop the picker's thumbnails decoding once it is gone.
+    shelf_stop: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     /// Writes the shell's files off the event loop, once there is an event
     /// sender.
     writes: writes::Writes,
@@ -274,6 +276,7 @@ impl TritonShell {
             wallpapers: WallpaperSet::default(),
             event_sender: None,
             decoders: None,
+            shelf_stop: None,
             writes: writes::Writes::default(),
             niri_sink: None,
             services: None,
