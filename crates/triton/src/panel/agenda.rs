@@ -182,23 +182,13 @@ fn event_row(entry: &Entry, theme: &Theme) -> Element<ShellMessage> {
 
 /// A day's heading over its events, or over the news that there are none.
 fn day(title: String, entries: &[Entry], theme: &Theme) -> Element<ShellMessage> {
-    let quiet = Rgba::from_color(theme.scheme.on_surface_variant);
     let rows: Vec<Element<ShellMessage>> = if entries.is_empty() {
-        vec![
-            row()
-                .w_full()
-                .min_h(m::ROW)
-                .gap(m::GAP)
-                .items_center()
-                .justify_center()
-                .child(icon(
-                    Icon::EventAvailable,
-                    IconStyle::Outlined,
-                    SIZE.icon_s,
-                    quiet,
-                ))
-                .child(text("Nothing scheduled", TypeStyle::BODY_M, quiet)),
-        ]
+        vec![row().w_full().child(empty_state(
+            Some(Icon::EventAvailable),
+            "Nothing scheduled",
+            None,
+            theme,
+        ))]
     } else {
         entries.iter().map(|e| event_row(e, theme)).collect()
     };

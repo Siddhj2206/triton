@@ -10,6 +10,7 @@
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use crate::Theme;
+use triton_design::metric;
 use triton_design::motion::Spring;
 use triton_design::shape::Point;
 use triton_design::wave::{
@@ -17,7 +18,7 @@ use triton_design::wave::{
     TRACK_GAP,
 };
 use triton_engine::anim::Animator;
-use triton_engine::style::Rgba;
+use triton_engine::style::{Rgba, SubtreeTransform};
 use triton_engine::ui::{Element, NodeKey, box_, polyline, row};
 
 /// The wave travels one wavelength a second (rad/s).
@@ -364,4 +365,19 @@ pub fn level_meter<M>(
             let bh = anim.spring_px(key.child(("level bar", i)), target_h, Spring::EFFECTS);
             box_().w(bar_w).h(bh).pill(bar_w).bg(fill)
         }))
+}
+
+/// A [`wavy_ring`] that turns while something is on its way: `field.busy_share`
+/// of the ring, `field.busy_turns` turns a second. Asks for frames as it turns.
+pub(crate) fn turning_ring<M>(diameter: f32, theme: &Theme, anim: &mut Animator) -> Element<M> {
+    let turn = anim.elapsed_secs() * TAU * metric::field::BUSY_TURNS;
+    anim.request_continuous_frame();
+    wavy_ring(
+        diameter,
+        metric::field::BUSY_STROKE,
+        metric::field::BUSY_SHARE,
+        theme,
+        anim,
+    )
+    .transform(SubtreeTransform::rotation(turn % TAU))
 }

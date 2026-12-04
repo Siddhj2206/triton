@@ -4,6 +4,7 @@
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
+use triton_kit::{empty_state, loading_state};
 
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::metric::system_monitor as m;
@@ -504,19 +505,9 @@ pub(super) fn page(
         .map(|p| p.ppid)
         .collect();
     let list: Element<ShellMessage> = if state.system.processes.is_none() {
-        col()
-            .flex_1()
-            .w_full()
-            .items_center()
-            .justify_center()
-            .child(text("Reading…", TypeStyle::BODY_M, muted))
+        loading_state("Reading…", theme, ctx.anim)
     } else if shown.is_empty() {
-        col()
-            .flex_1()
-            .w_full()
-            .items_center()
-            .justify_center()
-            .child(text("Nothing running matches", TypeStyle::BODY_M, muted))
+        empty_state(Some(Icon::Search), "Nothing running matches", None, theme)
     } else {
         let more = shown.len().saturating_sub(MOST);
         let tree = view.tree && view.query.value.trim().is_empty();

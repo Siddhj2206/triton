@@ -7,6 +7,7 @@
 use std::cmp::Reverse;
 use std::collections::VecDeque;
 use triton_kit::StateLayerExt;
+use triton_kit::loading_state;
 
 use triton_design::icon::IconStyle;
 use triton_design::metric::stats as m;
@@ -618,7 +619,7 @@ pub(crate) fn card(state: &ShellState, ctx: &mut ViewContext<'_>) -> Card {
                 .child_opt(programs(stats, state));
         }
         None => {
-            body = body.child(text("Reading…", TypeStyle::BODY_M, muted));
+            body = body.child(loading_state("Reading…", theme, ctx.anim));
         }
     }
     let picked = state.stats_selected.and_then(|pid| {

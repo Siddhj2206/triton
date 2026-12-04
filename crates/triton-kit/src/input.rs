@@ -703,9 +703,8 @@ pub struct PasswordField<M> {
     pub caps_lock: CapsHint,
     /// Ghost text shown while the value is empty.
     pub placeholder: String,
-    /// `true` reveals the plaintext; `false` (default) masks every character
-    /// as `•` and measures the caret against the dot string so it still lands
-    /// at the exact visual position.
+    /// `true` reveals the plaintext; `false` (default) draws a dot for every
+    /// character, with the caret between the dots.
     pub revealed: bool,
     /// Inline error text below the field; also swaps the border to `error`.
     pub error: Option<String>,
@@ -928,23 +927,16 @@ pub fn password_field<M: 'static>(
         anim,
     );
     let submit = if spec.busy {
-        let turn = anim.elapsed_secs() * std::f32::consts::TAU * metric::field::BUSY_TURNS;
-        anim.request_continuous_frame();
         Some(
             box_()
                 .size(SIZE.control_m, SIZE.control_m)
                 .items_center()
                 .justify_center()
-                .child(
-                    crate::wavy_ring(
-                        metric::field::BUSY_RING,
-                        metric::field::BUSY_STROKE,
-                        metric::field::BUSY_SHARE,
-                        theme,
-                        anim,
-                    )
-                    .transform(SubtreeTransform::rotation(turn % std::f32::consts::TAU)),
-                ),
+                .child(crate::progress::turning_ring(
+                    metric::field::BUSY_RING,
+                    theme,
+                    anim,
+                )),
         )
     } else {
         submit

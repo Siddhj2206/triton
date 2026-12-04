@@ -14,6 +14,7 @@ use triton_engine::{
 };
 use triton_kit::SectionStyle;
 use triton_kit::StateLayerExt;
+use triton_kit::loading_state;
 use triton_kit::{
     Button, ButtonSize, ButtonTone, ListFill, ScrollAreaOptions, button, chart_card, list_group,
     scroll_area,
@@ -910,13 +911,7 @@ pub(super) fn device(
         (Page::Processes, _) | (_, None) => Vec::new(),
     };
     if items.is_empty() {
-        let (_, muted) = ink(theme);
-        return col()
-            .w_full()
-            .flex_1()
-            .items_center()
-            .justify_center()
-            .child(text("Reading…", TypeStyle::BODY_M, muted));
+        return loading_state("Reading…", theme, ctx.anim);
     }
     scroll_area(
         NodeKey::named("monitor-page"),

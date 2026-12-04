@@ -22,8 +22,8 @@ use triton_engine::ui::{
 };
 use triton_kit::{
     DialogCard, DividerStyle, ListFill, Orientation, ScrollAreaOptions, ScrollExtent, SectionStyle,
-    card, dialog_card, divider, empty_state, island, list_group, list_row, list_row_text, panel,
-    scrim, scroll_area, section, shadow_gutter,
+    card, dialog_card, divider, empty_state, island, list_group, list_row, list_row_text,
+    loading_state, panel, scrim, scroll_area, section, shadow_gutter,
 };
 use triton_kit::{MaterialExt, Theme};
 use triton_kit::{SortDir, TableColumn, TableDensity, table_header, table_row};
@@ -1145,4 +1145,27 @@ fn a_section_names_its_rows_above_them_and_an_untitled_one_does_not() {
 
     let (top, glyphs) = body_top("", SectionStyle::Group);
     assert!(top.abs() < EPS && glyphs == 0, "no title, no heading");
+}
+
+#[test]
+fn a_loading_state_turns_its_ring_until_what_it_waits_for_comes() {
+    let theme = Theme::dark();
+    let interaction = InteractionState::default();
+    let mut text = TextEngine::new();
+    let mut anim = Animator::new();
+    anim.begin_frame(Instant::now(), false);
+    let mut dl = DrawList::default();
+    paint(
+        col()
+            .w(300.0)
+            .h(200.0)
+            .child(loading_state::<Msg>("Reading…", &theme, &mut anim)),
+        (300.0, 200.0),
+        1.0,
+        &interaction,
+        &mut text,
+        &mut dl,
+    );
+    assert!(anim.is_animating(), "the ring asks for the next frame");
+    assert!(glyph_count(&dl) > 0, "the label is drawn");
 }

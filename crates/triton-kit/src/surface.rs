@@ -282,6 +282,27 @@ pub fn empty_state<M>(
         )
 }
 
+/// [`empty_state`]'s look for something still on its way: a turning ring
+/// over `label`.
+pub fn loading_state<M>(label: &str, theme: &Theme, anim: &mut Animator) -> Element<M> {
+    col()
+        .flex_1()
+        .min_h(metric::empty::MIN_HEIGHT)
+        .items_center()
+        .justify_center()
+        .gap(metric::empty::GAP)
+        .child(crate::progress::turning_ring(
+            metric::empty::ICON,
+            theme,
+            anim,
+        ))
+        .child(text(
+            label,
+            TypeStyle::TITLE_M,
+            theme.scheme.on_surface_variant,
+        ))
+}
+
 // ── Grouped lists ────────────────────────────────────────────────────────────
 
 /// Row fill for [`list_group`] and [`list_row`].
