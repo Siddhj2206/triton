@@ -13,8 +13,8 @@ use tracing::warn;
 use triton_engine::AppCommand;
 use triton_services::{
     Audio, AudioDevice, Battery, ClipContent, ClipEntry, Command, Event, Failure, Idle, LinkState,
-    Notification, NotificationImage, PowerProfile, SessionAction, SystemState, TrayIcon, Update,
-    apps, fake, xdg,
+    Notification, NotificationImage, Power, PowerProfile, SessionAction, SystemState, TrayIcon,
+    Update, apps, fake, xdg,
 };
 
 use super::events::redraw;
@@ -181,26 +181,68 @@ pub(super) struct PowerWatch {
     pub(super) dimmed_from: Option<u8>,
 }
 
+/// What the services last reported of each slice the shell changes ahead
+/// of them ([`SystemState::predict`]), to go back to when the change fails.
+/// A slice is held from its first prediction and follows every report after.
+#[derive(Debug, Default)]
+pub(super) struct Predicted {
+    audio: Option<Audio>,
+    brightness: Option<Option<u8>>,
+    power: Option<Power>,
+}
+
+impl Predicted {
+    /// `update` is about to be shown before the service has done it.
+    fn hold(&mut self, update: &Update, system: &SystemState) {
+        match update {
+            Update::Audio(_) => {
+                self.audio.get_or_insert_with(|| system.audio.clone());
+            }
+            Update::Brightness(_) => {
+                self.brightness.get_or_insert(system.brightness);
+            }
+            Update::Power(_) => {
+                self.power.get_or_insert_with(|| system.power.clone());
+            }
+            _ => {}
+        }
+    }
+
+    /// A service said how things are.
+    fn reported(&mut self, update: &Update) {
+        match update {
+            Update::Audio(audio) if self.audio.is_some() => self.audio = Some(audio.clone()),
+            Update::Brightness(level) if self.brightness.is_some() => {
+                self.brightness = Some(*level);
+            }
+            Update::Power(power) if self.power.is_some() => self.power = Some(power.clone()),
+            _ => {}
+        }
+    }
+
+    /// What to show again after `failure`.
+    fn failed(&mut self, failure: &Failure) -> Option<Update> {
+        match failure {
+            Failure::Sound => self.audio.take().map(Update::Audio),
+            Failure::Brightness => self.brightness.take().map(Update::Brightness),
+            Failure::PowerProfile => self.power.take().map(Update::Power),
+            _ => None,
+        }
+    }
+}
+
 impl TritonShell {
-    /// Ask the system to do something.
+    /// Ask the system to do something. The shell's own intents (night
+    /// light's hours, the lock screen, answers to its own notes) have their
+    /// own methods and never come through here.
     pub(super) fn send(&mut self, command: Command, now: Instant) -> Commands {
-        if self.answered_drive(&command) || self.answered_attention(&command) {
-            return Vec::new();
-        }
-        if let Some(cmds) = self.answered_jack(&command, now) {
-            return cmds;
-        }
-        // Night light has hours; the switch is only part of it.
-        if let Command::SetNightLight(on) = command {
-            return self.switch_night(on);
-        }
-        // The lock screen is the shell's own; no service stands in between.
-        if command == Command::Session(SessionAction::Lock) && self.lock_screen() {
-            return Vec::new();
-        }
         if let Some(services) = self.services.clone() {
-            // Sliders and switches follow the finger.
+            // Sliders and switches follow the finger, and go back if the
+            // service fails.
             let updates = self.state.system.predict(&command);
+            for update in &updates {
+                self.predicted.hold(update, &self.state.system);
+            }
             services.send(command);
             return self.apply_updates(updates, now);
         }
@@ -273,7 +315,10 @@ impl TritonShell {
                 self.follow_night();
                 cmds
             }
-            Event::Update(update) => self.apply_updates(vec![update], now),
+            Event::Update(update) => {
+                self.predicted.reported(&update);
+                self.apply_updates(vec![update], now)
+            }
             Event::MicLevel(level) => self.mic_level(level),
             Event::Imperial(imperial) => {
                 self.state.imperial = imperial;
@@ -290,14 +335,8 @@ impl TritonShell {
                 cmds.extend(redraw());
                 cmds
             }
-            Event::LockRequested => {
-                self.lock_screen();
-                Vec::new()
-            }
-            Event::SleepPending => {
-                self.sleep_pending();
-                Vec::new()
-            }
+            Event::LockRequested => self.lock_screen().unwrap_or_default(),
+            Event::SleepPending => self.sleep_pending(),
             Event::Woke => {
                 if !self.calendar_links.is_empty() {
                     self.tell(Command::RefreshCalendars);
@@ -337,7 +376,12 @@ impl TritonShell {
                 self.open_folder(mountpoint);
                 Vec::new()
             }
-            Event::Failed(failure) => self.failed(&failure, now),
+            Event::Failed(failure) => {
+                let back = self.predicted.failed(&failure);
+                let mut cmds = self.apply_updates(back.into_iter().collect(), now);
+                cmds.extend(self.failed(&failure, now));
+                cmds
+            }
         }
     }
 
@@ -435,7 +479,7 @@ impl TritonShell {
                 }
                 if minutes == self.state.prefs.blank_after {
                     if self.state.prefs.auto_lock && self.state.prefs.lock_delay == 0 {
-                        self.lock_screen();
+                        cmds.extend(self.lock_screen().unwrap_or_default());
                     } else if self.state.prefs.auto_lock {
                         cmds.push(AppCommand::ScheduleTimer {
                             tag: lock_later,
@@ -891,6 +935,43 @@ impl TritonShell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_change_goes_back_to_what_the_service_last_said() {
+        let system = fake::state();
+        let mut predicted = Predicted::default();
+        let louder = system.predict(&Command::SetVolume(90));
+        assert_eq!(louder.len(), 1);
+        predicted.hold(&louder[0], &system);
+        // A drag: the next prediction keeps the first pre-image.
+        let mut moved = system.clone();
+        for update in louder {
+            moved.apply(update);
+        }
+        let more = moved.predict(&Command::SetVolume(95));
+        predicted.hold(&more[0], &moved);
+        // The service took a step of it on the way.
+        let said = system.predict(&Command::SetVolume(70)).remove(0);
+        predicted.reported(&said);
+        assert_eq!(predicted.failed(&Failure::PowerProfile), None);
+        assert_eq!(predicted.failed(&Failure::Sound), Some(said));
+        assert_eq!(predicted.failed(&Failure::Sound), None, "once");
+    }
+
+    #[test]
+    fn a_failed_power_mode_goes_back() {
+        let system = fake::state();
+        let mut predicted = Predicted::default();
+        let wanted = PowerProfile::Performance;
+        let changed = system.predict(&Command::SetPowerProfile(wanted));
+        for update in &changed {
+            predicted.hold(update, &system);
+        }
+        assert_eq!(
+            predicted.failed(&Failure::PowerProfile),
+            Some(Update::Power(system.power.clone()))
+        );
+    }
 
     #[test]
     fn first_readings_are_not_announced() {

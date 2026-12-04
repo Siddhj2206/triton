@@ -63,7 +63,7 @@ impl TritonShell {
             IpcCommand::Settings { page } => self.ipc_settings(page.as_deref(), now),
             IpcCommand::Monitor { page } => self.ipc_monitor(page.as_deref(), now),
             IpcCommand::Lock => {
-                let cmds = self.send(Command::Session(SessionAction::Lock), now);
+                let cmds = self.session(SessionAction::Lock, now);
                 (IpcResponse::ok("locking"), cmds)
             }
             IpcCommand::Panel {

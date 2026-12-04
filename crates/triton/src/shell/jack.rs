@@ -127,7 +127,7 @@ mod tests {
 
         plug(&mut shell, true, now);
         let (&id, _) = shell.own.jacks.iter().next().expect("asked again");
-        shell.send(Command::InvokeAction(id, "headset".to_owned()), now);
+        shell.answer_note(Command::InvokeAction(id, "headset".to_owned()), now);
         assert!(shell.own.jacks.is_empty());
         assert!(shell.state.inbox.history().all(|e| e.note.id != id));
     }

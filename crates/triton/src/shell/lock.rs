@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use tracing::{error, info, warn};
 use triton_engine::AppCommand;
-use triton_services::Command;
+use triton_services::{Command, SessionAction};
 
 use super::TritonShell;
 use crate::SurfaceId;
@@ -39,7 +39,9 @@ impl TritonShell {
             Found::Running(adopted) => self.adopt_locker(adopted),
             Found::Dead => {
                 warn!("the lock screen ended without unlocking; starting it again");
-                self.lock_screen();
+                // Called before the loop runs, and a first start schedules
+                // nothing: a retry is only ever after a crash.
+                let _ = self.lock_screen();
             }
         }
     }
@@ -62,18 +64,25 @@ impl TritonShell {
         }
     }
 
-    /// Start the lock screen, unless one is already up. `false` when this
+    /// Start the lock screen, unless one is already up. `None` when this
     /// shell has none to start.
-    pub(super) fn lock_screen(&mut self) -> bool {
-        if self.locker.is_none() {
-            return false;
+    pub(super) fn lock_screen(&mut self) -> Option<Commands> {
+        self.locker.as_ref()?;
+        if !self.lock.request() {
+            return Some(Vec::new());
         }
-        if self.lock.request() {
-            // A first start that fails leaves the session unlocked: nothing
-            // to try again.
-            let _ = self.start_locker();
+        Some(self.start_locker())
+    }
+
+    /// Lock, suspend, log out, restart or shut down. Locking is the shell's
+    /// own lock screen when it has one; the rest go to the session service.
+    pub(super) fn session(&mut self, action: SessionAction, now: Instant) -> Commands {
+        if action == SessionAction::Lock
+            && let Some(cmds) = self.lock_screen()
+        {
+            return cmds;
         }
-        true
+        self.send(Command::Session(action), now)
     }
 
     fn start_locker(&mut self) -> Commands {
@@ -156,13 +165,14 @@ impl TritonShell {
     }
 
     /// The machine is about to sleep and logind is waiting for the lock.
-    pub(super) fn sleep_pending(&mut self) {
+    pub(super) fn sleep_pending(&mut self) -> Commands {
         if !self.state.prefs.lock_on_suspend && self.lock.state() == LockState::Unlocked {
             self.tell(Command::ReleaseSleep);
         } else if self.lock.state().is_locked() {
             self.tell(Command::Locked(true));
         } else {
-            self.lock_screen();
+            return self.lock_screen().unwrap_or_default();
         }
+        Vec::new()
     }
 }

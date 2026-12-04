@@ -440,6 +440,8 @@ impl TritonShell {
                     tag: TimerTag::Paste,
                     delay: PASTE_AFTER,
                 }),
+                Effect::Session(action) => cmds.extend(self.session(action, now)),
+                Effect::NightLight(on) => cmds.extend(self.switch_night(on)),
                 Effect::OpenPower(action) => {
                     cmds.extend(self.open_power(action, now));
                 }

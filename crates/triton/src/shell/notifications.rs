@@ -224,7 +224,7 @@ impl TritonShell {
         self.tell_lock_screen();
         let mut cmds = Vec::new();
         for command in commands {
-            cmds.extend(self.send(command, now));
+            cmds.extend(self.answer_note(command, now));
         }
         // The stack stays on the output it appeared on until it is empty.
         let connected = self
@@ -369,9 +369,22 @@ impl TritonShell {
             cmds.extend(self.send(Command::ActivationToken(id, token), now));
         }
         for command in commands {
-            cmds.extend(self.send(command, now));
+            cmds.extend(self.answer_note(command, now));
         }
         cmds
+    }
+
+    /// What the inbox says to tell a notification's sender. The shell's own
+    /// notes (drives, windows asking for attention, combo jacks) are answered
+    /// here; the rest go to the notification server.
+    pub(super) fn answer_note(&mut self, command: Command, now: Instant) -> Commands {
+        if self.answered_drive(&command) || self.answered_attention(&command) {
+            return Vec::new();
+        }
+        if let Some(cmds) = self.answered_jack(&command, now) {
+            return cmds;
+        }
+        self.send(command, now)
     }
 
     /// Focus a window of the application with desktop entry `entry`, or start

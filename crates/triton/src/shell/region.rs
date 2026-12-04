@@ -357,8 +357,8 @@ mod tests {
             now,
         );
         let id = shell.own.last_id;
-        shell.send(Command::InvokeAction(id, "eject".to_owned()), now);
-        shell.send(Command::CloseNotification(id, CloseReason::Dismissed), now);
+        shell.answer_note(Command::InvokeAction(id, "eject".to_owned()), now);
+        shell.answer_note(Command::CloseNotification(id, CloseReason::Dismissed), now);
         assert_eq!(sent(&shell), [Command::EjectDrive("/drive".to_owned())]);
         assert!(shell.own.drives.is_empty());
     }
@@ -386,7 +386,7 @@ mod tests {
         let note = &shell.state.inbox.get(id).expect("shown").note;
         assert_eq!(note.summary, "Stick is in use");
         assert_eq!(note.body, "eog and nautilus still have files open on it.");
-        shell.send(Command::InvokeAction(id, "eject-anyway".to_owned()), now);
+        shell.answer_note(Command::InvokeAction(id, "eject-anyway".to_owned()), now);
         assert_eq!(sent(&shell), [Command::ForceEjectDrive(path)]);
     }
 

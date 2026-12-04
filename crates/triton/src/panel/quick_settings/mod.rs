@@ -174,7 +174,7 @@ impl State {
             }
             QsMessage::ToggleNightLight => system
                 .night_light
-                .map(|on| service(Command::SetNightLight(!on)))
+                .map(|on| Effect::NightLight(!on))
                 .into_iter()
                 .collect(),
             QsMessage::ToggleAirplane => system

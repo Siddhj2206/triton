@@ -226,6 +226,10 @@ pub(crate) enum Effect {
     SeenAll,
     /// Type the paste keys once the focus is back where it was.
     Paste,
+    /// Lock, suspend, log out, restart or shut down, now.
+    Session(SessionAction),
+    /// The night light switch; the screen follows within its hours.
+    NightLight(bool),
     /// Open the power menu on this action.
     OpenPower(SessionAction),
     /// Start or stop the power menu's countdown.

@@ -214,6 +214,8 @@ pub struct TritonShell {
     own: notifications::OwnNotes,
     /// What idle dimming and the battery have asked of the power service.
     power: system::PowerWatch,
+    /// What to show again if a change shown ahead of a service fails.
+    predicted: system::Predicted,
     /// The files the shell keeps its state in, once told where.
     files: Files,
     /// The machine's readings, and its programs, are being read.
@@ -276,6 +278,7 @@ impl TritonShell {
             wheels: wheel::Wheels::default(),
             own: notifications::OwnNotes::default(),
             power: system::PowerWatch::default(),
+            predicted: system::Predicted::default(),
             files: Files::default(),
             // The bar shows readings from the start; `on_start` asks for them.
             watching: panels::Watching {
@@ -755,10 +758,7 @@ impl TritonShell {
                 self.follow_night();
                 cmds
             }
-            TimerTag::AutoLock => {
-                self.lock_screen();
-                Vec::new()
-            }
+            TimerTag::AutoLock => self.lock_screen().unwrap_or_default(),
             TimerTag::LockerRetry => self.retry_locker(now),
             TimerTag::KeepAwake => self.follow_keep_awake(now),
             TimerTag::DndEnds => self.follow_dnd(now),

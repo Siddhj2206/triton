@@ -231,11 +231,11 @@ impl State {
                     .get(self.restart_into.checked_sub(1)?)
             })
             .flatten();
-        let command = match target {
-            Some(target) => Command::RestartInto(target.into.clone()),
-            None => Command::Session(action),
+        let effect = match target {
+            Some(target) => Effect::Service(Command::RestartInto(target.into.clone())),
+            None => Effect::Session(action),
         };
-        vec![Effect::Service(command), Effect::Close]
+        vec![effect, Effect::Close]
     }
 
     /// A click or a tap of Enter: what ends the session counts down first.
@@ -765,10 +765,7 @@ mod tests {
         assert!(menu.update(enter(true), &system, now).is_empty());
         assert_eq!(
             menu.elapsed(&system),
-            [
-                Effect::Service(Command::Session(SessionAction::PowerOff)),
-                Effect::Close
-            ]
+            [Effect::Session(SessionAction::PowerOff), Effect::Close]
         );
     }
 

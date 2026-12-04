@@ -89,12 +89,12 @@ fn run_effects(run: Run, state: &ShellState) -> Vec<Effect> {
         // Locking is harmless; the rest are confirmed in the power menu,
         // which replaces the launcher.
         Run::Command(ShellCommand::Session(SessionAction::Lock)) => {
-            Effect::Service(Command::Session(SessionAction::Lock))
+            Effect::Session(SessionAction::Lock)
         }
         Run::Command(ShellCommand::Session(action)) => {
             return vec![Effect::OpenPower(action)];
         }
-        Run::Command(ShellCommand::Service(command)) => Effect::Service(command),
+        Run::Command(ShellCommand::NightLight(on)) => Effect::NightLight(on),
         Run::Command(ShellCommand::ToggleTheme) => Effect::ToggleTheme,
         // Opening the window dismisses the launcher.
         Run::Command(ShellCommand::Settings) => return vec![Effect::OpenSettings],

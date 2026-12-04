@@ -2,8 +2,8 @@
 //! A view of this is `{ section, title, subtitle, icon, actions, quick }`.
 
 use triton_design::icon::Icon;
+use triton_services::SessionAction;
 use triton_services::apps::{self, App};
-use triton_services::{Command, SessionAction};
 
 use super::Scope;
 use crate::calc;
@@ -18,7 +18,7 @@ const QUICK_ACTIONS: [&str; 2] = ["new-window", "new-private-window"];
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ShellCommand {
     Session(SessionAction),
-    Service(Command),
+    NightLight(bool),
     ToggleTheme,
     Settings,
     Bar(BarMode),
@@ -233,7 +233,7 @@ fn commands(state: &ShellState) -> Vec<Row> {
         offered.then(|| shell(title, subtitle, icon, ShellCommand::Session(wanted)))
     };
     let night = state.system.night_light.map(|night| {
-        let toggle = ShellCommand::Service(Command::SetNightLight(!night));
+        let toggle = ShellCommand::NightLight(!night);
         shell("Toggle night light", on(night), Icon::Nightlight, toggle)
     });
     let bar = |title, icon, mode| shell(title, "Bar", icon, ShellCommand::Bar(mode));
