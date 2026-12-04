@@ -111,6 +111,9 @@ fn search(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Elemen
         },
     );
     let field = search_field(
+        &state.theme,
+        ctx.interaction,
+        ctx.text,
         &view.query,
         SearchField {
             key: search_key(),
@@ -120,9 +123,6 @@ fn search(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Elemen
             on_clear: None,
             on_event: None,
         },
-        &state.theme,
-        ctx.interaction,
-        ctx.text,
     );
     row()
         .w_full()

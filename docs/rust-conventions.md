@@ -111,5 +111,5 @@ A kit widget is a function returning an `Element<M>`, in one of two shapes. Why:
 - **A small widget is positional**: key, then its data, then the same context, then its callback: `switch(key, checked, disabled, theme, interaction, anim, on_toggle)`.
 - **Callbacks:** a spec field is `Option<ClickHandler<M>>`; a positional callback is `impl Fn() -> M` when the widget is useless without it, `Option<ClickHandler<M>>` when it may be inert.
 - **Every widget has its own key.** A spec's `Default` key is the kit's unkeyed sentinel, which fails a debug assertion when built, so two widgets never share hover, press and animation.
-- Not yet converted: the field family (`text_input`, `search_field`, `password_field`, `search_header`) takes `(state, spec, theme, interaction, text_engine)`. Move it to context-first when it is next changed.
+- **A field also takes its text state**, between the context and the spec: `text_input(theme, interaction, text_engine, state, TextInput { .. })`. `search_header` takes its filter chips after the spec, like children.
 

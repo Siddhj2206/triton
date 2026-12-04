@@ -60,6 +60,9 @@ fn sidebar(
 ) -> Element<ShellMessage> {
     let theme = &state.theme;
     let field = search_field(
+        theme,
+        ctx.interaction,
+        ctx.text,
         &settings.query,
         SearchField {
             key: search_key(),
@@ -69,9 +72,6 @@ fn sidebar(
             on_clear: None,
             on_event: None,
         },
-        theme,
-        ctx.interaction,
-        ctx.text,
     );
 
     let mut items = Vec::new();

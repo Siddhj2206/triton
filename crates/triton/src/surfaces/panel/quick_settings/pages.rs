@@ -1065,6 +1065,10 @@ fn join_row(
         0.0
     };
     let field = password_field(
+        theme,
+        ctx.interaction,
+        ctx.anim,
+        ctx.text,
         &join.input,
         PasswordField {
             key: password_key(),
@@ -1080,13 +1084,12 @@ fn join_row(
             })),
             ..PasswordField::default()
         },
-        theme,
-        ctx.interaction,
-        ctx.anim,
-        ctx.text,
     );
     let identity = join.identity.as_ref().map(|identity| {
         search_field(
+            theme,
+            ctx.interaction,
+            ctx.text,
             identity,
             SearchField {
                 key: identity_key(),
@@ -1099,9 +1102,6 @@ fn join_row(
                         .map(|press| ShellMessage::QuickSettings(QsMessage::JoinIdentity(press)))
                 })),
             },
-            theme,
-            ctx.interaction,
-            ctx.text,
         )
     });
     col()

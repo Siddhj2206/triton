@@ -112,6 +112,9 @@ fn add(
     if open {
         let theme = &state.theme;
         let field = search_field(
+            theme,
+            ctx.interaction,
+            ctx.text,
             &draft.search,
             SearchField {
                 key: NodeKey::named("settings-layout-search"),
@@ -125,9 +128,6 @@ fn add(
                     Some(ShellMessage::Settings(typed))
                 })),
             },
-            theme,
-            ctx.interaction,
-            ctx.text,
         );
         let mut below = col().gap(m::HEADING_GAP).child(field);
         let query = draft.search.value.trim();

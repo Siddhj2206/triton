@@ -48,6 +48,9 @@ pub(super) fn line(
     ctx: &mut ViewContext<'_>,
 ) -> Message {
     search_field(
+        &state.theme,
+        ctx.interaction,
+        ctx.text,
         value,
         SearchField {
             key: NodeKey::named(&format!("settings-{field:?}")),
@@ -57,9 +60,6 @@ pub(super) fn line(
             on_clear: None,
             on_event: Some(Box::new(move |event: &InputEvent| typed(field, event))),
         },
-        &state.theme,
-        ctx.interaction,
-        ctx.text,
     )
 }
 

@@ -329,11 +329,11 @@ impl<M> std::fmt::Debug for TextInput<M> {
 /// [`TextInputState::apply_key`]) in `update`, keeping all editing state in
 /// app-land.
 pub fn text_input<M: 'static>(
-    state: &TextInputState,
-    spec: TextInput<M>,
     theme: &Theme,
     interaction: &InteractionState,
     text_engine: &mut TextEngine,
+    state: &TextInputState,
+    spec: TextInput<M>,
 ) -> Element<M> {
     crate::require_key(spec.key, "text_input");
     let focused = interaction.is_focused(spec.key);
@@ -490,11 +490,11 @@ impl<M> std::fmt::Debug for SearchField<M> {
 /// `.hx` grammar — 9-lobe SDF, never a circle), veil background, `primary`
 /// focus ring, live caret, optional trailing clear button and [`keycap`] hint.
 pub fn search_field<M: 'static>(
-    state: &TextInputState,
-    spec: SearchField<M>,
     theme: &Theme,
     interaction: &InteractionState,
     text_engine: &mut TextEngine,
+    state: &TextInputState,
+    spec: SearchField<M>,
 ) -> Element<M> {
     crate::require_key(spec.key, "search_field");
     let focused = interaction.is_focused(spec.key);
@@ -592,12 +592,12 @@ pub struct SearchHeader {
 /// The top of a keyboard-driven picker: a Wave badge, a bare search field and
 /// whatever filters it carries, right aligned.
 pub fn search_header<M: 'static>(
-    state: &TextInputState,
-    spec: SearchHeader,
-    filters: impl IntoIterator<Item = Element<M>>,
     theme: &Theme,
     interaction: &InteractionState,
     text_engine: &mut TextEngine,
+    state: &TextInputState,
+    spec: SearchHeader,
+    filters: impl IntoIterator<Item = Element<M>>,
 ) -> Element<M> {
     let s = &theme.scheme;
     let (badge, on_badge) = if spec.warm {
@@ -888,12 +888,12 @@ pub fn caps_lock_chip<M: 'static>(key: impl Into<NodeKey>, theme: &Theme) -> Ele
 /// the focus ring grammar; [`PasswordStyle::Pill`] is the lock screen's Glass
 /// pill, ringed only by what there is to say.
 pub fn password_field<M: 'static>(
-    state: &TextInputState,
-    spec: PasswordField<M>,
     theme: &Theme,
     interaction: &InteractionState,
     anim: &mut Animator,
     text_engine: &mut TextEngine,
+    state: &TextInputState,
+    spec: PasswordField<M>,
 ) -> Element<M> {
     crate::require_key(spec.key, "password_field");
     let s = &theme.scheme;

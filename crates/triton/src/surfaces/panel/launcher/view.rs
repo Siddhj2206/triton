@@ -113,6 +113,9 @@ fn header(
         Mode::Calc => Vec::new(),
     };
     search_header(
+        theme,
+        ctx.interaction,
+        ctx.text,
         &view.query,
         SearchHeader {
             key: search_key(),
@@ -126,9 +129,6 @@ fn header(
             height: m::HEADER,
         },
         filters,
-        theme,
-        ctx.interaction,
-        ctx.text,
     )
 }
 

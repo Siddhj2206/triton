@@ -58,6 +58,9 @@ fn field(
     ctx: &mut ViewContext<'_>,
 ) -> Message {
     search_field(
+        &state.theme,
+        ctx.interaction,
+        ctx.text,
         value,
         SearchField {
             key: NodeKey::named(key),
@@ -75,9 +78,6 @@ fn field(
                 Some(ShellMessage::Settings(SettingsMsg::Shortcut(typed)))
             })),
         },
-        &state.theme,
-        ctx.interaction,
-        ctx.text,
     )
 }
 

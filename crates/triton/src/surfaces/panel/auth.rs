@@ -141,6 +141,10 @@ fn field(
         request.prompt.clone()
     };
     password_field(
+        &state.theme,
+        ctx.interaction,
+        ctx.anim,
+        ctx.text,
         &view.input,
         PasswordField {
             key: field_key(),
@@ -155,10 +159,6 @@ fn field(
             })),
             ..PasswordField::default()
         },
-        &state.theme,
-        ctx.interaction,
-        ctx.anim,
-        ctx.text,
     )
     .transform(SubtreeTransform {
         translate_x: shake,

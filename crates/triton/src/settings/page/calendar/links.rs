@@ -153,6 +153,9 @@ pub(super) fn links(
     }
 
     let field = search_field(
+        &state.theme,
+        ctx.interaction,
+        ctx.text,
         &draft.link,
         SearchField {
             key: NodeKey::named("settings-calendar-link"),
@@ -165,9 +168,6 @@ pub(super) fn links(
                 Some(ShellMessage::Settings(calendar(CalendarMsg::Typed(press))))
             })),
         },
-        &state.theme,
-        ctx.interaction,
-        ctx.text,
     );
     let buttons = row()
         .gap(m::HEADING_GAP)

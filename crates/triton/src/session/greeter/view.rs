@@ -115,6 +115,9 @@ fn who(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Element<GreeterMsg> {
         return name(&person.name, &app.theme);
     }
     let input = text_input(
+        &app.theme,
+        ctx.interaction,
+        ctx.text,
         &app.name,
         TextInput {
             key: name_key(),
@@ -125,15 +128,16 @@ fn who(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Element<GreeterMsg> {
             })),
             ..TextInput::default()
         },
-        &app.theme,
-        ctx.interaction,
-        ctx.text,
     );
     row().w(m::FIELD).child(input)
 }
 
 fn field(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Element<GreeterMsg> {
     let input = password_field(
+        &app.theme,
+        ctx.interaction,
+        ctx.anim,
+        ctx.text,
         &app.input,
         PasswordField {
             key: field_key(),
@@ -148,10 +152,6 @@ fn field(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Element<GreeterMsg> {
             })),
             ..PasswordField::default()
         },
-        &app.theme,
-        ctx.interaction,
-        ctx.anim,
-        ctx.text,
     );
     signin::shaken(input, app.failures, ctx)
 }

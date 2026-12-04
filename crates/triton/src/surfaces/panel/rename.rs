@@ -73,6 +73,9 @@ fn send(message: RenameMsg) -> ClickHandler<ShellMessage> {
 
 fn dialog(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
     let field = text_input(
+        &state.theme,
+        ctx.interaction,
+        ctx.text,
         &view.input,
         TextInput {
             key: field_key(),
@@ -82,9 +85,6 @@ fn dialog(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Elemen
             })),
             ..TextInput::default()
         },
-        &state.theme,
-        ctx.interaction,
-        ctx.text,
     );
     let mut answer = |key: &str, label: &str, tone, msg| {
         button(

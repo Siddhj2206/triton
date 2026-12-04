@@ -70,6 +70,9 @@ fn line(
     ctx: &mut ViewContext<'_>,
 ) -> Message {
     search_field(
+        &state.theme,
+        ctx.interaction,
+        ctx.text,
         value,
         SearchField {
             key: NodeKey::named(key),
@@ -80,9 +83,6 @@ fn line(
             on_clear: None,
             on_event: Some(Box::new(move |event: &InputEvent| typed(which, event))),
         },
-        &state.theme,
-        ctx.interaction,
-        ctx.text,
     )
 }
 
@@ -160,6 +160,10 @@ fn other(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Mes
     }
     if form.security != Security::Open {
         below = below.child(password_field(
+            &state.theme,
+            ctx.interaction,
+            ctx.anim,
+            ctx.text,
             &form.password,
             PasswordField {
                 key: NodeKey::named("settings-wifi-password"),
@@ -172,10 +176,6 @@ fn other(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Mes
                 on_event: Some(Box::new(|event| typed(NetField::Password, event))),
                 ..PasswordField::default()
             },
-            &state.theme,
-            ctx.interaction,
-            ctx.anim,
-            ctx.text,
         ));
     }
     let failed = form.sent.is_some() && state.system.network.failed_ssid == form.sent;

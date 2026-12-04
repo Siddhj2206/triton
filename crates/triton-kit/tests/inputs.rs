@@ -163,7 +163,7 @@ fn text_input_shows_placeholder_dimmed_and_value_solid() {
     // Empty: placeholder paints `on_surface_variant` at reduced alpha.
     let state = TextInputState::default();
     paint(
-        text_input(&state, ti_spec(), &theme, &interaction, &mut text),
+        text_input(&theme, &interaction, &mut text, &state, ti_spec()),
         (400.0, 80.0),
         1.0,
         &interaction,
@@ -189,7 +189,7 @@ fn text_input_shows_placeholder_dimmed_and_value_solid() {
     let state = TextInputState::new("hello");
     let mut dl = DrawList::default();
     paint(
-        text_input(&state, ti_spec(), &theme, &interaction, &mut text),
+        text_input(&theme, &interaction, &mut text, &state, ti_spec()),
         (400.0, 80.0),
         1.0,
         &interaction,
@@ -217,7 +217,7 @@ fn text_input_focus_ring_swaps_hairline_for_primary_2px() {
         let mut dl = DrawList::default();
         let state = TextInputState::new("query");
         let frame = paint(
-            text_input(&state, ti_spec(), &theme, &interaction, &mut text),
+            text_input(&theme, &interaction, &mut text, &state, ti_spec()),
             (400.0, 80.0),
             scale,
             &interaction,
@@ -245,7 +245,7 @@ fn text_input_focus_ring_swaps_hairline_for_primary_2px() {
         let state = TextInputState::new("query");
         let mut dl = DrawList::default();
         paint(
-            text_input(&state, ti_spec(), &theme, &interaction, &mut text),
+            text_input(&theme, &interaction, &mut text, &state, ti_spec()),
             (400.0, 80.0),
             scale,
             &interaction,
@@ -281,7 +281,7 @@ fn text_input_keyboard_routes_events_and_caret_tracks_cursor() {
 
     // Focus the field, then type a multibyte char.
     let frame = paint(
-        text_input(&state, ti_spec(), &theme, &interaction, &mut text),
+        text_input(&theme, &interaction, &mut text, &state, ti_spec()),
         (400.0, 80.0),
         1.0,
         &interaction,
@@ -301,7 +301,7 @@ fn text_input_keyboard_routes_events_and_caret_tracks_cursor() {
 
     let mut dl = DrawList::default();
     paint(
-        text_input(&state, ti_spec(), &theme, &interaction, &mut text),
+        text_input(&theme, &interaction, &mut text, &state, ti_spec()),
         (400.0, 80.0),
         1.0,
         &interaction,
@@ -320,7 +320,7 @@ fn text_input_keyboard_routes_events_and_caret_tracks_cursor() {
 
     // Enter and Escape surface as actions, not edits.
     let frame = paint(
-        text_input(&state, ti_spec(), &theme, &interaction, &mut text),
+        text_input(&theme, &interaction, &mut text, &state, ti_spec()),
         (400.0, 80.0),
         1.0,
         &interaction,
@@ -347,6 +347,9 @@ fn text_input_error_paints_error_border_and_inline_text() {
         let state = TextInputState::new("bad");
         let frame = paint(
             text_input(
+                &theme,
+                &interaction,
+                &mut text,
                 &state,
                 TextInput::<Msg> {
                     key: NodeKey::named("ti"),
@@ -354,9 +357,6 @@ fn text_input_error_paints_error_border_and_inline_text() {
                     error: Some("Value is required".to_owned()),
                     ..Default::default()
                 },
-                &theme,
-                &interaction,
-                &mut text,
             ),
             (400.0, 110.0),
             1.0,
@@ -429,11 +429,11 @@ fn search_field_paints_mode_aware_wave_disc() {
             let mut dl = DrawList::default();
             paint(
                 search_field(
-                    &state,
-                    SearchField::<Msg> { mode, ..sf_spec() },
                     &theme,
                     &interaction,
                     &mut text,
+                    &state,
+                    SearchField::<Msg> { mode, ..sf_spec() },
                 ),
                 (420.0, 80.0),
                 scale,
@@ -463,7 +463,7 @@ fn search_field_is_a_pill_with_primary_focus_ring() {
         let mut interaction = InteractionState::default();
         let mut dl = DrawList::default();
         let frame = paint(
-            search_field(&state, sf_spec(), &theme, &interaction, &mut text),
+            search_field(&theme, &interaction, &mut text, &state, sf_spec()),
             (420.0, 80.0),
             scale,
             &interaction,
@@ -484,7 +484,7 @@ fn search_field_is_a_pill_with_primary_focus_ring() {
 
         let mut dl = DrawList::default();
         paint(
-            search_field(&state, sf_spec(), &theme, &interaction, &mut text),
+            search_field(&theme, &interaction, &mut text, &state, sf_spec()),
             (420.0, 80.0),
             scale,
             &interaction,
@@ -513,15 +513,15 @@ fn search_field_keycap_hint_and_clear_button() {
     let mut dl = DrawList::default();
     let frame = paint(
         search_field(
+            &theme,
+            &interaction,
+            &mut text,
             &state,
             SearchField {
                 keycap_hint: Some("Tab".to_owned()),
                 on_clear: Some(ClickHandler::new(|| Msg::Clear)),
                 ..sf_spec()
             },
-            &theme,
-            &interaction,
-            &mut text,
         ),
         (420.0, 80.0),
         1.0,
@@ -554,15 +554,15 @@ fn search_field_keycap_hint_and_clear_button() {
     let mut dl = DrawList::default();
     let frame = paint(
         search_field(
+            &theme,
+            &interaction,
+            &mut text,
             &state,
             SearchField {
                 keycap_hint: Some("Tab".to_owned()),
                 on_clear: Some(ClickHandler::new(|| Msg::Clear)),
                 ..sf_spec()
             },
-            &theme,
-            &interaction,
-            &mut text,
         ),
         (420.0, 80.0),
         1.0,
@@ -593,7 +593,7 @@ fn search_field_edits_utf8_through_event_routing() {
     let mut dl = DrawList::default();
 
     let frame = paint(
-        search_field(&state, sf_spec(), &theme, &interaction, &mut text),
+        search_field(&theme, &interaction, &mut text, &state, sf_spec()),
         (420.0, 80.0),
         1.0,
         &interaction,
@@ -643,7 +643,7 @@ fn pw_frame<'a>(
     size: (f32, f32),
 ) -> BuiltFrame<Msg> {
     paint(
-        password_field(state, spec, theme, interaction, anim, text),
+        password_field(theme, interaction, anim, text, state, spec),
         size,
         1.0,
         interaction,

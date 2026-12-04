@@ -223,6 +223,10 @@ fn pill(app: &LockApp, ctx: &mut ViewContext<'_>) -> Part {
         &app.input
     };
     let field = password_field(
+        &app.theme,
+        ctx.interaction,
+        ctx.anim,
+        ctx.text,
         state,
         PasswordField {
             key: field_key(),
@@ -240,10 +244,6 @@ fn pill(app: &LockApp, ctx: &mut ViewContext<'_>) -> Part {
             })),
             ..PasswordField::default()
         },
-        &app.theme,
-        ctx.interaction,
-        ctx.anim,
-        ctx.text,
     );
     signin::shaken(field, app.failures, ctx)
 }

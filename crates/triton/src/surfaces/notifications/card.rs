@@ -259,6 +259,9 @@ fn reply_field(
         None
     };
     let field = text_input(
+        &state.theme,
+        ctx.interaction,
+        ctx.text,
         input,
         TextInput {
             key: reply_key(id),
@@ -270,9 +273,6 @@ fn reply_field(
             on_event: typing,
             ..TextInput::default()
         },
-        &state.theme,
-        ctx.interaction,
-        ctx.text,
     );
     let send_button = icon_button(
         &state.theme,

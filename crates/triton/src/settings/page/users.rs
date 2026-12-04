@@ -141,6 +141,10 @@ fn sign_in(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> E
             (Field::Again, &form.again, "Confirm new password"),
         ] {
             fields = fields.child(password_field(
+                &state.theme,
+                ctx.interaction,
+                ctx.anim,
+                ctx.text,
                 value,
                 PasswordField {
                     key: NodeKey::named(&format!("settings-{field:?}")),
@@ -153,10 +157,6 @@ fn sign_in(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> E
                     on_event: Some(Box::new(move |event| typed(field, event))),
                     ..PasswordField::default()
                 },
-                &state.theme,
-                ctx.interaction,
-                ctx.anim,
-                ctx.text,
             ));
         }
         if let Some(problem) = form.problem() {

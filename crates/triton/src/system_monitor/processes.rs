@@ -472,6 +472,9 @@ pub(super) fn page(
     let theme = &state.theme;
     let muted = Rgba::from_color(theme.scheme.on_surface_variant);
     let search = search_field(
+        theme,
+        ctx.interaction,
+        ctx.text,
         &view.query,
         SearchField {
             key: search_key(),
@@ -481,9 +484,6 @@ pub(super) fn page(
             on_clear: None,
             on_event: None,
         },
-        theme,
-        ctx.interaction,
-        ctx.text,
     );
     let top = row()
         .w_full()

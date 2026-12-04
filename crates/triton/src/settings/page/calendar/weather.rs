@@ -147,6 +147,9 @@ pub(super) fn section(
             None => "Not set".to_owned(),
         };
         let field = search_field(
+            &state.theme,
+            ctx.interaction,
+            ctx.text,
             &draft.name,
             SearchField {
                 key: NodeKey::named("settings-weather-city"),
@@ -159,9 +162,6 @@ pub(super) fn section(
                     Some(ShellMessage::Settings(weather(WeatherMsg::Typed(press))))
                 })),
             },
-            &state.theme,
-            ctx.interaction,
-            ctx.text,
         );
         let mut below = col().gap(m::HEADING_GAP).child(field);
         below = below.child_opt(found(draft, state));
