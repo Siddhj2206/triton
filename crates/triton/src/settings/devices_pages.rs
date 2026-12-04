@@ -6,7 +6,6 @@ use triton_design::typography::TypeStyle;
 use triton_engine::{
     DragEvent, DragPhase, Element, NodeKey, Rgba, Spring, ViewContext, box_, col, row, text,
 };
-use triton_kit::StateLayerExt;
 use triton_kit::{
     Button, ButtonSize, ButtonTone, SegmentedItem, SegmentedStyle, SliderOptions, button,
     segmented, slider, switch,
@@ -988,28 +987,20 @@ fn profile_row(profile: PowerProfile, active: bool, state: &ShellState) -> Eleme
         PowerProfile::Balanced => ("Balanced", "Standard performance"),
         PowerProfile::Performance => ("Performance", "Higher performance, more power use"),
     };
-    let scheme = &state.theme.scheme;
-    let fill = Rgba::from_color(if active {
-        scheme.secondary_container
-    } else {
-        scheme.surface_container
-    });
-    let ink = Rgba::from_color(scheme.on_surface);
     let glyph = if active {
         Icon::CheckCircle
     } else {
         Icon::Bolt
     };
-    let mut row = Setting::new(title)
+    Setting::new(title)
         .glyph(glyph)
         .subtitle(about)
+        .selected(active)
+        .on_click(
+            NodeKey::named(&format!("settings-profile-{title}")),
+            SettingsMsg::PowerProfile(profile),
+        )
         .build(state)
-        .id(NodeKey::named(&format!("settings-profile-{title}")))
-        .bg(fill)
-        .state_layers(fill, ink)
-        .on_click(send(SettingsMsg::PowerProfile(profile)));
-    row.visual.fill = Some(fill);
-    row
 }
 
 /// How long idle before the screen dims, and before it locks and goes off.

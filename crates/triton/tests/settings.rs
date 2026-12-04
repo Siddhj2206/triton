@@ -573,3 +573,24 @@ fn desktop_settings_and_the_proxy_go_through_the_services() {
     );
     assert!(sent.contains(&set("clock-format", "12h")), "{sent:?}");
 }
+
+#[test]
+fn a_power_profile_row_is_picked_by_a_click_anywhere_on_it() {
+    use triton_services::PowerProfile;
+    let mut rig = Rig::new();
+    rig.open(Some("power"));
+    let id = rig.window().expect("window open");
+    let key = triton_engine::NodeKey::named("settings-profile-Performance");
+    rig.session
+        .render_surface(&mut rig.shell, id, SurfaceSize::Fixed(920, 640));
+    rig.session.scroll_into_view(key);
+    rig.session
+        .render_surface(&mut rig.shell, id, SurfaceSize::Fixed(920, 640));
+    let sent = rig.session.tap_node(key).expect("the row is a target");
+    assert_eq!(
+        sent,
+        vec![ShellMessage::Settings(SettingsMsg::PowerProfile(
+            PowerProfile::Performance
+        ))]
+    );
+}

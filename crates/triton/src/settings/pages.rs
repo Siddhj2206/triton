@@ -8,7 +8,7 @@ use triton_kit::{
     Button, ButtonSize, ButtonTone, ListFill, SegmentedItem, SegmentedStyle, SliderOptions, button,
     empty_state, list_group, list_row, list_row_text, segmented, slider, switch,
 };
-use triton_kit::{SectionStyle, section};
+use triton_kit::{SectionStyle, StateLayerExt, row_inks, section};
 
 use super::{Page, SettingsMsg, State};
 use crate::panel::quick_settings::{Host, QsMessage, bluetooth_content, wifi_content};
@@ -63,6 +63,8 @@ pub(super) struct Setting {
     subtitle: Option<String>,
     control: Option<Element<ShellMessage>>,
     below: Option<Element<ShellMessage>>,
+    selected: bool,
+    click: Option<(NodeKey, SettingsMsg)>,
 }
 
 impl Setting {
@@ -93,32 +95,53 @@ impl Setting {
         self
     }
 
+    /// The choice in force among rows that are one choice: `secondary_container`,
+    /// as a picked `list_row` is.
+    pub(super) fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
+
+    /// The whole row is the control: it answers the pointer and sends `msg`.
+    pub(super) fn on_click(mut self, key: NodeKey, msg: SettingsMsg) -> Self {
+        self.click = Some((key, msg));
+        self
+    }
+
     pub(super) fn build(self, state: &ShellState) -> Element<ShellMessage> {
         let theme = &state.theme;
+        let (ink, _) = row_inks(self.selected, theme);
         let mut line = row()
             .min_h(m::ROW_HEIGHT)
             .py(m::HEADING_GAP)
             .gap(m::ROW_GAP)
             .items_center();
         if let Some(glyph) = self.glyph {
-            line = line.child(icon(
-                glyph,
-                IconStyle::Outlined,
-                SIZE.icon_m,
-                Rgba::from_color(theme.scheme.on_surface),
-            ));
+            line = line.child(icon(glyph, IconStyle::Outlined, SIZE.icon_m, ink));
         }
         line = line
             .child(row().flex_1().min_w(0.0).child(list_row_text(
                 &self.title,
                 self.subtitle.as_deref(),
-                false,
+                self.selected,
                 theme,
             )))
             .child_opt(self.control);
         let mut el = col().px(m::ROW_PAD).child(line);
         if let Some(below) = self.below {
             el = el.child(col().p(Edges::new(0.0, 0.0, m::ROW_PAD, 0.0)).child(below));
+        }
+        // The group's fill, unless picked; set here so the state layers lie on it.
+        let fill = if self.selected {
+            Rgba::from_color(theme.scheme.secondary_container)
+        } else {
+            Rgba::from_color(theme.scheme.surface_container)
+        };
+        if self.selected || self.click.is_some() {
+            el = el.bg(fill);
+        }
+        if let Some((key, msg)) = self.click {
+            el = el.id(key).state_layers(fill, ink).on_click(send(msg));
         }
         el
     }
