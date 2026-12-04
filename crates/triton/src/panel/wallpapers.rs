@@ -377,7 +377,7 @@ fn dock(
         }
     };
 
-    panel(Material::Thick, RADII.panel, theme)
+    panel(Material::Thick, RADII.xl, theme)
         .id(NodeKey::named("wallpapers-dock"))
         .input_opaque()
         .w(width)

@@ -62,7 +62,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         Mode::Calc => calc(view, state, ctx),
         Mode::Apps | Mode::Commands => list_body(view, &rows, state, ctx),
     };
-    let element = panel(Material::Thick, RADII.lg, theme)
+    let element = panel(Material::Thick, RADII.xl, theme)
         .id(NodeKey::named("launcher-panel"))
         .w(width)
         .clip()

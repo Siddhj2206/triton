@@ -116,7 +116,7 @@ In-shell shapes use Figma-style corner smoothing (`0.6`). Floating panels and wi
 | `sm` | `12` | Small controls, inner cards |
 | `md` | `16` | Default cards, toggled icon buttons |
 | `lg` | `20` | Medium containers |
-| `xl` / `floating_window` | `28` | Floating windows, large panels |
+| `xl` / `floating_window` | `28` | Floating windows, large panels: every Thick panel (launcher, clipboard, wallpapers, switcher, dialogs) |
 | `panel` | `24` | Quick Settings, Notification Center |
 | `full` | `9999` | Pills, circles (clamped to half height) |
 | `list_outer` / `list_inner` | `16` / `4` | Grouped list outer ends vs. inner row joins |

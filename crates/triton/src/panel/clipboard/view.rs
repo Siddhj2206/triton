@@ -75,7 +75,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
                 .child(list(&found, selected, state, ctx)),
         )
         .child(right);
-    let element = panel(Material::Thick, RADII.lg, theme)
+    let element = panel(Material::Thick, RADII.xl, theme)
         .id(NodeKey::named("clipboard-panel"))
         .w(m::WIDTH)
         .h(m::HEIGHT)
