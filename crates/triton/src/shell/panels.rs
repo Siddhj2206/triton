@@ -13,7 +13,7 @@ use crate::panel::auth::AuthMsg;
 use crate::panel::centre::{CentreMsg, CentreView};
 use crate::panel::clipboard::ClipMsg;
 use crate::panel::launcher::LauncherMsg;
-use crate::panel::power::{Greeting, PowerMsg};
+use crate::panel::power::PowerMsg;
 use crate::panel::quick_settings::QsMessage;
 use crate::panel::rename::RenameMsg;
 use crate::panel::stats::StatsMsg;
@@ -21,7 +21,7 @@ use crate::panel::tray::TrayMsg;
 use crate::panel::wallpapers::WallpaperMsg;
 use crate::panel::{Effect, Panel, PanelKind, PanelView, tray};
 use crate::settings::Page;
-use crate::state::{BackendMode, BarMode, ShellEvent, ShellState};
+use crate::state::{BarMode, ShellEvent, ShellState};
 use crate::timer::TimerTag;
 
 /// Time for the compositor to hand the keyboard back before pasting.
@@ -106,69 +106,48 @@ impl TritonShell {
             return Vec::new();
         }
         let mut cmds = self.close_preview(now);
-        match self.state.panel.as_mut() {
+        let (reopen, swap) = match self.state.panel.as_ref() {
             Some(panel) if panel.kind() == kind && panel.output == output => {
                 if panel.is_open() {
                     return Vec::new();
                 }
                 // Reopening mid-exit turns the same surface around, afresh.
-                panel.view = PanelView::new(kind);
-                panel.open = true;
-                panel.by_key = false;
+                (true, false)
             }
             // One popout from the bar turns into another on the same glass.
             Some(panel) if panel.kind().hangs() && kind.hangs() && panel.output == output => {
-                let effects = if panel.is_open() {
-                    panel.on_close()
-                } else {
-                    Vec::new()
-                };
-                panel.view = PanelView::new(kind);
+                (false, true)
+            }
+            _ => (false, false),
+        };
+        if !reopen && !swap {
+            cmds.extend(self.drop_panel(now));
+        }
+        let view = PanelView::open(kind, &self.state, now);
+        let mut closing = Vec::new();
+        match self.state.panel.as_mut() {
+            Some(panel) if reopen || swap => {
+                if swap {
+                    if panel.is_open() {
+                        closing = panel.on_close();
+                    }
+                    panel.swaps += 1;
+                }
+                panel.view = view;
                 panel.open = true;
                 panel.by_key = false;
-                panel.swaps += 1;
-                cmds.extend(self.run_effects(effects, now));
             }
-            _ => {
-                cmds.extend(self.drop_panel(now));
-                self.state.panel = Some(Panel::new(kind, output));
-            }
+            _ => self.state.panel = Some(Panel::new(output, view)),
         }
-        if kind == PanelKind::PowerMenu {
-            let greeting = self.greeting(now);
-            if let Some(PanelView::PowerMenu(view)) = self.state.panel.as_mut().map(|p| &mut p.view)
-            {
-                view.greeting = greeting;
-            }
-        }
-        if let Some(PanelView::Centre(view)) = self.state.panel.as_mut().map(|p| &mut p.view) {
-            view.set_today(self.state.clock.today(now));
-            view.at = self.state.clock.timestamp(now);
-        }
-        if let Some(PanelView::Auth(view)) = self.state.panel.as_mut().map(|p| &mut p.view) {
-            view.prompt = self.state.system.prompt().map(|r| r.id);
-        }
-        if let Some(PanelView::Rename(view)) = self.state.panel.as_mut().map(|p| &mut p.view) {
-            view.begin(&self.state.workspaces);
-        }
+        cmds.extend(self.run_effects(closing, now));
         let effects = self
             .state
             .panel
             .as_ref()
             .map_or_else(Vec::new, |p| p.on_open(&self.state));
         cmds.extend(self.run_effects(effects, now));
-        if kind == PanelKind::Notifications {
-            cmds.extend(self.center_opened(now));
-        }
         // The bar only needs to stay up for what hangs from it.
         cmds.extend(self.hold_bar(kind.hangs(), now));
-        if kind == PanelKind::Wallpapers {
-            self.picker_opened();
-        }
-        if kind == PanelKind::Launcher {
-            // Pick up what was installed since the last scan.
-            self.scan_apps();
-        }
         self.refresh_pictures();
         cmds.extend(self.centre_wallpaper());
         cmds.extend(self.follow_monitor(now));
@@ -454,6 +433,9 @@ impl TritonShell {
                     cmds.extend(self.restore_wallpaper(choice, now));
                 }
                 Effect::BrowseWallpapers(folder) => self.browse_wallpapers(Some(folder)),
+                Effect::WallpapersOpened => self.picker_opened(),
+                Effect::ScanApps => self.scan_apps(),
+                Effect::SeenAll => cmds.extend(self.center_opened(now)),
                 Effect::Paste => cmds.push(AppCommand::ScheduleTimer {
                     tag: TimerTag::Paste,
                     delay: PASTE_AFTER,
@@ -496,20 +478,6 @@ impl TritonShell {
             view.focus(action, caps);
         }
         cmds
-    }
-
-    /// The fake backend greets the same way every time.
-    fn greeting(&self, now: Instant) -> Greeting {
-        if self.state.backend != BackendMode::RealServices {
-            let uptime = Duration::from_hours(3 * 24 + 4);
-            return Greeting::new(21, Some(uptime));
-        }
-        // A small read of a virtual file; nothing that can stall.
-        let uptime = std::fs::read_to_string("/proc/uptime")
-            .ok()
-            .and_then(|text| text.split_whitespace().next()?.parse::<f64>().ok())
-            .map(Duration::from_secs_f64);
-        Greeting::new(self.state.clock.local_hour(now), uptime)
     }
 
     pub(super) fn update_power(&mut self, msg: PowerMsg, now: Instant) -> Commands {

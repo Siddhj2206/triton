@@ -75,20 +75,34 @@ fn name_of(path: &Path) -> String {
 
 impl State {
     /// Start on the wallpaper in use, or else the first picture.
-    pub(crate) fn reveal(&mut self, state: &ShellState) {
-        let in_use = self
-            .tried
-            .as_ref()
-            .or_else(|| self.before.on(state.target_output_name()));
-        let folders = state.wallpapers.folders.len();
-        let found = state
-            .wallpapers
+    /// The picker as it opens: what is set now, to go back to, and the
+    /// selection on the wallpaper in use.
+    pub(crate) fn opened(state: &ShellState) -> Self {
+        let mut view = Self {
+            before: Choice {
+                per_output: state.wallpaper.per_output.clone(),
+                default_path: state.wallpaper.default_path.clone(),
+            },
+            ..Self::default()
+        };
+        view.reveal(&state.wallpapers, state.target_output_name());
+        view
+    }
+
+    pub(crate) fn reveal(
+        &mut self,
+        wallpapers: &crate::wallpaper_library::Folder,
+        output: Option<&str>,
+    ) {
+        let in_use = self.tried.as_ref().or_else(|| self.before.on(output));
+        let folders = wallpapers.folders.len();
+        let found = wallpapers
             .images
             .iter()
             .position(|w| Some(&w.path) == in_use);
         self.selected = match found {
             Some(at) => folders + at,
-            None if state.wallpapers.images.is_empty() => 0,
+            None if wallpapers.images.is_empty() => 0,
             None => folders,
         };
     }

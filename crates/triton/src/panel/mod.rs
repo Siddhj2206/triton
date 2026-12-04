@@ -22,7 +22,7 @@ pub mod wallpapers;
 mod weather;
 
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use triton_design::material::Material;
@@ -217,6 +217,13 @@ pub(crate) enum Effect {
     /// Put back what was set before a preview.
     RestoreWallpaper(Choice),
     BrowseWallpapers(std::path::PathBuf),
+    /// The wallpaper picker opened: keep the colours to go back to and read
+    /// its folder.
+    WallpapersOpened,
+    /// Read the installed applications again.
+    ScanApps,
+    /// Everything in the notification centre has been seen.
+    SeenAll,
     /// Type the paste keys once the focus is back where it was.
     Paste,
     /// Open the power menu on this action.
@@ -228,30 +235,46 @@ pub(crate) enum Effect {
 }
 
 impl PanelView {
-    /// The view a panel opens with.
-    pub(crate) fn new(kind: PanelKind) -> Self {
+    /// The view a panel opens with, set up from the state as it opens.
+    pub(crate) fn open(kind: PanelKind, state: &ShellState, now: Instant) -> Self {
         match kind {
             PanelKind::QuickSettings => Self::QuickSettings(quick_settings::State::default()),
             PanelKind::Launcher => Self::Launcher(launcher::State::default()),
-            PanelKind::PowerMenu => Self::PowerMenu(power::State::default()),
+            PanelKind::PowerMenu => Self::PowerMenu(power::State {
+                greeting: power::Greeting::read(state, now),
+                ..power::State::default()
+            }),
             PanelKind::Notifications => Self::Notifications(notifications::State::default()),
-            PanelKind::Centre => Self::Centre(centre::State::default()),
+            PanelKind::Centre => {
+                let mut view = centre::State::default();
+                view.set_today(state.clock.today(now));
+                view.at = state.clock.timestamp(now);
+                Self::Centre(view)
+            }
             PanelKind::Clipboard => Self::Clipboard(clipboard::State::default()),
             PanelKind::Tray => Self::Tray(tray::State::default()),
-            PanelKind::Wallpapers => Self::Wallpapers(wallpapers::State::default()),
-            PanelKind::Auth => Self::Auth(auth::State::default()),
+            PanelKind::Wallpapers => Self::Wallpapers(wallpapers::State::opened(state)),
+            PanelKind::Auth => {
+                let mut view = auth::State::default();
+                view.prompt = state.system.prompt().map(|r| r.id);
+                Self::Auth(view)
+            }
             PanelKind::KeepDisplay => Self::KeepDisplay,
-            PanelKind::Rename => Self::Rename(rename::State::default()),
+            PanelKind::Rename => {
+                let mut view = rename::State::default();
+                view.begin(&state.workspaces);
+                Self::Rename(view)
+            }
             PanelKind::Stats => Self::Stats(stats::State::default()),
         }
     }
 }
 
 impl Panel {
-    pub(crate) fn new(kind: PanelKind, output: String) -> Self {
+    pub(crate) fn new(output: String, view: PanelView) -> Self {
         Self {
             output,
-            view: PanelView::new(kind),
+            view,
             open: true,
             by_key: false,
             swaps: 0,
@@ -290,14 +313,15 @@ impl Panel {
                 Effect::Service(Command::Refresh),
                 Effect::Service(Command::ReadRestartTargets),
             ],
-            PanelView::Launcher(_) => vec![Effect::Focus(launcher::search_key())],
+            // Pick up what was installed since the last scan.
+            PanelView::Launcher(_) => vec![Effect::Focus(launcher::search_key()), Effect::ScanApps],
             PanelView::Clipboard(_) => vec![Effect::Focus(clipboard::search_key())],
             PanelView::Auth(_) => vec![Effect::Focus(auth::field_key())],
             PanelView::Rename(_) => vec![Effect::Focus(rename::field_key())],
-            PanelView::Notifications(_)
-            | PanelView::Centre(_)
+            PanelView::Notifications(_) => vec![Effect::SeenAll],
+            PanelView::Wallpapers(_) => vec![Effect::WallpapersOpened],
+            PanelView::Centre(_)
             | PanelView::Tray(_)
-            | PanelView::Wallpapers(_)
             | PanelView::Stats(_)
             | PanelView::KeepDisplay => Vec::new(),
         }

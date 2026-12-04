@@ -54,19 +54,10 @@ impl TritonShell {
         }
     }
 
-    /// The picker opened: remember what to go back to and read the folders.
+    /// The picker opened: remember the colours to go back to and read the
+    /// folders. The view took what it shows from the state as it opened.
     pub(super) fn picker_opened(&mut self) {
-        let before = self.choice();
-        let scheme = self.state.theme.scheme;
-        self.before_preview = Some(scheme);
-        let Some(mut panel) = self.state.panel.take() else {
-            return;
-        };
-        if let PanelView::Wallpapers(view) = &mut panel.view {
-            view.before = before;
-            view.reveal(&self.state);
-        }
-        self.state.panel = Some(panel);
+        self.before_preview = Some(self.state.theme.scheme);
         self.browse_wallpapers(None);
     }
 
@@ -101,13 +92,15 @@ impl TritonShell {
     pub(super) fn wallpapers_scanned(&mut self, listed: Folder) -> Commands {
         let moved = listed.path != self.state.wallpapers.path;
         self.state.wallpapers = listed;
-        if let Some(mut panel) = self.state.panel.take() {
-            if let PanelView::Wallpapers(view) = &mut panel.view
-                && (moved || view.tried.is_none())
-            {
-                view.reveal(&self.state);
-            }
-            self.state.panel = Some(panel);
+        let target = self.state.target_output_name().map(str::to_owned);
+        let state = &mut self.state;
+        if let Some(crate::panel::Panel {
+            view: PanelView::Wallpapers(view),
+            ..
+        }) = &mut state.panel
+            && (moved || view.tried.is_none())
+        {
+            view.reveal(&state.wallpapers, target.as_deref());
         }
         self.refresh_pictures();
         let mut cmds: Vec<_> = self.centre_wallpaper().into_iter().collect();

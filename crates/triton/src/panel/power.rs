@@ -101,6 +101,20 @@ pub struct Greeting {
 }
 
 impl Greeting {
+    /// The greeting for `now`. The fake backend greets the same way every time.
+    pub(crate) fn read(state: &ShellState, now: Instant) -> Self {
+        if state.backend != crate::state::BackendMode::RealServices {
+            let uptime = Duration::from_hours(3 * 24 + 4);
+            return Self::new(21, Some(uptime));
+        }
+        // A small read of a virtual file; nothing that can stall.
+        let uptime = std::fs::read_to_string("/proc/uptime")
+            .ok()
+            .and_then(|text| text.split_whitespace().next()?.parse::<f64>().ok())
+            .map(Duration::from_secs_f64);
+        Self::new(state.clock.local_hour(now), uptime)
+    }
+
     pub(crate) fn new(hour: u8, uptime: Option<Duration>) -> Self {
         let headline = match hour {
             5..12 => "Good morning",
