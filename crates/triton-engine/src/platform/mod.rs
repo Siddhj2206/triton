@@ -317,6 +317,7 @@ struct Runtime<A: ShellApp> {
     draw_list: DrawList,
 
     hosts: HashMap<A::SurfaceId, SurfaceHost<A>>,
+    output_scales: HashMap<String, f32>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     pointer: Option<wl_pointer::WlPointer>,
     keyboard_surface: Option<A::SurfaceId>,
@@ -443,6 +444,7 @@ impl<A: ShellApp> Runtime<A> {
             images: ImageStore::new(),
             draw_list: DrawList::default(),
             hosts: HashMap::new(),
+            output_scales: HashMap::new(),
             keyboard: None,
             pointer: None,
             keyboard_surface: None,

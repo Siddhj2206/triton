@@ -549,3 +549,40 @@ fn the_theme_seed_is_found_as_the_picture_is_decoded() {
         );
     }
 }
+
+#[test]
+fn set_wallpaper_file_hydrates_theme_and_wallpaper_before_frame_1() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let wall_path = dir.path().join("emerald.png");
+    let pixels = image::RgbaImage::from_fn(32, 18, |_, _| image::Rgba([20, 170, 90, 255]));
+    pixels.save(&wall_path).expect("save emerald png");
+    let state_dir = dir.path().join("state");
+    std::fs::create_dir_all(&state_dir).expect("create state dir");
+    let choice_file = state_dir.join("wallpaper");
+    std::fs::write(&choice_file, format!("{}\n", wall_path.display())).expect("write choice");
+
+    let mut shell = TritonShell::new(BackendMode::RealServices);
+    shell.set_wallpaper_file(choice_file);
+
+    // Before outputs even connect, the shell already has the wallpaper theme
+    // (never the default reference scheme) and the decoded wallpaper ready.
+    assert_ne!(
+        shell.state().theme.scheme,
+        triton_design::color::Scheme::reference(triton_design::color::Variant::Dark)
+    );
+    assert!(shell.wallpapers().image_for_path(&wall_path).is_some());
+
+    // Frame 1 on the first connected output draws the wallpaper immediately
+    // with no solid fallback and no crossfade.
+    let mut session = HeadlessSession::new((1920.0, 1080.0), 1.0);
+    let _ = shell.on_outputs_changed(
+        &[OutputInfo::new("eDP-1".to_owned(), (1920, 1080))],
+        session.now(),
+    );
+    session.sync_app_images(&mut shell);
+    let bg_id = background_id(&shell, "eDP-1");
+    session.render_surface(&mut shell, bg_id, triton_engine::SurfaceSize::Stretch);
+    let batches = image_batches(&session);
+    assert_eq!(batches.len(), 1, "frame 1 renders the wallpaper image");
+    assert_eq!(batches[0].1, None, "frame 1 has no crossfade");
+}

@@ -6,7 +6,6 @@ use std::time::{Duration, Instant};
 use triton_engine::ui::ClickHandler;
 
 use crate::metric::{self, power as m};
-use triton_design::color::{Scheme, Variant};
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::motion::{Easing, Motion};
 use triton_design::shape::{RADII, SIZE};
@@ -39,11 +38,11 @@ pub const HOLD: Duration = Duration::from_millis(500);
 
 /// The screen dimming as the menu arrives, and its parts coming in over it:
 /// the clock each part eases along on its own slice, so it runs linearly.
-pub(super) const DIM_IN: Transition = Transition::tween(
+pub(crate) const DIM_IN: Transition = Transition::tween(
     Duration::from_millis(metric::power::DIM_MS as u64),
     Easing::OUT_STRONG,
 );
-const PARTS_IN: Transition = Transition::tween(
+pub(crate) const PARTS_IN: Transition = Transition::tween(
     Duration::from_millis(metric::power::PARTS_MS as u64),
     Easing::Linear,
 );
@@ -336,16 +335,6 @@ fn send(message: PowerMsg) -> ClickHandler<ShellMessage> {
     ClickHandler::new(move || ShellMessage::Power(message.clone()))
 }
 
-fn dark(theme: &Theme) -> Theme {
-    match theme.variant {
-        Variant::Dark => *theme,
-        Variant::Light => Theme {
-            scheme: Scheme::reference(Variant::Dark),
-            variant: Variant::Dark,
-        },
-    }
-}
-
 pub(crate) fn scrim() -> Rgba {
     Rgba::new(m::SCRIM_RED, m::SCRIM_GREEN, m::SCRIM_BLUE, m::SCRIM_ALPHA)
 }
@@ -377,7 +366,7 @@ pub(crate) fn card(
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
 ) -> Card {
-    let theme = dark(&state.theme);
+    let theme = state.dark_theme();
     let (width, height) = ctx.logical_size;
     // The menu and the countdown take turns; the one coming in fades up.
     let counting = view.pending.is_some();

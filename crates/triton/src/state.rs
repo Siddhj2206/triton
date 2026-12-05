@@ -321,6 +321,9 @@ pub struct WallpaperState {
     /// Decoded pixels of the wallpaper active on the focused output, shared
     /// with #19 `material-colors` extraction (`image.data.rgba`).
     pub active_image: Option<Arc<WallpaperImage>>,
+    /// Accent seed colour cached from the last committed wallpaper so startup
+    /// never falls back to the reference theme before the image finishes loading.
+    pub cached_seed: Option<triton_design::color::Color>,
 }
 
 impl WallpaperState {
@@ -711,6 +714,35 @@ impl ShellState {
             return Some(focused.as_str());
         }
         self.outputs.first().map(|o| o.name.as_str())
+    }
+
+    /// The accent seed colour the theme grows from, when one is configured or
+    /// known from the active/cached wallpaper.
+    pub fn accent_seed(&self) -> Option<triton_design::color::Color> {
+        match self.prefs.accent {
+            crate::prefs::Accent::Seed(seed) => Some(crate::prefs::seed_color(seed)),
+            crate::prefs::Accent::Wallpaper => self
+                .wallpaper
+                .active_image
+                .as_ref()
+                .map(|image| image.seed)
+                .or(self.wallpaper.cached_seed),
+        }
+    }
+
+    /// A dark [`Theme`] preserving the user's actual accent/wallpaper palette
+    /// (used by full-screen dark overlays like the power menu even in Light mode).
+    pub fn dark_theme(&self) -> Theme {
+        match self.theme.variant {
+            Variant::Dark => self.theme,
+            Variant::Light => Theme {
+                scheme: self.accent_seed().map_or_else(
+                    || triton_design::color::Scheme::reference(Variant::Dark),
+                    |seed| crate::theme::pipeline::scheme_from_seed(seed, Variant::Dark),
+                ),
+                variant: Variant::Dark,
+            },
+        }
     }
 }
 

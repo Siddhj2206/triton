@@ -345,6 +345,9 @@ pub(super) fn screen(app: &LockApp, ctx: &mut ViewContext<'_>) -> Part {
     let s = &app.theme.scheme;
     let (width, height) = (ctx.logical_size.0 as f32, ctx.logical_size.1 as f32);
 
+    let clock = face::enter_clock(ctx, "lock-enter");
+    let reveal = face::reveal_veil(ctx, "lock-veil");
+
     let mut root = box_()
         .id(NodeKey::named("lock"))
         .size(width, height)
@@ -355,29 +358,48 @@ pub(super) fn screen(app: &LockApp, ctx: &mut ViewContext<'_>) -> Part {
         root = root.on_click(|| LockMsg::ClosePower);
     }
     root = app.backdrop.dimmed(root, m::DIM, width, height);
-    root = face::time(root, &app.clock, ctx.now, s, height);
+    root = face::veil(root, reveal, width, height);
+    root = face::time(root, &app.clock, ctx.now, s, height, clock);
 
     // The pill sits at the very middle; the face stands to its left.
     let (x, y) = face::pill_at(width, height);
-    let avatar = wave_avatar(app.user.initials(), m::FACE, &app.theme);
-    let field = pill(app, ctx);
+    let avatar = face::arrive(
+        wave_avatar(app.user.initials(), m::FACE, &app.theme),
+        clock,
+        (0.12, 0.82),
+        24.0,
+        0.92,
+    );
+    let field = face::arrive(pill(app, ctx), clock, (0.15, 0.85), 24.0, 0.94);
     let (says, tone, weight) = words(app);
-    let line = face::line(says, tone, weight, ctx.interaction.caps_lock(), &app.theme);
+    let line = face::arrive(
+        face::line(says, tone, weight, ctx.interaction.caps_lock(), &app.theme),
+        clock,
+        (0.2, 0.9),
+        14.0,
+        1.0,
+    );
+    // Delay the status row slightly so D-Bus readings that land during startup
+    // settle together in one fade instead of popping in one by one.
+    let status_bar = face::arrive(
+        row()
+            .size(width - m::EDGE, m::STATUS_HEIGHT)
+            .items_center()
+            .justify_end()
+            .child(status(app)),
+        clock,
+        (0.28, 1.0),
+        -10.0,
+        1.0,
+    );
 
     root = root
-        .child(at(
-            row()
-                .size(width - m::EDGE, m::STATUS_HEIGHT)
-                .items_center()
-                .justify_end()
-                .child(status(app)),
-            0.0,
-            m::STATUS_TOP,
-        ))
+        .child(at(status_bar, 0.0, m::STATUS_TOP))
         .child(at(avatar, x - m::FACE_GAP - m::FACE, y))
         .child(at(field, x, y))
         .child(face::under_pill(line, width, y));
     if let Some(notes) = waiting(app) {
+        let notes = face::arrive(notes, clock, (0.28, 1.0), 12.0, 0.96);
         root = root.child(at(
             row().w(width).justify_center().child(notes),
             0.0,
@@ -391,10 +413,13 @@ pub(super) fn screen(app: &LockApp, ctx: &mut ViewContext<'_>) -> Part {
     face::power(
         root,
         &app.theme,
-        "lock-power",
-        app.power_open,
-        LockMsg::PowerMenu,
-        choices,
+        face::Power {
+            key: "lock-power",
+            open: app.power_open,
+            toggle: LockMsg::PowerMenu,
+            choices,
+        },
         height,
+        clock,
     )
 }

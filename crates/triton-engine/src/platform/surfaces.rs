@@ -345,10 +345,21 @@ impl<A: ShellApp> Runtime<A> {
             }
         };
 
+        let initial_scale = target_output
+            .as_ref()
+            .and_then(|output| self.output_state.info(output))
+            .map_or(1.0, |info| {
+                let name = output_name(&info);
+                self.output_scales
+                    .get(&name)
+                    .copied()
+                    .unwrap_or_else(|| (info.scale_factor.max(1)) as f32)
+            });
+        let initial_buffer = buffer_size(initial_logical, initial_scale);
         let surface = role.wl_surface().clone();
         let window = self
             .wl_egl
-            .create_window(&surface, initial_logical.0, initial_logical.1)?;
+            .create_window(&surface, initial_buffer.0, initial_buffer.1)?;
         let egl_surface = self.egl.create_surface(&window)?;
         let tag = SurfaceTag(id);
         let fractional = self
@@ -359,6 +370,12 @@ impl<A: ShellApp> Runtime<A> {
             .viewporter
             .as_ref()
             .map(|v| v.get_viewport(&surface, qh, tag));
+        if let Some(vp) = &viewport {
+            vp.set_destination(
+                i32::try_from(initial_logical.0).unwrap_or(1),
+                i32::try_from(initial_logical.1).unwrap_or(1),
+            );
+        }
         let effect = self.effect_state.get_background_effect(&surface, qh).ok();
 
         // Initialize the shared GLES3 renderer once the first EGL surface exists.
@@ -384,8 +401,8 @@ impl<A: ShellApp> Runtime<A> {
                 fractional,
                 effect,
                 logical: initial_logical,
-                buffer: initial_logical,
-                scale: 1.0,
+                buffer: initial_buffer,
+                scale: initial_scale,
                 configured: false,
                 frame_pending: false,
                 needs_redraw: true,
@@ -486,6 +503,18 @@ impl<A: ShellApp> Runtime<A> {
 
     pub(super) fn rescale_host(&mut self, id: A::SurfaceId, scale_120: u32) {
         let scale = (scale_120 as f32 / 120.0).max(0.5);
+        let output_for_scale = self.hosts.get(&id).and_then(|host| {
+            host.spec.output.clone().or_else(|| match &host.role {
+                Role::Lock(_, output) => self
+                    .output_state
+                    .info(output)
+                    .map(|info| output_name(&info)),
+                _ => None,
+            })
+        });
+        if let Some(name) = output_for_scale {
+            self.output_scales.insert(name, scale);
+        }
         if let Some(host) = self.hosts.get_mut(&id)
             && (host.scale - scale).abs() >= 0.001
         {

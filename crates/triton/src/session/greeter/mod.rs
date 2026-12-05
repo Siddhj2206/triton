@@ -595,29 +595,35 @@ fn start(socket: &Path, attempt: &Attempt, say: &mut dyn FnMut(&str)) -> Result<
 }
 
 /// Open in the shell's colours over its wallpaper, as it kept them beside
-/// `wallpaper` for the login screen: read before the first frame, so nothing
-/// changes once it shows. Where nothing was kept, `wallpaper` is decoded and
-/// follows.
-fn open_as_kept(app: &mut GreeterApp, wallpaper: &Path, events: EventSender<GreeterEvent>) {
-    let dir = wallpaper.parent().unwrap_or(Path::new("."));
+/// `wallpaper` (or in [`backdrop::GREETER_DIR`]) for the login screen: read
+/// before the first frame, so nothing changes once it shows.
+fn open_as_kept(app: &mut GreeterApp, wallpaper: Option<&Path>) {
+    let dir = wallpaper
+        .and_then(Path::parent)
+        .unwrap_or_else(|| Path::new(backdrop::GREETER_DIR));
     if let Some(theme) = backdrop::kept_theme(dir) {
         app.theme = theme;
         app.theme_kept = true;
     }
-    if let Some(image) = backdrop::kept_picture(dir, None) {
-        app.backdrop = Backdrop::Pending(image);
+    if let Some(kept) = backdrop::kept_wallpaper(dir, None) {
+        if !app.theme_kept {
+            app.theme = backdrop::theme_from(kept.image.seed);
+            app.theme_kept = true;
+        }
+        app.backdrop = Backdrop::Pending(kept.image.data);
         return;
     }
-    let path = wallpaper.to_path_buf();
-    let spawned = thread::Builder::new()
-        .name("triton-greeter-wallpaper".to_owned())
-        .spawn(move || {
-            if let Some(loaded) = backdrop::decode(&path) {
-                let _ = events.send(GreeterEvent::Wallpaper(Box::new(loaded)));
-            }
-        });
-    if let Err(err) = spawned {
-        warn!(%err, "no picture behind the greeter");
+    // Cache was missing or stale: decode synchronously before frame 1 so
+    // greetd never flashes a blank surface or the default theme.
+    let Some(path) = wallpaper.filter(|p| p.is_file()) else {
+        return;
+    };
+    if let Some((image, theme)) = backdrop::decode(path) {
+        if !app.theme_kept {
+            app.theme = theme;
+            app.theme_kept = true;
+        }
+        app.backdrop = Backdrop::Pending(image);
     }
 }
 
@@ -661,9 +667,7 @@ pub fn run(options: &GreeterOptions) -> Result<(), GreeterError> {
     if let Some(state) = triton_services::xdg::state_home() {
         app.remember_in(state.join("triton/greeter"));
     }
-    if let Some(path) = &options.wallpaper {
-        open_as_kept(&mut app, path, events);
-    }
+    open_as_kept(&mut app, options.wallpaper.as_deref());
     run_with_events(app, received, GreeterApp::handle_event)?;
     Ok(())
 }

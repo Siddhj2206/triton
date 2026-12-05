@@ -6,16 +6,21 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use tracing::{error, info, warn};
-use triton_engine::AppCommand;
+use triton_design::material::Material;
+use triton_design::motion::Motion;
+use triton_engine::{AppCommand, Element, NodeKey, Rgba, ViewContext, box_};
+use triton_kit::MaterialExt;
 use triton_services::{Command, SessionAction};
 
 use super::TritonShell;
 use super::writes::Target;
-use crate::SurfaceId;
+use crate::presence;
 use crate::session::locker::{self, Adopted, After, Found, LockState, LockerCommand, LockerEvent};
 use crate::state::ShellEvent;
+use crate::surfaces::panel::{PanelKind, power};
 use crate::timer::TimerTag;
 use crate::util::fs_util;
+use crate::{ShellMessage, SurfaceId};
 
 type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
@@ -66,9 +71,34 @@ impl TritonShell {
             Ok(()) => {
                 info!("the session is locked; watching its lock screen");
                 self.lock.adopt();
+                self.lock_veil = true;
                 self.tell(Command::Locked(true));
             }
             Err(err) => warn!(%err, "cannot watch the lock screen that holds the session"),
+        }
+    }
+
+    /// Full-screen dim veil shown while locking and faded out on unlock,
+    /// matching the power menu's scrim + blur transition.
+    pub(super) fn view_lock_veil(&self, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
+        const BLUR_FROM: f32 = 0.75;
+        let opacity = presence::surface_with(
+            ctx,
+            "lock-veil",
+            self.lock_veil,
+            power::DIM_IN,
+            Motion::EXIT.into(),
+        )
+        .clamp(0.0, 1.0);
+        let scrim = power::scrim().with_alpha(power::scrim().a * opacity);
+        let root = box_().id(NodeKey::named("lock-veil")).w_full().h_full();
+        if opacity >= BLUR_FROM {
+            root.material(Material::Thick, &self.state.theme)
+                .border(0.0, Rgba::TRANSPARENT)
+                .top_highlight(Rgba::TRANSPARENT)
+                .bg(scrim)
+        } else {
+            root.bg(scrim)
         }
     }
 
@@ -79,7 +109,20 @@ impl TritonShell {
         if !self.lock.request() {
             return Some(Vec::new());
         }
-        Some(self.start_locker())
+        // Hand the power menu's dim straight to the lock veil so closing it
+        // never flashes the desktop back in before `triton lock` takes over.
+        if self
+            .state
+            .panel
+            .as_ref()
+            .is_some_and(|p| p.kind() == PanelKind::PowerMenu)
+        {
+            self.state.panel = None;
+        }
+        self.lock_veil = true;
+        let mut cmds = self.start_locker();
+        cmds.push(AppCommand::RedrawAll);
+        Some(cmds)
     }
 
     /// Lock, suspend, log out, restart or shut down. Locking is the shell's
@@ -107,8 +150,11 @@ impl TritonShell {
             return Vec::new();
         };
         warn!(%err, "failed to start the lock screen");
-        self.lock
-            .failed()
+        let retry = self.lock.failed();
+        if retry.is_none() {
+            self.lock_veil = false;
+        }
+        retry
             .map(|delay| AppCommand::ScheduleTimer {
                 tag: TimerTag::LockerRetry,
                 delay,
@@ -139,9 +185,10 @@ impl TritonShell {
             LockerEvent::Exited(code) => match self.lock.exited(code, now) {
                 After::Unlocked => {
                     info!("unlocked");
+                    self.lock_veil = false;
                     self.tell(Command::Locked(false));
                     self.tell_lock_screen();
-                    Vec::new()
+                    vec![AppCommand::RedrawAll]
                 }
                 After::Restart => {
                     warn!(?code, "the lock screen died; starting it again");
@@ -150,12 +197,13 @@ impl TritonShell {
                 After::Refused => {
                     // Perhaps one started by a key while this shell ran.
                     warn!("the compositor would not lock: another lock screen holds the session");
+                    self.lock_veil = false;
                     if let Some(file) = &self.files.lock_pid
                         && let Found::Running(adopted) = locker::find(file)
                     {
                         self.adopt_locker(adopted);
                     }
-                    Vec::new()
+                    vec![AppCommand::RedrawAll]
                 }
                 After::RetryIn(delay) => {
                     error!(

@@ -455,6 +455,11 @@ impl TritonShell {
                     });
                 }
                 Effect::OpenSettings(page) => cmds.extend(self.open_settings(page, now)),
+                Effect::OpenPanel(kind) => {
+                    let output = self.state.panel.as_ref().map(|p| p.output.clone());
+                    cmds.extend(self.open_panel(kind, output, now));
+                }
+                Effect::OpenMonitor => cmds.extend(self.open_monitor(None, now)),
                 Effect::Notify(msg) => cmds.extend(self.update_notifications(msg, now)),
                 Effect::SetBarMode(mode) => {
                     cmds.extend(self.dispatch_event(ShellEvent::SetBarMode(mode), now));

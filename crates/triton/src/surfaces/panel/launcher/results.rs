@@ -20,7 +20,9 @@ pub(crate) enum ShellCommand {
     Session(SessionAction),
     NightLight(bool),
     ToggleTheme,
-    Settings,
+    Settings(Option<crate::settings::Page>),
+    Panel(crate::surfaces::panel::PanelKind),
+    Monitor,
     Bar(BarMode),
 }
 
@@ -242,7 +244,9 @@ fn commands(state: &ShellState) -> Vec<Row> {
         shell("Toggle night light", on(night), Icon::Nightlight, toggle)
     });
     let bar = |title, icon, mode| shell(title, "Bar", icon, ShellCommand::Bar(mode));
-    [
+    let panel =
+        |title, subtitle, icon, kind| shell(title, subtitle, icon, ShellCommand::Panel(kind));
+    let mut list: Vec<Row> = [
         Some(shell(
             "Toggle dark style",
             on(dark),
@@ -250,11 +254,53 @@ fn commands(state: &ShellState) -> Vec<Row> {
             ShellCommand::ToggleTheme,
         )),
         night,
+        Some(panel(
+            "Wallpapers",
+            "Choose wallpaper · background",
+            Icon::Wallpaper,
+            crate::surfaces::panel::PanelKind::Wallpapers,
+        )),
+        Some(panel(
+            "Clipboard",
+            "Clipboard history",
+            Icon::ContentPaste,
+            crate::surfaces::panel::PanelKind::Clipboard,
+        )),
+        Some(panel(
+            "Keyboard shortcuts",
+            "Cheat sheet · keybinds",
+            Icon::Keyboard,
+            crate::surfaces::panel::PanelKind::Cheatsheet,
+        )),
+        Some(panel(
+            "Quick Settings",
+            "Controls · Wi-Fi · Bluetooth",
+            Icon::Tune,
+            crate::surfaces::panel::PanelKind::QuickSettings,
+        )),
+        Some(panel(
+            "Notifications",
+            "Notification centre",
+            Icon::Notifications,
+            crate::surfaces::panel::PanelKind::Notifications,
+        )),
+        Some(panel(
+            "Power menu",
+            "Session · sleep · restart · shut down",
+            Icon::PowerSettingsNew,
+            crate::surfaces::panel::PanelKind::PowerMenu,
+        )),
+        Some(shell(
+            "System Monitor",
+            "CPU · memory · processes",
+            Icon::MonitorHeart,
+            ShellCommand::Monitor,
+        )),
         Some(shell(
             "Settings",
             "Preferences",
             Icon::Settings,
-            ShellCommand::Settings,
+            ShellCommand::Settings(None),
         )),
         Some(bar("Pin the bar", Icon::PushPin, BarMode::Pinned)),
         Some(bar("Autohide the bar", Icon::Toolbar, BarMode::Autohide)),
@@ -297,7 +343,16 @@ fn commands(state: &ShellState) -> Vec<Row> {
     ]
     .into_iter()
     .flatten()
-    .collect()
+    .collect();
+    for page in crate::settings::Page::ALL {
+        list.push(shell(
+            page.title(),
+            "Settings",
+            page.icon(),
+            ShellCommand::Settings(Some(page)),
+        ));
+    }
+    list
 }
 
 /// Best match first: "hide the bar" must not run "Autohide the bar".
@@ -407,5 +462,24 @@ mod tests {
             list.last().map(|r| &r.actions[0].run),
             Some(&Run::Shell("reboot".to_owned()))
         );
+    }
+
+    #[test]
+    fn commands_include_wallpapers_panels_and_settings_pages() {
+        let state = ShellState::fake_dev();
+        let all = titles(">", Scope::All, &state);
+        assert!(all.contains(&"Wallpapers".to_owned()));
+        assert!(all.contains(&"Clipboard".to_owned()));
+        assert!(all.contains(&"Keyboard shortcuts".to_owned()));
+        assert!(all.contains(&"System Monitor".to_owned()));
+        for page in crate::settings::Page::ALL {
+            assert!(
+                all.contains(&page.title().to_owned()),
+                "missing settings page command: {}",
+                page.title()
+            );
+        }
+        assert!(titles("wallpaper", Scope::All, &state).contains(&"Wallpapers".to_owned()));
+        assert!(titles("displays", Scope::All, &state).contains(&"Displays".to_owned()));
     }
 }

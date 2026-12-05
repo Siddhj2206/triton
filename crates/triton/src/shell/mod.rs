@@ -210,6 +210,9 @@ pub struct TritonShell {
     /// How to start the lock screen, if this shell may.
     locker: Option<LockerCommand>,
     lock: locker::Watch,
+    /// Full-screen dim veil shown while locking and faded out on unlock,
+    /// matching the power menu's transition so locking never hard-cuts.
+    lock_veil: bool,
     /// What was asked of the loop before it ran (a lock screen to retry),
     /// handed to it at the start.
     at_start: Vec<AppCommand<SurfaceId, TimerTag>>,
@@ -286,6 +289,7 @@ impl TritonShell {
             simulated_services: backend == BackendMode::Fake,
             locker: None,
             lock: locker::Watch::default(),
+            lock_veil: false,
             at_start: Vec::new(),
             was_day: None,
             recorded: Recorder::default(),
@@ -869,6 +873,34 @@ impl ShellApp for TritonShell {
             }
         }
 
+        if self.lock_veil {
+            for output in &self.state.outputs {
+                let Some(&output_key) = self.name_to_key.get(&output.name) else {
+                    continue;
+                };
+                specs.push((
+                    SurfaceId {
+                        role: SurfaceRole::Lock,
+                        output: output_key,
+                    },
+                    SurfaceSpec {
+                        namespace: SurfaceRole::Lock.namespace().to_owned(),
+                        layer: SurfaceLayer::Overlay,
+                        anchor: SurfaceAnchor::TOP
+                            | SurfaceAnchor::BOTTOM
+                            | SurfaceAnchor::LEFT
+                            | SurfaceAnchor::RIGHT,
+                        sizing: SurfaceSize::Stretch,
+                        exclusive_zone: -1,
+                        keyboard: SurfaceKeyboard::None,
+                        output: Some(output.name.clone()),
+                        ..SurfaceSpec::default()
+                    }
+                    .lingering(),
+                ));
+            }
+        }
+
         specs
     }
 
@@ -909,7 +941,8 @@ impl ShellApp for TritonShell {
             },
             SurfaceRole::Toasts => toasts::view(&self.state, self.toast_top(id), ctx),
             SurfaceRole::Screenshot => shot::view(&self.state, ctx),
-            SurfaceRole::Lock | SurfaceRole::Greeter => box_(),
+            SurfaceRole::Lock => self.view_lock_veil(ctx),
+            SurfaceRole::Greeter => box_(),
             SurfaceRole::Settings => match &self.state.settings {
                 Some(open) => prefs_window::view(open, &self.state, ctx),
                 None => box_(),

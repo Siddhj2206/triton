@@ -29,9 +29,17 @@ pub(crate) const PICTURE: &str = "backdrop";
 pub(crate) const ACCENT: &str = "accent";
 /// What the login screen, which cannot read a home directory, is given.
 pub(crate) const GREETER_DIR: &str = "/var/lib/triton-greeter";
-const MAGIC: &str = "triton-backdrop 1";
+const MAGIC_V1: &str = "triton-backdrop 1";
+const MAGIC_V2: &str = "triton-backdrop 2";
 /// What darkens the picture under the date and the clock.
 const NIGHT: Rgba = Rgba::from_color(triton_design::swatch::LOCK_NIGHT);
+
+/// A wallpaper restored from the kept QOI cache alongside the pixel cover it
+/// was decoded for.
+pub(crate) struct KeptWallpaper {
+    pub image: WallpaperImage,
+    pub cover: (u32, u32),
+}
 
 #[derive(Debug, Default)]
 pub(crate) enum Backdrop {
@@ -139,37 +147,67 @@ impl Source {
         })
     }
 
-    fn line(&self) -> Option<String> {
+    fn line_v2(&self, seed: Color, mean_luminance: f32) -> Option<String> {
         let path = self.path.to_str().filter(|p| !p.contains('\n'))?;
         let (width, height) = self.cover;
+        let hex = crate::theme::pipeline::hex6(seed);
         Some(format!(
-            "{MAGIC}\t{width}x{height}\t{}\t{}\t{path}\n",
+            "{MAGIC_V2}\t{width}x{height}\t{}\t{}\t{hex}\t{mean_luminance:.6}\t{path}\n",
             self.len, self.modified
         ))
     }
 
-    fn parse(line: &str) -> Option<Self> {
-        let mut words = line.splitn(5, '\t');
-        if words.next()? != MAGIC {
-            return None;
+    fn parse(line: &str) -> Option<(Self, Option<(Color, f32)>)> {
+        let (magic, rest) = line.split_once('\t')?;
+        match magic {
+            MAGIC_V1 => {
+                let mut words = rest.splitn(4, '\t');
+                let (width, height) = words.next()?.split_once('x')?;
+                let source = Self {
+                    cover: (width.parse().ok()?, height.parse().ok()?),
+                    len: words.next()?.parse().ok()?,
+                    modified: words.next()?.parse().ok()?,
+                    path: PathBuf::from(words.next()?),
+                };
+                Some((source, None))
+            }
+            MAGIC_V2 => {
+                let mut words = rest.splitn(6, '\t');
+                let (width, height) = words.next()?.split_once('x')?;
+                let len = words.next()?.parse().ok()?;
+                let modified = words.next()?.parse().ok()?;
+                let seed = parse_hex6(words.next()?)?;
+                let mean_luminance = words.next()?.parse().ok()?;
+                let path = PathBuf::from(words.next()?);
+                let source = Self {
+                    cover: (width.parse().ok()?, height.parse().ok()?),
+                    len,
+                    modified,
+                    path,
+                };
+                Some((source, Some((seed, mean_luminance))))
+            }
+            _ => None,
         }
-        let (width, height) = words.next()?.split_once('x')?;
-        Some(Self {
-            cover: (width.parse().ok()?, height.parse().ok()?),
-            len: words.next()?.parse().ok()?,
-            modified: words.next()?.parse().ok()?,
-            path: PathBuf::from(words.next()?),
-        })
     }
 }
 
-/// What the kept picture in `dir` says it was made from.
+fn parse_hex6(text: &str) -> Option<Color> {
+    let hex = text.trim().strip_prefix('#').filter(|h| h.len() == 6)?;
+    let value = u32::from_str_radix(hex, 16).ok()?;
+    let [_, r, g, b] = value.to_be_bytes();
+    Some(Color::from_rgb8(r, g, b))
+}
+
+/// What the kept picture in `dir` says it was made from (only current v2 caches
+/// count as fresh so older v1 files upgrade on the next write).
 fn kept_source(dir: &Path) -> Option<Source> {
     use std::io::BufRead as _;
     let file = std::fs::File::open(dir.join(PICTURE)).ok()?;
     let mut line = String::new();
     std::io::BufReader::new(file).read_line(&mut line).ok()?;
-    Source::parse(line.strip_suffix('\n')?)
+    let (source, meta) = Source::parse(line.strip_suffix('\n')?)?;
+    meta.map(|_| source)
 }
 
 /// `bytes` into `dir/name`, for the login screen to read as well. Blocking.
@@ -179,6 +217,43 @@ fn keep(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), String> {
         .map_err(|(op, path, err)| format!("{op} {}: {err}", path.display()))?;
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644))
         .map_err(|err| format!("{}: {err}", file.display()))
+}
+
+/// Keep an already-decoded `decoded` wallpaper in each of `dirs`, where what is
+/// there was not already made from it. Blocking (encodes QOI, no PNG/JPEG
+/// re-decode).
+pub(crate) fn keep_decoded_picture(
+    wallpaper: &Path,
+    cover: (u32, u32),
+    decoded: &WallpaperImage,
+    dirs: &[PathBuf],
+    wanted: &dyn Fn() -> bool,
+) -> Result<(), String> {
+    let source = Source::of(wallpaper, cover)
+        .ok_or_else(|| format!("cannot read {}", wallpaper.display()))?;
+    let stale: Vec<&PathBuf> = (dirs.iter())
+        .filter(|dir| kept_source(dir).as_ref() != Some(&source))
+        .collect();
+    if stale.is_empty() || !wanted() {
+        return Ok(());
+    }
+    let line = source
+        .line_v2(decoded.seed, decoded.mean_luminance)
+        .ok_or_else(|| format!("{} cannot be named in a line", wallpaper.display()))?;
+    let data = &decoded.data;
+    let mut bytes = line.into_bytes();
+    ::image::codecs::qoi::QoiEncoder::new(&mut bytes)
+        .write_image(
+            &data.rgba,
+            data.width,
+            data.height,
+            ::image::ExtendedColorType::Rgba8,
+        )
+        .map_err(|err| err.to_string())?;
+    if !wanted() {
+        return Ok(());
+    }
+    keep_in_each(stale.into_iter(), PICTURE, &bytes)
 }
 
 /// Keep `wallpaper` in each of `dirs`, decoded to cover `cover`, where what
@@ -198,32 +273,17 @@ pub(crate) fn keep_picture(
     if stale.is_empty() || !wanted() {
         return Ok(());
     }
-    let line = source
-        .line()
-        .ok_or_else(|| format!("{} cannot be named in a line", wallpaper.display()))?;
     let decoded = WallpaperImage::decode(wallpaper, cover).map_err(|err| err.to_string())?;
-    let data = &decoded.data;
-    let mut bytes = line.into_bytes();
-    ::image::codecs::qoi::QoiEncoder::new(&mut bytes)
-        .write_image(
-            &data.rgba,
-            data.width,
-            data.height,
-            ::image::ExtendedColorType::Rgba8,
-        )
-        .map_err(|err| err.to_string())?;
-    if !wanted() {
-        return Ok(());
-    }
-    keep_in_each(stale.into_iter(), PICTURE, &bytes)
+    keep_decoded_picture(wallpaper, cover, &decoded, dirs, wanted)
 }
 
-/// The picture kept in `dir`, decoded. With `wallpaper`, only one made from
-/// that file as it is now. Blocking, and quick.
-pub(crate) fn kept_picture(dir: &Path, wallpaper: Option<&Path>) -> Option<ImageData> {
+/// The picture kept in `dir`, decoded along with its seed, luminance, and cover
+/// size. With `wallpaper`, only one made from that file as it is now. Blocking,
+/// and quick (QOI decode, no re-quantization for v2 caches).
+pub(crate) fn kept_wallpaper(dir: &Path, wallpaper: Option<&Path>) -> Option<KeptWallpaper> {
     let bytes = std::fs::read(dir.join(PICTURE)).ok()?;
     let end = bytes.iter().position(|&b| b == b'\n')?;
-    let source = Source::parse(std::str::from_utf8(&bytes[..end]).ok()?)?;
+    let (source, meta) = Source::parse(std::str::from_utf8(&bytes[..end]).ok()?)?;
     if let Some(wallpaper) = wallpaper
         && Source::of(wallpaper, source.cover).as_ref() != Some(&source)
     {
@@ -235,7 +295,23 @@ pub(crate) fn kept_picture(dir: &Path, wallpaper: Option<&Path>) -> Option<Image
             .ok()?
             .into_rgba8();
     let (width, height) = decoded.dimensions();
-    ImageData::from_rgba(width, height, decoded.into_raw())
+    let data = ImageData::from_rgba(width, height, decoded.into_raw())?;
+    let path = wallpaper
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| source.path.clone());
+    let image = match meta {
+        Some((seed, mean_luminance)) => WallpaperImage {
+            path,
+            data,
+            mean_luminance,
+            seed,
+        },
+        None => WallpaperImage::from_data(path, data),
+    };
+    Some(KeptWallpaper {
+        image,
+        cover: source.cover,
+    })
 }
 
 /// Keep `seed`, the colour the shell's theme grows from, in each of `dirs`.
@@ -260,13 +336,15 @@ fn keep_in_each<'a>(
     failed
 }
 
+/// The accent seed colour kept in `dir`.
+pub(crate) fn kept_seed(dir: &Path) -> Option<Color> {
+    let text = std::fs::read_to_string(dir.join(ACCENT)).ok()?;
+    parse_hex6(&text)
+}
+
 /// The colours kept in `dir`.
 pub(crate) fn kept_theme(dir: &Path) -> Option<Theme> {
-    let text = std::fs::read_to_string(dir.join(ACCENT)).ok()?;
-    let hex = text.trim().strip_prefix('#').filter(|h| h.len() == 6)?;
-    let value = u32::from_str_radix(hex, 16).ok()?;
-    let [_, r, g, b] = value.to_be_bytes();
-    Some(theme_from(Color::from_rgb8(r, g, b)))
+    kept_seed(dir).map(theme_from)
 }
 
 #[cfg(test)]
@@ -289,14 +367,39 @@ mod tests {
         let kept = dir.path().join("kept");
         keep_picture(&wall, (16, 8), std::slice::from_ref(&kept), &|| true).expect("kept");
 
-        let image = kept_picture(&kept, Some(&wall)).expect("comes back");
-        assert_eq!((image.width, image.height), (16, 8));
-        assert!(kept_picture(&kept, None).is_some());
-        assert!(kept_picture(&kept, Some(&dir.path().join("other.png"))).is_none());
+        let kept_wall = kept_wallpaper(&kept, Some(&wall)).expect("comes back");
+        assert_eq!(
+            (kept_wall.image.data.width, kept_wall.image.data.height),
+            (16, 8)
+        );
+        assert_eq!(kept_wall.cover, (16, 8));
+        assert!(kept_wallpaper(&kept, None).is_some());
+        assert!(kept_wallpaper(&kept, Some(&dir.path().join("other.png"))).is_none());
 
         // Changed on disk: no longer what was kept.
         ::image::RgbaImage::new(8, 8).save(&wall).expect("save");
-        assert!(kept_picture(&kept, Some(&wall)).is_none());
+        assert!(kept_wallpaper(&kept, Some(&wall)).is_none());
+    }
+
+    #[test]
+    fn kept_decoded_wallpaper_round_trips_seed_and_luminance() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let wall = picture(dir.path());
+        let kept = dir.path().join("kept");
+        let decoded = WallpaperImage::decode(&wall, (16, 8)).expect("decode");
+        keep_decoded_picture(
+            &wall,
+            (16, 8),
+            &decoded,
+            std::slice::from_ref(&kept),
+            &|| true,
+        )
+        .expect("kept");
+
+        let restored = kept_wallpaper(&kept, Some(&wall)).expect("restored");
+        assert_eq!(restored.cover, (16, 8));
+        assert_eq!(restored.image.seed, decoded.seed);
+        assert!((restored.image.mean_luminance - decoded.mean_luminance).abs() < 1e-4);
     }
 
     #[test]
