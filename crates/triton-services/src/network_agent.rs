@@ -192,7 +192,16 @@ impl Agent {
         }
     }
 
-    fn cancel_get_secrets(&self, connection_path: OwnedObjectPath, setting_name: String) {
+    async fn cancel_get_secrets(
+        &self,
+        connection_path: OwnedObjectPath,
+        setting_name: String,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(header)] header: Header<'_>,
+    ) {
+        if !dbus::from_owner(conn, &header, SERVICE).await {
+            return;
+        }
         let mut shared = lock(&self.shared);
         let request = (connection_path.as_str().to_owned(), setting_name);
         if shared.0.as_ref().is_some_and(|w| w.request == request) {

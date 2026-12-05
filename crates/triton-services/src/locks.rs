@@ -84,19 +84,29 @@ pub(crate) async fn watch(sink: Sink) {
     let mut last = None;
     let mut tick = tokio::time::interval(EVERY);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    for turn in 1_u32.. {
-        tick.tick().await;
-        if turn.is_multiple_of(RESCAN) {
-            keyboards = Keyboards::find(dir);
-        }
+    let mut turn = 0_u32;
+    loop {
         let now = keyboards.read();
-        if now.caps.is_none() && now.num.is_none() && last.is_none() {
-            // No keyboard lights at all: a machine without them.
-            return;
+        if now.caps.is_none() && now.num.is_none() {
+            if last.is_some() && last != Some(now) {
+                sink.update(Update::Locks(now));
+                last = Some(now);
+            }
+            // No keyboard lights right now: sleep until the next hotplug rescan.
+            tokio::time::sleep(EVERY * RESCAN).await;
+            keyboards = Keyboards::find(dir);
+            turn = 0;
+            tick.reset();
+            continue;
         }
         if last != Some(now) {
             sink.update(Update::Locks(now));
             last = Some(now);
+        }
+        tick.tick().await;
+        turn = (turn + 1) % RESCAN;
+        if turn == 0 {
+            keyboards = Keyboards::find(dir);
         }
     }
 }

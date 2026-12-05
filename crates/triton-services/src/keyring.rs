@@ -9,11 +9,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use base64::engine::general_purpose::STANDARD as BASE64;
+use futures_util::StreamExt;
 use num_bigint::BigUint;
 use tokio::sync::mpsc;
 use tracing::{debug, warn};
 use zbus::message::Header;
-use zbus::{Connection, fdo, interface};
+use zbus::{Connection, MatchRule, MessageStream, fdo, interface, message};
 use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Variant};
 
 use crate::dbus;
@@ -351,6 +352,30 @@ fn stop(
     next(conn, shared, sink, serial);
 }
 
+/// Drop every waiting or active prompt owned by a D-Bus client that vanished.
+fn drop_name(
+    conn: &Connection,
+    shared: &Arc<Mutex<Shared>>,
+    sink: &Sink,
+    serial: &Arc<AtomicU64>,
+    name: &str,
+) {
+    let was_active = {
+        let mut held = lock(shared);
+        held.waiting.retain(|c| c.name != name);
+        if held.active.as_ref().is_some_and(|a| a.caller.name == name) {
+            held.active = None;
+            true
+        } else {
+            false
+        }
+    };
+    if was_active {
+        Prompter::show(sink, None);
+        next(conn, shared, sink, serial);
+    }
+}
+
 fn caller(header: &Header<'_>, path: &ObjectPath<'_>) -> fdo::Result<Caller> {
     let name = header
         .sender()
@@ -496,11 +521,53 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
         warn!(%err, "could not serve the keyring prompter");
         return;
     }
+    // Subscribe before claiming the name so a client cannot queue a prompt and
+    // vanish before we watch for departures.
+    let mut departed = match MatchRule::builder()
+        .msg_type(message::Type::Signal)
+        .sender("org.freedesktop.DBus")
+        .member("NameOwnerChanged")
+        .arg(2, "")
+        .build()
+    {
+        Ok(rule) => match MessageStream::for_match_rule(rule, &conn, None).await {
+            Ok(stream) => Some(stream),
+            Err(err) => {
+                warn!(%err, "cannot watch keyring caller departures");
+                None
+            }
+        },
+        Err(err) => {
+            warn!(%err, "cannot build keyring departure match rule");
+            None
+        }
+    };
     if let Err(err) = dbus::claim(&conn, NAME).await {
         warn!(%err, "could not take the keyring prompter's name");
         return;
     }
-    while let Some(command) = commands.recv().await {
+    loop {
+        let command = tokio::select! {
+            command = commands.recv() => command,
+            msg = async {
+                match departed.as_mut() {
+                    Some(stream) => stream.next().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                match msg {
+                    Some(Ok(message)) => {
+                        if let Some((name, false)) = dbus::owner_changed(&message) {
+                            drop_name(&conn, &shared, &sink, &serial, &name);
+                        }
+                    }
+                    Some(Err(_)) => {}
+                    None => departed = None,
+                }
+                continue;
+            }
+        };
+        let Some(command) = command else { return };
         let (id, typed) = match command {
             Command::AuthRespond(id, typed) => (id, Some(typed)),
             Command::AuthCancel(id) => (id, None),

@@ -146,7 +146,9 @@ impl State {
 
     fn set_temperature(&mut self, kelvin: u32) {
         self.kelvin = kelvin;
-        self.outputs.iter().for_each(|o| self.apply(o));
+        if self.on {
+            self.outputs.iter().for_each(|o| self.apply(o));
+        }
     }
 
     /// Hold a control on each output with something to show, warmth or

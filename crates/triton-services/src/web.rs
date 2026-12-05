@@ -28,6 +28,10 @@ pub(crate) enum Unfetched {
 
 /// Ask `curl` for the address, which reaches it on standard input.
 pub(crate) async fn fetch(curl: &Path, link: &str) -> Result<String, Unfetched> {
+    if link.bytes().any(|b| b < 0x20 || b == 0x7f) {
+        warn!("refusing address with control characters");
+        return Err(Unfetched::Failed);
+    }
     let mut child = tokio::process::Command::new(curl)
         .args([
             "--silent",
@@ -111,5 +115,21 @@ pub(crate) fn forget_others(dir: &Path, kept: &BTreeSet<PathBuf>, extension: &st
         {
             warn!(%err, "could not forget what was fetched");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn fetch_rejects_control_characters_in_link() {
+        let bad = "https://example.com/cal.ics\"\noutput = \"/tmp/pwned";
+        // `/bin/true` succeeds if spawned, proving `fetch` rejected `bad`
+        // before launching the child process.
+        assert_eq!(
+            fetch(Path::new("/bin/true"), bad).await,
+            Err(Unfetched::Failed)
+        );
     }
 }

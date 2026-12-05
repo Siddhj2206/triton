@@ -426,121 +426,162 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
             sink.clone(),
         ));
     }
-    // Everything above needs no bus and is already running: a bus that is
-    // slow to come up holds back only what uses it.
-    let (system, session_bus) = tokio::join!(
-        connect(config.system_bus.as_deref(), true),
-        connect(config.session_bus.as_deref(), false)
-    );
-    if let Some(conn) = system {
-        if let Some(helper) = config.polkit.filter(|_| all) {
-            tokio::spawn(polkit::run(
-                conn.clone(),
-                helper,
-                route(Domain::Polkit),
-                sink.clone(),
-            ));
+    // Everything above needs no bus and is already running: each bus connects
+    // independently so a slow or absent session bus never holds back system
+    // services (or vice versa), and commands queue while a bus comes up.
+    struct SystemRoutes {
+        polkit: Option<(polkit::Helper, mpsc::Receiver<Command>)>,
+        network_agent: Option<mpsc::Receiver<Command>>,
+        network: mpsc::Receiver<Command>,
+        bluetooth: mpsc::Receiver<Command>,
+        power: mpsc::Receiver<Command>,
+        accounts: Option<mpsc::Receiver<Command>>,
+        thunderbolt: Option<mpsc::Receiver<Command>>,
+        time: Option<mpsc::Receiver<Command>>,
+        host: Option<mpsc::Receiver<Command>>,
+        monitor: Option<mpsc::Receiver<Command>>,
+        printers: Option<mpsc::Receiver<Command>>,
+        drives: Option<mpsc::Receiver<Command>>,
+        session: Option<mpsc::Receiver<Command>>,
+    }
+    struct SessionRoutes {
+        media: mpsc::Receiver<Command>,
+        tray: Option<mpsc::Receiver<Command>>,
+        keyring: Option<mpsc::Receiver<Command>>,
+        notifications: Option<mpsc::Receiver<Command>>,
+    }
+    let system_routes = SystemRoutes {
+        polkit: config
+            .polkit
+            .filter(|_| all)
+            .map(|h| (h, route(Domain::Polkit))),
+        network_agent: all.then(|| route(Domain::NetworkAgent)),
+        network: route(Domain::Network),
+        bluetooth: route(Domain::Bluetooth),
+        power: route(Domain::Power),
+        accounts: all.then(|| route(Domain::Accounts)),
+        thunderbolt: all.then(|| route(Domain::Thunderbolt)),
+        time: all.then(|| route(Domain::Time)),
+        host: all.then(|| route(Domain::Host)),
+        monitor: all.then(|| route(Domain::Monitor)),
+        printers: all.then(|| route(Domain::Printers)),
+        drives: all.then(|| route(Domain::Drives)),
+        session: all.then(|| route(Domain::Session)),
+    };
+    let session_routes = SessionRoutes {
+        media: route(Domain::Media),
+        tray: all.then(|| route(Domain::Tray)),
+        keyring: all.then(|| route(Domain::Keyring)),
+        notifications: (all && config.serve_notifications).then(|| route(Domain::Notifications)),
+    };
+    let system_bus = config.system_bus;
+    let session_bus = config.session_bus;
+    let charge = config.charge;
+    let passwd = config.passwd;
+    let auto_login = config.auto_login;
+    let cups = config.cups;
+    let backlight_root = config.backlight_root;
+    let has_locker = config.has_locker;
+    let system_sink = sink.clone();
+    tokio::spawn(async move {
+        let Some(conn) = connect(system_bus.as_deref(), true).await else {
+            return;
+        };
+        if let Some((helper, rx)) = system_routes.polkit {
+            tokio::spawn(polkit::run(conn.clone(), helper, rx, system_sink.clone()));
+        }
+        if let Some(rx) = system_routes.network_agent {
+            tokio::spawn(network_agent::run(conn.clone(), rx, system_sink.clone()));
         }
         if all {
-            tokio::spawn(network_agent::run(
-                conn.clone(),
-                route(Domain::NetworkAgent),
-                sink.clone(),
-            ));
-        }
-        if all {
-            tokio::spawn(privacy::watch_location(conn.clone(), sink.clone()));
+            tokio::spawn(privacy::watch_location(conn.clone(), system_sink.clone()));
         }
         tokio::spawn(network::run(
             conn.clone(),
-            route(Domain::Network),
-            sink.clone(),
+            system_routes.network,
+            system_sink.clone(),
         ));
         tokio::spawn(bluetooth::run(
             conn.clone(),
             all,
-            route(Domain::Bluetooth),
-            sink.clone(),
+            system_routes.bluetooth,
+            system_sink.clone(),
         ));
         tokio::spawn(power::run(
             conn.clone(),
-            config.charge,
-            route(Domain::Power),
-            sink.clone(),
+            charge,
+            system_routes.power,
+            system_sink.clone(),
         ));
         if all {
             // Our own files say who we are.
-            if let Ok(me) = std::fs::metadata("/proc/self") {
+            if let (Some(rx), Ok(me)) = (system_routes.accounts, std::fs::metadata("/proc/self")) {
                 tokio::spawn(accounts::run(
                     conn.clone(),
                     std::os::unix::fs::MetadataExt::uid(&me),
-                    config.passwd,
-                    config.auto_login,
-                    route(Domain::Accounts),
-                    sink.clone(),
+                    passwd,
+                    auto_login,
+                    rx,
+                    system_sink.clone(),
                 ));
             }
-            tokio::spawn(crate::orientation::run(conn.clone(), sink.clone()));
-            tokio::spawn(crate::thunderbolt::run(
-                conn.clone(),
-                route(Domain::Thunderbolt),
-                sink.clone(),
-            ));
-            tokio::spawn(timedate::run(
-                conn.clone(),
-                route(Domain::Time),
-                sink.clone(),
-            ));
-            tokio::spawn(host::run(conn.clone(), route(Domain::Host), sink.clone()));
-            if let Ok(me) = std::fs::metadata("/proc/self") {
+            tokio::spawn(crate::orientation::run(conn.clone(), system_sink.clone()));
+            if let Some(rx) = system_routes.thunderbolt {
+                tokio::spawn(crate::thunderbolt::run(
+                    conn.clone(),
+                    rx,
+                    system_sink.clone(),
+                ));
+            }
+            if let Some(rx) = system_routes.time {
+                tokio::spawn(timedate::run(conn.clone(), rx, system_sink.clone()));
+            }
+            if let Some(rx) = system_routes.host {
+                tokio::spawn(host::run(conn.clone(), rx, system_sink.clone()));
+            }
+            if let (Some(rx), Ok(me)) = (system_routes.monitor, std::fs::metadata("/proc/self")) {
                 tokio::spawn(sysmon::run(
                     MonitorTools::default(),
                     std::os::unix::fs::MetadataExt::uid(&me),
                     Some(conn.clone()),
-                    route(Domain::Monitor),
-                    sink.clone(),
+                    rx,
+                    system_sink.clone(),
                 ));
             }
-            tokio::spawn(printers::run(
-                conn.clone(),
-                config.cups.clone(),
-                route(Domain::Printers),
-                sink.clone(),
-            ));
-            tokio::spawn(drives::run(
-                conn.clone(),
-                route(Domain::Drives),
-                sink.clone(),
-            ));
-            tokio::spawn(session::run(
-                conn,
-                config.backlight_root,
-                config.has_locker,
-                route(Domain::Session),
-                sink.clone(),
-            ));
+            if let Some(rx) = system_routes.printers {
+                tokio::spawn(printers::run(conn.clone(), cups, rx, system_sink.clone()));
+            }
+            if let Some(rx) = system_routes.drives {
+                tokio::spawn(drives::run(conn.clone(), rx, system_sink.clone()));
+            }
+            if let Some(rx) = system_routes.session {
+                tokio::spawn(session::run(
+                    conn,
+                    backlight_root,
+                    has_locker,
+                    rx,
+                    system_sink.clone(),
+                ));
+            }
         } else {
-            tokio::spawn(session::follow_sleep(conn, sink.clone()));
+            tokio::spawn(session::follow_sleep(conn, system_sink));
         }
-    }
-    if let Some(conn) = session_bus {
-        tokio::spawn(media::run(conn.clone(), route(Domain::Media), sink.clone()));
-        if all {
-            tokio::spawn(tray::run(conn.clone(), route(Domain::Tray), sink.clone()));
-            tokio::spawn(crate::keyring::run(
-                conn.clone(),
-                route(Domain::Keyring),
-                sink.clone(),
-            ));
+    });
+    tokio::spawn(async move {
+        let Some(conn) = connect(session_bus.as_deref(), false).await else {
+            return;
+        };
+        tokio::spawn(media::run(conn.clone(), session_routes.media, sink.clone()));
+        if let Some(rx) = session_routes.tray {
+            tokio::spawn(tray::run(conn.clone(), rx, sink.clone()));
         }
-        if all && config.serve_notifications {
-            tokio::spawn(notifications::run(
-                conn,
-                route(Domain::Notifications),
-                sink.clone(),
-            ));
+        if let Some(rx) = session_routes.keyring {
+            tokio::spawn(crate::keyring::run(conn.clone(), rx, sink.clone()));
         }
-    }
+        if let Some(rx) = session_routes.notifications {
+            tokio::spawn(notifications::run(conn, rx, sink));
+        }
+    });
 
     while let Some(command) = commands.recv().await {
         let wanted = domain(&command);
