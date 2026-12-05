@@ -452,7 +452,10 @@ pub(crate) async fn follow_sleep(conn: Connection, sink: Sink) {
             return;
         }
     };
-    while let Some(Ok(signal)) = signals.next().await {
+    while let Some(item) = signals.next().await {
+        let Ok(signal) = item else {
+            continue;
+        };
         if let Ok(sleeping) = signal.body().deserialize::<bool>() {
             sink.event(if sleeping {
                 Event::SleepPending
@@ -514,9 +517,14 @@ impl Locking {
 
     /// Never resolves when there is nothing to watch.
     async fn next(locking: &mut Option<Self>) -> Option<Message> {
-        match locking {
-            Some(locking) => locking.signals.next().await?.ok(),
-            None => std::future::pending().await,
+        let Some(locking) = locking else {
+            return std::future::pending().await;
+        };
+        loop {
+            match locking.signals.next().await? {
+                Ok(signal) => return Some(signal),
+                Err(err) => debug!(%err, "ignoring malformed logind signal"),
+            }
         }
     }
 

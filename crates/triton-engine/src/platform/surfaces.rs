@@ -142,8 +142,14 @@ impl<A: ShellApp> Runtime<A> {
                     host.interaction.hovered_keys.clear();
                     host.interaction.pressed = None;
                     host.interaction.dragging = None;
+                    host.interaction.focused = None;
                     host.last_input = None;
                     redraw(host, qh);
+                    if self.keyboard_surface == Some(id) {
+                        self.keyboard_surface = None;
+                        self.report_modifiers_on_enter = false;
+                        self.sync_text_input();
+                    }
                 }
                 continue;
             }
@@ -174,12 +180,16 @@ impl<A: ShellApp> Runtime<A> {
             if let Some(host) = self.hosts.get_mut(&id) {
                 let revived = host.retiring.take().is_some();
                 if host.spec != spec || revived {
+                    let sizing_changed = host.spec.sizing != spec.sizing;
                     match &host.role {
                         Role::Layer(layer) => {
                             layer.set_anchor(spec.anchor);
                             set_margin(layer, spec.margin);
                             layer.set_keyboard_interactivity(spec.keyboard);
                             layer.set_exclusive_zone(spec.exclusive_zone);
+                            if sizing_changed {
+                                apply_layer_size(layer, spec.sizing, host.logical);
+                            }
                         }
                         Role::Window(window) => {
                             if let SurfaceKind::Window(w) = &spec.kind {
@@ -280,7 +290,9 @@ impl<A: ShellApp> Runtime<A> {
             tracing::warn!(?id, "xdg_wm_base unavailable; window not created");
             return Ok(());
         }
-        let initial_logical = self.compute_initial_size(id, &spec, target_output.as_ref());
+        let initial_scale = self.initial_scale_for(target_output.as_ref());
+        let initial_logical =
+            self.compute_initial_size(id, &spec, target_output.as_ref(), initial_scale);
         let wl = self.compositor.create_surface(qh);
         let role = match &spec.kind {
             SurfaceKind::Layer => {
@@ -295,22 +307,7 @@ impl<A: ShellApp> Runtime<A> {
                 set_margin(&layer, spec.margin);
                 layer.set_keyboard_interactivity(spec.keyboard);
                 layer.set_exclusive_zone(spec.exclusive_zone);
-                match spec.sizing {
-                    SurfaceSize::Stretch => {
-                        // Anchored edges determine size; 0 tells the compositor to fill.
-                        layer.set_size(0, 0);
-                    }
-                    SurfaceSize::Fixed(w, h) => {
-                        layer.set_size(w.max(1), h.max(1));
-                    }
-                    SurfaceSize::FitContent { .. } => {
-                        layer.set_size(initial_logical.0.max(1), initial_logical.1.max(1));
-                    }
-                    SurfaceSize::StableExtent { width, height } => {
-                        // Allocated once: morph animations never resize the EGL buffer.
-                        layer.set_size(width.max(1), height.max(1));
-                    }
-                }
+                apply_layer_size(&layer, spec.sizing, initial_logical);
                 Role::Layer(layer)
             }
             SurfaceKind::Lock => {
@@ -331,16 +328,6 @@ impl<A: ShellApp> Runtime<A> {
             }
         };
 
-        let initial_scale = target_output
-            .as_ref()
-            .and_then(|output| self.output_state.info(output))
-            .map_or(1.0, |info| {
-                let name = output_name(&info);
-                self.output_scales
-                    .get(&name)
-                    .copied()
-                    .unwrap_or_else(|| inferred_output_scale(&info))
-            });
         let initial_buffer = buffer_size(initial_logical, initial_scale);
         let surface = role.wl_surface().clone();
         let window = self
@@ -366,9 +353,18 @@ impl<A: ShellApp> Runtime<A> {
 
         // Initialize the shared GLES3 renderer once the first EGL surface exists.
         if self.gpu.is_none() {
-            self.egl.make_current(Some(egl_surface))?;
-            self.egl.set_swap_interval(0);
-            self.gpu = Some(Gpu::new(self.egl.glow())?);
+            let init_gpu = self.egl.make_current(Some(egl_surface)).and_then(|()| {
+                self.egl.set_swap_interval(0);
+                Gpu::new(self.egl.glow())
+            });
+            match init_gpu {
+                Ok(gpu) => self.gpu = Some(gpu),
+                Err(e) => {
+                    let _ = self.egl.make_current(None);
+                    self.egl.destroy_surface(egl_surface);
+                    return Err(e);
+                }
+            }
         }
 
         // Lock surfaces must not commit before their first configure.
@@ -401,7 +397,7 @@ impl<A: ShellApp> Runtime<A> {
                 animator: Animator::new(),
                 built: BuiltFrame::default(),
                 last_blur: Vec::new(),
-                last_input: Some(Vec::new()),
+                last_input: None,
                 intervals: FrameIntervals::default(),
                 last_frame: None,
                 frames: 0,
@@ -419,6 +415,22 @@ impl<A: ShellApp> Runtime<A> {
         Ok(())
     }
 
+    fn initial_scale_for(&self, target_output: Option<&wl_output::WlOutput>) -> f32 {
+        let scale_for = |output: &wl_output::WlOutput| {
+            self.output_state.info(output).map(|info| {
+                let name = output_name(&info);
+                self.output_scales
+                    .get(&name)
+                    .copied()
+                    .unwrap_or_else(|| inferred_output_scale(&info))
+            })
+        };
+        target_output
+            .and_then(scale_for)
+            .or_else(|| self.live_outputs().find_map(|(_, out)| scale_for(&out)))
+            .unwrap_or(1.0)
+    }
+
     /// Pre-measure content-sized surfaces before initial `layer.commit()` so
     /// the compositor configures the exact final width/height on frame 1 (zero
     /// 1-frame flash or clipping!).
@@ -427,6 +439,7 @@ impl<A: ShellApp> Runtime<A> {
         id: A::SurfaceId,
         spec: &SurfaceSpec,
         target_output: Option<&wl_output::WlOutput>,
+        initial_scale: f32,
     ) -> (u32, u32) {
         let output_logical = || {
             target_output
@@ -462,7 +475,7 @@ impl<A: ShellApp> Runtime<A> {
                 let mut ctx = ViewContext {
                     now,
                     logical_size: (max_w.unwrap_or(1200), max_h.unwrap_or(800)),
-                    scale: 1.0,
+                    scale: initial_scale,
                     interaction: &interaction,
                     text: &mut self.text,
                     anim: &mut anim,
@@ -639,6 +652,25 @@ fn infer_fractional_scale(
 
 pub(super) fn set_margin(layer: &LayerSurface, m: SurfaceMargin) {
     layer.set_margin(m.top, m.right, m.bottom, m.left);
+}
+
+fn apply_layer_size(layer: &LayerSurface, sizing: SurfaceSize, fallback: (u32, u32)) {
+    match sizing {
+        SurfaceSize::Stretch => {
+            // Anchored edges determine size; 0 tells the compositor to fill.
+            layer.set_size(0, 0);
+        }
+        SurfaceSize::Fixed(w, h) => {
+            layer.set_size(w.max(1), h.max(1));
+        }
+        SurfaceSize::FitContent { .. } => {
+            layer.set_size(fallback.0.max(1), fallback.1.max(1));
+        }
+        SurfaceSize::StableExtent { width, height } => {
+            // Allocated once: morph animations never resize the EGL buffer.
+            layer.set_size(width.max(1), height.max(1));
+        }
+    }
 }
 
 #[cfg(test)]

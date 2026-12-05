@@ -108,8 +108,12 @@ impl Egl {
             .split_whitespace()
             .any(|ext| ext == "EGL_EXT_buffer_age" || ext == "EGL_KHR_partial_update");
 
-        let swap_with_damage = instance
-            .get_proc_address("eglSwapBuffersWithDamageKHR")
+        let has_swap_with_damage = extensions
+            .split_whitespace()
+            .any(|ext| ext == "EGL_KHR_swap_buffers_with_damage");
+        let swap_with_damage = has_swap_with_damage
+            .then(|| instance.get_proc_address("eglSwapBuffersWithDamageKHR"))
+            .flatten()
             .map(|f| {
                 // SAFETY: `eglSwapBuffersWithDamageKHR` has the `SwapWithDamageFn` C signature.
                 unsafe { std::mem::transmute::<extern "system" fn(), SwapWithDamageFn>(f) }

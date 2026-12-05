@@ -163,6 +163,14 @@ struct PresenceState {
     last_seen: u64,
 }
 
+impl PresenceState {
+    fn is_mounted(&self, now: Instant) -> bool {
+        self.visible
+            || self.anim.value(now).clamp(0.0, 1.0) > PRESENCE_EPSILON
+            || !self.anim.is_settled(now)
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 struct ShakeState {
     start: Instant,
@@ -386,6 +394,11 @@ impl Animator {
                 ch.set_motion(tr.motion, now);
             }
         }
+        if self.reduce_motion {
+            for ch in &mut track.channels {
+                ch.clear_delay(now);
+            }
+        }
         track.transition = tr;
         let mut out = [0.0; MAX_CHANNELS];
         for (i, ch) in track.channels.iter_mut().enumerate() {
@@ -508,6 +521,9 @@ impl Animator {
         if entry.transition.motion != tr.motion {
             entry.anim.set_motion(tr.motion, now);
         }
+        if self.reduce_motion {
+            entry.anim.clear_delay(now);
+        }
         entry.transition = tr;
         if entry.visible != visible {
             entry.visible = visible;
@@ -516,7 +532,7 @@ impl Animator {
 
         let value = entry.anim.value(now);
         let progress = value.clamp(0.0, 1.0);
-        let mounted = visible || progress > PRESENCE_EPSILON;
+        let mounted = entry.is_mounted(now);
         Presence {
             mounted,
             progress,
@@ -621,10 +637,9 @@ impl Animator {
     /// [`crate::SurfaceSpec::linger`] stays until this turns `false`.
     pub fn has_mounted_presence(&self) -> bool {
         let now = self.now;
-        self.presences.values().any(|p| {
-            p.last_seen == self.generation
-                && (p.visible || p.anim.value(now).clamp(0.0, 1.0) > PRESENCE_EPSILON)
-        })
+        self.presences
+            .values()
+            .any(|p| p.last_seen == self.generation && p.is_mounted(now))
     }
 
     /// Return `true` if any value, presence, keyframe sequence, clock, shake
@@ -1160,5 +1175,80 @@ mod tests {
             anim.end_frame();
         }
         assert!(!anim.is_animating());
+    }
+
+    #[test]
+    fn presence_stays_mounted_until_exit_settles() {
+        let t0 = Instant::now();
+        let mut anim = Animator::new();
+        let bouncy = Spring::SPATIAL;
+
+        step(&mut anim, t0, false);
+        let p = anim.presence("card", true, Transition::INSTANT, bouncy);
+        assert!(p.mounted);
+        anim.end_frame();
+
+        // Start exiting with a bouncy spring: when value first crosses <= 0.005
+        // it still has velocity and is not settled, so it must stay mounted.
+        step(&mut anim, t0 + Duration::from_millis(16), false);
+        let _ = anim.presence("card", false, Transition::INSTANT, bouncy);
+        anim.end_frame();
+
+        let mut saw_low_unsettled = false;
+        for ms in (32..2000).step_by(8) {
+            step(&mut anim, t0 + Duration::from_millis(ms), false);
+            let p = anim.presence("card", false, Transition::INSTANT, bouncy);
+            if p.progress <= PRESENCE_EPSILON && anim.is_animating() {
+                assert!(
+                    p.mounted && anim.has_mounted_presence(),
+                    "must remain mounted while exit spring is unsettled at {ms}ms"
+                );
+                saw_low_unsettled = true;
+            }
+            anim.end_frame();
+        }
+        assert!(
+            saw_low_unsettled,
+            "expected spring to cross <= 0.005 before settling"
+        );
+
+        step(&mut anim, t0 + Duration::from_secs(3), false);
+        let done = anim.presence("card", false, Transition::INSTANT, bouncy);
+        assert!(!done.mounted);
+        assert!(!anim.has_mounted_presence());
+    }
+
+    #[test]
+    fn set_motion_preserves_pending_delay() {
+        let t0 = Instant::now();
+        let mut val = Animated::new(0.0, Motion::Fade(Duration::from_millis(100)), 0.01, t0);
+        val.set_target_delayed(1.0, t0, Duration::from_millis(200));
+
+        // Changing motion mid-delay must not erase the remaining delay.
+        val.set_motion(
+            Motion::Fade(Duration::from_millis(120)),
+            t0 + Duration::from_millis(50),
+        );
+        assert_eq!(val.value(t0 + Duration::from_millis(150)), 0.0);
+        assert!(val.value(t0 + Duration::from_millis(260)) > 0.0);
+
+        // Toggling reduce_motion mid-delay drops the pending delay immediately.
+        let mut anim = Animator::new();
+        let delayed = Transition::tween(Duration::from_millis(100), Easing::Linear)
+            .delay(Duration::from_millis(200));
+        step(&mut anim, t0, false);
+        assert_eq!(anim.animate_from("fade", 0.0_f32, 1.0_f32, delayed), 0.0);
+        anim.end_frame();
+
+        step(&mut anim, t0 + Duration::from_millis(20), true);
+        let _ = anim.animate("fade", 1.0_f32, delayed);
+        anim.end_frame();
+
+        step(&mut anim, t0 + Duration::from_millis(80), true);
+        let mid = anim.animate("fade", 1.0_f32, delayed);
+        assert!(
+            mid > 0.2,
+            "reduced motion must drop pending delay, got {mid}"
+        );
     }
 }

@@ -168,7 +168,6 @@ impl<A: ShellApp> Runtime<A> {
             }
             return;
         }
-        host.frame_pending = false;
         if still_animating || host.needs_redraw {
             queue_frame(host, qh);
         } else {

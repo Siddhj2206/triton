@@ -364,14 +364,20 @@ pub(crate) async fn run(
                         }
                     }
                     Command::SignalProcess { pid, signal, tree } => {
-                        if !signal_process(&tools, me, pid, signal, tree).await {
-                            sink.event(Event::Failed(Failure::Process));
-                        }
+                        let (tools, sink) = (tools.clone(), sink.clone());
+                        tokio::spawn(async move {
+                            if !signal_process(&tools, me, pid, signal, tree).await {
+                                sink.event(Event::Failed(Failure::Process));
+                            }
+                        });
                     }
                     Command::SetPriority { pid, nice } => {
-                        if !set_priority(&tools, me, pid, nice).await {
-                            sink.event(Event::Failed(Failure::Process));
-                        }
+                        let (tools, sink) = (tools.clone(), sink.clone());
+                        tokio::spawn(async move {
+                            if !set_priority(&tools, me, pid, nice).await {
+                                sink.event(Event::Failed(Failure::Process));
+                            }
+                        });
                     }
                     other => {
                         debug!(?other, "not a monitor command");
@@ -428,7 +434,7 @@ fn targets(proc: &std::path::Path, pid: u32, tree: bool) -> Vec<u32> {
         let mut stack = vec![pid];
         while let Some(at) = stack.pop() {
             for (&child, &parent) in &parents {
-                if parent == at && child != pid {
+                if parent == at && child != pid && !out.contains(&child) {
                     out.push(child);
                     stack.push(child);
                 }
@@ -503,5 +509,21 @@ mod tests {
         stat(13, 1);
         assert_eq!(targets(root.path(), 10, true), [12, 11, 10]);
         assert_eq!(targets(root.path(), 10, false), [10]);
+    }
+
+    #[test]
+    fn targets_terminates_on_cyclic_parent_links() {
+        let root = tempfile::tempdir().unwrap();
+        let stat = |pid: u32, ppid: u32| {
+            let dir = root.path().join(pid.to_string());
+            std::fs::create_dir_all(&dir).unwrap();
+            let rest = ["0"; 48].join(" ");
+            let line = format!("{pid} (p) S {ppid} {rest}");
+            std::fs::write(dir.join("stat"), line).unwrap();
+        };
+        stat(10, 11);
+        stat(11, 10);
+        let list = targets(root.path(), 10, true);
+        assert_eq!(list, [11, 10]);
     }
 }

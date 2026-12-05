@@ -83,11 +83,22 @@ impl Animated {
 
     /// Change the motion (for example when reduce motion is toggled) without a jump.
     pub fn set_motion(&mut self, motion: Motion, now: Instant) {
+        if now < self.start {
+            self.motion = motion;
+            return;
+        }
         let (value, velocity) = self.sample(now);
         self.from = value;
         self.velocity = velocity;
         self.start = now;
         self.motion = motion;
+    }
+
+    /// Drop any pending start delay so the motion begins at `now`.
+    pub fn clear_delay(&mut self, now: Instant) {
+        if now < self.start {
+            self.start = now;
+        }
     }
 
     pub fn value(&self, now: Instant) -> f32 {

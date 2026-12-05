@@ -375,7 +375,15 @@ impl Agent {
         outcome
     }
 
-    fn cancel_authentication(&self, cookie: String) {
+    async fn cancel_authentication(
+        &self,
+        cookie: String,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(header)] header: Header<'_>,
+    ) {
+        if !dbus::from_owner(conn, &header, AUTHORITY).await {
+            return;
+        }
         let mut shared = lock(&self.shared);
         match &shared.current {
             Some((_, current, tx)) if *current == cookie => {

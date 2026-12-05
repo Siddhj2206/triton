@@ -179,6 +179,9 @@ pub(crate) async fn arrivals(conn: &Connection, service: &str) -> zbus::Result<M
 pub(crate) struct Changes {
     streams: SelectAll<MessageStream>,
     filter: Owners,
+    /// Deadline of an in-progress settle burst, kept across cancellation so a
+    /// `select!` branch winning mid-settle never drops the burst.
+    settling: Option<tokio::time::Instant>,
 }
 
 /// Which signals count for a [`Changes`]. zbus routes signals locally without
@@ -252,6 +255,7 @@ impl Changes {
                 held,
                 idle: Vec::new(),
             },
+            settling: None,
         })
     }
 
@@ -266,32 +270,39 @@ impl Changes {
     }
 
     /// Wait for the next burst of signals and let it settle. Returns `false`
-    /// once the connection is gone. Cancel-safe up to the first signal.
+    /// once the connection is gone. Cancel-safe across both waiting and settle.
     pub(crate) async fn next(&mut self) -> bool {
         self.next_with(|_| {}).await
     }
 
     /// [`Changes::next`], handing `seen` each signal of the burst.
     pub(crate) async fn next_with(&mut self, mut seen: impl FnMut(&Message)) -> bool {
-        loop {
-            match self.streams.next().await {
-                None => return false,
-                Some(Ok(message)) if self.filter.counts(&message) => {
-                    seen(&message);
-                    break;
+        let deadline = match self.settling {
+            Some(deadline) => deadline,
+            None => {
+                loop {
+                    match self.streams.next().await {
+                        None => return false,
+                        Some(Ok(message)) if self.filter.counts(&message) => {
+                            seen(&message);
+                            break;
+                        }
+                        Some(_) => {}
+                    }
                 }
-                Some(_) => {}
+                let deadline = tokio::time::Instant::now() + SETTLE;
+                self.settling = Some(deadline);
+                deadline
             }
-        }
-        let filter = &mut self.filter;
-        settle(&mut self.streams, |item| {
+        };
+        while let Ok(Some(item)) = tokio::time::timeout_at(deadline, self.streams.next()).await {
             if let Ok(message) = item
-                && filter.counts(&message)
+                && self.filter.counts(&message)
             {
                 seen(&message);
             }
-        })
-        .await;
+        }
+        self.settling = None;
         true
     }
 }
