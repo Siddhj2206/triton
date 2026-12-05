@@ -189,7 +189,8 @@ fn workspace_dependencies_default_features_off() {
     }
 }
 
-/// The toolchain is pinned once, in mise.toml; `rust-version` matches it.
+/// The toolchain is configured once, in mise.toml (no separate rust-toolchain files).
+/// When mise.toml pins a concrete version, `rust-version` matches it.
 #[test]
 fn one_toolchain_pin() {
     let mise = read("mise.toml");
@@ -197,21 +198,23 @@ fn one_toolchain_pin() {
         .lines()
         .find_map(|l| l.strip_prefix("rust = { version = \""))
         .and_then(|l| l.split('"').next())
-        .expect("mise.toml pins rust");
+        .expect("mise.toml declares rust");
     let cargo = read("Cargo.toml");
     let declared = cargo
         .lines()
         .find_map(|l| l.strip_prefix("rust-version = \""))
         .and_then(|l| l.split('"').next())
         .expect("workspace rust-version");
-    assert!(
-        pin.starts_with(declared),
-        "rust-version {declared} must equal the mise pin {pin}: bump both in one commit"
-    );
+    if pin != "latest" && pin != "stable" {
+        assert!(
+            pin.starts_with(declared),
+            "rust-version {declared} must equal the mise pin {pin}: bump both in one commit"
+        );
+    }
     for file in ["rust-toolchain", "rust-toolchain.toml"] {
         assert!(
             !root().join(file).exists(),
-            "{file}: the toolchain is pinned in mise.toml only; two pins drift"
+            "{file}: the toolchain is declared in mise.toml only; two pins drift"
         );
     }
 }

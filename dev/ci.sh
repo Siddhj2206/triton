@@ -24,7 +24,8 @@ deps() {
     fi
 
     # The toolchain mise.toml names. CI caches ~/.rustup, so this is a no-op then.
-    rust=$(sed -n 's/^rust = { version = "\([0-9.]*\)".*/\1/p' mise.toml)
+    rust=$(sed -n 's/^rust = { version = "\([^"]*\)".*/\1/p' mise.toml)
+    [ "$rust" = "latest" ] && rust=stable
     if ! command -v rustup >/dev/null 2>&1 && [ ! -x "$HOME/.cargo/bin/rustup" ]; then
         curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal --default-toolchain none
     fi
