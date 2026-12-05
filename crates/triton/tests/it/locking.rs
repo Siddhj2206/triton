@@ -96,12 +96,33 @@ fn told(shell: &TritonShell) -> Vec<bool> {
 #[test]
 fn logind_asking_runs_the_locker_until_it_unlocks() {
     let (mut shell, received) = shell("echo locked");
+    let _ = shell.on_outputs_changed(
+        &[triton_engine::OutputInfo::new(
+            "eDP-1".to_owned(),
+            (1920, 1080),
+        )],
+        Instant::now(),
+    );
     service(&mut shell, Event::LockRequested);
     assert_eq!(shell.lock_state(), LockState::Locking);
+    assert!(
+        shell
+            .surfaces()
+            .iter()
+            .any(|(id, _)| id.role == triton::state::SurfaceRole::Lock),
+        "lock veil covers outputs while locking"
+    );
 
     let seen = pump(&mut shell, &received, |s| ended(s) == 1);
     assert_eq!(seen, [LockerEvent::Locked, LockerEvent::Exited(Some(0))]);
     assert_eq!(shell.lock_state(), LockState::Unlocked);
+    assert!(
+        shell
+            .surfaces()
+            .iter()
+            .all(|(id, _)| id.role != triton::state::SurfaceRole::Lock),
+        "lock veil drops on unlock"
+    );
     assert_eq!(told(&shell), [true, false]);
 }
 

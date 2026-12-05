@@ -96,8 +96,10 @@ fn run_effects(run: Run, state: &ShellState) -> Vec<Effect> {
         }
         Run::Command(ShellCommand::NightLight(on)) => Effect::NightLight(on),
         Run::Command(ShellCommand::ToggleTheme) => Effect::ToggleTheme,
-        // Opening the window dismisses the launcher.
-        Run::Command(ShellCommand::Settings) => return vec![Effect::OpenSettings(None)],
+        // Opening a window or replacing panel dismisses the launcher.
+        Run::Command(ShellCommand::Settings(page)) => return vec![Effect::OpenSettings(page)],
+        Run::Command(ShellCommand::Panel(kind)) => return vec![Effect::OpenPanel(kind)],
+        Run::Command(ShellCommand::Monitor) => return vec![Effect::OpenMonitor],
         Run::Command(ShellCommand::Bar(mode)) => Effect::SetBarMode(mode),
         Run::Shell(line) => Effect::Niri(NiriAction::Spawn(vec!["sh".into(), "-c".into(), line])),
     };

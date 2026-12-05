@@ -14,7 +14,6 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread;
 use std::time::Instant;
 
 use thiserror::Error;
@@ -140,6 +139,7 @@ pub struct LockApp {
     layout: usize,
     power_open: bool,
     power: Option<PowerAction>,
+    reduce_motion: bool,
 }
 
 // The typed password stays out of logs.
@@ -195,6 +195,7 @@ impl LockApp {
             layout: 0,
             power_open: false,
             power: None,
+            reduce_motion: false,
         }
     }
 
@@ -478,7 +479,10 @@ impl ShellApp for LockApp {
     }
 
     fn on_start(&mut self, now: Instant) -> Commands {
-        vec![self.next_minute(now)]
+        vec![
+            AppCommand::SetReduceMotion(self.reduce_motion),
+            self.next_minute(now),
+        ]
     }
 
     fn on_outputs_changed(&mut self, outputs: &[OutputInfo], _now: Instant) -> Commands {
@@ -528,7 +532,7 @@ impl ShellApp for LockApp {
 
 /// Open in the shell's colours over its wallpaper, as it kept them for the
 /// lock: read before the first frame, so nothing changes once it shows.
-fn open_as_kept(app: &mut LockApp, events: EventSender<LockEvent>) {
+fn open_as_kept(app: &mut LockApp) {
     let Some(dir) = triton_services::xdg::state_home().map(|state| state.join("triton")) else {
         return;
     };
@@ -539,25 +543,22 @@ fn open_as_kept(app: &mut LockApp, events: EventSender<LockEvent>) {
     let Some(path) = wallpaper_library::load_choice(&dir.join("wallpaper")) else {
         return;
     };
-    match backdrop::kept_picture(&dir, Some(&path)) {
-        Some(image) => app.backdrop = Backdrop::Pending(image),
-        // The shell has not kept this one yet.
-        None => load_wallpaper(path, events),
+    if let Some(kept) = backdrop::kept_wallpaper(&dir, Some(&path)) {
+        if !app.theme_kept {
+            app.theme = backdrop::theme_from(kept.image.seed);
+            app.theme_kept = true;
+        }
+        app.backdrop = Backdrop::Pending(kept.image.data);
+        return;
     }
-}
-
-/// Decode `path` and take its colours, off the UI thread: the screen locks
-/// at once and the picture follows.
-fn load_wallpaper(path: PathBuf, events: EventSender<LockEvent>) {
-    let spawned = thread::Builder::new()
-        .name("triton-lock-wallpaper".to_owned())
-        .spawn(move || {
-            if let Some(loaded) = backdrop::decode(&path) {
-                let _ = events.send(LockEvent::Wallpaper(Box::new(loaded)));
-            }
-        });
-    if let Err(err) = spawned {
-        warn!(%err, "no picture behind the lock");
+    // Cache was missing or stale: decode synchronously before frame 1 so the
+    // lock screen never flashes a blank surface or the default theme.
+    if let Some((image, theme)) = backdrop::decode(&path) {
+        if !app.theme_kept {
+            app.theme = theme;
+            app.theme_kept = true;
+        }
+        app.backdrop = Backdrop::Pending(image);
     }
 }
 
@@ -655,11 +656,14 @@ pub fn run(fake_auth: bool) -> Result<(), LockError> {
         .flatten()
         .zip(std::env::current_exe().ok());
     let reader = events.clone();
+    let prefs = triton_services::xdg::config_home()
+        .map(|dir| Prefs::load(&dir.join("triton/config.kdl")))
+        .unwrap_or_default();
     let mut clock = Clock::system();
-    clock.twelve_hour = triton_services::xdg::config_home()
-        .is_some_and(|dir| Prefs::load(&dir.join("triton/config.kdl")).twelve_hour);
+    clock.twelve_hour = prefs.twelve_hour;
     let mut app = LockApp::new(user, clock, check);
-    watch_status(&mut app, events.clone());
+    app.reduce_motion = prefs.reduce_motion;
+    watch_status(&mut app, events);
     // Trying the screen out must never take the machine down.
     if !fake_auth {
         app.on_power(Box::new(act_on_machine));
@@ -686,7 +690,7 @@ pub fn run(fake_auth: bool) -> Result<(), LockError> {
         let _ = writeln!(std::io::stdout(), "{LOCKED_LINE}");
     }));
     let refused = Arc::clone(&app.refused);
-    open_as_kept(&mut app, events);
+    open_as_kept(&mut app);
     run_with_events(app, received, LockApp::handle_event)?;
     if refused.load(Ordering::Relaxed) {
         return Err(LockError::Refused);

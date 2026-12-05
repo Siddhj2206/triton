@@ -405,6 +405,18 @@ impl WallpaperSet {
         }
     }
 
+    /// Pre-seed a cached wallpaper before outputs connect so frame 1 renders
+    /// the wallpaper immediately without a blank fallback frame.
+    pub fn seed_cached(
+        &mut self,
+        image: Arc<WallpaperImage>,
+        cover: (u32, u32),
+        ready_at: Instant,
+    ) {
+        self.pending_decodes.insert(image.path.clone(), cover);
+        self.on_decoded(image, ready_at);
+    }
+
     /// Take a freshly decoded image's pixels for the GPU and keep the rest.
     pub fn on_decoded(&mut self, image: Arc<WallpaperImage>, ready_at: Instant) {
         let mut image = Arc::unwrap_or_clone(image);
@@ -619,6 +631,9 @@ impl WallpaperSet {
     /// keeping them ran to hundreds of megabytes; going back to one decodes it
     /// again.
     fn prune(&mut self) {
+        if self.outputs.is_empty() {
+            return;
+        }
         let wanted: BTreeSet<PathBuf> = self.outputs.values().map(|e| e.desired.clone()).collect();
         let releases = &mut self.pending_releases;
         self.loaded.retain(|path, loaded| {

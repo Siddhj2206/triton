@@ -28,6 +28,9 @@ pub(super) fn screen(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Part {
     let s = &app.theme.scheme;
     let (width, height) = (ctx.logical_size.0 as f32, ctx.logical_size.1 as f32);
 
+    let clock = face::enter_clock(ctx, "greeter-enter");
+    let reveal = face::reveal_veil(ctx, "greeter-veil");
+
     let mut root = box_()
         .id(NodeKey::named("greeter"))
         .size(width, height)
@@ -37,7 +40,8 @@ pub(super) fn screen(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Part {
         root = root.on_click(|| GreeterMsg::CloseMenus);
     }
     root = app.backdrop.dimmed(root, m::DIM, width, height);
-    root = face::time(root, &app.clock, ctx.now, s, height);
+    root = face::veil(root, reveal, width, height);
+    root = face::time(root, &app.clock, ctx.now, s, height, clock);
 
     // The pill sits at the very middle; the face stands to its left and the
     // name over it.
@@ -46,33 +50,66 @@ pub(super) fn screen(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Part {
         .people
         .get(app.selected)
         .map_or_else(|| "?".to_owned(), Person::initials);
-    let avatar = wave_avatar(initials, m::FACE, &app.theme);
-    let who = col()
-        .size(m::PILL, g::WHO)
-        .justify_end()
-        .child(who(app, ctx));
-    let field = pill(app, ctx);
+    let avatar = face::arrive(
+        wave_avatar(initials, m::FACE, &app.theme),
+        clock,
+        (0.12, 0.82),
+        24.0,
+        0.92,
+    );
+    let who = face::arrive(
+        col()
+            .size(m::PILL, g::WHO)
+            .justify_end()
+            .child(who(app, ctx)),
+        clock,
+        (0.12, 0.82),
+        20.0,
+        0.96,
+    );
+    let field = face::arrive(pill(app, ctx), clock, (0.15, 0.85), 24.0, 0.94);
     let (says, tone, weight) = words(app);
-    let line = face::line(says, tone, weight, ctx.interaction.caps_lock(), &app.theme);
+    let line = face::arrive(
+        face::line(says, tone, weight, ctx.interaction.caps_lock(), &app.theme),
+        clock,
+        (0.2, 0.9),
+        14.0,
+        1.0,
+    );
 
     root = root
         .child(at(avatar, x - m::FACE_GAP - m::FACE, y))
         .child(at(who, x, y - g::WHO_GAP - g::WHO))
         .child(at(field, x, y))
         .child(face::under_pill(line, width, y))
-        .child(others(app, width, height, ctx))
-        .child(sessions(app, width));
+        .child(face::arrive(
+            others(app, width, height, ctx),
+            clock,
+            (0.25, 1.0),
+            12.0,
+            0.96,
+        ))
+        .child(face::arrive(
+            sessions(app, width),
+            clock,
+            (0.25, 1.0),
+            -10.0,
+            1.0,
+        ));
     face::power(
         root,
         &app.theme,
-        "greeter-power",
-        app.power_open,
-        GreeterMsg::PowerMenu,
-        vec![
-            (Icon::RestartAlt, "Restart", GreeterMsg::Restart),
-            (Icon::PowerSettingsNew, "Shut down", GreeterMsg::ShutDown),
-        ],
+        face::Power {
+            key: "greeter-power",
+            open: app.power_open,
+            toggle: GreeterMsg::PowerMenu,
+            choices: vec![
+                (Icon::RestartAlt, "Restart", GreeterMsg::Restart),
+                (Icon::PowerSettingsNew, "Shut down", GreeterMsg::ShutDown),
+            ],
+        },
         height,
+        clock,
     )
 }
 

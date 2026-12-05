@@ -6,7 +6,7 @@ default-members = ["crates/triton-engine", "crates/triton-kit", "crates/triton-s
 [workspace.package]
 edition = "2024"
 license = "MIT"
-rust-version = "1.100" # equals mise.toml
+rust-version = "1.100"
 publish = false
 
 [workspace.dependencies]

@@ -9,13 +9,67 @@ use crate::metric::lock as m;
 use triton_design::color::{Color, Scheme};
 use triton_design::fonts::CLOCK_DIGITS;
 use triton_design::icon::{Icon, IconStyle};
+use triton_design::motion::{Easing, Motion};
 use triton_design::swatch;
 use triton_design::typography::{TypeStyle, Weight};
 use triton_engine::ui::ClickHandler;
-use triton_engine::{Element, FontSpec, NodeKey, Path, Rgba, box_, icon, path, row, text};
+use triton_engine::{
+    Element, FontSpec, NodeKey, Path, Rgba, SubtreeTransform, ViewContext, box_, icon, path, row,
+    text,
+};
 use triton_kit::{Menu, MenuEntry, MenuItem, Theme, caps_lock_chip, menu};
 
 use crate::clock::Clock;
+use crate::presence;
+use crate::surfaces::panel::power;
+
+/// Linear arrival clock (`0.0..=1.0`) matching the power menu's choreography.
+pub(crate) fn enter_clock(ctx: &mut ViewContext<'_>, key: &'static str) -> f32 {
+    presence::surface_with(ctx, key, true, power::PARTS_IN, Motion::EXIT.into()).clamp(0.0, 1.0)
+}
+
+/// Smooth reveal progress (`0.0..=1.0`) fading out the initial dark scrim veil
+/// so the handoff from the shell's pre-lock veil never hard-cuts.
+pub(crate) fn reveal_veil(ctx: &mut ViewContext<'_>, key: &'static str) -> f32 {
+    presence::surface_with(ctx, key, true, power::DIM_IN, Motion::EXIT.into()).clamp(0.0, 1.0)
+}
+
+/// Overlay that eases out the initial dark scrim from `power::scrim()` down to
+/// `0.0` as `reveal` progresses `0.0..=1.0`.
+pub(crate) fn veil<M>(root: Element<M>, reveal: f32, width: f32, height: f32) -> Element<M> {
+    let alpha = power::scrim().a * (1.0 - reveal).clamp(0.0, 1.0);
+    if alpha <= 0.001 {
+        return root;
+    }
+    root.child(at(
+        box_()
+            .size(width, height)
+            .bg(power::scrim().with_alpha(alpha)),
+        0.0,
+        0.0,
+    ))
+}
+
+/// One part's entrance: from `offset` px and `scale`, over its own slice
+/// (`from..to`) of the arrival `clock`, matching the power menu.
+pub(crate) fn arrive<M>(
+    part: Element<M>,
+    clock: f32,
+    (from, to): (f32, f32),
+    offset: f32,
+    scale: f32,
+) -> Element<M> {
+    let t = ((clock - from) / (to - from)).clamp(0.0, 1.0);
+    let eased = Easing::OUT_STRONG.eval(t);
+    if eased >= 1.0 {
+        return part;
+    }
+    part.transform(
+        SubtreeTransform::scaling(scale + (1.0 - scale) * eased)
+            .translated(0.0, offset * (1.0 - eased))
+            .with_opacity(eased),
+    )
+}
 
 /// The ink over the picture.
 pub(crate) const INK: Rgba = Rgba::from_color(swatch::LOCK_INK);
@@ -118,14 +172,17 @@ pub(crate) fn time<M: 'static>(
     now: Instant,
     s: &Scheme,
     height: f32,
+    enter: f32,
 ) -> Element<M> {
     let date = text(
         time.format_short_date(now),
         FontSpec::ui(m::DATE).weight(Weight::Medium),
         INK,
     );
+    let date = arrive(date, enter, (0.05, 0.7), -16.0, 1.0);
+    let face = arrive(clock(time, now, s), enter, (0.08, 0.75), -20.0, 0.96);
     root.child(at(date, m::SIDE, m::DATE_TOP)).child(at(
-        clock(time, now, s),
+        face,
         m::SIDE,
         ((height - m::FACE_HEIGHT) / 2.0).round(),
     ))
@@ -206,19 +263,38 @@ pub(crate) fn power_button<M: Clone + 'static>(
         .on_click(move || msg.clone())
 }
 
+/// Configuration for the bottom-left power button and its popup menu.
+pub(crate) struct Power<'a, M> {
+    pub key: &'a str,
+    pub open: bool,
+    pub toggle: M,
+    pub choices: Vec<(Icon, &'a str, M)>,
+}
+
 /// The power button bottom left of a screen `height` tall, with `choices`
 /// standing on it while `open`.
 pub(crate) fn power<M: Clone + 'static>(
     root: Element<M>,
     theme: &Theme,
-    key: &str,
-    open: bool,
-    toggle: M,
-    choices: Vec<(Icon, &str, M)>,
+    menu_cfg: Power<'_, M>,
     height: f32,
+    enter: f32,
 ) -> Element<M> {
+    let Power {
+        key,
+        open,
+        toggle,
+        choices,
+    } = menu_cfg;
     let top = height - m::EDGE - m::POWER;
-    let root = root.child(at(power_button(theme, key, open, toggle), m::EDGE, top));
+    let button = arrive(
+        power_button(theme, key, open, toggle),
+        enter,
+        (0.22, 0.94),
+        12.0,
+        0.94,
+    );
+    let root = root.child(at(button, m::EDGE, top));
     if !open {
         return root;
     }

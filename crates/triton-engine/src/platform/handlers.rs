@@ -214,7 +214,16 @@ impl<A: ShellApp> SeatHandler for Runtime<A> {
                 if let Some(manager) = &self.text_input_manager {
                     self.text_input = Some(manager.get_text_input(&seat, qh, GlobalData));
                 }
-                if let Ok(kb) = self.seat_state.get_keyboard(qh, &seat, None) {
+                if let Ok(kb) = self.seat_state.get_keyboard_with_repeat(
+                    qh,
+                    &seat,
+                    None,
+                    self.loop_handle.clone(),
+                    Box::new(|rt: &mut Self, _kbd, event| {
+                        let qh = rt.qh.clone();
+                        rt.handle_key_event(event, &qh);
+                    }),
+                ) {
                     self.keyboard = Some(kb);
                 }
             }

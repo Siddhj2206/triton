@@ -51,7 +51,8 @@ jobs:
           path: |
             ~/.rustup
             ~/.cargo/bin
-          key: rustup-${{ hashFiles('mise.toml') }}
+          key: rustup-${{ steps.week.outputs.week }}-${{ hashFiles('mise.toml') }}
+          restore-keys: rustup-
       - run: sh dev/ci.sh deps
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -92,7 +93,8 @@ jobs:
           path: |
             ~/.rustup
             ~/.cargo/bin
-          key: rustup-${{ hashFiles('mise.toml') }}
+          key: rustup-${{ steps.week.outputs.week }}-${{ hashFiles('mise.toml') }}
+          restore-keys: rustup-
       - run: sh dev/ci.sh deps
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:

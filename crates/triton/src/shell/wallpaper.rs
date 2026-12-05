@@ -160,10 +160,37 @@ impl TritonShell {
     }
 
     /// Keep the chosen wallpaper in `file`, and start with what it holds.
+    ///
+    /// Restores the cached accent seed and QOI backdrop (falling back to a
+    /// single synchronous decode if the cache is missing/stale) so frame 1,
+    /// `colors.kdl`, and GTK CSS never flash the default theme or a blank screen.
     pub fn set_wallpaper_file(&mut self, file: PathBuf) {
-        if let Some(path) = wallpaper_library::load_choice(&file) {
-            self.state.wallpaper.default_path = Some(path);
+        let dir = file.parent();
+        if let Some(dir) = dir {
+            self.state.wallpaper.cached_seed = backdrop::kept_seed(dir);
         }
+        if let Some(path) = wallpaper_library::load_choice(&file) {
+            self.state.wallpaper.default_path = Some(path.clone());
+            let loaded = dir
+                .and_then(|d| backdrop::kept_wallpaper(d, Some(&path)))
+                .or_else(|| {
+                    WallpaperImage::decode(&path, crate::theme::wallpaper::COVER_4K)
+                        .ok()
+                        .map(|image| backdrop::KeptWallpaper {
+                            image,
+                            cover: crate::theme::wallpaper::COVER_4K,
+                        })
+                });
+            if let Some(kept) = loaded {
+                let image = Arc::new(kept.image);
+                self.state.wallpaper.mean_luminance = image.mean_luminance;
+                self.state.wallpaper.cached_seed = Some(image.seed);
+                self.state.wallpaper.active_image = Some(Arc::clone(&image));
+                self.wallpapers
+                    .seed_cached(image, kept.cover, Instant::now());
+            }
+        }
+        self.state.theme.scheme = self.scheme_for(self.state.theme.variant);
         self.files.wallpaper = Some(file);
     }
 
@@ -172,8 +199,18 @@ impl TritonShell {
     /// is transitioning to it.
     pub(super) fn wallpaper_ready(&mut self, image: Arc<WallpaperImage>, now: Instant) -> Commands {
         let will_fade = self.wallpapers.will_transition_to(&image.path);
+        let cache_decoded = !self.previewing_wallpaper()
+            && self.state.wallpaper.default_path.as_deref() == Some(image.path.as_path())
+            && !self.state.outputs.is_empty();
+        let decoded_for_cache = cache_decoded.then(|| Arc::clone(&image));
         self.wallpapers.on_decoded(image, now);
         self.refresh_active_wallpaper();
+        if let Some(decoded) = decoded_for_cache {
+            let dirs = self.screen_dirs();
+            if !dirs.is_empty() {
+                keep_decoded_picture_soon(decoded, self.wallpapers.cover(), dirs);
+            }
+        }
         let mut cmds = vec![AppCommand::RedrawAll];
         if will_fade || self.wallpapers.has_active_fades() {
             cmds.push(self.settle_timer());
@@ -293,6 +330,9 @@ impl TritonShell {
         };
 
         self.state.wallpaper.mean_luminance = image.as_ref().map_or(0.0, |img| img.mean_luminance);
+        if let Some(img) = &image {
+            self.state.wallpaper.cached_seed = Some(img.seed);
+        }
         self.state.wallpaper.active_image = image;
 
         if image_changed && self.state.wallpaper.active_image.is_some() {
@@ -300,6 +340,8 @@ impl TritonShell {
             if next_scheme != self.state.theme.scheme {
                 self.state.theme.scheme = next_scheme;
                 self.sync_external_theme();
+            } else {
+                self.keep_for_screens();
             }
         }
     }
@@ -415,14 +457,36 @@ impl TritonShell {
     }
 }
 
+static LATEST_KEEP: AtomicU64 = AtomicU64::new(0);
+
+/// Keep an already-decoded wallpaper for the lock and login screens on a
+/// thread of its own (QOI encode only, no re-decode). Only the latest wish is
+/// written.
+fn keep_decoded_picture_soon(decoded: Arc<WallpaperImage>, cover: (u32, u32), dirs: Vec<PathBuf>) {
+    let mine = LATEST_KEEP.fetch_add(1, Ordering::Relaxed) + 1;
+    let keep = move || {
+        let wanted = || LATEST_KEEP.load(Ordering::Relaxed) == mine;
+        if let Err(err) =
+            backdrop::keep_decoded_picture(&decoded.path, cover, &decoded, &dirs, &wanted)
+        {
+            warn!(%err, "the lock screen keeps its old picture");
+        }
+    };
+    if let Err(err) = thread::Builder::new()
+        .name("triton-keep-backdrop".to_owned())
+        .spawn(keep)
+    {
+        warn!(%err, "the lock screen keeps its old picture");
+    }
+}
+
 /// Keep `wallpaper` for the lock and login screens on a thread of its own:
 /// it decodes, which must hold up neither the shell nor its other writes.
 /// Only the latest wish is written.
 fn keep_picture_soon(wallpaper: PathBuf, cover: (u32, u32), dirs: Vec<PathBuf>) {
-    static LATEST: AtomicU64 = AtomicU64::new(0);
-    let mine = LATEST.fetch_add(1, Ordering::Relaxed) + 1;
+    let mine = LATEST_KEEP.fetch_add(1, Ordering::Relaxed) + 1;
     let keep = move || {
-        let wanted = || LATEST.load(Ordering::Relaxed) == mine;
+        let wanted = || LATEST_KEEP.load(Ordering::Relaxed) == mine;
         if let Err(err) = backdrop::keep_picture(&wallpaper, cover, &dirs, &wanted) {
             warn!(%err, "the lock screen keeps its old picture");
         }

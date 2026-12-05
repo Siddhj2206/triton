@@ -224,6 +224,10 @@ pub(crate) enum Effect {
     SetBarMode(BarMode),
     /// Open Settings, on this page if one is given.
     OpenSettings(Option<crate::settings::Page>),
+    /// Open another shell panel (replacing the current one).
+    OpenPanel(PanelKind),
+    /// Open the System Monitor window.
+    OpenMonitor,
     /// Try a wallpaper on the desktop without keeping it.
     PreviewWallpaper(PathBuf),
     /// Set a wallpaper and remember it.
