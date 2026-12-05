@@ -193,6 +193,18 @@ fn paint_box<M>(
                 quad_border_w,
             )
         };
+        // A clear fill with no gradient, border or highlight paints nothing
+        // (unselected rows are `.bg(TRANSPARENT)`): leave its quad out. The
+        // hit target, shadow and children are recorded apart from this, and
+        // a hover or press fill fading in has alpha, so it still draws.
+        let edge_alpha = if kind == KIND_TOP_HIGHLIGHT || border_w > 0.0 {
+            border_arr[3]
+        } else {
+            0.0
+        };
+        if gradient.is_none() && fill_arr[3] <= 0.0 && edge_alpha <= 0.0 {
+            return;
+        }
         draw_list.push_quad_faded(
             scissor,
             edge_fade,

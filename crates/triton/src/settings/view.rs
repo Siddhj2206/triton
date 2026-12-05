@@ -2,11 +2,11 @@
 
 use super::{Page, SettingsMsg, State, page, search, search_key};
 use crate::keys::KeyPress;
+use crate::metric;
+use crate::metric::settings as m;
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
 use triton_design::icon::{Icon, IconStyle};
-use triton_design::metric;
-use triton_design::metric::settings as m;
 use triton_design::shape::SIZE;
 use triton_engine::ui::ClickHandler;
 use triton_engine::{Edges, Element, InputEvent, Key, NodeKey, Rgba, ViewContext, col, icon, row};

@@ -3,10 +3,10 @@
 //! monitor are built from these.
 
 use crate::Theme;
+use crate::metric;
 use crate::surface::{ScrollAreaOptions, ScrollExtent, row_inks, scroll_area};
 use crate::theme::StateLayerExt;
 use triton_design::icon::{Icon, IconStyle};
-use triton_design::metric;
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::anim::Animator;

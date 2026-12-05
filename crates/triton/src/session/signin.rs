@@ -14,7 +14,7 @@ pub(crate) fn shake(key: &str, failures: u64, ctx: &mut ViewContext<'_>) -> f32 
         return 0.0;
     }
     let a = PASSWORD_SHAKE_AMPLITUDE;
-    let ms = triton_design::metric::shake::MS as u64;
+    let ms = crate::metric::shake::MS as u64;
     let frames = Keyframes::new(Duration::from_millis(ms), 0.0_f32)
         .at(0.2, -a, Easing::OUT_STRONG)
         .at(0.45, a, Easing::OUT_STRONG)

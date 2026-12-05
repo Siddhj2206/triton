@@ -6,10 +6,10 @@
 //! fixed width and is end-aligned, so figures line up under their heads.
 
 use crate::Theme;
+use crate::metric;
 use crate::surface::row_inks;
 use crate::theme::StateLayerExt;
 use triton_design::icon::{Icon, IconStyle};
-use triton_design::metric;
 use triton_design::shape::RADII;
 use triton_design::typography::TypeStyle;
 use triton_engine::style::{Edges, FontSpec, Rgba};

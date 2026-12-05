@@ -7,7 +7,6 @@
 use std::time::Instant;
 use triton_engine::ui::ClickHandler;
 
-use triton_design::metric;
 use triton_engine::TextEngine;
 use triton_engine::anim::Animator;
 use triton_engine::draw::{
@@ -19,6 +18,7 @@ use triton_engine::ui::{
     BuiltFrame, Element, InputEvent, InteractionState, NodeKey, box_, layout_and_paint,
 };
 use triton_kit::Theme;
+use triton_kit::metric;
 use triton_kit::{
     Button, Menu, MenuEntry, MenuItem, ToastCard, ToastIdentity, ToastVariant, menu, menu_rows,
     toast_card,

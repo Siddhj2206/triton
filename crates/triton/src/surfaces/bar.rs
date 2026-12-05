@@ -18,10 +18,10 @@ use triton_design::color::STATE_LAYER;
 use triton_engine::ui::ClickHandler;
 use triton_kit::StateLayerExt;
 
+use crate::metric;
 use jiff::Timestamp;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::{Material, ShadowToken};
-use triton_design::metric;
 use triton_design::motion::Motion;
 use triton_design::shape::{RADII, SIZE, SPACE};
 use triton_design::typography::TypeStyle;
@@ -491,7 +491,7 @@ impl BarController {
         let adaptive_fill =
             Material::Mica.fill_adaptive(&theme.scheme, theme.variant, bright_backdrop);
 
-        let parts = self.parts(output_name, state, ctx, |cluster| cluster);
+        let parts = self.parts(output_name, state, ctx, 0.0, |cluster| cluster);
         let content = row()
             .w_full()
             .items_center()
@@ -531,21 +531,22 @@ impl BarController {
         output_name: &str,
         state: &ShellState,
         ctx: &mut ViewContext<'_>,
+        frame_extra_w: f32,
         frame: impl Fn(Element<ShellMessage>) -> Element<ShellMessage>,
     ) -> Parts {
         let screen = ctx.logical_size.0 as f32;
         let mut fit = Fit::FULL;
-        loop {
-            let parts = self.build(output_name, state, &fit, None, ctx, &frame);
-            let over = parts.over(screen, ctx);
+        let chosen = loop {
+            let raw = self.build_raw(output_name, state, &fit, ctx);
+            let over = raw.over(screen, frame_extra_w);
             if over == Side::Neither {
-                break;
+                break raw;
             }
             let Some(smaller) = fit.smaller(over, &state.prefs.bar_layout) else {
-                break;
+                break raw;
             };
             fit = smaller;
-        }
+        };
         // Measured at the sizes they are going to, then drawn on the way.
         // Islands there when the bar is first drawn come with it.
         let up = NodeKey::named(&format!("bar-up-{output_name}"));
@@ -555,30 +556,33 @@ impl BarController {
             Arriving::Shown
         };
         ctx.anim.animate(up, 0.0, Transition::INSTANT);
-        self.build(output_name, state, &fit, Some(arriving), ctx, &frame)
+        let wrap = |(cluster, key, width): RawIsland, ctx: &mut ViewContext<'_>| {
+            let (cluster, shown) = settle(cluster, width, key, arriving, ctx);
+            frame(cluster).id(key).opacity(shown)
+        };
+        Parts {
+            left: chosen.left.map(|item| wrap(item, ctx)),
+            centre: chosen
+                .centre
+                .into_iter()
+                .map(|item| wrap(item, ctx))
+                .collect(),
+            pivot: chosen.pivot,
+            right: chosen.right.map(|item| wrap(item, ctx)),
+        }
     }
 
-    /// Every section at the detail `fit` allows; with `moving`, each island on
-    /// its way to the size it holds (see [`settle`]).
-    fn build(
+    /// Every section at the detail `fit` allows, measured once per island so
+    /// the winning fit is reused directly for drawing.
+    fn build_raw(
         &self,
         output_name: &str,
         state: &ShellState,
         fit: &Fit,
-        moving: Option<Arriving>,
         ctx: &mut ViewContext<'_>,
-        frame: &impl Fn(Element<ShellMessage>) -> Element<ShellMessage>,
-    ) -> Parts {
-        let island = |cluster: Element<ShellMessage>, key: NodeKey, ctx: &mut ViewContext<'_>| {
-            if let Some(arriving) = moving {
-                let (cluster, shown) = settle(cluster, key, arriving, ctx);
-                frame(cluster).id(key).opacity(shown)
-            } else {
-                frame(cluster).id(key)
-            }
-        };
+    ) -> RawParts {
         let layout = &state.prefs.bar_layout;
-        let corner = |section: Section, ctx: &mut ViewContext<'_>| {
+        let corner = |section: Section, ctx: &mut ViewContext<'_>| -> Option<RawIsland> {
             let items: Vec<Element<ShellMessage>> = layout
                 .section(section)
                 .into_iter()
@@ -590,11 +594,9 @@ impl BarController {
             };
             (!items.is_empty()).then(|| {
                 let key = NodeKey::named(&format!("bar-island-{name}-{output_name}"));
-                island(
-                    row().gap(metric::bar::GAP).items_center().children(items),
-                    key,
-                    ctx,
-                )
+                let cluster = row().gap(metric::bar::GAP).items_center().children(items);
+                let width = width_of(&cluster, ctx);
+                (cluster, key, width)
             })
         };
         let left = corner(Section::Left, ctx);
@@ -611,9 +613,10 @@ impl BarController {
             }
             let key = NodeKey::named(&format!("bar-island-{}-{output_name}", item.name()));
             let cluster = row().gap(metric::bar::GAP).items_center().children(parts);
-            centre.push(island(cluster, key, ctx));
+            let width = width_of(&cluster, ctx);
+            centre.push((cluster, key, width));
         }
-        Parts {
+        RawParts {
             left,
             centre,
             pivot,
@@ -745,7 +748,7 @@ impl BarController {
                 ..SubtreeTransform::IDENTITY
             };
 
-            let parts = self.parts(output_name, state, ctx, |cluster| {
+            let parts = self.parts(output_name, state, ctx, metric::bar::PAD * 2.0, |cluster| {
                 island(theme).child(cluster)
             });
             // The shadow gutter pads each island; pull it back so the island
@@ -784,28 +787,31 @@ impl BarController {
     }
 }
 
-/// The bar's pieces, ready to be placed.
-struct Parts {
-    left: Option<Element<ShellMessage>>,
-    /// The centre's islands, in order.
-    centre: Vec<Element<ShellMessage>>,
-    /// The clock's place among them, which keeps the middle of the screen.
+type RawIsland = (Element<ShellMessage>, NodeKey, f32);
+
+struct RawParts {
+    left: Option<RawIsland>,
+    centre: Vec<RawIsland>,
     pivot: Option<usize>,
-    right: Option<Element<ShellMessage>>,
+    right: Option<RawIsland>,
 }
 
-impl Parts {
+impl RawParts {
     /// Which halves of an output `screen` wide the corners and the centre
     /// overrun.
-    fn over(&self, screen: f32, ctx: &mut ViewContext<'_>) -> Side {
+    fn over(&self, screen: f32, frame_extra_w: f32) -> Side {
         let gap = metric::bar::ISLAND_GAP;
-        let corner = |el: &Option<Element<ShellMessage>>, ctx: &mut ViewContext<'_>| {
+        let corner = |el: &Option<RawIsland>| {
             el.as_ref()
-                .map_or(0.0, |el| width_of(el, ctx) + metric::bar::SIDE + gap)
+                .map_or(0.0, |(_, _, w)| w + frame_extra_w + metric::bar::SIDE + gap)
         };
-        let left = corner(&self.left, ctx);
-        let right = corner(&self.right, ctx);
-        let widths: Vec<f32> = self.centre.iter().map(|el| width_of(el, ctx)).collect();
+        let left = corner(&self.left);
+        let right = corner(&self.right);
+        let widths: Vec<f32> = self
+            .centre
+            .iter()
+            .map(|(_, _, w)| w + frame_extra_w)
+            .collect();
         let run = |w: &[f32]| w.iter().map(|w| w + gap).sum::<f32>();
         let half = screen * 0.5;
         let (left, right) = match self.pivot.and_then(|at| Some((at, *widths.get(at)?))) {
@@ -823,6 +829,16 @@ impl Parts {
         };
         Side::of(left > half, right > half)
     }
+}
+
+/// The bar's pieces, ready to be placed.
+struct Parts {
+    left: Option<Element<ShellMessage>>,
+    /// The centre's islands, in order.
+    centre: Vec<Element<ShellMessage>>,
+    /// The clock's place among them, which keeps the middle of the screen.
+    pivot: Option<usize>,
+    right: Option<Element<ShellMessage>>,
 }
 
 /// A half of the bar, either, or both.
@@ -961,11 +977,11 @@ enum Arriving {
 /// the island is in.
 fn settle(
     cluster: Element<ShellMessage>,
+    width: f32,
     key: NodeKey,
     arriving: Arriving,
     ctx: &mut ViewContext<'_>,
 ) -> (Element<ShellMessage>, f32) {
-    let width = width_of(&cluster, ctx);
     let drawn = ctx
         .anim
         .spring_px(key.child("width"), width, Spring::SPATIAL);

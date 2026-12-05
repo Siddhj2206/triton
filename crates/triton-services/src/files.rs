@@ -16,13 +16,22 @@ pub fn atomic_write(
     content: &str,
     fallback_name: &str,
 ) -> Result<(), (&'static str, PathBuf, std::io::Error)> {
+    atomic_write_bytes(dest, content.as_bytes(), fallback_name)
+}
+
+/// [`atomic_write`] for what is not text.
+pub fn atomic_write_bytes(
+    dest: &Path,
+    content: &[u8],
+    fallback_name: &str,
+) -> Result<(), (&'static str, PathBuf, std::io::Error)> {
     static NEXT_NONCE: AtomicU64 = AtomicU64::new(0);
     let nonce = NEXT_NONCE.fetch_add(1, Ordering::Relaxed);
     let pid = std::process::id();
     let dest = &resolve_links(dest);
     // A file that already says this is left alone: no write, no fsync, and
     // no reload for whatever watches it.
-    if fs::read(dest).is_ok_and(|held| held == content.as_bytes()) {
+    if fs::read(dest).is_ok_and(|held| held == content) {
         return Ok(());
     }
     if let Some(parent) = dest.parent().filter(|p| !p.as_os_str().is_empty()) {
@@ -39,7 +48,7 @@ pub fn atomic_write(
         fs::File::create(&tmp).map_err(|source| ("create temp file", tmp.clone(), source))?;
     let written = fs::metadata(dest)
         .map_or(Ok(()), |meta| file.set_permissions(meta.permissions()))
-        .and_then(|()| file.write_all(content.as_bytes()))
+        .and_then(|()| file.write_all(content))
         .and_then(|()| file.sync_all());
     if let Err(source) = written {
         let _ = fs::remove_file(&tmp);

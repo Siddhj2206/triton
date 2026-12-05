@@ -1,5 +1,6 @@
 //! The Bar & Shell page.
 
+use crate::metric::settings as m;
 use crate::prefs::REVEAL_DELAYS;
 use crate::settings::SettingsMsg;
 use crate::settings::blocks::{Elements, Setting, choice, group, send, toggle};
@@ -7,7 +8,6 @@ use crate::shell::ShellMessage;
 use crate::state::{BarMode, ShellState};
 use std::time::Duration;
 use triton_design::icon::{Icon, IconStyle};
-use triton_design::metric::settings as m;
 use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;

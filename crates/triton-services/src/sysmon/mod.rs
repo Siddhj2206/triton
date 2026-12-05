@@ -17,6 +17,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc;
+use tokio::time::MissedTickBehavior;
 use tracing::{debug, warn};
 
 use crate::model::{Event, Failure};
@@ -322,6 +323,9 @@ pub(crate) async fn run(
     };
     let mut tick = tokio::time::interval(EVERY);
     let mut health = tokio::time::interval(HEALTH_EVERY);
+    // Ticks missed while nobody watched are not owed.
+    tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    health.set_missed_tick_behavior(MissedTickBehavior::Skip);
     loop {
         tokio::select! {
             _ = tick.tick(), if stats || processes => {}
@@ -333,6 +337,7 @@ pub(crate) async fn run(
             }
             command = commands.recv() => {
                 let Some(command) = command else { return };
+                let was = stats || processes;
                 match command {
                     Command::WatchStats(on) => {
                         stats = on;
@@ -376,6 +381,10 @@ pub(crate) async fn run(
                 if !(stats || processes) {
                     continue;
                 }
+                // Read below at once: the next tick is a full period away.
+                if !was {
+                    tick.reset();
+                }
             }
         }
         if !(stats || processes) {
@@ -386,8 +395,9 @@ pub(crate) async fn run(
         let read = tokio::task::spawn_blocking(move || {
             let now = Instant::now();
             let reading = system::read(&tools2, &mut owned.system, processes, now);
-            let list =
-                processes.then(|| procs::read(&tools2, &mut owned.procs, &owned.users, me, now));
+            let total = owned.system.total_ticks();
+            let list = processes
+                .then(|| procs::read(&tools2, &mut owned.procs, &owned.users, me, total, now));
             let detail = inspect.and_then(|pid| procs::detail(&tools2.proc, pid));
             (owned, reading, list, detail)
         });

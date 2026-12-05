@@ -8,7 +8,6 @@ use std::time::{Duration, Instant};
 use triton_engine::ui::ClickHandler;
 
 use triton_design::icon::Icon;
-use triton_design::metric;
 use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
 use triton_engine::TextEngine;
@@ -20,6 +19,7 @@ use triton_engine::ui::{
     BuiltFrame, Element, InputEvent, InteractionState, Key, Modifiers, NodeKey, layout_and_paint,
 };
 use triton_kit::Theme;
+use triton_kit::metric;
 use triton_kit::{
     PasswordField, PasswordStatus, PasswordStyle, SearchField, SearchMode, TextInput,
     TextInputAction, TextInputState, password_field, search_field, text_input,

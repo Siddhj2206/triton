@@ -1,5 +1,6 @@
 //! The Appearance page.
 
+use crate::metric::settings as m;
 use crate::pictures::PictureKey;
 use crate::prefs::{ACCENTS, Accent, seed_color};
 use crate::schedule::Schedule;
@@ -9,7 +10,6 @@ use crate::shell::ShellMessage;
 use crate::state::ShellState;
 use triton_design::color::{Color, Variant, luminance};
 use triton_design::icon::{Icon, IconStyle};
-use triton_design::metric::settings as m;
 use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;

@@ -1,7 +1,10 @@
 //! Freedesktop icon theme lookup.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::SystemTime;
 
 use crate::xdg;
 
@@ -79,6 +82,35 @@ fn parse_index(text: &str) -> Index {
     index
 }
 
+/// What a file looked like when it was read: any edit or replacement
+/// changes it.
+type Stamp = (Option<SystemTime>, u64, u64);
+/// Parsed `index.theme` files by path.
+type Parsed = Mutex<HashMap<PathBuf, (Stamp, Arc<Index>)>>;
+
+/// `index.theme` at `path`, parsed once for as long as the file stays the
+/// same: themes are large, and every icon looks through several.
+fn read_index(path: &Path) -> Option<Arc<Index>> {
+    static PARSED: OnceLock<Parsed> = OnceLock::new();
+    let meta = std::fs::metadata(path).ok()?;
+    let stamp = (meta.modified().ok(), meta.len(), meta.ino());
+    let parsed = PARSED.get_or_init(Mutex::default);
+    if let Some((seen, index)) = parsed
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(path)
+        && *seen == stamp
+    {
+        return Some(Arc::clone(index));
+    }
+    let index = Arc::new(parse_index(&std::fs::read_to_string(path).ok()?));
+    parsed
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(path.to_path_buf(), (stamp, Arc::clone(&index)));
+    Some(index)
+}
+
 /// Prefer vectors, then the smallest bitmap that is large enough, then the
 /// largest one there is.
 fn rank(dir: &Dir, size: u32) -> (u8, u32) {
@@ -127,11 +159,10 @@ impl Theme {
         }
     }
 
-    fn index(&self, name: &str) -> Option<Index> {
+    fn index(&self, name: &str) -> Option<Arc<Index>> {
         self.roots
             .iter()
-            .find_map(|root| std::fs::read_to_string(root.join(name).join("index.theme")).ok())
-            .map(|text| parse_index(&text))
+            .find_map(|root| read_index(&root.join(name).join("index.theme")))
     }
 
     fn in_theme(&self, theme: &str, index: &Index, icon: &str, size: u32) -> Option<PathBuf> {
@@ -179,8 +210,8 @@ impl Theme {
             }
             // Parents come before the remaining fallbacks.
             let at = next.min(queue.len());
-            for (offset, parent) in index.inherits.into_iter().enumerate() {
-                queue.insert(at + offset, parent);
+            for (offset, parent) in index.inherits.iter().enumerate() {
+                queue.insert(at + offset, parent.clone());
             }
         }
         self.flat.iter().find_map(|dir| {
@@ -249,5 +280,28 @@ mod tests {
         assert_eq!(lookup.lookup("../loose", 48), None);
         let absolute = flat.to_string_lossy().into_owned();
         assert_eq!(lookup.lookup(&absolute, 48), Some(flat));
+    }
+
+    #[test]
+    fn an_edited_index_is_read_again() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let root = tmp.path();
+        theme(root, "mine", "", &[("32x32/apps", 32, "Fixed")]);
+        let small = file(root, "mine/32x32/apps/app.png");
+        let large = file(root, "mine/128x128/apps/app.png");
+        let lookup = Theme {
+            roots: vec![root.to_path_buf()],
+            names: vec!["mine".to_owned()],
+            flat: Vec::new(),
+        };
+        assert_eq!(lookup.lookup("app", 128), Some(small.clone()));
+        assert_eq!(lookup.lookup("app", 128), Some(small));
+        theme(
+            root,
+            "mine",
+            "",
+            &[("32x32/apps", 32, "Fixed"), ("128x128/apps", 128, "Fixed")],
+        );
+        assert_eq!(lookup.lookup("app", 128), Some(large));
     }
 }

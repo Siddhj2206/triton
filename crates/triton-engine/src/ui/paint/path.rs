@@ -272,7 +272,7 @@ fn emit_path_mask(
             (geom, MASK_GRADIENT_LINEAR + gkind, pc.text.gradient_ramp(g))
         }
     };
-    draw_list.push_glyphs_faded(
+    draw_list.push_path_masks_faded(
         job.regions.0,
         job.regions.1,
         &[GlyphInstance {

@@ -97,6 +97,7 @@ enum Slot {
 pub struct Pictures {
     slots: HashMap<PictureKey, Slot>,
     releases: Vec<ImageId>,
+    has_pending: bool,
 }
 
 impl Pictures {
@@ -143,10 +144,22 @@ impl Pictures {
         });
     }
 
-    /// Store a decode result, if that picture is still wanted.
-    pub fn finish(&mut self, decoded: Decoded) {
-        if let Some(slot) = self.slots.get_mut(&decoded.key) {
-            *slot = decoded.data.map_or(Slot::Failed, Slot::Pending);
+    /// Store a decode result, if that picture is still wanted. Returns `true`
+    /// when new pixels were accepted for a tracked slot.
+    pub fn finish(&mut self, decoded: Decoded) -> bool {
+        let Some(slot) = self.slots.get_mut(&decoded.key) else {
+            return false;
+        };
+        match decoded.data {
+            Some(data) => {
+                *slot = Slot::Pending(data);
+                self.has_pending = true;
+                true
+            }
+            None => {
+                *slot = Slot::Failed;
+                false
+            }
         }
     }
 
@@ -155,6 +168,10 @@ impl Pictures {
         for id in self.releases.drain(..) {
             store.remove(id);
         }
+        if !self.has_pending {
+            return;
+        }
+        self.has_pending = false;
         for slot in self.slots.values_mut() {
             if let Slot::Pending(data) = slot {
                 let data = std::mem::replace(

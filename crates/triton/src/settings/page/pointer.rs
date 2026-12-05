@@ -1,11 +1,11 @@
 //! Drawing the Mouse & Touchpad page.
 
+use crate::metric::settings as m;
 use crate::pointer::{CLICK_METHODS, Change, Device, Hit, Pointer, SCROLL_MAX, SCROLL_MIN};
 use crate::settings::SettingsMsg;
 use crate::settings::blocks::{Elements, Setting, choice, group, send, toggle};
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
-use triton_design::metric::settings as m;
 use triton_design::{Material, TypeStyle};
 use triton_engine::{Element, NodeKey, Rgba, ScrollDelta, ViewContext, box_, col, text};
 use triton_kit::{SliderOptions, slider};

@@ -185,6 +185,12 @@ impl ImageStore {
         !self.pending_uploads.is_empty() || !self.pending_deletions.is_empty()
     }
 
+    /// Returns `true` if removed images still hold GPU textures to delete.
+    #[must_use]
+    pub fn has_pending_removals(&self) -> bool {
+        !self.pending_deletions.is_empty()
+    }
+
     /// Drain all queued GPU texture uploads/re-uploads.
     pub fn drain_uploads(&mut self) -> Vec<(ImageId, ImageData)> {
         std::mem::take(&mut self.pending_uploads)
@@ -309,6 +315,28 @@ mod tests {
         let deletions = store.drain_deletions();
         assert_eq!(deletions, vec![id]);
         assert_eq!(store.drain_deletions().len(), 0);
+    }
+
+    #[test]
+    fn pending_removals_drain_on_their_own() {
+        let mut store = ImageStore::new();
+        let id = store.insert(ImageData::from_rgba(1, 1, vec![0; 4]).unwrap());
+        assert!(!store.has_pending_removals(), "an insert is an upload");
+        assert!(store.remove(id));
+        assert!(store.has_pending_removals());
+        assert_eq!(store.drain_deletions(), vec![id]);
+        assert!(!store.has_pending_removals());
+        assert!(!store.has_pending_changes());
+
+        // Draining removals leaves other images' uploads queued.
+        let kept = store.insert(ImageData::from_rgba(1, 1, vec![0; 4]).unwrap());
+        let gone = store.insert(ImageData::from_rgba(1, 1, vec![0; 4]).unwrap());
+        store.remove(gone);
+        assert_eq!(store.drain_deletions(), vec![gone]);
+        assert!(store.has_pending_changes());
+        let uploads = store.drain_uploads();
+        assert_eq!(uploads.len(), 1);
+        assert_eq!(uploads[0].0, kept);
     }
 
     #[test]

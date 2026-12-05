@@ -81,7 +81,7 @@ impl TritonShell {
 
     pub(super) fn media_ticked(&mut self) -> Commands {
         let mut cmds = self.arm_media_timers(self.state.media.faded);
-        cmds.push(AppCommand::RedrawAll);
+        cmds.extend(self.redraw_for_media_tick());
         cmds
     }
 

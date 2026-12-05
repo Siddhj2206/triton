@@ -8,6 +8,7 @@ use std::time::Instant;
 use procfs::prelude::*;
 use procfs::{DiskStat, KernelStats, LoadAverage, Meminfo};
 
+use super::sensors::Chips;
 use super::{
     Cpu, Disk, Filesystem, Memory, MonitorTools, Network, Sensor, Stats, Tenths, gpu, sensors,
 };
@@ -18,6 +19,8 @@ pub(super) struct Before {
     at: Option<Instant>,
     /// Busy and all ticks, for the machine and each processor.
     cpu: Vec<(u64, u64)>,
+    /// All the machine's ticks in this reading, when `/proc/stat` was read.
+    total: Option<u64>,
     /// Sectors read and written, by drive.
     disks: HashMap<String, (u64, u64)>,
     /// Bytes in and out, by link.
@@ -328,20 +331,19 @@ fn networks(tools: &MonitorTools, before: &mut Before, secs: f64) -> Vec<Network
 /// takes ten milliseconds to answer and is woken to. Without `full` only the
 /// processor's temperature: the bar wants nothing else.
 fn sensors(tools: &MonitorTools, before: &mut Before, full: bool, now: Instant) -> Vec<Sensor> {
-    let mut out = sensors::read(&tools.sys, Some(sensors::CPU_CHIPS));
+    let mut out = sensors::read(&tools.sys, Chips::Only(sensors::CPU_CHIPS));
     if !full {
         return out;
     }
-    out.extend(sensors::read(&tools.sys, None).into_iter().filter(|s| {
-        !sensors::CPU_CHIPS.contains(&s.chip.as_str())
-            && !sensors::DRIVE_CHIPS.contains(&s.chip.as_str())
-    }));
+    // The processor's are read above, the drives' below and seldom.
+    let except = [sensors::CPU_CHIPS, sensors::DRIVE_CHIPS].concat();
+    out.extend(sensors::read(&tools.sys, Chips::Except(&except)));
     let stale = before
         .drive_sensors
         .as_ref()
         .is_none_or(|(at, _)| now.saturating_duration_since(*at) >= DRIVE_SENSORS_EVERY);
     if stale {
-        let drives = sensors::read(&tools.sys, Some(sensors::DRIVE_CHIPS));
+        let drives = sensors::read(&tools.sys, Chips::Only(sensors::DRIVE_CHIPS));
         before.drive_sensors = Some((now, drives));
     }
     if let Some((_, drives)) = &before.drive_sensors {
@@ -349,6 +351,14 @@ fn sensors(tools: &MonitorTools, before: &mut Before, full: bool, now: Instant) 
     }
     out.sort_by(|a, b| (&a.chip, &a.label).cmp(&(&b.chip, &b.label)));
     out
+}
+
+impl Before {
+    /// All the machine's ticks as the last [`read`] found them, so the
+    /// process list need not read `/proc/stat` again.
+    pub(super) fn total_ticks(&self) -> Option<u64> {
+        self.total
+    }
 }
 
 /// The machine now: the monitor's whole reading with `full`, else only what
@@ -359,6 +369,7 @@ pub(super) fn read(tools: &MonitorTools, before: &mut Before, full: bool, now: I
         .map_or(0.0, |at| now.saturating_duration_since(at).as_secs_f64());
     let kernel =
         KernelStats::from_file(tools.proc.join("stat"), procfs::current_system_info()).ok();
+    before.total = kernel.as_ref().map(|k| ticks(&k.total).1);
     let mut cpu = cpu(tools, before, kernel.as_ref(), full);
     let sensors = sensors(tools, before, full, now);
     cpu.temp = sensors::cpu_temp(&sensors);
@@ -429,5 +440,10 @@ mod tests {
             start + std::time::Duration::from_secs(1),
         );
         assert!(second.cpu.usage <= 1000);
+        let total = before.total_ticks().expect("read /proc/stat");
+        assert!(
+            total.abs_diff(super::super::procs::total_ticks(&tools.proc)) < 10_000,
+            "the same count the process list reads"
+        );
     }
 }

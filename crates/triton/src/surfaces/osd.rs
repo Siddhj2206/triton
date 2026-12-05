@@ -12,11 +12,11 @@
 use std::time::Duration;
 use triton_engine::ui::ClickHandler;
 
+use crate::metric;
 use serde::{Deserialize, Serialize};
 use triton_design::color::Color;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::{Material, ShadowToken};
-use triton_design::metric;
 use triton_design::motion::Spring;
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;

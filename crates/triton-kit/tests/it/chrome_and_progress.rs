@@ -7,7 +7,6 @@ use std::time::{Duration, Instant};
 use triton_engine::ui::ClickHandler;
 
 use triton_design::icon::Icon;
-use triton_design::metric;
 use triton_design::shape::SIZE;
 use triton_engine::TextEngine;
 use triton_engine::anim::Animator;
@@ -20,6 +19,7 @@ use triton_engine::ui::{
     BuiltFrame, Element, InputEvent, InteractionState, NodeKey, box_, col, layout_and_paint,
 };
 use triton_kit::Theme;
+use triton_kit::metric;
 use triton_kit::{
     Badge, CapPart, KeyHint, KeycapStyle, MeterMode, PillStatus, Progress, TagSize, badge, badged,
     hint_strip, keycap, level_meter, overflow_pill, status_pill, tag, wave_avatar,
@@ -141,7 +141,7 @@ fn pill_spring_morphs_to_active_and_dispatches_click() {
         // Activate → width and radius spring, fill → primary.
         let t_act = t0 + Duration::from_millis(100);
         anim.begin_frame(t_act, false);
-        paint(
+        let act_frame = paint(
             workspace_pill("ws", "1", true, &theme, &mut anim, || Msg::Select),
             (200.0, 80.0),
             scale,
@@ -149,11 +149,8 @@ fn pill_spring_morphs_to_active_and_dispatches_click() {
             &mut text,
             &mut dl,
         );
-        let w0 = fill_quad(&dl).dst[2];
-        assert!(
-            (w0 - WS * scale).abs() < EPS,
-            "retarget frame still at start: {w0}"
-        );
+        let w0 = act_frame.hits.last().expect("pill hit").rect.w;
+        assert!((w0 - WS).abs() < EPS, "retarget frame still at start: {w0}");
 
         anim.begin_frame(t_act + Duration::from_millis(80), false);
         paint(
@@ -205,7 +202,7 @@ fn pill_reduce_motion_fades_to_active() {
     let t0 = Instant::now();
 
     anim.begin_frame(t0, true);
-    paint(
+    let idle_frame = paint(
         workspace_pill::<Msg>("ws", "1", false, &theme, &mut anim, || Msg::Select),
         (200.0, 80.0),
         1.0,
@@ -213,7 +210,8 @@ fn pill_reduce_motion_fades_to_active() {
         &mut text,
         &mut dl,
     );
-    assert!((fill_quad(&dl).dst[2] - WS).abs() < EPS);
+    assert!(quads(&dl).is_empty(), "idle pill emits no quad");
+    assert!((idle_frame.hits.last().expect("pill hit").rect.w - WS).abs() < EPS);
 
     anim.begin_frame(t0 + Duration::from_millis(100), true);
     paint(
@@ -912,14 +910,36 @@ fn level_meter_paints_three_bars_anchored_bottom() {
     );
     let bars = capsules_or_fills(&dl);
     assert_eq!(bars.len(), 3, "three equalizer bars");
-    let bottom = bars[0].dst[1] + bars[0].dst[3];
-    for b in &bars {
-        assert!((b.dst[1] + b.dst[3] - bottom).abs() < EPS, "bottom aligned");
+    // Bars sit in clipped full-height slots and translate down by `h - bh`,
+    // so visible height is `clip_bottom - dst[1]`.
+    let visible_heights: Vec<(f32, f32)> = dl
+        .batches
+        .iter()
+        .filter_map(|b| match b {
+            DrawBatch::Quads {
+                scissor, instances, ..
+            } => Some((scissor.expect("bar clip"), instances)),
+            _ => None,
+        })
+        .flat_map(|(clip, instances)| {
+            let clip_bottom = (clip.y + clip.h) as f32;
+            instances
+                .iter()
+                .filter(|q| q.misc[0] == KIND_FILL || q.misc[0] == KIND_CAPSULE)
+                .map(move |q| (clip_bottom, clip_bottom - q.dst[1]))
+        })
+        .collect();
+    assert_eq!(visible_heights.len(), 3, "three clipped equalizer bars");
+    let bottom = visible_heights[0].0;
+    for &(b, _) in &visible_heights {
+        assert!((b - bottom).abs() < EPS, "bottom aligned");
     }
-    // Ordered heights 0.2 < 0.6 < 1.0 (first-seen springs start at target).
-    assert!(bars[0].dst[3] < bars[1].dst[3] && bars[1].dst[3] < bars[2].dst[3]);
+    // Ordered visible heights 0.2 < 0.6 < 1.0 (first-seen springs start at target).
     assert!(
-        (bars[2].dst[3] - 16.0).abs() < EPS,
+        visible_heights[0].1 < visible_heights[1].1 && visible_heights[1].1 < visible_heights[2].1
+    );
+    assert!(
+        (visible_heights[2].1 - 16.0).abs() < EPS,
         "level 1.0 fills height"
     );
 }
@@ -939,7 +959,7 @@ fn level_meter_playing_animates_and_freezes_under_reduce_motion() {
     let t0 = Instant::now();
 
     let heights =
-        |dl: &DrawList| -> Vec<f32> { capsules_or_fills(dl).iter().map(|q| q.dst[3]).collect() };
+        |dl: &DrawList| -> Vec<f32> { capsules_or_fills(dl).iter().map(|q| q.dst[1]).collect() };
 
     let mut frames = Vec::new();
     for ms in [0u64, 250, 500] {

@@ -1,8 +1,8 @@
 //! The prompt, for polkit, `NetworkManager` and Bluetooth pairing. The shell only
 //! collects the answer; whoever asked decides whether it is good.
 
+use crate::metric::launcher;
 use triton_design::icon::Icon;
-use triton_design::metric::launcher;
 use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
 use triton_engine::{Element, NodeKey, Rgba, SubtreeTransform, ViewContext, box_, row, text};

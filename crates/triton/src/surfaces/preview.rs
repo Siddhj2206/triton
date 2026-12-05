@@ -4,9 +4,9 @@
 use std::time::Duration;
 use triton_kit::StateLayerExt;
 
+use crate::metric::{self, bar, popover, preview as m};
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::Material;
-use triton_design::metric::{self, bar, popover, preview as m};
 use triton_design::shape::{RADII, SPACE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{

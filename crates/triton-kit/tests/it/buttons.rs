@@ -9,7 +9,6 @@ use triton_engine::ui::ClickHandler;
 
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
-use triton_design::metric;
 use triton_design::motion::PRESS_SCALE;
 use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE};
 use triton_engine::TextEngine;
@@ -23,6 +22,7 @@ use triton_engine::ui::{
     BuiltFrame, Element, ElementContent, InputEvent, InteractionState, NodeKey, layout_and_paint,
 };
 use triton_kit::Theme;
+use triton_kit::metric;
 use triton_kit::{
     Button, ButtonSize, ButtonTone, Chip, ChipKind, IconButton, PowerCellTone, PowerItem,
     SegmentedItem, SegmentedStyle, ToggleTile, button, chip, icon_button, power_menu, segmented,
@@ -197,22 +197,33 @@ fn button_tones_paint_expected_fills() {
                 &mut text,
                 &mut dl,
             );
-            let q = quads(&dl)[0].2;
+            let qs = quads(&dl);
             match fill {
-                Some(c) => assert_rgba(q.fill, c.to_array(), &format!("{tone:?} fill")),
-                None => assert!(
-                    q.fill[3] < EPS,
-                    "{tone:?} should have transparent fill, got {:?}",
-                    q.fill
-                ),
-            }
-            if tone == ButtonTone::Outlined {
-                assert!((q.misc[2] - 1.0).abs() < EPS, "outlined 1px border");
-                assert_rgba(
-                    q.border,
-                    Rgba::from_color(s.outline).to_array(),
-                    "outlined border",
-                );
+                Some(c) => {
+                    let q = qs[0].2;
+                    assert_rgba(q.fill, c.to_array(), &format!("{tone:?} fill"));
+                }
+                None => {
+                    if tone == ButtonTone::Outlined {
+                        let q = qs[0].2;
+                        assert!(
+                            q.fill[3] < EPS,
+                            "{tone:?} should have transparent fill, got {:?}",
+                            q.fill
+                        );
+                        assert!((q.misc[2] - 1.0).abs() < EPS, "outlined 1px border");
+                        assert_rgba(
+                            q.border,
+                            Rgba::from_color(s.outline).to_array(),
+                            "outlined border",
+                        );
+                    } else {
+                        assert!(
+                            qs.is_empty(),
+                            "{tone:?} with transparent fill and no border should emit no quad"
+                        );
+                    }
+                }
             }
             if tone == ButtonTone::Destructive {
                 let glyphs_ok = dl.batches.iter().any(|b| match b {
@@ -518,14 +529,10 @@ fn icon_button_springs_circle_to_squircle_and_swaps_glyph_style() {
         IconStyle::Outlined.family(SIZE.icon_m)
     );
     paint(el, (100.0, 100.0), 1.0, &interaction, &mut text, &mut dl);
-    let q = quads(&dl)[0].2;
     assert!(
-        (q.radii[0] - REST_R).abs() < EPS,
-        "rest circle: {}",
-        q.radii[0]
+        quads(&dl).is_empty(),
+        "standard icon button at rest is transparent and emits no quad"
     );
-    assert!(q.misc[1].abs() < EPS, "rest smoothing 0: {}", q.misc[1]);
-    assert!(q.fill[3] < EPS, "standard icon button is transparent");
 
     // Toggle on → retarget; mid-flight radius between circle and squircle.
     anim.begin_frame(t0 + Duration::from_millis(16), false);

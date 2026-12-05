@@ -3,11 +3,13 @@
 //! (`status/camera.js`, `status/location.js`).
 
 use std::collections::HashMap;
-use std::io::BufReader;
-use std::process::{Command, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::time::Duration;
 
 use serde::Deserialize;
+use tokio::io::AsyncReadExt;
+use tokio::process::Command;
 use tracing::debug;
 use zbus::Connection;
 
@@ -97,17 +99,14 @@ impl Cameras {
     }
 }
 
-/// Follow `pw-dump --monitor`, read on a blocking thread since it never
-/// ends, starting it again a while after it does.
-pub(crate) async fn watch_camera(pw_dump: std::path::PathBuf, sink: Sink) {
+/// Follow `pw-dump --monitor`, starting it again a while after it ends.
+/// It is killed when this task is dropped, with the services.
+pub(crate) async fn watch_camera(pw_dump: PathBuf, sink: Sink) {
     let mut wait = RETRY_FIRST;
     loop {
-        let watching = sink.clone();
         let started = tokio::time::Instant::now();
-        let program = pw_dump.clone();
-        let ran = tokio::task::spawn_blocking(move || follow_camera(&program, &watching)).await;
         // Without pw-dump there is nothing to try again.
-        if !ran.unwrap_or(false) {
+        if !follow_camera(&pw_dump, &sink).await {
             return;
         }
         wait = if started.elapsed() >= RAN_WELL {
@@ -120,13 +119,14 @@ pub(crate) async fn watch_camera(pw_dump: std::path::PathBuf, sink: Sink) {
 }
 
 /// `false` when `pw-dump` cannot be started.
-fn follow_camera(pw_dump: &std::path::Path, sink: &Sink) -> bool {
+async fn follow_camera(pw_dump: &Path, sink: &Sink) -> bool {
     let child = Command::new(pw_dump)
         .arg("--monitor")
         .arg("--no-colors")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
+        .kill_on_drop(true)
         .spawn();
     let mut child = match child {
         Ok(child) => child,
@@ -135,26 +135,80 @@ fn follow_camera(pw_dump: &std::path::Path, sink: &Sink) -> bool {
             return false;
         }
     };
-    let Some(stdout) = child.stdout.take() else {
+    let Some(mut stdout) = child.stdout.take() else {
         return false;
     };
     let mut cameras = Cameras::default();
+    let mut batches = Batches::default();
     let mut shown = None;
-    let batches =
-        serde_json::Deserializer::from_reader(BufReader::new(stdout)).into_iter::<Vec<Object>>();
-    for batch in batches {
-        let Ok(batch) = batch else { break };
-        cameras.apply(&batch);
+    let mut chunk = vec![0_u8; 64 * 1024];
+    loop {
+        let read = match stdout.read(&mut chunk).await {
+            Ok(0) | Err(_) => break,
+            Ok(read) => read,
+        };
+        let Some(complete) = batches.push(&chunk[..read]) else {
+            break;
+        };
+        for batch in complete {
+            cameras.apply(&batch);
+        }
         let in_use = cameras.in_use();
         if shown != Some(in_use) {
             shown = Some(in_use);
             sink.update(Update::Camera(in_use));
         }
+        if batches.is_overfull() {
+            debug!("pw-dump wrote more than a batch can be; starting it again");
+            break;
+        }
     }
-    let _ = child.kill();
-    let _ = child.wait();
+    let _ = child.kill().await;
     sink.update(Update::Camera(false));
     true
+}
+
+/// The largest unfinished batch kept while the rest of it comes.
+const MOST_PENDING: usize = 64 * 1024 * 1024;
+
+/// `pw-dump`'s output as it comes, cut into the JSON arrays it writes one
+/// after another.
+#[derive(Debug, Default)]
+struct Batches {
+    pending: Vec<u8>,
+}
+
+impl Batches {
+    /// Take more output; the batches it completes, or `None` once it is not
+    /// JSON.
+    fn push(&mut self, bytes: &[u8]) -> Option<Vec<Vec<Object>>> {
+        self.pending.extend_from_slice(bytes);
+        let mut stream =
+            serde_json::Deserializer::from_slice(&self.pending).into_iter::<Vec<Object>>();
+        let mut complete = Vec::new();
+        let mut used = 0;
+        loop {
+            match stream.next() {
+                Some(Ok(batch)) => {
+                    complete.push(batch);
+                    used = stream.byte_offset();
+                }
+                None => {
+                    used = stream.byte_offset();
+                    break;
+                }
+                // The rest of this batch has not come yet.
+                Some(Err(err)) if err.is_eof() => break,
+                Some(Err(_)) => return None,
+            }
+        }
+        self.pending.drain(..used);
+        Some(complete)
+    }
+
+    fn is_overfull(&self) -> bool {
+        self.pending.len() > MOST_PENDING
+    }
 }
 
 /// Never starts GeoClue: not running, it is not in use.
@@ -202,6 +256,29 @@ mod tests {
         let gone: Vec<Object> = serde_json::from_str(r#"[{"id":73,"info":null}]"#).expect("json");
         cameras.apply(&gone);
         assert!(!cameras.in_use());
+    }
+
+    #[test]
+    fn batches_are_read_as_they_come_in_pieces() {
+        let output = br#"[{"id":73,"type":"PipeWire:Interface:Node","info":{"state":"running",
+            "props":{"media.role":"Camera"}}}]
+            [{"id":73,"info":null}]
+"#;
+        let (first, rest) = output.split_at(40);
+        let mut batches = Batches::default();
+        assert!(
+            batches.push(first).expect("json").is_empty(),
+            "not whole yet"
+        );
+        let complete = batches.push(rest).expect("json");
+        assert_eq!(complete.len(), 2);
+        let mut cameras = Cameras::default();
+        cameras.apply(&complete[0]);
+        assert!(cameras.in_use());
+        cameras.apply(&complete[1]);
+        assert!(!cameras.in_use());
+        assert!(batches.pending.iter().all(u8::is_ascii_whitespace));
+        assert!(batches.push(b"not json").is_none());
     }
 
     #[test]

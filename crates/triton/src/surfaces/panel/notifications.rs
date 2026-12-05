@@ -2,9 +2,9 @@
 
 use std::collections::HashSet;
 
+use crate::metric;
+use crate::metric::notification_center as m;
 use triton_design::icon::{Icon, IconStyle};
-use triton_design::metric;
-use triton_design::metric::notification_center as m;
 use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
 use triton_engine::{

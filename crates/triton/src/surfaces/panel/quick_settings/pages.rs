@@ -1,7 +1,7 @@
 //! The Wi-Fi, Bluetooth, sound, power, Caffeinate and VPN sub-pages.
 
+use crate::metric::quick_settings as m;
 use triton_design::icon::{Icon, IconStyle};
-use triton_design::metric::quick_settings as m;
 use triton_design::motion::Motion;
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
@@ -126,9 +126,12 @@ pub(crate) fn wifi_content(
         }
         for ap in &net.access_points {
             let join = view.join.as_ref().filter(|j| j.ssid == ap.ssid);
-            rows.push(network_row(ap, state, host.fill));
-            if ap.state == LinkState::Connected {
-                rows.push(connected_actions(ap, state, ctx));
+            let open = view.network.as_ref() == Some(&ap.ssid);
+            rows.push(network_row(ap, state, open, host.fill, ctx));
+            // One in use or being joined can always be stopped; a saved one
+            // can be changed without joining it.
+            if ap.state != LinkState::Idle || (ap.saved && open) {
+                rows.push(network_actions(ap, state, ctx));
             }
             if let Some(join) = join {
                 let failed = net.failed_ssid.as_ref() == Some(&ap.ssid) && !join.submitted;
@@ -804,31 +807,77 @@ pub(crate) fn signal_icon(strength: u8) -> Icon {
     }
 }
 
-fn network_row(ap: &AccessPoint, state: &ShellState, fill: ListFill) -> Element<ShellMessage> {
+/// A click joins the network; a saved one's own button opens its settings.
+fn network_row(
+    ap: &AccessPoint,
+    state: &ShellState,
+    open: bool,
+    fill: ListFill,
+    ctx: &mut ViewContext<'_>,
+) -> Element<ShellMessage> {
+    let theme = &state.theme;
     let failed = state.system.network.failed_ssid.as_ref() == Some(&ap.ssid);
     let status = match ap.state {
         LinkState::Connected => Some("Connected"),
         LinkState::Connecting => Some("Connecting…"),
         LinkState::Idle if failed => Some("Couldn’t connect"),
+        LinkState::Idle if ap.saved && !ap.autoconnect => Some("Saved · Not automatic"),
         LinkState::Idle if ap.saved => Some("Saved"),
         LinkState::Idle => None,
     };
     let connected = ap.state == LinkState::Connected;
+    let color = Rgba::from_color(if connected {
+        theme.scheme.on_secondary_container
+    } else {
+        theme.scheme.on_surface_variant
+    });
+    let glyph = |g| icon(g, IconStyle::Outlined, SIZE.icon_m, color);
     let trail = if connected {
         Some(Icon::Check)
     } else {
         ap.secure.then_some(Icon::Lock)
     };
-    entry(
+    let mut children = vec![
+        glyph(signal_icon(ap.strength)),
+        // Names are arbitrary: cut them rather than push the glyph out.
+        row()
+            .flex_1()
+            .min_w(0.0)
+            .child(list_row_text(&ap.ssid, status, connected, theme)),
+    ];
+    children.extend(trail.map(glyph));
+    if ap.saved && ap.state == LinkState::Idle {
+        let which = if open {
+            Icon::ExpandLess
+        } else {
+            Icon::ExpandMore
+        };
+        children.push(icon_button(
+            theme,
+            ctx.interaction,
+            ctx.anim,
+            IconButton {
+                key: NodeKey::named(&format!("qs-net-options-{}", ap.ssid)),
+                icon: which,
+                toggled: false,
+                tone: ButtonTone::Text,
+                size: ButtonSize::S,
+                disabled: false,
+                on_click: Some(ClickHandler::new(message(QsMessage::NetworkOptions(
+                    ap.ssid.clone(),
+                )))),
+            },
+        ));
+    }
+    list_row(
         NodeKey::named(&format!("qs-net-{}", ap.ssid)),
-        signal_icon(ap.strength),
-        &ap.ssid,
-        status,
-        trail,
-        connected,
-        QsMessage::SelectNetwork(ap.ssid.clone()),
-        &state.theme,
         fill,
+        connected,
+        theme,
+        Some(ClickHandler::new(message(QsMessage::SelectNetwork(
+            ap.ssid.clone(),
+        )))),
+        children,
     )
 }
 
@@ -947,8 +996,9 @@ fn share_card(
         .child(done)
 }
 
-/// The network in use at length, and what can be done with it.
-fn connected_actions(
+/// A network at length, and what can be done with it: the one in use, the
+/// one being joined, or a saved one opened.
+fn network_actions(
     ap: &AccessPoint,
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
@@ -964,6 +1014,7 @@ fn connected_actions(
     let facts: Vec<String> = net
         .wifi_details
         .iter()
+        .filter(|_| ap.state == LinkState::Connected)
         .flat_map(|d| {
             let band = if d.frequency_mhz >= 5900 {
                 "6 GHz"
@@ -978,7 +1029,7 @@ fn connected_actions(
                 d.security.clone(),
             ]
         })
-        .chain(address)
+        .chain(address.filter(|_| ap.state == LinkState::Connected))
         .collect();
     let auto = ap.autoconnect;
     let toggle = QsMessage::SetAutoconnect(ap.ssid.clone(), !auto);
@@ -991,7 +1042,7 @@ fn connected_actions(
             theme.scheme.on_surface,
         )))
         .child(switch(
-            NodeKey::named("qs-wifi-auto"),
+            NodeKey::named(&format!("qs-wifi-auto-{}", ap.ssid)),
             auto,
             false,
             theme,
@@ -999,7 +1050,7 @@ fn connected_actions(
             ctx.anim,
             message(toggle),
         ));
-    let buttons = connected_buttons(ap, theme, ctx);
+    let buttons = network_buttons(ap, theme, ctx);
     col()
         .gap(m::GAP * 0.5)
         .p(triton_engine::Edges::xy(m::PAD, m::GAP * 0.5))
@@ -1010,22 +1061,22 @@ fn connected_actions(
                 theme.scheme.on_surface_variant,
             )
         }))
-        .child(autoconnect)
+        .child_opt(ap.saved.then_some(autoconnect))
         .child(buttons)
 }
 
-fn connected_buttons(
+fn network_buttons(
     ap: &AccessPoint,
     theme: &Theme,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
-    let mut action = |key: &'static str, label: &str, msg| {
+    let mut action = |key: String, label: &str, msg| {
         button(
             theme,
             ctx.interaction,
             ctx.anim,
             Button {
-                key: NodeKey::named(key),
+                key: NodeKey::named(&key),
                 label: label.to_owned(),
                 tone: ButtonTone::Text,
                 size: ButtonSize::S,
@@ -1034,21 +1085,35 @@ fn connected_buttons(
             },
         )
     };
+    let stop = match ap.state {
+        LinkState::Connected => Some("Disconnect"),
+        // Gives up now rather than when the attempt times out, and keeps
+        // the card free to find other networks.
+        LinkState::Connecting => Some("Stop"),
+        LinkState::Idle => None,
+    };
+    let saved = ap.saved.then(|| {
+        [
+            action(
+                format!("qs-wifi-share-{}", ap.ssid),
+                "Share",
+                QsMessage::ShareWifi(Some(ap.ssid.clone())),
+            ),
+            action(
+                format!("qs-forget-{}", ap.ssid),
+                "Forget",
+                QsMessage::Forget(ap.ssid.clone()),
+            ),
+        ]
+    });
     row()
         .justify_end()
         .p(triton_engine::Edges::xy(m::GAP, m::GAP * 0.5))
         .gap(m::GAP)
-        .child(action(
-            "qs-wifi-share",
-            "Share",
-            QsMessage::ShareWifi(Some(ap.ssid.clone())),
-        ))
-        .child(action(
-            "qs-forget",
-            "Forget",
-            QsMessage::Forget(ap.ssid.clone()),
-        ))
-        .child(action("qs-disconnect", "Disconnect", QsMessage::Disconnect))
+        .children(saved.into_iter().flatten())
+        .child_opt(
+            stop.map(|label| action("qs-disconnect".to_owned(), label, QsMessage::Disconnect)),
+        )
 }
 
 /// The password prompt under the network being joined.

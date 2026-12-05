@@ -1,12 +1,12 @@
 //! The rows and controls every page is built from. A setting is shown only
 //! if something obeys it.
 
+use crate::metric::settings as m;
 use crate::settings::{OpenList, Picking, SettingsMsg};
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
 use crate::surfaces::panel::quick_settings::{Host, QsMessage};
 use triton_design::icon::{Icon, IconStyle};
-use triton_design::metric::settings as m;
 use triton_design::shape::SIZE;
 use triton_engine::ui::ClickHandler;
 use triton_engine::{Edges, Element, NodeKey, Rgba, ViewContext, col, icon, row};

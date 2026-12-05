@@ -21,6 +21,7 @@ mod ipc;
 mod keys;
 mod locale;
 mod media;
+pub mod metric;
 pub mod monitor;
 mod pictures;
 mod presence;

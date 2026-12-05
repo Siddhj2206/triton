@@ -10,14 +10,10 @@ publish.workspace = true
 [lints]
 workspace = true
 
-# Pure on purpose: zero runtime dependencies, so it builds in milliseconds and
+# Pure on purpose: zero runtime or build dependencies, so it builds in milliseconds and
 # every token, spring and path is testable without Wayland or a GPU.
 [dependencies]
 
 [dev-dependencies]
-serde_json.workspace = true
 # The parser fontdb uses, to verify the embedded font files match our type scale.
 ttf-parser.workspace = true
-
-[build-dependencies]
-serde_json.workspace = true

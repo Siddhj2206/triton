@@ -194,6 +194,16 @@ impl Housekeeper {
                 let mut held = first;
                 let mut due = Instant::now() + FIRST;
                 loop {
+                    if !held.trash && !held.temp {
+                        match changes.recv() {
+                            Ok(purge) => {
+                                held = purge;
+                                due = Instant::now();
+                                continue;
+                            }
+                            Err(_) => return,
+                        }
+                    }
                     let wait = due.saturating_duration_since(Instant::now());
                     match changes.recv_timeout(wait) {
                         Ok(purge) => {

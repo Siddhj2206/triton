@@ -262,10 +262,41 @@ pub fn key_labels(key: &str) -> Vec<String> {
                 "bracketleft" | "BracketLeft" => "[".to_owned(),
                 "bracketright" | "BracketRight" => "]".to_owned(),
                 other if other.len() == 1 => other.to_uppercase(),
-                other => other.strip_prefix("XF86").unwrap_or(other).to_owned(),
+                other => hardware_label(other).map_or_else(
+                    || other.strip_prefix("XF86").unwrap_or(other).to_owned(),
+                    str::to_owned,
+                ),
             }
         })
         .collect()
+}
+
+/// What the media and hardware keys say on them, more or less.
+fn hardware_label(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "XF86AudioRaiseVolume" => "Volume up",
+        "XF86AudioLowerVolume" => "Volume down",
+        "XF86AudioMute" => "Mute",
+        "XF86AudioMicMute" => "Mic mute",
+        "XF86AudioPlay" => "Play",
+        "XF86AudioPause" => "Pause",
+        "XF86AudioNext" => "Next",
+        "XF86AudioPrev" => "Previous",
+        "XF86AudioStop" => "Stop",
+        "XF86MonBrightnessUp" => "Brightness up",
+        "XF86MonBrightnessDown" => "Brightness down",
+        "Left" => "←",
+        "Right" => "→",
+        "Up" => "↑",
+        "Down" => "↓",
+        "Page_Up" => "PgUp",
+        "Page_Down" => "PgDn",
+        "WheelScrollUp" => "Scroll up",
+        "WheelScrollDown" => "Scroll down",
+        "WheelScrollLeft" => "Scroll left",
+        "WheelScrollRight" => "Scroll right",
+        _ => return None,
+    })
 }
 
 /// A recorded key press as niri writes it; `None` for one that would take a
@@ -560,6 +591,25 @@ impl Config {
         });
         config.unread = unread;
         config
+    }
+
+    /// The window and workspace binds `triton init` gives a new config, as
+    /// if the user's files held only those: for snapshots.
+    pub fn base() -> Self {
+        let before = KdlDocument::parse_v1(crate::niri::owned::BASE)
+            .map(|doc| {
+                doc.nodes()
+                    .iter()
+                    .filter(|node| node.name().value() == "binds")
+                    .flat_map(section_binds)
+                    .map(|bind| (bind, "base.kdl".to_owned()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        Self {
+            before,
+            ..Self::default()
+        }
     }
 
     /// How the user's files spell these keys, if they bind them under

@@ -3,8 +3,8 @@
 //! The engine reports every pointer button as the same click, so a tile's menu
 //! opens from the button on its corner, or with `Shift+Enter`.
 
+use crate::metric::{self, tray as m};
 use triton_design::icon::{Icon, IconStyle};
-use triton_design::metric::{self, tray as m};
 use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
 use triton_engine::{

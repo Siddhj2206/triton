@@ -3,10 +3,10 @@
 
 use crate::MaterialExt;
 use crate::Theme;
+use crate::metric;
 use crate::theme::StateLayerExt;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::{Material, ShadowToken};
-use triton_design::metric;
 use triton_design::shape::{CORNER_SMOOTHING, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::anim::Animator;

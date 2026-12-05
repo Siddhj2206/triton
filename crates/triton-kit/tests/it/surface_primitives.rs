@@ -8,7 +8,6 @@ use triton_engine::ui::ClickHandler;
 
 use triton_design::color::STATE_LAYER;
 use triton_design::material::{Material, ShadowToken};
-use triton_design::metric;
 use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE};
 use triton_engine::TextEngine;
 use triton_engine::anim::Animator;
@@ -21,6 +20,7 @@ use triton_engine::style::{DropShadow, Edges, Rect, Rgba};
 use triton_engine::ui::{
     BuiltFrame, Element, InputEvent, InteractionState, NodeKey, box_, col, layout_and_paint, row,
 };
+use triton_kit::metric;
 use triton_kit::{
     DialogCard, DividerStyle, ListFill, Orientation, ScrollAreaOptions, ScrollExtent, SectionStyle,
     card, dialog_card, divider, empty_state, island, list_group, list_row, list_row_text,
@@ -1265,4 +1265,14 @@ fn a_window_sidebar_lists_its_pages_and_lights_the_one_shown() {
         &mut interaction,
     );
     assert_eq!(msgs, vec![Msg::Action("sound")]);
+}
+
+#[test]
+fn bar_island_items_are_concentric_with_the_pill() {
+    use triton_design::shape::concentric;
+    // Items sit `bar::PAD` inside the pill and share its corner centre.
+    assert_eq!(
+        concentric(metric::bar::ITEM / 2.0, metric::bar::PAD),
+        triton_design::SIZE.bar_height / 2.0
+    );
 }

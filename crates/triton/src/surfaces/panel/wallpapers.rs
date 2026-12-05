@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use triton_engine::ui::ClickHandler;
 
+use crate::metric;
+use crate::metric::wallpapers as m;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::Material;
-use triton_design::metric;
-use triton_design::metric::wallpapers as m;
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{
@@ -198,13 +198,17 @@ impl State {
         Vec::new()
     }
 
-    /// Every thumbnail of the folder, the ones nearest the selection first, which
-    /// is the order to decode them in.
+    /// Thumbnails nearest the selection, bounded so huge wallpaper folders do
+    /// not decode and upload hundreds of offscreen tiles at once.
     pub(crate) fn pictures(&self, state: &ShellState) -> Vec<PictureKey> {
+        const WINDOW: usize = 48;
         let folders = state.wallpapers.folders.len();
         let mut all: Vec<_> = state.wallpapers.images.iter().enumerate().collect();
         all.sort_by_key(|(at, _)| (folders + at).abs_diff(self.selected));
-        all.into_iter().map(|(_, w)| w.thumbnail()).collect()
+        all.into_iter()
+            .take(WINDOW)
+            .map(|(_, w)| w.thumbnail())
+            .collect()
     }
 
     /// The tile to keep in the middle of the shelf.

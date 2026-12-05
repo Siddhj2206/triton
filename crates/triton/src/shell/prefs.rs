@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use triton_design::color::{Scheme, Variant};
+use triton_design::color::{Color, Scheme, Variant};
 use triton_engine::AppCommand;
 
 use super::events::redraw;
@@ -141,6 +141,16 @@ impl TritonShell {
                 || Scheme::reference(variant),
                 |image| pipeline::scheme_from_seed(image.seed, variant),
             ),
+        }
+    }
+
+    /// The colour the theme grows from, where there is one.
+    pub(super) fn accent_seed(&self) -> Option<Color> {
+        match self.state.prefs.accent {
+            Accent::Seed(seed) => Some(seed_color(seed)),
+            Accent::Wallpaper => {
+                (self.state.wallpaper.active_image.as_ref()).map(|image| image.seed)
+            }
         }
     }
 

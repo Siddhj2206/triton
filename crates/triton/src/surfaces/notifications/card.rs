@@ -3,8 +3,8 @@
 use std::time::Duration;
 use triton_engine::ui::ClickHandler;
 
+use crate::metric;
 use triton_design::icon::Icon;
-use triton_design::metric;
 use triton_engine::{Element, ImageStyle, InputEvent, NodeKey, ViewContext, row};
 use triton_kit::{
     Button, ButtonSize, ButtonTone, IconButton, TextInput, TextInputState, ToastCard,

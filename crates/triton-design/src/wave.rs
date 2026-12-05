@@ -8,19 +8,19 @@ use std::f32::consts::{PI, TAU};
 use std::sync::OnceLock;
 
 use crate::shape::Point;
-use crate::{metric, tokens};
+use crate::tokens;
 
 /// Lobes on the wave outline.
 pub const LOBES: u32 = tokens::WAVE_LOBES;
 
 /// Wavy linear progress after Material 3: amplitude and the two wavelengths in
 /// logical px, and the clear space between the wave and the track.
-pub const LINEAR_AMPLITUDE: f32 = metric::wave_progress::LINEAR_AMPLITUDE;
-pub const LINEAR_WAVELENGTH: f32 = metric::wave_progress::LINEAR_WAVELENGTH;
-pub const INDETERMINATE_WAVELENGTH: f32 = metric::wave_progress::INDETERMINATE_WAVELENGTH;
-pub const TRACK_GAP: f32 = metric::wave_progress::TRACK_GAP;
+pub const LINEAR_AMPLITUDE: f32 = 3.0;
+pub const LINEAR_WAVELENGTH: f32 = 40.0;
+pub const INDETERMINATE_WAVELENGTH: f32 = 20.0;
+pub const TRACK_GAP: f32 = 4.0;
 /// Wavy circular progress: amplitude at a 34 px diameter. Scales with the diameter.
-pub const CIRCULAR_AMPLITUDE_AT_34: f32 = metric::wave_progress::CIRCULAR_AMPLITUDE_AT_34;
+pub const CIRCULAR_AMPLITUDE_AT_34: f32 = 1.1;
 
 /// The wave outline in its 100 × 100 design box, parsed once from the tokens.
 fn unit_outline() -> &'static [Point] {

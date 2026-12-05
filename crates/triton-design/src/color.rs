@@ -57,7 +57,7 @@ pub enum Variant {
     Light,
 }
 
-/// The 28 color roles of one scheme. Field names match the keys in `tokens.json`.
+/// The 28 color roles of one scheme. Values for both schemes are in `tokens`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Scheme {
     pub primary: Color,

@@ -1,6 +1,7 @@
 //! Locking and signing in: the lock screen, the process that keeps it
 //! running, the login screen, and what they share.
 
+pub(crate) mod face;
 pub mod greeter;
 pub mod lock;
 pub mod locker;

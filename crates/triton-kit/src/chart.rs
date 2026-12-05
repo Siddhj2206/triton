@@ -1,6 +1,6 @@
 //! A live history drawn as a filled line, for the system monitor.
 
-use triton_design::metric::chart as m;
+use crate::metric::chart as m;
 use triton_engine::{Element, LineJoin, Path, Rgba, box_, path};
 
 /// The newest of `values` (each 0 to 1) at the right edge, `slots` apart

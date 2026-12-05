@@ -1,14 +1,14 @@
 //! Per-output wallpaper pipeline (#18).
 //!
-//! Owns wallpaper decoding (off the UI thread via [`spawn_decode`]), WCAG
+//! Owns wallpaper decoding (off the UI thread via [`WallpaperDecoder`]), WCAG
 //! mean-luminance detection (`bright_backdrop` for adaptive Mica), the decoded
 //! image registry shared with #19 `material-colors`, per-output [`Crossfade`]
 //! state, and the `Layer::Background` view body.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::thread::{self, JoinHandle};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use thiserror::Error;
@@ -119,7 +119,7 @@ impl WallpaperImage {
     /// Decode a wallpaper file (PNG, JPEG, WebP, GIF) into RGBA8 pixels.
     ///
     /// Blocking file I/O and pixel decoding — call off the UI thread (see
-    /// [`spawn_decode`]). A decoder that panics on the file fails it, and
+    /// [`WallpaperDecoder`]). A decoder that panics on the file fails it, and
     /// only it.
     /// It is kept no larger than covers `cover`, the largest output in pixels.
     pub fn decode(path: &Path, cover: (u32, u32)) -> Result<Self, WallpaperError> {
@@ -186,35 +186,124 @@ pub fn mean_relative_luminance(data: &ImageData) -> f32 {
     (sum / pixels as f64) as f32
 }
 
-/// Decode `path` on a named worker thread and deliver the result into the
-/// shell event loop as [`ShellEvent::WallpaperReady`] or
-/// [`ShellEvent::WallpaperFailed`]. Returns the worker's join handle so tests
-/// can block on decode completion deterministically.
-pub fn spawn_decode(
-    path: PathBuf,
-    cover: (u32, u32),
-    sender: EventSender<ShellEvent>,
-) -> std::io::Result<JoinHandle<()>> {
-    thread::Builder::new()
-        .name("triton-wallpaper".to_owned())
-        .spawn(move || match WallpaperImage::decode(&path, cover) {
-            Ok(image) => {
-                if sender
-                    .send(ShellEvent::WallpaperReady {
-                        image: Arc::new(image),
-                    })
-                    .is_err()
-                {
-                    warn!(path = %path.display(), "wallpaper decoded but shell is gone");
-                }
+/// Single-worker latest-wins wallpaper decoder so rapid browsing through
+/// wallpapers never spawns concurrent full-resolution decode threads.
+#[derive(Debug, Default)]
+pub struct WallpaperDecoder {
+    shared: Option<Arc<(Mutex<DecodeQueue>, Condvar)>>,
+}
+
+#[derive(Debug, Default)]
+struct DecodeQueue {
+    active: Option<(PathBuf, (u32, u32))>,
+    pending: Vec<(PathBuf, (u32, u32))>,
+    closed: bool,
+}
+
+impl WallpaperDecoder {
+    /// Replace any not-yet-started decode work with `jobs` (excluding whichever
+    /// job is already actively decoding at a sufficient cover size). Starts the
+    /// single background worker on first use.
+    pub fn schedule(
+        &mut self,
+        jobs: Vec<(PathBuf, (u32, u32))>,
+        sender: &EventSender<ShellEvent>,
+    ) -> std::io::Result<()> {
+        if jobs.is_empty() {
+            if let Some(shared) = &self.shared
+                && let Ok(mut guard) = shared.0.lock()
+            {
+                guard.pending.clear();
             }
-            Err(err) => {
-                let _ = sender.send(ShellEvent::WallpaperFailed {
-                    path: err.path().to_path_buf(),
-                    error: err.to_string(),
-                });
+            return Ok(());
+        }
+        let shared = match &self.shared {
+            Some(shared) => Arc::clone(shared),
+            None => {
+                let shared = Arc::new((Mutex::new(DecodeQueue::default()), Condvar::new()));
+                let worker_shared = Arc::clone(&shared);
+                let worker_sender = sender.clone();
+                thread::Builder::new()
+                    .name("triton-wallpaper".to_owned())
+                    .spawn(move || {
+                        loop {
+                            let next = {
+                                let Ok(mut guard) = worker_shared.0.lock() else {
+                                    return;
+                                };
+                                guard.active = None;
+                                while guard.pending.is_empty() && !guard.closed {
+                                    let Ok(g) = worker_shared.1.wait(guard) else {
+                                        return;
+                                    };
+                                    guard = g;
+                                }
+                                if guard.closed {
+                                    return;
+                                }
+                                let job = guard.pending.remove(0);
+                                guard.active = Some(job.clone());
+                                job
+                            };
+                            let (path, cover) = next;
+                            match WallpaperImage::decode(&path, cover) {
+                                Ok(image) => {
+                                    if worker_sender
+                                        .send(ShellEvent::WallpaperReady {
+                                            image: Arc::new(image),
+                                        })
+                                        .is_err()
+                                    {
+                                        warn!(path = %path.display(), "wallpaper decoded but shell is gone");
+                                        return;
+                                    }
+                                }
+                                Err(err) => {
+                                    if worker_sender
+                                        .send(ShellEvent::WallpaperFailed {
+                                            path: err.path().to_path_buf(),
+                                            error: err.to_string(),
+                                        })
+                                        .is_err()
+                                    {
+                                        return;
+                                    }
+                                }
+                            }
+                        }
+                    })?;
+                self.shared = Some(Arc::clone(&shared));
+                shared
             }
-        })
+        };
+        if let Ok(mut guard) = shared.0.lock() {
+            let active = guard.active.clone();
+            guard.pending = jobs
+                .into_iter()
+                .filter(|(p, c)| {
+                    !active
+                        .as_ref()
+                        .is_some_and(|(ap, ac)| ap == p && ac.0 >= c.0 && ac.1 >= c.1)
+                })
+                .collect();
+            if !guard.pending.is_empty() {
+                shared.1.notify_one();
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Drop for WallpaperDecoder {
+    fn drop(&mut self) {
+        if let Some(shared) = &self.shared
+            && let Ok(mut guard) = shared.0.lock()
+        {
+            guard.closed = true;
+            guard.pending.clear();
+            shared.1.notify_all();
+        }
+    }
 }
 
 /// A crossfade between two GPU-resident wallpaper images. The blend itself
@@ -368,6 +457,18 @@ impl WallpaperSet {
             .insert(path.to_path_buf(), self.cover());
     }
 
+    /// Mark `path` as having a decode in flight at an explicit `cover` size.
+    pub fn mark_decoding_with(&mut self, path: &Path, cover: (u32, u32)) {
+        self.pending_decodes.insert(path.to_path_buf(), cover);
+    }
+
+    /// Drop stale in-flight markers for paths no longer wanted by any output.
+    pub fn prune_pending_decodes(&mut self) {
+        let wanted: BTreeSet<&Path> = self.outputs.values().map(|e| e.desired.as_path()).collect();
+        self.pending_decodes
+            .retain(|path, _| wanted.contains(path.as_path()));
+    }
+
     /// Clear the in-flight marker after a failed decode; outputs keep their
     /// previous wallpaper.
     pub fn on_decode_failed(&mut self, path: &Path) {
@@ -389,6 +490,33 @@ impl WallpaperSet {
             }
         }
         paths.into_iter().collect()
+    }
+
+    /// Desired output paths paired with the target pixel cover for that path
+    /// (max of the outputs showing that path, falling back to [`Self::cover`]).
+    /// Returns every desired path not yet loaded at a sufficient cover so the
+    /// latest-wins worker queue always reflects the complete desired set.
+    pub fn undecoded_desires_with_covers(
+        &self,
+        covers: &HashMap<PathBuf, (u32, u32)>,
+    ) -> Vec<(PathBuf, (u32, u32))> {
+        let fallback = self.cover();
+        let mut needed: BTreeMap<PathBuf, (u32, u32)> = BTreeMap::new();
+        for entry in self.outputs.values() {
+            let cover = covers
+                .get(&entry.desired)
+                .copied()
+                .filter(|&c| c != (0, 0))
+                .unwrap_or(fallback);
+            let covered = self
+                .loaded
+                .get(&entry.desired)
+                .is_some_and(|l| l.cover.0 >= cover.0 && l.cover.1 >= cover.1);
+            if !covered {
+                needed.insert(entry.desired.clone(), cover);
+            }
+        }
+        needed.into_iter().collect()
     }
 
     /// `true` if an output wants `path` while already displaying a texture,

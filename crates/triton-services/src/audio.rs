@@ -157,14 +157,13 @@ impl Card {
 /// The `pactl` calls that make `card` use its jack for `what`, as gvc's
 /// `gvc_mixer_control_set_headset_port` does: the port on whichever of the
 /// card's outputs and inputs has it, and that device made the default.
-fn use_jack(listing: &Listing<'_>, card: &str, what: JackUse) -> Vec<Vec<String>> {
-    let (Ok(cards), Ok(sinks), Ok(sources)) = (
-        serde_json::from_slice::<Vec<Card>>(listing.cards),
-        serde_json::from_slice::<Vec<Device>>(listing.sinks),
-        serde_json::from_slice::<Vec<Device>>(listing.sources),
-    ) else {
-        return Vec::new();
-    };
+fn use_jack(
+    cards: &[Card],
+    sinks: &[Device],
+    sources: &[Device],
+    card: &str,
+    what: JackUse,
+) -> Vec<Vec<String>> {
     let Some(found) = cards.iter().find(|c| c.name == card) else {
         return Vec::new();
     };
@@ -195,8 +194,8 @@ fn use_jack(listing: &Listing<'_>, card: &str, what: JackUse) -> Vec<Vec<String>
         }
         calls.push(vec![default.to_owned(), device.name.clone()]);
     };
-    choose(&sinks, output, "set-sink-port", "set-default-sink");
-    choose(&sources, input, "set-source-port", "set-default-source");
+    choose(sinks, output, "set-sink-port", "set-default-sink");
+    choose(sources, input, "set-source-port", "set-default-source");
     calls
 }
 
@@ -350,23 +349,26 @@ impl Player {
     }
 }
 
-/// The raw replies of one read.
+/// The lists of one read, parsed.
 struct Listing<'a> {
-    sinks: &'a [u8],
-    sources: &'a [u8],
-    recorders: &'a [u8],
-    players: &'a [u8],
-    cards: &'a [u8],
+    sinks: &'a [Device],
+    sources: &'a [Device],
+    recorders: &'a [Recorder],
+    players: &'a [Player],
+    cards: &'a [Card],
     default_sink: &'a str,
     default_source: &'a str,
 }
 
-fn parse(listing: &Listing<'_>) -> Result<Audio, serde_json::Error> {
-    let sinks: Vec<Device> = serde_json::from_slice(listing.sinks)?;
-    let sources: Vec<Device> = serde_json::from_slice(listing.sources)?;
-    let recorders: Vec<Recorder> = serde_json::from_slice(listing.recorders)?;
-    let players: Vec<Player> = serde_json::from_slice(listing.players)?;
-    let cards: Vec<Card> = serde_json::from_slice(listing.cards)?;
+fn summary(listing: &Listing<'_>) -> Audio {
+    let Listing {
+        sinks,
+        sources,
+        recorders,
+        players,
+        cards,
+        ..
+    } = *listing;
     let sink = sinks.iter().find(|d| d.name == listing.default_sink);
     let source = sources
         .iter()
@@ -379,7 +381,7 @@ fn parse(listing: &Listing<'_>) -> Result<Audio, serde_json::Error> {
                 .any(|s| s.index == r.source && !s.is_monitor())
     });
     let mic_app = recording.map(Recorder::app);
-    Ok(Audio {
+    Audio {
         available: !sinks.is_empty(),
         volume: sink.map_or(0, Device::percent),
         muted: sink.is_some_and(|d| d.mute),
@@ -400,7 +402,7 @@ fn parse(listing: &Listing<'_>) -> Result<Audio, serde_json::Error> {
         channels: sink.map(Device::positions).unwrap_or_default(),
         alert_volume: 100,
         cards: cards.iter().map(Card::summary).collect(),
-    })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -508,6 +510,7 @@ async fn run_tool(program: &str, args: &[&str]) -> std::io::Result<String> {
         .args(args)
         .env("LC_ALL", "C")
         .stdin(Stdio::null())
+        .kill_on_drop(true)
         .output()
         .await?;
     if output.status.success() {
@@ -658,6 +661,7 @@ async fn run_pactl(pactl: &Path, args: &[&str]) -> std::io::Result<Vec<u8>> {
         .args(args)
         .env("LC_ALL", "C")
         .stdin(Stdio::null())
+        .kill_on_drop(true)
         .output()
         .await?;
     if output.status.success() {
@@ -725,52 +729,96 @@ impl List {
     }
 }
 
-/// What `pactl` said, each list kept until an event names it: a stream
-/// starting costs one `pactl` call, not seven.
+/// What `pactl` said, each list kept parsed until an event names it: a
+/// stream starting costs one `pactl` call and one parse, not seven.
 #[derive(Debug, Default)]
 struct Lists {
-    held: [Option<Vec<u8>>; 7],
+    sinks: Option<Vec<Device>>,
+    sources: Option<Vec<Device>>,
+    recorders: Option<Vec<Recorder>>,
+    players: Option<Vec<Player>>,
+    cards: Option<Vec<Card>>,
+    default_sink: Option<String>,
+    default_source: Option<String>,
 }
 
 impl Lists {
     fn forget(&mut self, list: List) {
-        self.held[list as usize] = None;
+        match list {
+            List::Sinks => self.sinks = None,
+            List::Sources => self.sources = None,
+            List::Recorders => self.recorders = None,
+            List::Players => self.players = None,
+            List::Cards => self.cards = None,
+            List::DefaultSink => self.default_sink = None,
+            List::DefaultSource => self.default_source = None,
+        }
     }
 
     fn forget_all(&mut self) {
-        self.held = Default::default();
+        *self = Self::default();
+    }
+
+    fn holds(&self, list: List) -> bool {
+        match list {
+            List::Sinks => self.sinks.is_some(),
+            List::Sources => self.sources.is_some(),
+            List::Recorders => self.recorders.is_some(),
+            List::Players => self.players.is_some(),
+            List::Cards => self.cards.is_some(),
+            List::DefaultSink => self.default_sink.is_some(),
+            List::DefaultSource => self.default_source.is_some(),
+        }
+    }
+
+    /// Keep `pactl`'s reply for `list`.
+    fn take(&mut self, list: List, reply: &[u8]) -> Result<(), serde_json::Error> {
+        let text = || String::from_utf8_lossy(reply).trim().to_owned();
+        match list {
+            List::Sinks => self.sinks = Some(serde_json::from_slice(reply)?),
+            List::Sources => self.sources = Some(serde_json::from_slice(reply)?),
+            List::Recorders => self.recorders = Some(serde_json::from_slice(reply)?),
+            List::Players => self.players = Some(serde_json::from_slice(reply)?),
+            List::Cards => self.cards = Some(serde_json::from_slice(reply)?),
+            List::DefaultSink => self.default_sink = Some(text()),
+            List::DefaultSource => self.default_source = Some(text()),
+        }
+        Ok(())
+    }
+
+    /// The state, once every list is held.
+    fn audio(&self) -> Option<Audio> {
+        Some(summary(&Listing {
+            sinks: self.sinks.as_deref()?,
+            sources: self.sources.as_deref()?,
+            recorders: self.recorders.as_deref()?,
+            players: self.players.as_deref()?,
+            cards: self.cards.as_deref()?,
+            default_sink: self.default_sink.as_deref()?,
+            default_source: self.default_source.as_deref()?,
+        }))
     }
 
     async fn read(&mut self, pactl: &Path) -> Audio {
         for list in List::ALL {
-            if self.held[list as usize].is_some() {
+            if self.holds(list) {
                 continue;
             }
-            match run_pactl(pactl, list.args()).await {
-                Ok(out) => self.held[list as usize] = Some(out),
+            let taken = match run_pactl(pactl, list.args()).await {
+                Ok(reply) => self.take(list, &reply),
                 Err(err) => {
                     debug!(%err, "audio unavailable");
                     self.forget_all();
                     return Audio::default();
                 }
+            };
+            if let Err(err) = taken {
+                debug!(%err, "audio unreadable");
+                self.forget_all();
+                return Audio::default();
             }
         }
-        let get = |list: List| self.held[list as usize].as_deref().unwrap_or_default();
-        let text = |list| String::from_utf8_lossy(get(list)).trim().to_owned();
-        let parsed = parse(&Listing {
-            sinks: get(List::Sinks),
-            sources: get(List::Sources),
-            recorders: get(List::Recorders),
-            players: get(List::Players),
-            cards: get(List::Cards),
-            default_sink: &text(List::DefaultSink),
-            default_source: &text(List::DefaultSource),
-        });
-        parsed.unwrap_or_else(|err| {
-            debug!(%err, "audio unreadable");
-            self.forget_all();
-            Audio::default()
-        })
+        self.audio().unwrap_or_default()
     }
 }
 
@@ -803,7 +851,14 @@ async fn set_spread(
     run_pactl(pactl, &args).await.map(drop)
 }
 
-async fn run_command(pactl: &Path, command: &Command, held: Option<&Audio>) -> std::io::Result<()> {
+/// `sink_muted` is whether the default output may be muted: setting its
+/// volume unmutes it first only then.
+async fn run_command(
+    pactl: &Path,
+    command: &Command,
+    held: Option<&Audio>,
+    sink_muted: bool,
+) -> std::io::Result<()> {
     let positions = held.map_or(&[][..], |a| a.channels.as_slice());
     let balance = held.map_or(0, |a| a.balance);
     match command {
@@ -821,7 +876,9 @@ async fn run_command(pactl: &Path, command: &Command, held: Option<&Audio>) -> s
         // Setting a volume on a muted device should be audible, and keeps
         // the balance.
         Command::SetVolume(percent) if balance != 0 && balances(positions) => {
-            run_pactl(pactl, &["set-sink-mute", "@DEFAULT_SINK@", "0"]).await?;
+            if sink_muted {
+                run_pactl(pactl, &["set-sink-mute", "@DEFAULT_SINK@", "0"]).await?;
+            }
             set_spread(pactl, positions, *percent, balance).await
         }
         Command::SetStreamVolume(index, v) => {
@@ -855,19 +912,17 @@ async fn run_command(pactl: &Path, command: &Command, held: Option<&Audio>) -> s
             run_pactl(pactl, &[verb, device, port]).await.map(drop)
         }
         Command::UseJack { card, what } => {
-            let sinks = run_pactl(pactl, &["-f", "json", "list", "sinks"]).await?;
-            let sources = run_pactl(pactl, &["-f", "json", "list", "sources"]).await?;
-            let cards = run_pactl(pactl, &["-f", "json", "list", "cards"]).await?;
-            let listing = Listing {
-                sinks: &sinks,
-                sources: &sources,
-                recorders: b"[]",
-                players: b"[]",
-                cards: &cards,
-                default_sink: "",
-                default_source: "",
+            let mut fresh = Lists::default();
+            for list in [List::Sinks, List::Sources, List::Cards] {
+                let reply = run_pactl(pactl, list.args()).await?;
+                fresh.take(list, &reply).map_err(std::io::Error::other)?;
+            }
+            let (Some(sinks), Some(sources), Some(cards)) =
+                (&fresh.sinks, &fresh.sources, &fresh.cards)
+            else {
+                return Ok(());
             };
-            for call in use_jack(&listing, card, *what) {
+            for call in use_jack(cards, sinks, sources, card, *what) {
                 let args: Vec<&str> = call.iter().map(String::as_str).collect();
                 run_pactl(pactl, &args).await?;
             }
@@ -878,7 +933,9 @@ async fn run_command(pactl: &Path, command: &Command, held: Option<&Audio>) -> s
             .map(drop),
         // Setting a volume on a muted device should be audible.
         Command::SetVolume(_) => {
-            run_pactl(pactl, &["set-sink-mute", "@DEFAULT_SINK@", "0"]).await?;
+            if sink_muted {
+                run_pactl(pactl, &["set-sink-mute", "@DEFAULT_SINK@", "0"]).await?;
+            }
             let [a, b, c] = arguments(command).unwrap_or_default();
             run_pactl(pactl, &[&a, &b, &c]).await.map(drop)
         }
@@ -891,7 +948,31 @@ async fn run_command(pactl: &Path, command: &Command, held: Option<&Audio>) -> s
     }
 }
 
-/// The running `pactl subscribe`; killed when dropped.
+/// Whether the default output may be muted after `command`, from what it
+/// was before; anything that may change which output is the default, or
+/// that failed, leaves it unknown.
+fn muted_after(command: &Command, before: bool, ran: bool) -> bool {
+    if !ran {
+        return true;
+    }
+    match command {
+        Command::SetMuted(muted) => *muted,
+        Command::SetVolume(_) => false,
+        Command::SetMicVolume(_)
+        | Command::SetMicMuted(_)
+        | Command::SetStreamVolume(..)
+        | Command::SetStreamMuted(..)
+        | Command::SetBalance(_)
+        | Command::SetAlertVolume(_)
+        | Command::TestSpeaker(_)
+        | Command::WatchMicLevel(_)
+        | Command::SetInput(_) => before,
+        _ => true,
+    }
+}
+
+/// The running `pactl subscribe`; killed when dropped, so it ends with the
+/// task that follows it.
 struct Subscription {
     _child: Child,
     lines: Lines<BufReader<ChildStdout>>,
@@ -1000,13 +1081,17 @@ pub(crate) async fn run(pactl: PathBuf, mut commands: mpsc::Receiver<Command>, s
             }
             command = commands.recv() => {
                 let Some(command) = command else { return };
+                // Unknown until read: then unmuting is not skipped.
+                let mut sink_muted = state.as_ref().is_none_or(|a| a.muted);
                 for command in drain_latest(command, &mut commands) {
                     match command {
                         Command::WatchMicLevel(on) => metering = on,
                         Command::SetAlertVolume(_) => alert_volume = None,
                         _ => {}
                     }
-                    if let Err(err) = run_command(&pactl, &command, state.as_ref()).await {
+                    let ran = run_command(&pactl, &command, state.as_ref(), sink_muted).await;
+                    sink_muted = muted_after(&command, sink_muted, ran.is_ok());
+                    if let Err(err) = ran {
                         warn!(%err, ?command, "audio command failed");
                         sink.event(Event::Failed(Failure::Sound));
                     }
@@ -1053,22 +1138,61 @@ mod tests {
         {"index":61,"name":"mic","description":"Mic","mute":true,"volume":{"mono":{"value":65536}}}
     ]"#;
 
-    fn listing(recorders: &str) -> Listing<'_> {
-        Listing {
-            sinks: SINKS.as_bytes(),
-            sources: SOURCES.as_bytes(),
-            recorders: recorders.as_bytes(),
-            players: br#"[{"index":7,"properties":{"application.name":"Music"},
-                "volume":{"mono":{"value":32768}}},
-                {"index":8,"properties":{"media.role":"event"}}]"#,
-            cards: br#"[{"name":"bluez_card.AA","active_profile":"a2dp-sink-aac",
-                "properties":{"device.description":"Buds","api.bluez5.address":"AA:BB"},
-                "profiles":{"off":{"description":"Off","available":true},
-                "a2dp-sink-aac":{"description":"High Fidelity Playback (A2DP Sink, codec AAC)","available":true},
-                "a2dp-sink-ldac":{"description":"High Fidelity Playback (A2DP Sink, codec LDAC)","available":false}}}]"#,
-            default_sink: "speakers",
-            default_source: "mic",
+    const PLAYERS: &str = r#"[{"index":7,"properties":{"application.name":"Music"},
+        "volume":{"mono":{"value":32768}}},
+        {"index":8,"properties":{"media.role":"event"}}]"#;
+    const CARDS: &str = r#"[{"name":"bluez_card.AA","active_profile":"a2dp-sink-aac",
+        "properties":{"device.description":"Buds","api.bluez5.address":"AA:BB"},
+        "profiles":{"off":{"description":"Off","available":true},
+        "a2dp-sink-aac":{"description":"High Fidelity Playback (A2DP Sink, codec AAC)","available":true},
+        "a2dp-sink-ldac":{"description":"High Fidelity Playback (A2DP Sink, codec LDAC)","available":false}}}]"#;
+
+    fn lists(recorders: &str) -> Lists {
+        let mut lists = Lists::default();
+        for (list, reply) in [
+            (List::Sinks, SINKS),
+            (List::Sources, SOURCES),
+            (List::Recorders, recorders),
+            (List::Players, PLAYERS),
+            (List::Cards, CARDS),
+            (List::DefaultSink, "speakers\n"),
+            (List::DefaultSource, "mic\n"),
+        ] {
+            lists.take(list, reply.as_bytes()).expect("parse");
         }
+        lists
+    }
+
+    fn parse(recorders: &str) -> Audio {
+        lists(recorders).audio().expect("every list held")
+    }
+
+    #[test]
+    fn a_list_is_read_again_only_once_forgotten() {
+        let mut lists = lists("[]");
+        assert!(List::ALL.iter().all(|list| lists.holds(*list)));
+        lists.forget(List::Players);
+        assert!(!lists.holds(List::Players));
+        assert!(lists.holds(List::Sinks), "the rest stay parsed");
+        assert_eq!(lists.audio(), None, "not whole until it is read again");
+        lists.take(List::Players, b"[]").expect("parse");
+        assert!(lists.audio().expect("whole").streams.is_empty());
+        assert!(lists.take(List::Sinks, b"not json").is_err());
+    }
+
+    #[test]
+    fn unmuting_before_a_volume_is_skipped_only_when_known_unmuted() {
+        assert!(!muted_after(&Command::SetVolume(40), true, true));
+        assert!(muted_after(&Command::SetMuted(true), false, true));
+        assert!(!muted_after(&Command::SetMicMuted(true), false, true));
+        assert!(
+            muted_after(&Command::SetOutput("hdmi".into()), false, true),
+            "another output may be muted"
+        );
+        assert!(
+            muted_after(&Command::SetMuted(false), false, false),
+            "failed"
+        );
     }
 
     const JACK_CARD: &str = r#"[{"name":"alsa_card.pci","active_profile":"HiFi","profiles":{},
@@ -1105,17 +1229,11 @@ mod tests {
         let sources = br#"[{"index":2,"name":"in","properties":{"device.name":"alsa_card.pci"},
             "ports":[{"name":"[In] Mic1"},{"name":"[In] Headset Mic"},{"name":"[In] Mic2"}],
             "active_port":"[In] Mic1"}]"#;
-        let listing = Listing {
-            sinks,
-            sources,
-            recorders: b"[]",
-            players: b"[]",
-            cards: JACK_CARD.as_bytes(),
-            default_sink: "",
-            default_source: "",
-        };
+        let sinks: Vec<Device> = serde_json::from_slice(sinks).unwrap();
+        let sources: Vec<Device> = serde_json::from_slice(sources).unwrap();
+        let cards: Vec<Card> = serde_json::from_str(JACK_CARD).unwrap();
         let calls = |what| {
-            use_jack(&listing, "alsa_card.pci", what)
+            use_jack(&cards, &sinks, &sources, "alsa_card.pci", what)
                 .into_iter()
                 .map(|c| c.join(" "))
                 .collect::<Vec<_>>()
@@ -1149,7 +1267,7 @@ mod tests {
 
     #[test]
     fn cards_offer_the_profiles_that_can_be_used() {
-        let audio = parse(&listing("[]")).expect("parse");
+        let audio = parse("[]");
         let card = audio.bluetooth_card("aa:bb").expect("the headset's card");
         assert_eq!(card.label, "Buds");
         assert_eq!(card.active, "a2dp-sink-aac");
@@ -1159,7 +1277,7 @@ mod tests {
 
     #[test]
     fn parses_default_devices_and_skips_monitors() {
-        let audio = parse(&listing("[]")).expect("parse");
+        let audio = parse("[]");
         assert!(audio.available);
         assert_eq!(audio.volume, 65, "the loudest channel");
         assert!(!audio.muted);
@@ -1177,7 +1295,7 @@ mod tests {
 
     #[test]
     fn only_live_recording_from_a_real_source_counts() {
-        let app = |json| parse(&listing(json)).expect("parse").mic_app;
+        let app = |json| parse(json).mic_app;
         let named = r#"[{"source":61,"corked":false,"properties":{"application.name":"Meet"}}]"#;
         assert_eq!(app(named).as_deref(), Some("Meet"));
         assert_eq!(
@@ -1192,7 +1310,7 @@ mod tests {
 
     #[test]
     fn balance_is_how_much_quieter_one_side_is() {
-        let audio = parse(&listing("[]")).expect("parse");
+        let audio = parse("[]");
         assert_eq!(audio.channels, ["front-left", "front-right"]);
         assert_eq!(audio.balance, 23, "left at 50 %, right at 65 %");
         assert_eq!(balance(&[("front-left", 100), ("front-right", 100)]), 0);

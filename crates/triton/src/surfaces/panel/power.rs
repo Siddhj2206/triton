@@ -5,9 +5,9 @@
 use std::time::{Duration, Instant};
 use triton_engine::ui::ClickHandler;
 
+use crate::metric::{self, power as m};
 use triton_design::color::{Scheme, Variant};
 use triton_design::icon::{Icon, IconStyle};
-use triton_design::metric::{self, power as m};
 use triton_design::motion::{Easing, Motion};
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;

@@ -1,12 +1,12 @@
 //! The Windows page: niri's layout and window rules.
 
+use crate::metric::settings as m;
 use crate::niri::layout::{Center, Column, Layout, Opens, Rule, Scope, Values};
 use crate::settings::blocks::{Elements, Setting, choice, group};
 use crate::settings::blocks::{flip, picker_row, small};
 use crate::settings::{OpenList, Picking, SettingsMsg, State};
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
-use triton_design::metric::settings as m;
 use triton_engine::{Element, NodeKey, ViewContext};
 use triton_kit::{ButtonTone, SliderOptions, slider};
 use triton_services::apps::{App, find_by_app_id};

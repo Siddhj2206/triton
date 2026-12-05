@@ -119,8 +119,8 @@ pub fn render_window_rules() -> String {
     );
     // Triton's own windows float at their own size.
     let monitor = (
-        triton_design::metric::system_monitor::WIDTH as u32,
-        triton_design::metric::system_monitor::HEIGHT as u32,
+        crate::metric::system_monitor::WIDTH as u32,
+        crate::metric::system_monitor::HEIGHT as u32,
     );
     for (app_id, (width, height)) in [
         (crate::settings::APP_ID, crate::settings::SIZE),

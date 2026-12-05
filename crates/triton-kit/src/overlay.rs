@@ -1,10 +1,10 @@
 //! The concentric [`menu`], with nested submenus.
 
 use crate::Theme;
+use crate::metric;
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::Material;
-use triton_design::metric;
 use triton_design::shape::{SIZE, nested};
 use triton_design::typography::TypeStyle;
 use triton_engine::style::{Edges, Rgba};

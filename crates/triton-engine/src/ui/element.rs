@@ -68,7 +68,7 @@ impl Default for ScrollbarStyle {
             margin: 2.0,
             track_inset: 6.0,
             min_thumb: 24.0,
-            color: Rgba::new(1.0, 1.0, 1.0, triton_design::metric::scrollbar::THUMB_ALPHA),
+            color: Rgba::new(1.0, 1.0, 1.0, 0.24),
         }
     }
 }

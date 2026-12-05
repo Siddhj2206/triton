@@ -5,7 +5,7 @@
 
 use std::time::Instant;
 
-use triton_services::{Command, JackUse, Notification, SystemState};
+use triton_services::{AudioCard, Command, JackUse, Notification};
 
 use super::TritonShell;
 use super::events::Commands;
@@ -20,11 +20,9 @@ impl TritonShell {
     /// Ask about each jack just plugged; let go of the notes of those
     /// unplugged. A card seen for the first time is not asked about, as gvc
     /// does not.
-    pub(super) fn follow_jacks(&mut self, before: &SystemState, now: Instant) -> Commands {
-        let plugged = |state: &SystemState, name: &str| {
-            state
-                .audio
-                .cards
+    pub(super) fn follow_jacks(&mut self, before_cards: &[AudioCard], now: Instant) -> Commands {
+        let plugged = |cards: &[AudioCard], name: &str| {
+            cards
                 .iter()
                 .find(|c| c.name == name)
                 .and_then(|c| c.jack)
@@ -35,7 +33,7 @@ impl TritonShell {
             .own
             .jacks
             .iter()
-            .filter(|(_, card)| plugged(&self.state.system, card) != Some(true))
+            .filter(|(_, card)| plugged(&self.state.system.audio.cards, card) != Some(true))
             .map(|(id, _)| *id)
             .collect();
         for id in out {
@@ -49,7 +47,7 @@ impl TritonShell {
             .cards
             .iter()
             .filter_map(|c| Some((c.name.clone(), c.jack?)))
-            .filter(|(name, jack)| jack.plugged && plugged(before, name) == Some(false))
+            .filter(|(name, jack)| jack.plugged && plugged(before_cards, name) == Some(false))
             .collect();
         for (card, jack) in asking {
             let actions = CHOICES

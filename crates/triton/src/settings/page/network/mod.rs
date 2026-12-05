@@ -4,6 +4,7 @@ pub(crate) mod draft;
 
 use self::draft::{Details, ProxyDraft};
 use crate::keys::KeyPress;
+use crate::metric::settings as m;
 use crate::settings::blocks::{Elements, Setting, choice, group, send, toggle};
 use crate::settings::blocks::{host, placeholder};
 use crate::settings::{NetField, NetworkMsg, Security, SettingsMsg, State};
@@ -11,7 +12,6 @@ use crate::shell::ShellMessage;
 use crate::state::ShellState;
 use crate::surfaces::panel::quick_settings::wifi_content;
 use triton_design::icon::Icon;
-use triton_design::metric::settings as m;
 use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
 use triton_engine::{Element, InputEvent, NodeKey, ViewContext, col, row, text};

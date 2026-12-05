@@ -4,12 +4,12 @@ pub(crate) mod draft;
 
 use crate::keyboard::{Change, Choice, DELAY_RANGE, Keyboard, MAX_LAYOUTS, RATE_RANGE, Rules};
 use crate::keys::KeyPress;
+use crate::metric::settings as m;
 use crate::settings::blocks::{Elements, Setting, group, picker, send, toggle};
 use crate::settings::{KeyboardMsg, KeyboardPart, OpenList, SettingsMsg, State};
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
 use triton_design::icon::Icon;
-use triton_design::metric::settings as m;
 use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
 use triton_engine::{Element, InputEvent, NodeKey, ViewContext, col, row, text};

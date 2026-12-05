@@ -154,7 +154,7 @@ impl Default for HeadlessArgs {
 }
 
 /// Everything `--all` renders.
-const EVERY_SURFACE: [SurfaceRole; 23] = [
+const EVERY_SURFACE: [SurfaceRole; 24] = [
     SurfaceRole::Background,
     SurfaceRole::Bar,
     SurfaceRole::Osd,
@@ -171,6 +171,7 @@ const EVERY_SURFACE: [SurfaceRole; 23] = [
     SurfaceRole::Panel(PanelKind::Auth),
     SurfaceRole::Panel(PanelKind::KeepDisplay),
     SurfaceRole::Panel(PanelKind::Rename),
+    SurfaceRole::Panel(PanelKind::Cheatsheet),
     SurfaceRole::Panel(PanelKind::Stats),
     SurfaceRole::Preview,
     SurfaceRole::Switcher,
@@ -248,6 +249,7 @@ pub fn run(args: &HeadlessArgs) -> Result<HeadlessReport, HeadlessError> {
         let mut app = TritonShell::new(BackendMode::Fake);
         app.set_bar_clock(Clock::fixed(SNAPSHOT_UNIX_SECS, 0, 0, session.now()));
         worst_case::apply(app.state_mut(), args.data, session.now());
+        app.state_mut().niri_binds = crate::niri::shortcuts::Config::base();
 
         let settle_until = session.now() + Duration::from_millis(args.settle_ms);
         let mut cmds = setup_events(&mut app, args, variant, &surfaces, session.now());

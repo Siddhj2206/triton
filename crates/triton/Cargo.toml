@@ -20,7 +20,7 @@ clap.workspace = true
 kdl = { workspace = true, features = ["v1"] }
 pam-client2.workspace = true
 anyhow = { workspace = true, features = ["std"] }
-image = { workspace = true, features = ["png", "jpeg", "webp", "gif"] }
+image = { workspace = true, features = ["png", "jpeg", "webp", "gif", "qoi"] }
 resvg.workspace = true
 rustix = { workspace = true, features = ["std", "event", "process"] }
 material-colors = { workspace = true, features = ["std", "quantize"] }

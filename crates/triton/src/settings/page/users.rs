@@ -1,6 +1,7 @@
 //! The Users page.
 
 use super::system::{Message, initials, line, note, service, system, typed};
+use crate::metric::settings as m;
 use crate::pictures::PictureKey;
 use crate::settings::SystemField as Field;
 use crate::settings::blocks::{Elements, Setting, group, placeholder, send};
@@ -9,7 +10,6 @@ use crate::settings::{State, SystemMsg};
 use crate::state::ShellState;
 use std::path::PathBuf;
 use triton_design::icon::Icon;
-use triton_design::metric::settings as m;
 use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
 use triton_engine::{ImageStyle, NodeKey, ViewContext, box_, col, row, text};

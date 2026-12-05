@@ -8,11 +8,11 @@
 //! focused (`error` when an error is present), and a subtle `outline_variant`
 //! hairline at rest.
 
+use crate::metric;
 use crate::theme::StateLayerExt;
 use crate::{MaterialExt, Theme};
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::{Material, ShadowToken};
-use triton_design::metric;
 use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::TextEngine;
