@@ -102,7 +102,7 @@ impl<A: ShellApp> SessionLockHandler for Runtime<A> {
         let cmds = self
             .app
             .on_session_lock(SessionLockEvent::Denied, Instant::now());
-        self.apply_commands(cmds, qh);
+        self.flush_app_commands(cmds, qh, "session lock finished");
     }
 
     fn configure(

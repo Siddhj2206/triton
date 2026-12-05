@@ -23,6 +23,8 @@ pub(super) struct RampAtlas {
     dirty: bool,
     /// The texture is smaller than the rows: make it again.
     grown: bool,
+    /// Bumped whenever an existing row is evicted and overwritten.
+    pub reuse_gen: u64,
 }
 
 impl RampAtlas {
@@ -34,6 +36,7 @@ impl RampAtlas {
             owners: vec![None; RAMP_ROWS],
             dirty: true,
             grown: false,
+            reuse_gen: 0,
         }
     }
 
@@ -77,6 +80,7 @@ impl RampAtlas {
                 return row;
             }
             let (row, _) = self.rows.remove(&victim).expect("victim present");
+            self.reuse_gen = self.reuse_gen.wrapping_add(1);
             usize::from(row)
         });
         let start = row * RAMP_WIDTH * 4;

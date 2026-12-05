@@ -2160,3 +2160,50 @@ fn a_clear_box_draws_nothing_but_still_takes_clicks() {
     );
     assert_eq!(draw_list.quad_count(), 1);
 }
+
+#[test]
+fn scroll_offset_clamps_when_content_shrinks() {
+    let mut text = TextEngine::new();
+    let images = ImageStore::new();
+    let mut draw_list = DrawList::default();
+    let mut interaction = InteractionState::default();
+    let list_key = NodeKey::named("shrink-list");
+    let row_key = NodeKey::named("row-0");
+
+    // Start scrolled far down and right in a large list.
+    interaction.set_scroll_offset(list_key, 400.0);
+    interaction.set_scroll_offset_x(list_key, 300.0);
+
+    // Content shrinks to a single 40x40 item inside a 200x100 viewport (max_scroll = 0).
+    let tree = col::<()>()
+        .id(list_key)
+        .w(200.0)
+        .h(100.0)
+        .scroll_y()
+        .scroll_x()
+        .child(box_().id(row_key).w(40.0).h(40.0).bg(Rgba::WHITE));
+
+    let frame = layout_and_paint(
+        tree,
+        (Some(200.0), Some(100.0)),
+        1.0,
+        &interaction,
+        &mut text,
+        &images,
+        &mut draw_list,
+    );
+    let node = frame.node_by_key(row_key).expect("row node present");
+    assert_approx(node.rect.x, 0.0, "row must be painted at clamped x=0");
+    assert_approx(node.rect.y, 0.0, "row must be painted at clamped y=0");
+    assert!(frame.commit_scroll(&mut interaction));
+    assert_approx(
+        interaction.scroll_offset(list_key),
+        0.0,
+        "persisted vertical scroll clamped to 0",
+    );
+    assert_approx(
+        interaction.scroll_offset_x(list_key),
+        0.0,
+        "persisted horizontal scroll clamped to 0",
+    );
+}

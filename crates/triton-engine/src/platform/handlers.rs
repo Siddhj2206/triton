@@ -93,12 +93,18 @@ impl<A: ShellApp> CompositorHandler for Runtime<A> {
                 return;
             };
             host.frame_pending = false;
-            if let Some(last) = host.last_frame {
-                host.intervals
-                    .push(now.saturating_duration_since(last).as_secs_f64() * 1000.0);
+            let should_present =
+                host.needs_redraw || host.animator.is_animating() || self.app.is_animating(id, now);
+            if should_present {
+                if let Some(last) = host.last_frame {
+                    host.intervals
+                        .push(now.saturating_duration_since(last).as_secs_f64() * 1000.0);
+                }
+                host.last_frame = Some(now);
+            } else {
+                host.last_frame = None;
             }
-            host.last_frame = Some(now);
-            host.needs_redraw || host.animator.is_animating() || self.app.is_animating(id, now)
+            should_present
         };
         if should_present {
             self.present(id, qh);
@@ -198,7 +204,11 @@ impl<A: ShellApp> SeatHandler for Runtime<A> {
     fn seat_state(&mut self) -> &mut SeatState {
         &mut self.seat_state
     }
-    fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+    fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, seat: wl_seat::WlSeat) {
+        if self.seat.is_none() {
+            self.seat = Some(seat);
+        }
+    }
 
     fn new_capability(
         &mut self,
@@ -227,6 +237,9 @@ impl<A: ShellApp> SeatHandler for Runtime<A> {
                 }
             }
             Capability::Pointer if self.pointer.is_none() => {
+                if self.seat.is_none() {
+                    self.seat = Some(seat.clone());
+                }
                 if let Ok(ptr) = self.seat_state.get_pointer(qh, &seat) {
                     self.pointer = Some(ptr);
                 }
@@ -246,6 +259,9 @@ impl<A: ShellApp> SeatHandler for Runtime<A> {
         // 3 and up), and forget what the keyboard was doing.
         match capability {
             Capability::Keyboard => {
+                if let Some((_, Some(inhibitor))) = self.recording.take() {
+                    inhibitor.destroy();
+                }
                 if let Some(keyboard) = self.keyboard.take()
                     && keyboard.version() >= 3
                 {
@@ -272,7 +288,14 @@ impl<A: ShellApp> SeatHandler for Runtime<A> {
         }
     }
 
-    fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+    fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, seat: wl_seat::WlSeat) {
+        if self.seat.as_ref() == Some(&seat) {
+            if let Some((_, Some(inhibitor))) = self.recording.take() {
+                inhibitor.destroy();
+            }
+            self.seat = None;
+        }
+    }
 }
 
 impl<A: ShellApp> KeyboardHandler for Runtime<A> {

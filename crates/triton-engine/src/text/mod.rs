@@ -190,14 +190,22 @@ impl GlyphAtlas {
         let alloc_w = (w + 2 * ATLAS_PAD).cast_signed();
         let alloc_h = (h + 2 * ATLAS_PAD).cast_signed();
         let alloc = self.allocator.allocate(size2(alloc_w, alloc_h))?;
-        let rect = [
-            alloc.rectangle.min.x.cast_unsigned() + ATLAS_PAD,
-            alloc.rectangle.min.y.cast_unsigned() + ATLAS_PAD,
-            w,
-            h,
-        ];
-        self.dirty.push(rect);
+        let pad_x = alloc.rectangle.min.x.cast_unsigned();
+        let pad_y = alloc.rectangle.min.y.cast_unsigned();
+        let pad_rect = [pad_x, pad_y, w + 2 * ATLAS_PAD, h + 2 * ATLAS_PAD];
+        let rect = [pad_x + ATLAS_PAD, pad_y + ATLAS_PAD, w, h];
+        self.clear_rect(pad_rect);
+        self.dirty.push(pad_rect);
         Some((alloc.id, rect))
+    }
+
+    fn clear_rect(&mut self, [rx, ry, rw, rh]: [u32; 4]) {
+        let aw = self.size as usize;
+        let bpp = self.bpp;
+        for row in 0..rh {
+            let di = (((ry + row) as usize) * aw + rx as usize) * bpp;
+            self.pixels[di..di + (rw as usize) * bpp].fill(0);
+        }
     }
 
     /// Allocate space for a glyph, trying targeted LRU eviction of cold slots
@@ -625,6 +633,7 @@ impl TextEngine {
             .reuse_gen
             .wrapping_add(self.bitmap.reuse_gen)
             .wrapping_add(self.path_mask.reuse_gen)
+            .wrapping_add(self.ramps.reuse_gen)
     }
 
     /// A glyph was left out of the frame just built for want of atlas room;
@@ -1315,5 +1324,53 @@ mod tests {
         let mid = text.measure_caret_x("Triton", 3, &spec);
         assert!(mid > 0.0 && mid < full.width);
         assert_eq!(text.measure_caret_x("Triton", 0, &spec), 0.0);
+    }
+
+    #[test]
+    fn glyph_atlas_clears_padding_border_on_slot_reuse() {
+        let mut atlas = GlyphAtlas::new(32, 1);
+        let (id1, r1) = atlas.alloc(20, 20).expect("initial alloc");
+        atlas.write_pixels(r1, &vec![255u8; 20 * 20], false);
+        atlas.dirty.clear();
+        atlas.allocator.deallocate(id1);
+
+        // Allocate a smaller slot in the same region and verify its 1px border is zeroed.
+        let (_, r2) = atlas.alloc(8, 8).expect("reused alloc");
+        let [rx, ry, rw, rh] = r2;
+        assert_eq!(
+            atlas.dirty.last().copied(),
+            Some([
+                rx - ATLAS_PAD,
+                ry - ATLAS_PAD,
+                rw + 2 * ATLAS_PAD,
+                rh + 2 * ATLAS_PAD
+            ])
+        );
+        let aw = atlas.size as usize;
+        for col in (rx - 1)..=(rx + rw) {
+            assert_eq!(atlas.pixels[((ry - 1) as usize) * aw + col as usize], 0);
+            assert_eq!(atlas.pixels[((ry + rh) as usize) * aw + col as usize], 0);
+        }
+        for row in (ry - 1)..=(ry + rh) {
+            assert_eq!(atlas.pixels[(row as usize) * aw + (rx - 1) as usize], 0);
+            assert_eq!(atlas.pixels[(row as usize) * aw + (rx + rw) as usize], 0);
+        }
+    }
+
+    #[test]
+    fn ramp_atlas_eviction_bumps_atlas_reuse_gen() {
+        let mut text = TextEngine::embedded_only();
+        let before = text.atlas_reuse_gen();
+        // Fill all 64 initial ramp rows across separate frames so the next one evicts an LRU row.
+        for i in 0..70u32 {
+            text.begin_frame();
+            let c = (i as f32) / 70.0;
+            let g = Gradient::linear(0.0).colors([Rgba::new(c, 0.0, 0.0, 1.0), Rgba::WHITE]);
+            let _ = text.gradient_ramp(&g);
+        }
+        assert!(
+            text.atlas_reuse_gen() > before,
+            "evicting a gradient ramp row must bump atlas_reuse_gen"
+        );
     }
 }

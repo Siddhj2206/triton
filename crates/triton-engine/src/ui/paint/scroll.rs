@@ -59,9 +59,31 @@ pub(super) fn resolve<M>(
         }
         if elem.scrollable {
             content_height = max_bottom + layout.padding.bottom;
+            let max_y = (content_height - local_rect.h).max(0.0);
+            if scroll_y > max_y {
+                scroll_y = max_y;
+                if let Some(container) = elem.key {
+                    frame.scroll_updates.push(ScrollUpdate {
+                        container,
+                        horizontal: false,
+                        offset: scroll_y,
+                    });
+                }
+            }
         }
         if elem.scrollable_x {
             content_width = max_right + layout.padding.right;
+            let max_x = (content_width - local_rect.w).max(0.0);
+            if scroll_x > max_x {
+                scroll_x = max_x;
+                if let Some(container) = elem.key {
+                    frame.scroll_updates.push(ScrollUpdate {
+                        container,
+                        horizontal: true,
+                        offset: scroll_x,
+                    });
+                }
+            }
         }
     }
 
