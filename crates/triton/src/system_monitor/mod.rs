@@ -7,8 +7,8 @@
 mod pages;
 mod processes;
 
-use triton_design::metric;
-use triton_design::metric::system_monitor as m;
+use crate::metric;
+use crate::metric::system_monitor as m;
 use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
 use triton_engine::{

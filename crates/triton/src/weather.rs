@@ -3,9 +3,9 @@
 
 use std::time::Duration;
 
+use crate::metric::weather as m;
 use jiff::Timestamp;
 use triton_design::icon::Icon;
-use triton_design::metric::weather as m;
 use triton_services::{Place, Weather};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

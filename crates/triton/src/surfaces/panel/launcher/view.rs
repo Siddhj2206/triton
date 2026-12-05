@@ -1,9 +1,9 @@
 //! Launcher layout, after `Launcher.dc.html`: a search header with filters,
 //! the top hit beside a sectioned list, and key hints.
 
+use crate::metric::{self, launcher as m, picker};
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::Material;
-use triton_design::metric::{self, launcher as m, picker};
 use triton_design::shape::RADII;
 use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;

@@ -5,7 +5,7 @@ use std::fs;
 use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
-pub(crate) use triton_services::files::atomic_write;
+pub(crate) use triton_services::files::{atomic_write, atomic_write_bytes};
 
 /// [`atomic_write`] for a file only the user may read.
 pub(crate) fn private_write(

@@ -125,6 +125,8 @@ pub struct LockApp {
     refused: Arc<AtomicBool>,
     clock: Clock,
     theme: Theme,
+    /// The colours are the shell's, kept for the lock, and stay.
+    theme_kept: bool,
     backdrop: Backdrop,
     check: Check,
     announce: Option<Box<dyn FnMut()>>,
@@ -181,6 +183,7 @@ impl LockApp {
             refused: Arc::default(),
             clock,
             theme: Theme::dark(),
+            theme_kept: false,
             backdrop: Backdrop::None,
             check,
             announce: None,
@@ -346,7 +349,9 @@ impl LockApp {
             LockEvent::Wallpaper(loaded) => {
                 let (image, theme) = *loaded;
                 self.backdrop = Backdrop::Pending(image);
-                self.theme = theme;
+                if !self.theme_kept {
+                    self.theme = theme;
+                }
             }
             LockEvent::Service(update) => {
                 if !self.system.apply(*update) {
@@ -521,14 +526,29 @@ impl ShellApp for LockApp {
     }
 }
 
-/// Decode the shell's wallpaper and take its colours, off the UI thread: the
-/// screen locks at once and the picture follows.
-fn load_wallpaper(events: EventSender<LockEvent>) {
-    let Some(path) = triton_services::xdg::state_home()
-        .and_then(|state| wallpaper_library::load_choice(&state.join("triton/wallpaper")))
-    else {
+/// Open in the shell's colours over its wallpaper, as it kept them for the
+/// lock: read before the first frame, so nothing changes once it shows.
+fn open_as_kept(app: &mut LockApp, events: EventSender<LockEvent>) {
+    let Some(dir) = triton_services::xdg::state_home().map(|state| state.join("triton")) else {
         return;
     };
+    if let Some(theme) = backdrop::kept_theme(&dir) {
+        app.theme = theme;
+        app.theme_kept = true;
+    }
+    let Some(path) = wallpaper_library::load_choice(&dir.join("wallpaper")) else {
+        return;
+    };
+    match backdrop::kept_picture(&dir, Some(&path)) {
+        Some(image) => app.backdrop = Backdrop::Pending(image),
+        // The shell has not kept this one yet.
+        None => load_wallpaper(path, events),
+    }
+}
+
+/// Decode `path` and take its colours, off the UI thread: the screen locks
+/// at once and the picture follows.
+fn load_wallpaper(path: PathBuf, events: EventSender<LockEvent>) {
     let spawned = thread::Builder::new()
         .name("triton-lock-wallpaper".to_owned())
         .spawn(move || {
@@ -666,7 +686,7 @@ pub fn run(fake_auth: bool) -> Result<(), LockError> {
         let _ = writeln!(std::io::stdout(), "{LOCKED_LINE}");
     }));
     let refused = Arc::clone(&app.refused);
-    load_wallpaper(events);
+    open_as_kept(&mut app, events);
     run_with_events(app, received, LockApp::handle_event)?;
     if refused.load(Ordering::Relaxed) {
         return Err(LockError::Refused);

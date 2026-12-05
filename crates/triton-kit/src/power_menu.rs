@@ -2,10 +2,10 @@
 //! pill, and a choice that ends the session can be held to do it at once.
 
 use crate::Theme;
+use crate::metric;
 use crate::theme::StateLayerExt;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::ShadowToken;
-use triton_design::metric;
 use triton_design::motion::PRESS_SCALE;
 use triton_design::motion::Spring;
 use triton_design::shape::CORNER_SMOOTHING;

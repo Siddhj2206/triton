@@ -8,6 +8,7 @@
 mod agenda;
 pub mod auth;
 pub mod centre;
+pub mod cheatsheet;
 pub mod clipboard;
 pub mod keep_display;
 pub mod launcher;
@@ -24,9 +25,9 @@ mod weather;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use crate::metric;
 use serde::{Deserialize, Serialize};
 use triton_design::material::Material;
-use triton_design::metric;
 use triton_design::motion::Motion;
 use triton_design::motion::Spring;
 use triton_design::shape::{RADII, SIZE};
@@ -82,10 +83,14 @@ pub enum PanelKind {
     Rename,
     /// The graphs under the bar's readings.
     Stats,
+    /// The keyboard shortcuts at a glance.
+    #[value(name = "shortcuts")]
+    #[serde(rename = "shortcuts")]
+    Cheatsheet,
 }
 
 impl PanelKind {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::QuickSettings,
         Self::Launcher,
         Self::PowerMenu,
@@ -98,6 +103,7 @@ impl PanelKind {
         Self::KeepDisplay,
         Self::Rename,
         Self::Stats,
+        Self::Cheatsheet,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -114,6 +120,7 @@ impl PanelKind {
             Self::KeepDisplay => "keep-display",
             Self::Rename => "rename",
             Self::Stats => "stats",
+            Self::Cheatsheet => "shortcuts",
         }
     }
 
@@ -129,6 +136,7 @@ impl PanelKind {
             Self::Auth => "triton-auth",
             Self::KeepDisplay => "triton-keep-display",
             Self::Rename => "triton-rename",
+            Self::Cheatsheet => "triton-shortcuts",
         }
     }
 
@@ -155,7 +163,9 @@ impl PanelKind {
             Self::QuickSettings | Self::Notifications | Self::Centre | Self::Tray | Self::Stats => {
                 Material::Glass
             }
-            Self::Launcher | Self::Clipboard | Self::Auth | Self::Rename => Material::Thick,
+            Self::Launcher | Self::Clipboard | Self::Auth | Self::Rename | Self::Cheatsheet => {
+                Material::Thick
+            }
             // Full screen: no corners or shadow; they ask for their own blur.
             Self::PowerMenu | Self::Wallpapers | Self::KeepDisplay => Material::Solid,
         }
@@ -183,6 +193,7 @@ pub enum PanelView {
     KeepDisplay,
     Rename(rename::State),
     Stats(stats::State),
+    Cheatsheet(cheatsheet::State),
 }
 
 /// The open (or leaving) panel and the output it is bound to.
@@ -211,7 +222,8 @@ pub(crate) enum Effect {
     Launched(String),
     ToggleTheme,
     SetBarMode(BarMode),
-    OpenSettings,
+    /// Open Settings, on this page if one is given.
+    OpenSettings(Option<crate::settings::Page>),
     /// Try a wallpaper on the desktop without keeping it.
     PreviewWallpaper(PathBuf),
     /// Set a wallpaper and remember it.
@@ -275,6 +287,7 @@ impl PanelView {
                 device: state.stats_device,
                 selected: None,
             }),
+            PanelKind::Cheatsheet => Self::Cheatsheet(cheatsheet::State::default()),
         }
     }
 }
@@ -304,6 +317,7 @@ impl Panel {
             PanelView::KeepDisplay => PanelKind::KeepDisplay,
             PanelView::Rename(_) => PanelKind::Rename,
             PanelView::Stats(_) => PanelKind::Stats,
+            PanelView::Cheatsheet(_) => PanelKind::Cheatsheet,
         }
     }
 
@@ -327,6 +341,7 @@ impl Panel {
             PanelView::Clipboard(_) => vec![Effect::Focus(clipboard::search_key())],
             PanelView::Auth(_) => vec![Effect::Focus(auth::field_key())],
             PanelView::Rename(_) => vec![Effect::Focus(rename::field_key())],
+            PanelView::Cheatsheet(_) => vec![Effect::Focus(cheatsheet::search_key())],
             PanelView::Notifications(_) => vec![Effect::SeenAll],
             PanelView::Wallpapers(_) => vec![Effect::WallpapersOpened],
             PanelView::Centre(_)
@@ -347,6 +362,7 @@ impl Panel {
             PanelView::Tray(view) => view.back_one(),
             PanelView::Notifications(view) => view.back(),
             PanelView::PowerMenu(view) => view.back(),
+            PanelView::Cheatsheet(view) => view.back(),
             // Refusing is what leaving does.
             PanelView::Auth(_)
             | PanelView::Centre(_)
@@ -367,6 +383,7 @@ impl Panel {
             | PanelView::Clipboard(_)
             | PanelView::Rename(_)
             | PanelView::Stats(_)
+            | PanelView::Cheatsheet(_)
             // The countdown outlives the question and still reverts.
             | PanelView::KeepDisplay => Vec::new(),
             PanelView::PowerMenu(view) => view.stop(),
@@ -451,6 +468,7 @@ pub(crate) fn view(
         PanelView::KeepDisplay => keep_display::card(state, ctx),
         PanelView::Rename(view) => rename::card(view, state, ctx),
         PanelView::Stats(view) => stats::card(view, state, ctx),
+        PanelView::Cheatsheet(view) => cheatsheet::card(view, state, ctx),
     };
     frame(panel, card, state, ctx)
 }

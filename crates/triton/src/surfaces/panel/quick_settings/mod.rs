@@ -11,8 +11,8 @@ pub use layout::{TileId, Tiles};
 
 pub(crate) use pages::{Host, bluetooth_content, signal_icon, sound_content, wifi_content};
 
+use crate::metric::quick_settings as m;
 use triton_design::icon::{Icon, IconStyle};
-use triton_design::metric::quick_settings as m;
 use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
@@ -66,6 +66,8 @@ pub struct State {
     pub device: Option<String>,
     /// A network's QR code was asked for and is shown when it arrives.
     pub sharing: bool,
+    /// The saved network whose settings are open, though it is not in use.
+    pub network: Option<String>,
 }
 
 /// Interaction messages from the panel.
@@ -104,6 +106,8 @@ pub enum QsMessage {
     ToggleMicMute,
     Scan,
     SelectNetwork(String),
+    /// Open or close a saved network's settings without joining it.
+    NetworkOptions(String),
     JoinKey(KeyPress),
     /// Typed into the user name of an enterprise network.
     JoinIdentity(KeyPress),
@@ -230,6 +234,10 @@ impl State {
             QsMessage::SetMicVolume(percent) => vec![service(Command::SetMicVolume(percent))],
             QsMessage::Scan => vec![service(Command::ScanWifi)],
             QsMessage::SelectNetwork(ssid) => self.select_network(ssid, system),
+            QsMessage::NetworkOptions(ssid) => {
+                self.network = (self.network.as_ref() != Some(&ssid)).then_some(ssid);
+                Vec::new()
+            }
             QsMessage::JoinKey(press) => self.join_key(&press),
             QsMessage::JoinSubmit => self.submit(),
             QsMessage::JoinIdentity(press) => self.identity_key_pressed(&press),
@@ -244,7 +252,12 @@ impl State {
                 Vec::new()
             }
             QsMessage::Disconnect => vec![service(Command::DisconnectWifi)],
-            QsMessage::Forget(ssid) => vec![service(Command::ForgetWifi { ssid })],
+            QsMessage::Forget(ssid) => {
+                if self.network.as_ref() == Some(&ssid) {
+                    self.network = None;
+                }
+                vec![service(Command::ForgetWifi { ssid })]
+            }
             QsMessage::ShareWifi(ssid) => {
                 self.sharing = ssid.is_some();
                 vec![service(Command::ShareWifi(ssid))]

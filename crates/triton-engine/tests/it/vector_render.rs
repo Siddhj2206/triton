@@ -303,3 +303,42 @@ fn a_stretched_path_fills_its_box_and_keeps_its_stroke() {
     // 4 px wide whatever the stretch: 2 px either side of y = 20.
     assert_eq!(shot.px(150, 17)[3], 0, "stroke keeps its width");
 }
+
+#[test]
+fn text_and_path_masks_draw_from_their_own_atlases() {
+    use triton_engine::draw::{AtlasKind, DrawBatch};
+
+    let mut s = HeadlessSession::<()>::new((160.0, 40.0), 1.0);
+    s.render(|_| {
+        row()
+            .gap(0.0)
+            .child(path::<()>(Path::circle(20.0, 20.0, 16.0)).fill(RED))
+            .child(text("Triton", FontSpec::ui(16.0), Rgba::WHITE))
+    });
+    let kinds: Vec<AtlasKind> = s
+        .draw_list()
+        .batches
+        .iter()
+        .filter_map(|b| match b {
+            DrawBatch::Glyphs { atlas, .. } => Some(*atlas),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        kinds.contains(&AtlasKind::Path),
+        "the circle is a path mask"
+    );
+    assert!(kinds.contains(&AtlasKind::Text), "the label is text");
+    assert_eq!(s.text().path_mask_count(), 1);
+    assert!(s.text().mask_glyph_count() > 0);
+
+    let shot = shoot("text_and_path_atlases", &mut s);
+    // Circle center reads the path atlas: solid red.
+    assert_eq!(shot.px(20, 20), [255, 0, 0, 255]);
+    // The label reads the text atlas: some of its pixels are lit.
+    let lit = (40..160)
+        .flat_map(|x| (0..40).map(move |y| (x, y)))
+        .filter(|&(x, y)| shot.px(x, y)[3] > 128)
+        .count();
+    assert!(lit > 20, "label drawn: {lit} lit px");
+}

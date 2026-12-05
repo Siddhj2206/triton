@@ -1,13 +1,13 @@
 //! The weather on the Bar & Shell page.
 
 use crate::keys::KeyPress;
+use crate::metric::settings as m;
 use crate::settings::SettingsMsg;
 use crate::settings::blocks::{Setting, choice, group, send};
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
 use crate::weather::Units;
 use triton_design::icon::Icon;
-use triton_design::metric::settings as m;
 use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
 use triton_engine::{Element, InputEvent, Key, NodeKey, ViewContext, col, text};

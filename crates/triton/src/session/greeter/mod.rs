@@ -50,6 +50,10 @@ pub enum GreeterMsg {
     Pick(usize),
     SessionMenu,
     Session(usize),
+    /// Open or close the power menu.
+    PowerMenu,
+    /// Close whatever menu is open.
+    CloseMenus,
     Restart,
     ShutDown,
 }
@@ -101,7 +105,8 @@ pub struct GreeterOptions {
     /// Made-up people and a pretend greetd, to try the screen out.
     #[arg(long)]
     pub demo: bool,
-    /// Picture behind the login card.
+    /// The wallpaper. What the shell keeps beside it for the login screen
+    /// is shown in its place, at once.
     #[arg(long)]
     pub wallpaper: Option<PathBuf>,
 }
@@ -121,16 +126,21 @@ pub struct GreeterApp {
     revealed: bool,
     failures: u32,
     busy: bool,
+    /// How long the password being checked is.
+    sent: usize,
     error: Option<String>,
     says: Option<String>,
     sessions: Vec<Session>,
     session: usize,
     session_menu: bool,
+    power_open: bool,
     /// Outputs by a number that stays theirs; the first takes the keyboard.
     outputs: Vec<(u32, String)>,
     next_output: u32,
     clock: Clock,
     theme: Theme,
+    /// The colours are the shell's, kept for the login screen, and stay.
+    theme_kept: bool,
     backdrop: Backdrop,
     sign_in: SignIn,
     power: Power,
@@ -174,15 +184,18 @@ impl GreeterApp {
             revealed: false,
             failures: 0,
             busy: false,
+            sent: 0,
             error: None,
             says: None,
             sessions,
             session: 0,
             session_menu: false,
+            power_open: false,
             outputs: Vec::new(),
             next_output: 0,
             clock,
             theme: Theme::dark(),
+            theme_kept: false,
             backdrop: Backdrop::default(),
             sign_in,
             power,
@@ -270,7 +283,9 @@ impl GreeterApp {
             GreeterEvent::Wallpaper(loaded) => {
                 let (image, theme) = *loaded;
                 self.backdrop = Backdrop::Pending(image);
-                self.theme = theme;
+                if !self.theme_kept {
+                    self.theme = theme;
+                }
             }
         }
         vec![AppCommand::RedrawAll]
@@ -306,10 +321,11 @@ impl GreeterApp {
             return;
         };
         self.busy = true;
+        self.sent = self.input.value.chars().count();
         self.error = None;
         self.says = None;
         self.revealed = false;
-        self.session_menu = false;
+        self.close_menus();
         let typed = std::mem::take(&mut self.input);
         let login = self.login();
         (self.sign_in)(Attempt {
@@ -324,7 +340,10 @@ impl GreeterApp {
             return;
         }
         if press.key == Key::Escape {
-            self.session_menu = false;
+            if self.session_menu || self.power_open {
+                self.close_menus();
+                return;
+            }
             self.input = TextInputState::default();
             self.error = None;
             return;
@@ -342,6 +361,11 @@ impl GreeterApp {
         } else if self.input.value.len() != before {
             self.error = None;
         }
+    }
+
+    fn close_menus(&mut self) {
+        self.session_menu = false;
+        self.power_open = false;
     }
 
     /// Whether Enter was pressed on a name, so the password is next.
@@ -433,7 +457,15 @@ impl ShellApp for GreeterApp {
                 self.pick(index);
                 refocus = true;
             }
-            GreeterMsg::SessionMenu => self.session_menu = !self.session_menu,
+            GreeterMsg::SessionMenu => {
+                self.power_open = false;
+                self.session_menu = !self.session_menu;
+            }
+            GreeterMsg::PowerMenu => {
+                self.session_menu = false;
+                self.power_open = !self.power_open;
+            }
+            GreeterMsg::CloseMenus => self.close_menus(),
             GreeterMsg::Session(index) => {
                 if index < self.sessions.len() {
                     self.session = index;
@@ -441,8 +473,14 @@ impl ShellApp for GreeterApp {
                 self.session_menu = false;
                 refocus = true;
             }
-            GreeterMsg::Restart => (self.power)(PowerAction::Restart),
-            GreeterMsg::ShutDown => (self.power)(PowerAction::ShutDown),
+            GreeterMsg::Restart => {
+                self.power_open = false;
+                (self.power)(PowerAction::Restart);
+            }
+            GreeterMsg::ShutDown => {
+                self.power_open = false;
+                (self.power)(PowerAction::ShutDown);
+            }
         }
         let mut cmds = if refocus { self.focus() } else { Vec::new() };
         cmds.push(AppCommand::RedrawAll);
@@ -556,6 +594,33 @@ fn start(socket: &Path, attempt: &Attempt, say: &mut dyn FnMut(&str)) -> Result<
     )
 }
 
+/// Open in the shell's colours over its wallpaper, as it kept them beside
+/// `wallpaper` for the login screen: read before the first frame, so nothing
+/// changes once it shows. Where nothing was kept, `wallpaper` is decoded and
+/// follows.
+fn open_as_kept(app: &mut GreeterApp, wallpaper: &Path, events: EventSender<GreeterEvent>) {
+    let dir = wallpaper.parent().unwrap_or(Path::new("."));
+    if let Some(theme) = backdrop::kept_theme(dir) {
+        app.theme = theme;
+        app.theme_kept = true;
+    }
+    if let Some(image) = backdrop::kept_picture(dir, None) {
+        app.backdrop = Backdrop::Pending(image);
+        return;
+    }
+    let path = wallpaper.to_path_buf();
+    let spawned = thread::Builder::new()
+        .name("triton-greeter-wallpaper".to_owned())
+        .spawn(move || {
+            if let Some(loaded) = backdrop::decode(&path) {
+                let _ = events.send(GreeterEvent::Wallpaper(Box::new(loaded)));
+            }
+        });
+    if let Err(err) = spawned {
+        warn!(%err, "no picture behind the greeter");
+    }
+}
+
 /// Show the login screen until someone has signed in.
 pub fn run(options: &GreeterOptions) -> Result<(), GreeterError> {
     let (events, received) = event_channel::<GreeterEvent>();
@@ -596,17 +661,8 @@ pub fn run(options: &GreeterOptions) -> Result<(), GreeterError> {
     if let Some(state) = triton_services::xdg::state_home() {
         app.remember_in(state.join("triton/greeter"));
     }
-    if let Some(path) = options.wallpaper.clone() {
-        let spawned = thread::Builder::new()
-            .name("triton-greeter-wallpaper".to_owned())
-            .spawn(move || {
-                if let Some(loaded) = backdrop::decode(&path) {
-                    let _ = events.send(GreeterEvent::Wallpaper(Box::new(loaded)));
-                }
-            });
-        if let Err(err) = spawned {
-            warn!(%err, "no picture behind the greeter");
-        }
+    if let Some(path) = &options.wallpaper {
+        open_as_kept(&mut app, path, events);
     }
     run_with_events(app, received, GreeterApp::handle_event)?;
     Ok(())

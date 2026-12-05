@@ -143,6 +143,7 @@ pub enum ShellMessage {
     /// Interaction inside the launcher.
     Launcher(LauncherMsg),
     Clipboard(ClipMsg),
+    Cheatsheet(crate::surfaces::panel::cheatsheet::CheatMsg),
     /// Interaction inside the background apps popover.
     Tray(TrayMsg),
     /// Interaction inside the wallpaper picker.
@@ -260,6 +261,8 @@ pub struct TritonShell {
     /// External desktop theme sync target (GTK3/4 `gtk.css`, `colors.kdl`,
     /// `gsettings`). Only honored when `state.backend == BackendMode::RealServices`.
     theme_sync: Option<ThemeSyncConfig>,
+    /// Single-worker latest-wins wallpaper decoder.
+    wallpaper_decoder: crate::theme::wallpaper::WallpaperDecoder,
 }
 
 impl TritonShell {
@@ -310,6 +313,7 @@ impl TritonShell {
             before_preview: None,
             fade_armed: false,
             theme_sync: None,
+            wallpaper_decoder: crate::theme::wallpaper::WallpaperDecoder::default(),
         };
         let initial_outputs = shell.state.outputs.clone();
         shell.sync_output_registry(&initial_outputs, now);
@@ -335,9 +339,7 @@ impl TritonShell {
     /// redraw what shows the time.
     pub(super) fn tick_clock(&mut self, now: Instant) -> Vec<AppCommand<SurfaceId, TimerTag>> {
         let mut cmds = vec![self.next_minute(now)];
-        if self.state.prefs.bar_mode != crate::state::BarMode::Hidden {
-            cmds.push(AppCommand::RedrawAll);
-        }
+        cmds.extend(self.redraw_for_clock());
         cmds
     }
 
@@ -670,6 +672,7 @@ impl TritonShell {
             ShellMessage::Settings(msg) => self.update_settings(msg, now),
             ShellMessage::Launcher(msg) => self.update_launcher(msg, now),
             ShellMessage::Clipboard(msg) => self.update_clipboard(msg, now),
+            ShellMessage::Cheatsheet(msg) => self.update_cheatsheet(msg, now),
             ShellMessage::Tray(msg) => self.update_tray(msg, now),
             ShellMessage::Wallpapers(msg) => self.update_wallpapers(msg, now),
             ShellMessage::Screenshot(msg) => self.update_screenshot(msg),

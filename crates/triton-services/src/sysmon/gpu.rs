@@ -2,12 +2,18 @@
 //! them from the DRM usage stats in `/proc/<pid>/fdinfo`, as nvtop reads
 //! them.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::Instant;
 
 use super::{Gpu, Tenths};
+
+/// Every this many readings every process's open files are looked through
+/// for graphics cards; between, only those known to hold one, and those new
+/// since the last reading.
+const SWEEP_EVERY: u8 = 5;
 
 /// The busy time each process's clients had on each engine, last reading.
 #[derive(Debug, Default)]
@@ -15,6 +21,26 @@ pub(crate) struct Before {
     /// Engine nanoseconds by pid, client and engine.
     pub(crate) engines: HashMap<(u32, u64, String), u64>,
     pub(crate) at: Option<Instant>,
+    /// The open files of each process that holds a graphics card open.
+    cards: HashMap<u32, Vec<OsString>>,
+    /// Every process of the last reading.
+    pids: HashSet<u32>,
+    /// Readings until the next look through every process; none at first.
+    sweep_in: u8,
+}
+
+/// The descriptors of `dir`'s process that are open on a graphics card: a
+/// link read for each of its open files.
+fn card_files(dir: &Path) -> Vec<OsString> {
+    let Ok(fds) = std::fs::read_dir(dir.join("fd")) else {
+        return Vec::new();
+    };
+    fds.flatten()
+        .filter(|fd| {
+            std::fs::read_link(fd.path()).is_ok_and(|target| target.starts_with("/dev/dri"))
+        })
+        .map(|fd| fd.file_name())
+        .collect()
 }
 
 fn read_trim(path: &Path) -> Option<String> {
@@ -186,36 +212,41 @@ pub(crate) fn usage(
     let elapsed = before
         .at
         .map_or(0, |at| now.saturating_duration_since(at).as_nanos());
+    let sweep = before.sweep_in == 0;
+    before.sweep_in = if sweep {
+        SWEEP_EVERY - 1
+    } else {
+        before.sweep_in - 1
+    };
     let mut engines = HashMap::new();
+    let mut cards = HashMap::new();
     let mut out = HashMap::new();
     for &pid in pids {
         let dir = proc.join(pid.to_string());
-        let Ok(fds) = std::fs::read_dir(dir.join("fd")) else {
-            continue;
+        let files = match before.cards.remove(&pid) {
+            Some(files) if !sweep => files,
+            // Known not to hold a card since the last look.
+            None if !sweep && before.pids.contains(&pid) => continue,
+            _ => card_files(&dir),
         };
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = HashSet::new();
         let mut busiest = 0u16;
         let mut vram = 0u64;
-        let mut any = false;
-        for fd in fds.flatten() {
-            let Ok(target) = std::fs::read_link(fd.path()) else {
-                continue;
-            };
-            if !target.starts_with("/dev/dri") {
-                continue;
-            }
-            let info = dir.join("fdinfo").join(fd.file_name());
+        let mut held = Vec::new();
+        for fd in files {
+            let info = dir.join("fdinfo").join(&fd);
             let Some(client) = std::fs::read_to_string(info)
                 .ok()
                 .and_then(|t| parse_fdinfo(&t))
             else {
+                // Closed, or now open on something else.
                 continue;
             };
+            held.push(fd);
             // Several files can share one client.
             if !seen.insert(client.id) {
                 continue;
             }
-            any = true;
             vram += client.vram;
             for (engine, ns) in client.engines {
                 let key = (pid, client.id, engine);
@@ -228,11 +259,14 @@ pub(crate) fn usage(
                 engines.insert(key, ns);
             }
         }
-        if any {
+        if !held.is_empty() {
             out.insert(pid, (busiest, vram));
+            cards.insert(pid, held);
         }
     }
     before.engines = engines;
+    before.cards = cards;
+    before.pids = pids.iter().copied().collect();
     before.at = Some(now);
     out
 }
@@ -264,6 +298,62 @@ mod tests {
             [("gfx".to_owned(), 5000), ("compute".to_owned(), 0)]
         );
         assert!(parse_fdinfo("pos:\t0\n").is_none(), "not a graphics file");
+    }
+
+    #[test]
+    fn processes_are_looked_through_now_and_then_and_clients_every_time() {
+        let root = tempfile::tempdir().unwrap();
+        let proc = root.path();
+        let open_card = |pid: u32, gfx: u64| {
+            let dir = proc.join(pid.to_string());
+            std::fs::create_dir_all(dir.join("fd")).unwrap();
+            std::fs::create_dir_all(dir.join("fdinfo")).unwrap();
+            let link = dir.join("fd/7");
+            if !link.exists() {
+                std::os::unix::fs::symlink("/dev/dri/renderD128", link).unwrap();
+            }
+            std::fs::write(
+                dir.join("fdinfo/7"),
+                format!("drm-driver:\tamdgpu\ndrm-client-id:\t{pid}\ndrm-engine-gfx:\t{gfx} ns\n"),
+            )
+            .unwrap();
+        };
+        let plain = |pid: u32| {
+            let dir = proc.join(pid.to_string());
+            std::fs::create_dir_all(dir.join("fd")).unwrap();
+            std::os::unix::fs::symlink("/dev/null", dir.join("fd/0")).unwrap();
+        };
+        let mut before = Before::default();
+        let start = Instant::now();
+        let second = |n: u64| start + std::time::Duration::from_secs(n);
+
+        open_card(10, 0);
+        plain(11);
+        let found = usage(proc, &[10, 11], &mut before, start);
+        assert_eq!(found.keys().copied().collect::<Vec<_>>(), [10]);
+
+        // A known client is read every time; a process seen before without
+        // a card is not looked at again until the next sweep, a new one is.
+        open_card(10, 500_000_000);
+        open_card(11, 0);
+        open_card(12, 0);
+        let found = usage(proc, &[10, 11, 12], &mut before, second(1));
+        assert_eq!(found[&10].0, 500, "half its time busy");
+        assert!(!found.contains_key(&11));
+        assert!(found.contains_key(&12));
+
+        for n in 2..u64::from(SWEEP_EVERY) {
+            let found = usage(proc, &[10, 11, 12], &mut before, second(n));
+            assert!(!found.contains_key(&11));
+        }
+        let found = usage(proc, &[10, 11, 12], &mut before, second(9));
+        assert!(found.contains_key(&11), "found by the sweep");
+
+        // A client that closed its card is let go.
+        std::fs::remove_file(proc.join("10/fdinfo/7")).unwrap();
+        let found = usage(proc, &[10, 11, 12], &mut before, second(10));
+        assert!(!found.contains_key(&10));
+        assert!(!before.cards.contains_key(&10));
     }
 
     #[test]

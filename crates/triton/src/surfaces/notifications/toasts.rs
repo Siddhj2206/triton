@@ -1,7 +1,7 @@
 //! The toast surface: newest on top, top right, the rest behind a count.
 
+use crate::metric;
 use triton_design::material::{Material, ShadowToken};
-use triton_design::metric;
 use triton_engine::{
     Edges, Element, NodeKey, SubtreeTransform, SurfaceAnchor, SurfaceKeyboard, SurfaceLayer,
     SurfaceSize, SurfaceSpec, ViewContext, col, measure_tree,

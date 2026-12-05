@@ -2,12 +2,12 @@
 //! its jobs and what can be done to it, then printers found on the network to
 //! add without a driver.
 
+use crate::metric::settings as m;
 use crate::settings::SettingsMsg;
 use crate::settings::blocks::{Elements, Setting, group, placeholder, send};
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
 use triton_design::icon::Icon;
-use triton_design::metric::settings as m;
 use triton_engine::ui::ClickHandler;
 use triton_engine::{Element, NodeKey, ViewContext, row};
 use triton_kit::{Button, ButtonSize, ButtonTone, button};

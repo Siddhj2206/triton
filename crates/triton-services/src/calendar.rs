@@ -30,7 +30,8 @@ use crate::web;
 
 /// How often every link is read again.
 const EVERY: Duration = Duration::from_secs(15 * 60);
-/// How soon a link that could not be read is tried again.
+/// How soon a link that could not be read is tried again, doubling while it
+/// still cannot be, up to [`EVERY`].
 const RETRY: Duration = Duration::from_secs(60);
 /// Events are read this far back and ahead of today.
 const DAYS_BACK: i64 = 366;
@@ -298,6 +299,39 @@ async fn refreshed(curl: &Path, dir: Option<&Path>, link: &str, before: Calendar
     calendar(link, feed, CalendarState::Read)
 }
 
+/// When one link is next read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Due {
+    at: Instant,
+    /// The wait after the next failure.
+    retry: Duration,
+}
+
+impl Due {
+    fn now(now: Instant) -> Self {
+        Self {
+            at: now,
+            retry: RETRY,
+        }
+    }
+
+    /// After a read that ended in `state`: a link that was read waits the
+    /// full while, one that failed its own backoff.
+    fn after(self, state: CalendarState, now: Instant) -> Self {
+        if state == CalendarState::Failed {
+            Self {
+                at: now + self.retry,
+                retry: (self.retry * 2).min(EVERY),
+            }
+        } else {
+            Self {
+                at: now + EVERY,
+                retry: RETRY,
+            }
+        }
+    }
+}
+
 pub(crate) async fn run(
     curl: PathBuf,
     dir: Option<PathBuf>,
@@ -306,8 +340,10 @@ pub(crate) async fn run(
 ) {
     let mut links: Vec<Secret> = Vec::new();
     let mut shown: Vec<Calendar> = Vec::new();
-    let mut again = Instant::now() + EVERY;
+    // By link, in step with `links` and `shown`.
+    let mut due: Vec<Due> = Vec::new();
     loop {
+        let next = due.iter().map(|d| d.at).min();
         let changed = tokio::select! {
             command = commands.recv() => {
                 match command {
@@ -315,32 +351,56 @@ pub(crate) async fn run(
                         links = new;
                         true
                     }
-                    // Only `RefreshCalendars` is routed here besides.
-                    Some(_) => false,
+                    // Only `RefreshCalendars` is routed here besides: every
+                    // link is read now.
+                    Some(_) => {
+                        let now = Instant::now();
+                        due.iter_mut().for_each(|d| d.at = now);
+                        false
+                    }
                     None => return,
                 }
             }
-            () = tokio::time::sleep_until(again), if !links.is_empty() => false,
+            () = tokio::time::sleep_until(next.unwrap_or_else(Instant::now)), if next.is_some() => false,
         };
+        let now = Instant::now();
         if changed {
             if let Some(dir) = &dir {
                 let kept = links.iter().map(|l| copy_of(dir, l.expose())).collect();
                 web::forget_others(dir, &kept, "ics");
             }
             shown = join_all(links.iter().map(|l| kept(dir.as_deref(), l.expose()))).await;
+            due = vec![Due::now(now); links.len()];
             sink.update(Update::Calendars(shown.clone()));
         }
+        // Only the links that are due; the rest go on showing what they
+        // last read.
         let before = std::mem::take(&mut shown);
         shown = join_all(
             links
                 .iter()
                 .zip(before)
-                .map(|(link, was)| refreshed(&curl, dir.as_deref(), link.expose(), was)),
+                .zip(&due)
+                .map(|((link, was), when)| {
+                    let curl = &curl;
+                    let dir = dir.as_deref();
+                    async move {
+                        if when.at <= now {
+                            refreshed(curl, dir, link.expose(), was).await
+                        } else {
+                            was
+                        }
+                    }
+                }),
         )
         .await;
+        let read = Instant::now();
+        for (when, calendar) in due.iter_mut().zip(&shown) {
+            if when.at <= now {
+                *when = when.after(calendar.state, read);
+            }
+        }
         sink.update(Update::Calendars(shown.clone()));
-        let failed = shown.iter().any(|c| c.state == CalendarState::Failed);
-        again = Instant::now() + if failed { RETRY } else { EVERY };
     }
 }
 
@@ -452,6 +512,24 @@ END:VCALENDAR\r
         let zone = TimeZone::UTC;
         let page = "<!doctype html><title>Sign in</title>";
         assert!(read(page, &zone, date(2026, 1, 1), date(2026, 2, 1)).is_none());
+    }
+
+    #[test]
+    fn a_failing_link_backs_off_on_its_own() {
+        let start = Instant::now();
+        let failing = Due::now(start).after(CalendarState::Failed, start);
+        let healthy = Due::now(start).after(CalendarState::Read, start);
+        assert_eq!(failing.at, start + RETRY);
+        assert_eq!(healthy.at, start + EVERY, "not pulled forward by the other");
+        let again = failing.after(CalendarState::Failed, failing.at);
+        assert_eq!(again.at, failing.at + RETRY * 2, "doubling");
+        let mut long = again;
+        for _ in 0..10 {
+            long = long.after(CalendarState::Failed, start);
+        }
+        assert_eq!(long.at, start + EVERY, "never longer than a healthy one");
+        let back = long.after(CalendarState::Read, start);
+        assert_eq!((back.at, back.retry), (start + EVERY, RETRY));
     }
 
     #[test]

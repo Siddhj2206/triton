@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use tokio::sync::mpsc;
+use tokio::time::MissedTickBehavior;
 use tracing::{debug, warn};
 use zbus::Connection;
 
@@ -252,6 +253,8 @@ pub(crate) async fn run(
     };
     publish(&state, &known);
     let mut tick = tokio::time::interval(EVERY);
+    // Ticks missed while nobody watched are not owed.
+    tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let (search_tx, mut search_rx) = mpsc::channel::<Vec<FoundPrinter>>(1);
     loop {
         tokio::select! {
@@ -264,6 +267,11 @@ pub(crate) async fn run(
                 let Some(command) = command else { return };
                 let done = match command {
                     Command::WatchPrinters(on) => {
+                        // The list is read below: the next tick is a full
+                        // period away.
+                        if on && !watching {
+                            tick.reset();
+                        }
                         watching = on;
                         if !on {
                             state.found = None;

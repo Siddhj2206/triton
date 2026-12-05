@@ -3,6 +3,7 @@
 pub(crate) mod draft;
 
 use crate::keys::KeyPress;
+use crate::metric::settings as m;
 use crate::niri::binds::shipped_binds;
 use crate::niri::shortcuts::{Bind, Category, Entry, Origin, key_id, key_labels};
 use crate::settings::blocks::{Elements, Setting, group, placeholder, send};
@@ -11,7 +12,6 @@ use crate::shell::ShellMessage;
 use crate::state::ShellState;
 use crate::util::fuzzy;
 use triton_design::icon::Icon;
-use triton_design::metric::settings as m;
 use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
 use triton_engine::{Element, InputEvent, NodeKey, ViewContext, col, row, text};

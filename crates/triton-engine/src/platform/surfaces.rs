@@ -408,6 +408,8 @@ impl<A: ShellApp> Runtime<A> {
                     d
                 },
                 prev_draw_list: DrawList::default(),
+                last_atlas_reuse_gen: 0,
+                commit_owed: false,
                 retiring: None,
             },
         );
@@ -467,9 +469,16 @@ impl<A: ShellApp> Runtime<A> {
 
     pub(super) fn resize_host(&mut self, id: A::SurfaceId, lw: u32, lh: u32) {
         if let Some(host) = self.hosts.get_mut(&id) {
-            host.logical = (lw.max(1), lh.max(1));
+            let logical = (lw.max(1), lh.max(1));
             host.configured = true;
             host.needs_redraw = true;
+            // A configure that repeats the size keeps the buffer and what
+            // it shows; it only owes the compositor a commit.
+            if host.logical == logical && host.buffer == buffer_size(logical, host.scale) {
+                host.commit_owed = true;
+                return;
+            }
+            host.logical = logical;
             host.damage.mark_full();
             rebuffer_host(host);
         }
@@ -507,8 +516,7 @@ impl<A: ShellApp> Runtime<A> {
 
 pub(super) fn rebuffer_host<A: ShellApp>(host: &mut SurfaceHost<A>) {
     let (lw, lh) = host.logical;
-    let bw = (lw as f32 * host.scale).round().max(1.0) as u32;
-    let bh = (lh as f32 * host.scale).round().max(1.0) as u32;
+    let (bw, bh) = buffer_size(host.logical, host.scale);
     host.buffer = (bw, bh);
     host.window.resize(bw, bh);
     if let Some(vp) = &host.viewport {
@@ -517,6 +525,14 @@ pub(super) fn rebuffer_host<A: ShellApp>(host: &mut SurfaceHost<A>) {
             i32::try_from(lh).unwrap_or(1),
         );
     }
+}
+
+/// The buffer, in physical pixels, behind a `logical` surface at `scale`.
+fn buffer_size((lw, lh): (u32, u32), scale: f32) -> (u32, u32) {
+    (
+        (lw as f32 * scale).round().max(1.0) as u32,
+        (lh as f32 * scale).round().max(1.0) as u32,
+    )
 }
 
 /// What an output is called: its `wl_output` name, or one made from its id.

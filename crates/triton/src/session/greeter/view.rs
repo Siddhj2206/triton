@@ -1,123 +1,91 @@
-//! The login screen: the date and time over the blurred wallpaper, the card
-//! that takes the password, and in the corners who else can sign in, the
-//! session to start, and the way to turn the machine off.
+//! The login screen, laid out as the lock screen is: the date and the stacked
+//! clock down the left over the dimmed wallpaper, who is signing in over the
+//! password pill at the middle, the session to start top right, the others
+//! who can sign in bottom right, and the power button bottom left.
 
-use std::time::Instant;
 use triton_engine::ui::ClickHandler;
 
-use triton_design::icon::Icon;
-use triton_design::material::Material;
-use triton_design::metric::greeter as m;
-use triton_design::shape::{RADII, SIZE};
-use triton_design::typography::TypeStyle;
-use triton_engine::{Edges, Element, FontSpec, NodeKey, Rgba, ViewContext, box_, col, row, text};
+use crate::metric::greeter as g;
+use crate::metric::lock as m;
+use triton_design::icon::{Icon, IconStyle};
+use triton_design::shape::SIZE;
+use triton_design::typography::{TypeStyle, Weight};
+use triton_engine::{Element, FontSpec, NodeKey, ViewContext, box_, col, icon, row, text};
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, IconButton, Menu, MenuEntry, MenuItem, PasswordField,
-    TextInput, Theme, button, icon_button, menu, panel, password_field, text_input, wave_avatar,
+    Button, ButtonSize, ButtonTone, CapsHint, Menu, MenuEntry, MenuItem, PasswordField,
+    PasswordStatus, PasswordStyle, TextInput, TextInputState, button, menu, password_field,
+    text_input, wave_avatar,
 };
 
 use super::{GreeterApp, GreeterMsg, Person, field_key, name_key};
-use crate::clock::Clock;
 use crate::keys::KeyPress;
+use crate::session::face::{self, INK, at, rgba};
 use crate::session::signin;
 
-/// The date over a large time.
-fn heading<M>(clock: &Clock, now: Instant, theme: &Theme, height: f32) -> Element<M> {
-    let ink = Rgba::from_color(theme.scheme.on_surface);
-    let size = (height * m::CLOCK_SHARE).min(m::CLOCK).round();
-    col()
-        .items_center()
-        .child(text(
-            clock.format_long_date(now),
-            TypeStyle::HEADLINE_M,
-            ink,
-        ))
-        // Even figures: the centred time holds still as the minutes turn.
-        .child(text(
-            clock.format_time(now),
-            FontSpec::display(size).tabular(),
-            ink,
-        ))
-}
+type Part = Element<GreeterMsg>;
 
-/// The avatar, the name (or a field for it), one line of news and the password.
-fn card<M: 'static>(
-    theme: &Theme,
-    initials: String,
-    name: Element<M>,
-    news: String,
-    wrong: bool,
-    field: Element<M>,
-) -> Element<M> {
-    let s = &theme.scheme;
-    let tone = if wrong { s.error } else { s.on_surface_variant };
-    let words = col().items_center().child(name).child(text(
-        news,
-        TypeStyle::BODY_S,
-        Rgba::from_color(tone),
-    ));
-    panel(Material::Glass, RADII.xl, theme)
-        .id(NodeKey::named("signin-card"))
-        .w(m::CARD)
-        .p(Edges::all(m::PAD))
-        .gap(m::GAP)
-        .items_center()
-        .child(wave_avatar(initials, m::AVATAR, theme))
-        .child(words)
-        .child(field)
-}
-
-fn name<M>(name: &str, theme: &Theme) -> Element<M> {
-    text(
-        name.to_owned(),
-        TypeStyle::HEADLINE_M,
-        Rgba::from_color(theme.scheme.on_surface),
-    )
-}
-
-/// The heading at the top and the card at the bottom.
-fn column<M>(width: f32, height: f32, top: Element<M>, card: Element<M>) -> Element<M> {
-    col()
-        .id(NodeKey::named("signin-column"))
-        .absolute()
-        .inset_xy(0.0, 0.0)
-        .size(width, height)
-        .items_center()
-        .justify_between()
-        .p(Edges::new(m::TOP, 0.0, m::BOTTOM, 0.0))
-        .child(top)
-        .child(card)
-}
-
-pub(super) fn screen(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Element<GreeterMsg> {
+pub(super) fn screen(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Part {
     let s = &app.theme.scheme;
     let (width, height) = (ctx.logical_size.0 as f32, ctx.logical_size.1 as f32);
 
     let mut root = box_()
         .id(NodeKey::named("greeter"))
         .size(width, height)
-        .bg(Rgba::from_color(s.surface))
+        .bg(rgba(s.surface))
         .on_surface_key(|event| KeyPress::from_event(event).map(GreeterMsg::Key));
-    root = app.backdrop.under(root, s, width, height);
+    if app.session_menu || app.power_open {
+        root = root.on_click(|| GreeterMsg::CloseMenus);
+    }
+    root = app.backdrop.dimmed(root, m::DIM, width, height);
+    root = face::time(root, &app.clock, ctx.now, s, height);
 
-    let top = heading(&app.clock, ctx.now, &app.theme, height);
+    // The pill sits at the very middle; the face stands to its left and the
+    // name over it.
+    let (x, y) = face::pill_at(width, height);
     let initials = app
         .people
         .get(app.selected)
         .map_or_else(|| "?".to_owned(), Person::initials);
-    let who = who(app, ctx);
-    let field = field(app, ctx);
-    let wrong = app.error.is_some();
-    let card = card(&app.theme, initials, who, news(app), wrong, field);
-    root.child(column(width, height, top, card))
-        .child(choices(app, height, ctx))
-        .child(power(app, width, height, ctx))
+    let avatar = wave_avatar(initials, m::FACE, &app.theme);
+    let who = col()
+        .size(m::PILL, g::WHO)
+        .justify_end()
+        .child(who(app, ctx));
+    let field = pill(app, ctx);
+    let (says, tone, weight) = words(app);
+    let line = face::line(says, tone, weight, ctx.interaction.caps_lock(), &app.theme);
+
+    root = root
+        .child(at(avatar, x - m::FACE_GAP - m::FACE, y))
+        .child(at(who, x, y - g::WHO_GAP - g::WHO))
+        .child(at(field, x, y))
+        .child(face::under_pill(line, width, y))
+        .child(others(app, width, height, ctx))
+        .child(sessions(app, width));
+    face::power(
+        root,
+        &app.theme,
+        "greeter-power",
+        app.power_open,
+        GreeterMsg::PowerMenu,
+        vec![
+            (Icon::RestartAlt, "Restart", GreeterMsg::Restart),
+            (Icon::PowerSettingsNew, "Shut down", GreeterMsg::ShutDown),
+        ],
+        height,
+    )
 }
 
 /// The chosen person's name, or the field for someone else's.
-fn who(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Element<GreeterMsg> {
+fn who(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Part {
     if let Some(person) = app.people.get(app.selected) {
-        return name(person.shown_name(), &app.theme);
+        return text(
+            person.shown_name().to_owned(),
+            FontSpec::ui(g::NAME).weight(Weight::Medium),
+            INK,
+        )
+        .max_w(m::PILL)
+        .truncate();
     }
     let input = text_input(
         &app.theme,
@@ -134,22 +102,44 @@ fn who(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Element<GreeterMsg> {
             ..TextInput::default()
         },
     );
-    row().w(m::FIELD).child(input)
+    row().w(m::PILL).child(input)
 }
 
-fn field(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Element<GreeterMsg> {
-    let input = password_field(
+/// The password in the lock screen's Glass pill.
+fn pill(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Part {
+    let status = if app.error.is_some() {
+        PasswordStatus::Wrong
+    } else {
+        PasswordStatus::Idle
+    };
+    let lead = if app.error.is_some() && !app.busy {
+        Icon::Error
+    } else {
+        Icon::Lock
+    };
+    // While greetd answers, what was sent stays, dimmed.
+    let sent;
+    let state = if app.busy {
+        sent = TextInputState::new("•".repeat(app.sent));
+        &sent
+    } else {
+        &app.input
+    };
+    let field = password_field(
         &app.theme,
         ctx.interaction,
         ctx.anim,
         ctx.text,
-        &app.input,
+        state,
         PasswordField {
             key: field_key(),
+            style: PasswordStyle::Pill { width: m::PILL },
+            status,
+            busy: app.busy,
+            lead_icon: Some(lead),
+            caps_lock: CapsHint::Hidden,
             placeholder: "Password".to_owned(),
             revealed: app.revealed,
-            error: None,
-            caps_lock_override: None,
             on_toggle_reveal: Some(ClickHandler::new(|| GreeterMsg::Reveal)),
             on_submit: Some(ClickHandler::new(|| GreeterMsg::Submit)),
             on_event: Some(Box::new(|event| {
@@ -158,39 +148,53 @@ fn field(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Element<GreeterMsg> {
             ..PasswordField::default()
         },
     );
-    signin::shaken(input, app.failures, ctx)
+    signin::shaken(field, app.failures, ctx)
 }
 
-/// What happened, or what is being asked for.
-fn news(app: &GreeterApp) -> String {
-    if let Some(error) = &app.error {
-        return error.clone();
-    }
+/// What the line under the pill says, and in which tone and weight.
+fn words(app: &GreeterApp) -> (String, triton_engine::Rgba, Weight) {
     if app.busy {
-        return app.says.clone().unwrap_or_else(|| "Signing in…".to_owned());
+        let says = app.says.clone();
+        return (
+            says.unwrap_or_else(|| "Signing in…".to_owned()),
+            INK,
+            Weight::Normal,
+        );
     }
-    "Sign in".to_owned()
+    if let Some(error) = &app.error {
+        return (
+            error.clone(),
+            rgba(app.theme.scheme.error),
+            Weight::Semibold,
+        );
+    }
+    let hint = if app.is_other() && app.name.value.is_empty() {
+        "Type your user name"
+    } else {
+        "Type your password"
+    };
+    (hint.to_owned(), INK, Weight::Normal)
 }
 
-/// Bottom left: the other people, someone not listed, and the session.
-fn choices(app: &GreeterApp, height: f32, ctx: &mut ViewContext<'_>) -> Element<GreeterMsg> {
-    let others: Vec<_> = (0..=app.people.len())
+/// Bottom right: the others who can sign in, and someone not listed.
+fn others(app: &GreeterApp, width: f32, height: f32, ctx: &mut ViewContext<'_>) -> Part {
+    let people: Vec<Part> = (0..=app.people.len())
         .filter(|index| *index != app.selected)
         .map(|index| person(app, index, ctx))
         .collect();
-    col()
-        .id(NodeKey::named("greeter-choices"))
-        .absolute()
-        .inset_xy(m::SIDE, 0.0)
-        .size(m::MENU, height - m::SIDE)
-        .justify_end()
-        .items_start()
-        .gap(m::GAP)
-        .children(others)
-        .child(session_picker(app, ctx))
+    at(
+        row()
+            .size(width - m::EDGE, m::POWER)
+            .items_center()
+            .justify_end()
+            .gap(g::GAP)
+            .children(people),
+        0.0,
+        height - m::EDGE - m::POWER,
+    )
 }
 
-fn person(app: &GreeterApp, index: usize, ctx: &mut ViewContext<'_>) -> Element<GreeterMsg> {
+fn person(app: &GreeterApp, index: usize, ctx: &mut ViewContext<'_>) -> Part {
     let (glyph, name) = match app.people.get(index) {
         Some(person) => (Icon::Person, person.shown_name().to_owned()),
         None => (Icon::Add, "Other user".to_owned()),
@@ -211,7 +215,9 @@ fn person(app: &GreeterApp, index: usize, ctx: &mut ViewContext<'_>) -> Element<
     )
 }
 
-fn session_picker(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Element<GreeterMsg> {
+/// Top right, where the lock shows what the machine is doing: the session
+/// to start, which opens the list of them under it.
+fn sessions(app: &GreeterApp, width: f32) -> Part {
     let name = app
         .session()
         .map_or("No sessions", |session| session.name.as_str());
@@ -220,22 +226,26 @@ fn session_picker(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Element<Greete
     } else {
         Icon::ExpandMore
     };
-    let button = button(
-        &app.theme,
-        ctx.interaction,
-        ctx.anim,
-        Button {
-            key: NodeKey::named("greeter-session"),
-            label: name.to_owned(),
-            lead_icon: Some(Icon::Monitor),
-            trail_icon: Some(arrow),
-            tone: ButtonTone::Veil,
-            size: ButtonSize::M,
-            on_click: Some(ClickHandler::new(|| GreeterMsg::SessionMenu)),
-            ..Button::default()
-        },
-    );
-    let mut anchor = col().items_start().gap(m::GAP);
+    let glyph = |which| icon(which, IconStyle::Outlined, SIZE.icon_s, INK);
+    let picker = row()
+        .id(NodeKey::named("greeter-session"))
+        .h(m::STATUS_HEIGHT)
+        .px(g::CHOICE_PAD)
+        .gap(m::STATUS_ITEM_GAP)
+        .items_center()
+        .rounded(m::STATUS_HEIGHT / 2.0)
+        .smoothing(0.0)
+        .hover_bg(app.theme.veil_hi())
+        .child(glyph(Icon::Monitor))
+        .child(text(name.to_owned(), TypeStyle::LABEL_L, INK))
+        .child(glyph(arrow))
+        .press_scale(triton_design::motion::PRESS_SCALE)
+        .on_click(|| GreeterMsg::SessionMenu);
+    let mut corner = col()
+        .w(width - m::EDGE)
+        .items_end()
+        .gap(g::GAP)
+        .child(picker);
     if app.session_menu {
         let entries = app
             .sessions
@@ -251,55 +261,15 @@ fn session_picker(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Element<Greete
                 })
             })
             .collect();
-        let list = menu(
+        corner = corner.child(menu(
             &app.theme,
             Menu {
                 key: NodeKey::named("greeter-session-menu"),
-                width: m::MENU,
+                width: g::MENU,
                 entries,
                 open_submenu: None,
             },
-        );
-        anchor = anchor.child(list);
+        ));
     }
-    anchor.child(button)
-}
-
-fn power(
-    app: &GreeterApp,
-    width: f32,
-    height: f32,
-    ctx: &mut ViewContext<'_>,
-) -> Element<GreeterMsg> {
-    let mut button = |key: &str, glyph, msg: GreeterMsg| {
-        icon_button(
-            &app.theme,
-            ctx.interaction,
-            ctx.anim,
-            IconButton {
-                key: NodeKey::named(key),
-                icon: glyph,
-                toggled: false,
-                tone: ButtonTone::Veil,
-                size: ButtonSize::M,
-                disabled: false,
-                on_click: Some(ClickHandler::new(move || msg.clone())),
-            },
-        )
-    };
-    let restart = button("greeter-restart", Icon::RestartAlt, GreeterMsg::Restart);
-    let off = button(
-        "greeter-shut-down",
-        Icon::PowerSettingsNew,
-        GreeterMsg::ShutDown,
-    );
-    row()
-        .absolute()
-        .inset_xy(
-            width - m::SIDE - 2.0 * SIZE.control_m - m::GAP,
-            height - m::SIDE - SIZE.control_m,
-        )
-        .gap(m::GAP)
-        .child(restart)
-        .child(off)
+    at(corner, 0.0, m::STATUS_TOP)
 }

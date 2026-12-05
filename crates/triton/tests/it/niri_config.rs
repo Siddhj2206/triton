@@ -276,7 +276,7 @@ fn layer_rules_match_shell_surface_namespaces() {
 #[test]
 fn colors_kdl_renders_reference_scheme_roles() {
     let rendered = rules::render_colors(&Scheme::DARK);
-    // tokens.json dark scheme literals (RGBA hex): primary, outline, error, surface.
+    // triton-design dark scheme literals (RGBA hex): primary, outline, error, surface.
     for hex in ["#b0c6ffff", "#8e9099ff", "#ffb4abff", "#111318ff"] {
         assert!(
             rendered.contains(hex),

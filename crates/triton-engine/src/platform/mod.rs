@@ -237,6 +237,12 @@ struct SurfaceHost<A: ShellApp> {
     damage: DamageTracker,
     /// Previous frame's draw list for `DrawList::diff_bounds` content diffs.
     prev_draw_list: DrawList,
+    /// `TextEngine::atlas_reuse_gen()` at the time `prev_draw_list` was presented.
+    last_atlas_reuse_gen: u64,
+    /// A configure changed nothing the buffer shows, so the next frame
+    /// commits even if it has nothing new to swap: the compositor waits on a
+    /// commit after each configure it sends.
+    commit_owed: bool,
     /// When the app dropped this lingering surface from `surfaces()`.
     retiring: Option<Instant>,
 }
@@ -399,7 +405,8 @@ impl<A: ShellApp> Runtime<A> {
 
         let egl = Egl::from_connection(conn)?;
         let wl_egl = WlEgl::load()?;
-        let text = TextEngine::new();
+        let mut text = TextEngine::embedded_only();
+        spawn_font_scan(&loop_handle, &mut text);
 
         Ok(Self {
             app,
@@ -587,6 +594,40 @@ impl<A: ShellApp> Runtime<A> {
     /// under the same id (live screencopy frames).
     fn sync_app_images(&mut self) {
         self.app.sync_images(&mut self.images);
+        self.drain_removed_images();
+    }
+
+    /// Delete the textures of removed images now (make current, delete, no
+    /// render or swap): a surface that does not repaint would otherwise
+    /// hold them in VRAM until it does.
+    fn drain_removed_images(&mut self) {
+        if !self.images.has_pending_removals() {
+            return;
+        }
+        let Some(gpu) = &mut self.gpu else {
+            return;
+        };
+        let Some(surface) = self.hosts.values().map(|h| h.egl_surface).next() else {
+            return;
+        };
+        match self.egl.make_current(Some(surface)) {
+            Ok(()) => gpu.drain_removed_images(&mut self.images),
+            Err(e) => {
+                tracing::warn!(%e, "eglMakeCurrent failed; image textures freed later");
+                self.stop_if_lost(e);
+            }
+        }
+    }
+
+    /// The system fonts are in: shape with them, and lay out and draw every
+    /// surface again. A surface whose pixels come out the same skips EGL.
+    fn install_font_system(&mut self, font_system: cosmic_text::FontSystem) {
+        self.text.install_font_system(font_system);
+        let qh = self.qh.clone();
+        for host in self.hosts.values_mut() {
+            host.layout.invalidate();
+            redraw(host, &qh);
+        }
     }
 
     /// Re-arm the single calloop timer for the scheduler's earliest deadline.
@@ -637,11 +678,15 @@ impl<A: ShellApp> Runtime<A> {
             host.built.dispatch_event(event, &mut host.interaction)
         };
 
-        let mut all_cmds = Vec::new();
-        for msg in msgs {
-            all_cmds.extend(self.app.update(id, msg, now));
+        // Most events (pointer motion above all) send the app nothing; only
+        // an update can have staged images, surfaces or commands.
+        if !msgs.is_empty() {
+            let mut all_cmds = Vec::new();
+            for msg in msgs {
+                all_cmds.extend(self.app.update(id, msg, now));
+            }
+            self.flush_app_commands(all_cmds, qh, "input");
         }
-        self.flush_app_commands(all_cmds, qh, "input");
 
         if let Some(host) = self.hosts.get_mut(&id)
             && (dirty || host.animator.is_animating() || self.app.is_animating(id, now))
@@ -656,6 +701,43 @@ impl<A: ShellApp> Runtime<A> {
         if self.dispatch_ui_event_deferred(id, event, qh) {
             self.schedule_present(id, qh);
         }
+    }
+}
+
+/// Scan the system fonts on a `triton-fonts` thread and install them into
+/// the runtime's [`TextEngine`] when done, so startup waits only on the
+/// embedded fonts. Without a thread, scan here.
+fn spawn_font_scan<A: ShellApp>(
+    loop_handle: &LoopHandle<'static, Runtime<A>>,
+    text: &mut TextEngine,
+) {
+    let (tx, rx) = calloop_channel::channel();
+    let inserted = loop_handle.insert_source(rx, |event, (), rt: &mut Runtime<A>| {
+        if let calloop_channel::Event::Msg(font_system) = event {
+            rt.install_font_system(font_system);
+        }
+    });
+    if let Err(e) = inserted {
+        tracing::warn!(%e, "font channel unavailable; scanning system fonts now");
+        text.install_font_system(TextEngine::build_full_font_system());
+        return;
+    }
+    let spawned = std::thread::Builder::new()
+        .name("triton-fonts".into())
+        .spawn(move || {
+            let start = Instant::now();
+            let font_system = TextEngine::build_full_font_system();
+            tracing::debug!(
+                faces = font_system.db().len(),
+                ms = start.elapsed().as_millis(),
+                "system fonts scanned"
+            );
+            // The loop is gone when the shell quit before the scan ended.
+            let _ = tx.send(font_system);
+        });
+    if let Err(e) = spawned {
+        tracing::warn!(%e, "font thread failed to start; scanning system fonts now");
+        text.install_font_system(TextEngine::build_full_font_system());
     }
 }
 

@@ -9,6 +9,10 @@ use std::time::{Duration, SystemTime};
 const KEPT: usize = 100;
 /// And at most this much of them together.
 const KEPT_BYTES: usize = 32 * 1024 * 1024;
+/// Pinned entries are kept until unpinned, but no more than this many, nor
+/// this much together: a pin past either is refused.
+const PINNED: usize = 500;
+const PINNED_BYTES: usize = 128 * 1024 * 1024;
 /// A secret is forgotten this long after it was copied.
 pub const SECRET_TTL: Duration = Duration::from_secs(30);
 
@@ -167,10 +171,21 @@ impl History {
         Some(offer)
     }
 
-    /// Secrets cannot be pinned.
+    /// Secrets cannot be pinned, nor anything past the pinned entries' cap.
     pub fn pin(&mut self, id: u64, pinned: bool) {
+        self.pin_within(id, pinned, PINNED, PINNED_BYTES);
+    }
+
+    /// [`History::pin`], with at most `most` pinned of `most_bytes`.
+    fn pin_within(&mut self, id: u64, pinned: bool, most: usize, most_bytes: usize) {
+        let (count, bytes) = self
+            .entries
+            .iter()
+            .filter(|e| e.pinned && e.id != id)
+            .fold((0, 0), |(n, b), e| (n + 1, b + e.content.len()));
         if let Some(entry) = self.entries.iter_mut().find(|e| e.id == id) {
-            entry.pinned = pinned && !entry.sensitive;
+            let room = count < most && bytes + entry.content.len() <= most_bytes;
+            entry.pinned = pinned && !entry.sensitive && room;
         }
     }
 
@@ -237,6 +252,37 @@ mod tests {
         let id = history.entries()[0].id;
         assert!(history.take_for_paste(id, start).is_some());
         assert!(history.get(id).is_none(), "good for one paste");
+    }
+
+    #[test]
+    fn pins_are_capped() {
+        let start = SystemTime::UNIX_EPOCH;
+        let mut history = History::default();
+        for i in 0..=PINNED {
+            history.push(text(&i.to_string()), false, start);
+            let id = history.entries()[0].id;
+            history.pin(id, true);
+        }
+        let pinned = history.entries().iter().filter(|e| e.pinned).count();
+        assert_eq!(pinned, PINNED, "the last pin is refused");
+        // Pinning one already pinned again is not refused.
+        let id = history.entries().iter().find(|e| e.pinned).unwrap().id;
+        history.pin(id, true);
+        assert!(history.get(id).unwrap().pinned);
+
+        let mut history = History::default();
+        history.push(text("12345"), false, start);
+        history.pin_within(1, true, PINNED, 8);
+        history.push(text("6789"), false, start);
+        history.pin_within(2, true, PINNED, 8);
+        assert!(history.get(1).unwrap().pinned);
+        assert!(!history.get(2).unwrap().pinned, "past the bytes cap");
+        history.pin_within(1, false, PINNED, 8);
+        history.pin_within(2, true, PINNED, 8);
+        assert!(
+            history.get(2).unwrap().pinned,
+            "room once another is unpinned"
+        );
     }
 
     #[test]

@@ -14,8 +14,29 @@ pub(super) const CPU_CHIPS: &[&str] = &["k10temp", "zenpower", "coretemp", "cpu_
 /// Drives' own sensors: each read is a command the drive wakes for.
 pub(super) const DRIVE_CHIPS: &[&str] = &["nvme", "drivetemp"];
 
-/// Every reading of the chips named in `only`, or of all of them.
-pub(super) fn read(sys: &Path, only: Option<&[&str]>) -> Vec<Sensor> {
+/// Which chips [`read`] opens.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Chips<'a> {
+    #[cfg(test)]
+    All,
+    Only(&'a [&'a str]),
+    /// Every chip but these: their readings are not opened at all.
+    Except(&'a [&'a str]),
+}
+
+impl Chips<'_> {
+    fn wants(self, name: &str) -> bool {
+        match self {
+            #[cfg(test)]
+            Self::All => true,
+            Self::Only(only) => only.contains(&name),
+            Self::Except(except) => !except.contains(&name),
+        }
+    }
+}
+
+/// Every reading of the chips `which` names.
+pub(super) fn read(sys: &Path, which: Chips<'_>) -> Vec<Sensor> {
     let Ok(chips) = std::fs::read_dir(sys.join("class/hwmon")) else {
         return Vec::new();
     };
@@ -24,7 +45,7 @@ pub(super) fn read(sys: &Path, only: Option<&[&str]>) -> Vec<Sensor> {
         let Some(name) = read_trim(&chip.join("name")) else {
             continue;
         };
-        if only.is_some_and(|only| !only.contains(&name.as_str())) {
+        if !which.wants(&name) {
             continue;
         }
         let Ok(files) = std::fs::read_dir(&chip) else {
@@ -104,7 +125,7 @@ mod tests {
         std::fs::create_dir_all(&drive).unwrap();
         std::fs::write(drive.join("name"), "nvme\n").unwrap();
         std::fs::write(drive.join("temp1_input"), "40850\n").unwrap();
-        let read_all = read(root.path(), None);
+        let read_all = read(root.path(), Chips::All);
         assert_eq!(read_all.len(), 4);
         assert_eq!(cpu_temp(&read_all), Some(523));
         let power = read_all
@@ -113,8 +134,31 @@ mod tests {
             .unwrap();
         assert_eq!(power.value, 12_500, "milliwatts");
         // For the bar, the drive is not asked.
-        let cpu_only = read(root.path(), Some(CPU_CHIPS));
+        let cpu_only = read(root.path(), Chips::Only(CPU_CHIPS));
         assert!(cpu_only.iter().all(|s| s.chip == "k10temp"));
         assert_eq!(cpu_temp(&cpu_only), Some(523));
+    }
+
+    #[test]
+    fn excluded_chips_are_not_read() {
+        let root = tempfile::tempdir().unwrap();
+        let chip = |dir: &str, name: &str| {
+            let chip = root.path().join("class/hwmon").join(dir);
+            std::fs::create_dir_all(&chip).unwrap();
+            std::fs::write(chip.join("name"), format!("{name}\n")).unwrap();
+            chip
+        };
+        let board = chip("hwmon1", "nct6775");
+        std::fs::write(board.join("fan2_input"), "900\n").unwrap();
+        let drive = chip("hwmon2", "nvme");
+        std::fs::write(drive.join("temp1_input"), "40850\n").unwrap();
+        let cpu = chip("hwmon3", "k10temp");
+        std::fs::write(cpu.join("temp1_input"), "52375\n").unwrap();
+
+        let except = [CPU_CHIPS, DRIVE_CHIPS].concat();
+        let other = read(root.path(), Chips::Except(&except));
+        assert_eq!(other.len(), 1);
+        assert_eq!(other[0].chip, "nct6775");
+        assert_eq!(read(root.path(), Chips::All).len(), 3);
     }
 }

@@ -5,12 +5,15 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, Write};
 use std::os::fd::{AsFd, OwnedFd};
+use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::unix::pipe;
 use tokio::sync::mpsc;
+use tokio::task::AbortHandle;
 use tracing::{debug, warn};
 use wayland_client::backend::ObjectId;
 use wayland_client::protocol::{wl_registry, wl_seat};
@@ -34,8 +37,11 @@ use crate::wire::{Failure, Wire};
 
 /// Larger copies are left alone.
 const LIMIT: u64 = 8 * 1024 * 1024;
-/// A source that takes longer to hand its content over is given up on.
+/// A source that takes longer to hand its content over is given up on, and
+/// so is a paste that takes nothing more for this long.
 const PATIENCE: Duration = Duration::from_secs(5);
+/// A paste is written this much at a time.
+const PASTE_CHUNK: usize = 64 * 1024;
 /// Offered by our own sources, so they are not taken for a new copy.
 const OWN: &str = "application/x-triton-own";
 /// Password managers mark secrets with this.
@@ -73,9 +79,14 @@ struct State {
     manager: Option<ZwlrDataControlManagerV1>,
     seat: Option<wl_seat::WlSeat>,
     device: Option<ZwlrDataControlDeviceV1>,
-    /// The types each live offer announced.
-    offers: HashMap<ObjectId, Vec<String>>,
-    selected: Option<ZwlrDataControlOfferV1>,
+    /// Each live offer, with the types it announced. An offer leaves here
+    /// when it is destroyed, so it is destroyed once.
+    offers: HashMap<ObjectId, (ZwlrDataControlOfferV1, Vec<String>)>,
+    /// The offer the clipboard holds now.
+    selected: Option<ObjectId>,
+    /// The clipboard changed since this was last taken: whatever was being
+    /// read of it before is not wanted.
+    changed: bool,
     incoming: Option<Incoming>,
     keyboards: Option<ZwpVirtualKeyboardManagerV1>,
     keys: Option<Keys>,
@@ -89,18 +100,41 @@ impl State {
     }
 
     fn select(&mut self, offer: Option<ZwlrDataControlOfferV1>) {
-        if let Some(old) = self.selected.take() {
-            self.offers.remove(&old.id());
-            old.destroy();
-        }
-        self.selected.clone_from(&offer);
+        self.changed = true;
+        self.selected = offer.as_ref().map(Proxy::id);
+        // The offer selected before, and any announced but never selected,
+        // are done with.
+        let keep = self.selected.clone();
+        self.forget_offers(|id| Some(id) != keep.as_ref());
         self.incoming = offer.and_then(|offer| {
-            let types = self.offers.get(&offer.id())?;
+            let (_, types) = self.offers.get(&offer.id())?;
             Some(Incoming {
                 mime: wanted(types)?.to_owned(),
                 sensitive: types.iter().any(|t| t == SECRET_HINT),
                 offer,
             })
+        });
+    }
+
+    /// The primary selection is not kept: its offer is let go at once.
+    fn select_primary(&mut self, offer: Option<ZwlrDataControlOfferV1>) {
+        let Some(offer) = offer else { return };
+        let id = offer.id();
+        if self.selected.as_ref() != Some(&id)
+            && let Some((offer, _)) = self.offers.remove(&id)
+        {
+            offer.destroy();
+        }
+    }
+
+    /// Destroy every live offer `done` picks.
+    fn forget_offers(&mut self, mut done: impl FnMut(&ObjectId) -> bool) {
+        self.offers.retain(|id, (offer, _)| {
+            let gone = done(id);
+            if gone {
+                offer.destroy();
+            }
+            !gone
         });
     }
 
@@ -163,13 +197,20 @@ impl Dispatch<ZwlrDataControlDeviceV1, ()> for State {
     ) {
         match event {
             zwlr_data_control_device_v1::Event::DataOffer { id } => {
-                state.offers.insert(id.id(), Vec::new());
+                state.offers.insert(id.id(), (id, Vec::new()));
             }
             zwlr_data_control_device_v1::Event::Selection { id } => state.select(id),
+            zwlr_data_control_device_v1::Event::PrimarySelection { id } => {
+                state.select_primary(id);
+            }
             zwlr_data_control_device_v1::Event::Finished => {
                 if let Some(device) = state.device.take() {
                     device.destroy();
                 }
+                state.selected = None;
+                state.changed = true;
+                state.incoming = None;
+                state.forget_offers(|_| true);
             }
             _ => {}
         }
@@ -190,7 +231,7 @@ impl Dispatch<ZwlrDataControlOfferV1, ()> for State {
         _: &QueueHandle<Self>,
     ) {
         if let zwlr_data_control_offer_v1::Event::Offer { mime_type } = event
-            && let Some(types) = state.offers.get_mut(&offer.id())
+            && let Some((_, types)) = state.offers.get_mut(&offer.id())
         {
             types.push(mime_type);
         }
@@ -207,7 +248,7 @@ impl Dispatch<ZwlrDataControlSourceV1, ClipContent> for State {
         _: &QueueHandle<Self>,
     ) {
         match event {
-            zwlr_data_control_source_v1::Event::Send { fd, .. } => send(content.clone(), fd),
+            zwlr_data_control_source_v1::Event::Send { fd, .. } => send(content, fd),
             zwlr_data_control_source_v1::Event::Cancelled => source.destroy(),
             _ => {}
         }
@@ -219,24 +260,95 @@ wayland_client::delegate_noop!(State: ZwlrDataControlManagerV1);
 wayland_client::delegate_noop!(State: ZwpVirtualKeyboardManagerV1);
 wayland_client::delegate_noop!(State: ZwpVirtualKeyboardV1);
 
-/// Write `content` to whoever is pasting, off the services thread: they set
-/// the pace.
-fn send(content: ClipContent, fd: OwnedFd) {
-    tokio::task::spawn_blocking(move || {
-        let mut file = File::from(fd);
-        let written = match &content {
-            ClipContent::Text(text) => file.write_all(text.as_bytes()),
-            ClipContent::Image { png, .. } => file.write_all(png),
-            ClipContent::Files(files) => files.iter().try_for_each(|uri| write!(file, "{uri}\r\n")),
-        };
-        if let Err(err) = written {
-            debug!(%err, "paste not taken");
-        }
-    });
+/// The bytes a paste of `content` writes.
+fn payload(content: &ClipContent) -> Arc<[u8]> {
+    match content {
+        ClipContent::Text(text) => Arc::clone(text).into(),
+        ClipContent::Image { png, .. } => Arc::clone(png),
+        ClipContent::Files(files) => files
+            .iter()
+            .flat_map(|uri| [uri.as_bytes(), b"\r\n"])
+            .flatten()
+            .copied()
+            .collect(),
+    }
 }
 
+/// Write `content` to whoever is pasting, at their pace but without waiting
+/// on them for ever: one that stops reading is given up on.
+fn send(content: &ClipContent, fd: OwnedFd) {
+    let bytes = payload(content);
+    let file = File::from(fd);
+    let kind = file.metadata().map(|m| m.file_type());
+    let written = match kind {
+        Ok(kind) if kind.is_fifo() => {
+            pipe::Sender::from_file(file).map(|to| tokio::spawn(paced(to, bytes, PATIENCE)))
+        }
+        Ok(kind) if kind.is_socket() => {
+            let to = std::os::unix::net::UnixStream::from(OwnedFd::from(file));
+            to.set_nonblocking(true)
+                .and_then(|()| tokio::net::UnixStream::from_std(to))
+                .map(|to| tokio::spawn(paced(to, bytes, PATIENCE)))
+        }
+        // A file takes all it is given at once.
+        _ => Ok(tokio::task::spawn_blocking(move || {
+            if let Err(err) = { file }.write_all(&bytes) {
+                debug!(%err, "paste not taken");
+            }
+        })),
+    };
+    if let Err(err) = written {
+        debug!(%err, "cannot paste");
+    }
+}
+
+/// Write `bytes` to `to`, giving up once a piece of them waits `patience`.
+async fn paced(mut to: impl AsyncWrite + Unpin, bytes: Arc<[u8]>, patience: Duration) {
+    for chunk in bytes.chunks(PASTE_CHUNK) {
+        match tokio::time::timeout(patience, to.write_all(chunk)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(err)) => {
+                debug!(%err, "paste not taken");
+                return;
+            }
+            Err(_) => {
+                debug!("paste not read; given up");
+                return;
+            }
+        }
+    }
+}
+
+/// The one selection being read. A newer one supersedes it: its read is
+/// stopped, and anything it already read is dropped.
+#[derive(Debug, Default)]
+struct Reading {
+    generation: u64,
+    task: Option<AbortHandle>,
+}
+
+impl Reading {
+    fn supersede(&mut self) {
+        self.generation += 1;
+        if let Some(task) = self.task.take() {
+            task.abort();
+        }
+    }
+
+    fn is_current(&self, generation: u64) -> bool {
+        self.generation == generation
+    }
+}
+
+/// A selection as read: which reading it was, and what it held.
+type Read = (u64, ClipContent, bool);
+
 /// Ask `incoming` for its content and read it in the background.
-fn receive(incoming: Incoming, done: mpsc::Sender<(ClipContent, bool)>) -> io::Result<()> {
+fn receive(
+    incoming: Incoming,
+    generation: u64,
+    done: mpsc::Sender<Read>,
+) -> io::Result<AbortHandle> {
     let (reader, writer) = io::pipe()?;
     incoming
         .offer
@@ -244,7 +356,7 @@ fn receive(incoming: Incoming, done: mpsc::Sender<(ClipContent, bool)>) -> io::R
     // The request holds its own copy; ours must close for the end to be seen.
     drop(writer);
     let reader = pipe::Receiver::from_owned_fd(reader.into())?;
-    tokio::spawn(async move {
+    let task = tokio::spawn(async move {
         let mut bytes = Vec::new();
         let mut limited = reader.take(LIMIT + 1);
         let read = tokio::time::timeout(PATIENCE, limited.read_to_end(&mut bytes)).await;
@@ -253,10 +365,10 @@ fn receive(incoming: Incoming, done: mpsc::Sender<(ClipContent, bool)>) -> io::R
             return;
         }
         if let Some(content) = ClipContent::from_bytes(&incoming.mime, bytes) {
-            let _ = done.send((content, incoming.sensitive)).await;
+            let _ = done.send((generation, content, incoming.sensitive)).await;
         }
     });
-    Ok(())
+    Ok(task.abort_handle())
 }
 
 pub(crate) async fn run(socket: PathBuf, commands: mpsc::Receiver<Command>, sink: Sink) {
@@ -287,11 +399,15 @@ async fn serve(
     let mut state = State::default();
     let mut history = History::default();
     let (done, mut read) = mpsc::channel(8);
+    let mut reading = Reading::default();
     let mut told = false;
     loop {
         wire.settle(&mut state)?;
+        if std::mem::take(&mut state.changed) {
+            reading.supersede();
+        }
         if let Some(incoming) = state.incoming.take() {
-            receive(incoming, done.clone())?;
+            reading.task = Some(receive(incoming, reading.generation, done.clone())?);
             wire.settle(&mut state)?;
         }
         if !told && state.device.is_some() {
@@ -300,7 +416,12 @@ async fn serve(
         }
         let changed = tokio::select! {
             ready = wire.read() => { ready?; false }
-            Some((content, sensitive)) = read.recv() => {
+            Some((generation, content, sensitive)) = read.recv() => {
+                // Read of a selection since replaced.
+                if !reading.is_current(generation) {
+                    continue;
+                }
+                reading.task = None;
                 history.push(content, sensitive, SystemTime::now());
                 true
             }
@@ -366,5 +487,57 @@ impl State {
         if let Some(keys) = &mut self.keys {
             keys.paste(terminal);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_paste_writes_what_was_copied() {
+        let files = ClipContent::Files(vec!["file:///a".to_owned(), "file:///b".to_owned()].into());
+        assert_eq!(&*payload(&files), b"file:///a\r\nfile:///b\r\n");
+        assert_eq!(&*payload(&ClipContent::Text("hi".into())), b"hi");
+    }
+
+    #[tokio::test]
+    async fn a_paste_nobody_reads_is_given_up_on() {
+        // The reading end stays open, unread.
+        let (to, unread) = tokio::io::duplex(16);
+        let bytes: Arc<[u8]> = vec![7_u8; 1024].into();
+        let started = tokio::time::Instant::now();
+        // Never read: the write stalls and is left.
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            paced(to, Arc::clone(&bytes), Duration::from_millis(50)),
+        )
+        .await
+        .expect("gives up");
+        assert!(started.elapsed() < Duration::from_secs(1));
+
+        // One that reads gets it all.
+        let (to, mut reader) = tokio::io::duplex(16);
+        let writing = tokio::spawn(paced(to, Arc::clone(&bytes), Duration::from_secs(5)));
+        let mut got = Vec::new();
+        reader.read_to_end(&mut got).await.unwrap();
+        writing.await.unwrap();
+        assert_eq!(got, *bytes);
+        drop(unread);
+    }
+
+    #[tokio::test]
+    async fn a_newer_selection_supersedes_the_read_before() {
+        let mut reading = Reading::default();
+        let first = reading.generation;
+        let slow = tokio::spawn(std::future::pending::<()>());
+        reading.task = Some(slow.abort_handle());
+        reading.supersede();
+        assert!(!reading.is_current(first), "what it read is dropped");
+        assert!(
+            slow.await.unwrap_err().is_cancelled(),
+            "and its read stopped"
+        );
+        assert!(reading.is_current(first + 1));
     }
 }

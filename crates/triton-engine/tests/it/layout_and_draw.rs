@@ -2031,3 +2031,132 @@ fn new_pixels_under_the_same_image_id_damage_only_where_it_is_drawn() {
         "only the image's 20 px square (and its fringe): {damage:?}"
     );
 }
+
+#[test]
+fn diff_bounds_sees_a_rounded_clip_change() {
+    let fade = |radius: f32| EdgeFade {
+        rect: [0.0, 0.0, 100.0, 100.0],
+        widths: [0.0; 4],
+        round: RoundClip {
+            rect: [0.0, 0.0, 100.0, 100.0],
+            radii: [radius; 4],
+        },
+    };
+    let mut a = DrawList::default();
+    a.push_quad_faded(None, Some(fade(8.0)), quad_at(10.0, 10.0, 20.0, 20.0));
+    let mut b = DrawList::default();
+    b.push_quad_faded(None, Some(fade(16.0)), quad_at(10.0, 10.0, 20.0, 20.0));
+    assert!(
+        b.diff_bounds(&a).is_some(),
+        "only the clip's corners changed"
+    );
+    assert_eq!(a.diff_bounds(&a.clone()), None);
+}
+
+#[test]
+fn a_cleared_draw_list_refills_to_the_same_frame() {
+    let fill = |dl: &mut DrawList| {
+        dl.push_quad(None, quad_at(10.0, 10.0, 20.0, 20.0));
+        let sc = Some(ScissorRect {
+            x: 0,
+            y: 0,
+            w: 50,
+            h: 50,
+        });
+        dl.push_quad(sc, quad_at(5.0, 5.0, 5.0, 5.0));
+        dl.push_quad(None, quad_at(40.0, 40.0, 5.0, 5.0));
+    };
+    let mut reference = DrawList::default();
+    fill(&mut reference);
+    let mut reused = DrawList::default();
+    for _ in 0..3 {
+        reused.clear();
+        assert!(reused.batches.is_empty());
+        fill(&mut reused);
+        assert_eq!(reused.batches.len(), 3);
+        assert_eq!(reused.quad_count(), 3);
+        assert_eq!(reused.diff_bounds(&reference), None);
+    }
+}
+
+#[test]
+fn a_clear_box_draws_nothing_but_still_takes_clicks() {
+    let mut text = TextEngine::new();
+    let mut draw_list = DrawList::default();
+    let mut interaction = InteractionState::default();
+    let row_key = NodeKey::named("row");
+    let build = || -> Element<Msg> {
+        col().w(200.0).h(100.0).child(
+            box_()
+                .id(row_key)
+                .w(100.0)
+                .h(40.0)
+                .bg(Rgba::TRANSPARENT)
+                .hover_bg(Rgba::WHITE)
+                .on_click(|| Msg::Click("row")),
+        )
+    };
+
+    let frame = layout_and_paint(
+        build(),
+        (Some(200.0), Some(100.0)),
+        1.0,
+        &interaction,
+        &mut text,
+        &ImageStore::new(),
+        &mut draw_list,
+    );
+    assert_eq!(draw_list.quad_count(), 0, "a clear box emits no quad");
+
+    let (_, dirty) = frame.dispatch_event(
+        &InputEvent::PointerMove { x: 50.0, y: 20.0 },
+        &mut interaction,
+    );
+    assert!(dirty);
+    assert!(interaction.is_hovered(row_key));
+    frame.dispatch_event(
+        &InputEvent::PointerDown {
+            x: 50.0,
+            y: 20.0,
+            button: 272,
+        },
+        &mut interaction,
+    );
+    let (msgs, _) = frame.dispatch_event(
+        &InputEvent::PointerUp {
+            x: 50.0,
+            y: 20.0,
+            button: 272,
+        },
+        &mut interaction,
+    );
+    assert_eq!(msgs, vec![Msg::Click("row")]);
+
+    // Hovered, its fill has alpha and draws.
+    layout_and_paint(
+        build(),
+        (Some(200.0), Some(100.0)),
+        1.0,
+        &interaction,
+        &mut text,
+        &ImageStore::new(),
+        &mut draw_list,
+    );
+    assert_eq!(draw_list.quad_count(), 1);
+
+    // A clear box with a visible border still draws.
+    layout_and_paint(
+        box_::<()>()
+            .w(100.0)
+            .h(40.0)
+            .bg(Rgba::TRANSPARENT)
+            .border(1.0, Rgba::WHITE),
+        (Some(200.0), Some(100.0)),
+        1.0,
+        &InteractionState::default(),
+        &mut text,
+        &ImageStore::new(),
+        &mut draw_list,
+    );
+    assert_eq!(draw_list.quad_count(), 1);
+}

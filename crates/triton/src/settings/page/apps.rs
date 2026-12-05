@@ -1,11 +1,11 @@
 //! The Apps page: default apps and what starts at sign-in.
 
+use crate::metric::settings as m;
 use crate::settings::blocks::{Elements, Setting, group, picker_or};
 use crate::settings::blocks::{flip, picker_row, small};
 use crate::settings::{OpenList, Picking, SettingsMsg, State};
 use crate::shell::AppChoice;
 use crate::state::ShellState;
-use triton_design::metric::settings as m;
 use triton_engine::{ViewContext, row};
 use triton_kit::ButtonTone;
 use triton_services::defaults::Kind;

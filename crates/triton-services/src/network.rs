@@ -408,7 +408,7 @@ impl Reader {
     /// Whether `signal` can mean a saved profile changed: one came, went or
     /// was edited, or `NetworkManager` itself came or went.
     fn touches_profiles(signal: &zbus::Message) -> bool {
-        dbus::owner_changed(signal).is_some()
+        dbus::owner_changed(signal).is_some_and(|(name, _)| name == SERVICE)
             || signal
                 .header()
                 .path()

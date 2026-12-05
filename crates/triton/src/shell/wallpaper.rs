@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::Instant;
 
@@ -17,9 +18,9 @@ use crate::niri::owned;
 use crate::niri::owned::OWNED_DIR;
 use crate::state::{BackendMode, OutputKey, ShellEvent};
 use crate::surfaces::panel::PanelView;
-use crate::theme::pipeline;
 use crate::theme::wallpaper::{CROSSFADE_DURATION, WallpaperImage};
 use crate::theme::wallpaper_library::{self, Choice, Folder};
+use crate::theme::{backdrop, pipeline};
 
 type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
@@ -202,48 +203,66 @@ impl TritonShell {
     }
 
     /// Point every connected output at its effective wallpaper path
-    /// (per-output override, else `default_path`) and spawn off-thread decodes
-    /// for any path with no decoded pixels yet.
+    /// (per-output override, else `default_path`) and queue off-thread decodes
+    /// for any path with no decoded pixels yet, sized per path to the largest
+    /// output showing it.
     pub(super) fn refresh_wallpaper_targets(&mut self, now: Instant) {
-        let targets: Vec<(OutputKey, PathBuf)> = self
-            .state
-            .outputs
-            .iter()
-            .filter_map(|o| {
-                let key = *self.name_to_key.get(&o.name)?;
-                let path = self.state.wallpaper.path_for(&o.name)?.clone();
-                Some((key, path))
-            })
-            .collect();
-        // The largest output, in pixels: a wallpaper is decoded no larger.
-        let cover = (self.state.outputs.iter())
-            .filter_map(|o| {
-                let (w, h) = o.logical_size?;
+        let mut targets: Vec<(OutputKey, PathBuf)> = Vec::new();
+        let mut path_covers: std::collections::HashMap<PathBuf, (u32, u32)> =
+            std::collections::HashMap::new();
+        let mut max_cover = (0u32, 0u32);
+        for o in &self.state.outputs {
+            let px = o.logical_size.map(|(w, h)| {
                 let scale = u32::try_from(o.scale_factor.max(1)).unwrap_or(1);
-                Some((w * scale, h * scale))
-            })
-            .fold((0, 0), |(w, h), (ow, oh)| (w.max(ow), h.max(oh)));
-        self.wallpapers.set_cover(cover);
+                (w * scale, h * scale)
+            });
+            if let Some((ow, oh)) = px {
+                max_cover = (max_cover.0.max(ow), max_cover.1.max(oh));
+            }
+            let Some(&key) = self.name_to_key.get(&o.name) else {
+                continue;
+            };
+            let Some(path) = self.state.wallpaper.path_for(&o.name).cloned() else {
+                continue;
+            };
+            if let Some((ow, oh)) = px {
+                path_covers
+                    .entry(path.clone())
+                    .and_modify(|(w, h)| {
+                        *w = (*w).max(ow);
+                        *h = (*h).max(oh);
+                    })
+                    .or_insert((ow, oh));
+            }
+            targets.push((key, path));
+        }
+        self.wallpapers.set_cover(max_cover);
         for (key, path) in targets {
             self.wallpapers.request(key, &path, now);
         }
-        self.spawn_needed_decodes();
+        self.spawn_needed_decodes(&path_covers);
+        // A new wallpaper, or new screens to cover.
+        self.keep_for_screens();
     }
 
-    /// Spawn a `triton-wallpaper` decode worker for every desired path with no
-    /// cached pixels and no decode already in flight. Without an event sender
-    /// (headless tests inject `WallpaperReady` directly) this is a no-op.
-    fn spawn_needed_decodes(&mut self) {
+    /// Queue desired undecoded wallpapers onto the single latest-wins decode
+    /// worker. Without an event sender (headless tests inject `WallpaperReady`
+    /// directly) this is a no-op.
+    fn spawn_needed_decodes(
+        &mut self,
+        path_covers: &std::collections::HashMap<PathBuf, (u32, u32)>,
+    ) {
         let Some(sender) = self.event_sender.clone() else {
             return;
         };
-        for path in self.wallpapers.undecoded_desires() {
-            self.wallpapers.mark_decoding(&path);
-            let cover = self.wallpapers.cover();
-            let spawned =
-                crate::theme::wallpaper::spawn_decode(path.clone(), cover, sender.clone());
-            if let Err(err) = spawned {
-                warn!(path = %path.display(), error = %err, "failed to spawn wallpaper decode");
+        self.wallpapers.prune_pending_decodes();
+        let jobs = self.wallpapers.undecoded_desires_with_covers(path_covers);
+        for (path, cover) in &jobs {
+            self.wallpapers.mark_decoding_with(path, *cover);
+        }
+        if let Err(err) = self.wallpaper_decoder.schedule(jobs.clone(), &sender) {
+            warn!(error = %err, "failed to schedule wallpaper decode");
+            for (path, _) in jobs {
                 self.wallpapers.on_decode_failed(&path);
             }
         }
@@ -285,14 +304,65 @@ impl TritonShell {
         }
     }
 
+    fn previewing_wallpaper(&self) -> bool {
+        self.state.panel.as_ref().is_some_and(|p| {
+            p.is_open() && matches!(&p.view, PanelView::Wallpapers(v) if v.tried.is_some())
+        })
+    }
+
+    /// Where the lock and login screens look for the wallpaper and colours:
+    /// beside the remembered wallpaper, and the login screen's own folder,
+    /// which `dist/greetd/enable.sh` makes, on the real session.
+    fn screen_dirs(&self) -> Vec<PathBuf> {
+        let mut dirs: Vec<PathBuf> = (self.files.wallpaper.as_deref())
+            .and_then(Path::parent)
+            .map(Path::to_path_buf)
+            .into_iter()
+            .collect();
+        let real = self.state.backend == BackendMode::RealServices
+            && self
+                .theme_sync
+                .as_ref()
+                .is_some_and(|cfg| cfg.apply_gsettings);
+        if real && Path::new(backdrop::GREETER_DIR).is_dir() {
+            dirs.push(PathBuf::from(backdrop::GREETER_DIR));
+        }
+        dirs
+    }
+
+    /// Keep what the lock and login screens need to open looking like the
+    /// shell: its colours, and the wallpaper decoded to the screens' size.
+    pub(super) fn keep_for_screens(&mut self) {
+        let dirs = self.screen_dirs();
+        let Some(first) = dirs.first().cloned() else {
+            return;
+        };
+        if self.previewing_wallpaper() {
+            return;
+        }
+        if let Some(seed) = self.accent_seed() {
+            let to = dirs.clone();
+            let work = move || backdrop::keep_accent(seed, &to);
+            let failed = "Could not keep the colours for the lock screen";
+            self.write(Target::Other, first.join(backdrop::ACCENT), failed, work);
+        }
+        // Until the outputs are known, the size to cover is not.
+        if let Some(path) = self.state.wallpaper.default_path.clone()
+            && !self.state.outputs.is_empty()
+        {
+            keep_picture_soon(path, self.wallpapers.cover(), dirs);
+        }
+    }
+
     /// Write GTK3/4 `gtk.css`, `triton/colors.kdl`, and (if enabled) invoke
     /// `gsettings`. Strictly gated behind [`BackendMode::RealServices`].
     pub(super) fn sync_external_theme(&mut self) {
         // A wallpaper only being tried on does not reach other programs.
-        let previewing = self.state.panel.as_ref().is_some_and(|p| {
-            p.is_open() && matches!(&p.view, PanelView::Wallpapers(v) if v.tried.is_some())
-        });
-        if self.state.backend != BackendMode::RealServices || previewing {
+        if self.previewing_wallpaper() {
+            return;
+        }
+        self.keep_for_screens();
+        if self.state.backend != BackendMode::RealServices {
             return;
         }
         let Some(cfg) = self.theme_sync.clone() else {
@@ -318,11 +388,6 @@ impl TritonShell {
             "Could not give apps the new colors",
             work,
         );
-        if cfg.apply_gsettings
-            && let Some(path) = self.state.wallpaper.default_path.clone()
-        {
-            share_with_greeter(path);
-        }
         // GTK 3 only reads the shell's colours through adw-gtk3.
         if cfg.apply_gsettings && Path::new("/usr/share/themes/adw-gtk3").is_dir() {
             let theme = match self.state.theme.variant {
@@ -350,37 +415,22 @@ impl TritonShell {
     }
 }
 
-/// The login screen runs as its own user and cannot read pictures in a home
-/// directory, so it gets a copy, where `dist/greetd/enable.sh` made room.
-fn share_with_greeter(path: PathBuf) {
-    let dir = Path::new("/var/lib/triton-greeter");
-    if !dir.is_dir() {
-        return;
-    }
-    let copy = move || {
-        use std::os::unix::fs::PermissionsExt;
-        // The copy is newer than the picture it was made from: already shared.
-        let shared = dir.join("wallpaper");
-        let same = |from: std::fs::Metadata, to: std::fs::Metadata| {
-            from.len() == to.len() && from.modified().ok() <= to.modified().ok()
-        };
-        if let (Ok(from), Ok(to)) = (std::fs::metadata(&path), std::fs::metadata(&shared))
-            && same(from, to)
-        {
-            return;
-        }
-        let new = dir.join(".wallpaper");
-        let done = std::fs::copy(&path, &new)
-            .and_then(|_| std::fs::set_permissions(&new, PermissionsExt::from_mode(0o644)))
-            .and_then(|()| std::fs::rename(&new, &shared));
-        if let Err(err) = done {
-            warn!(%err, "the login screen keeps its old picture");
+/// Keep `wallpaper` for the lock and login screens on a thread of its own:
+/// it decodes, which must hold up neither the shell nor its other writes.
+/// Only the latest wish is written.
+fn keep_picture_soon(wallpaper: PathBuf, cover: (u32, u32), dirs: Vec<PathBuf>) {
+    static LATEST: AtomicU64 = AtomicU64::new(0);
+    let mine = LATEST.fetch_add(1, Ordering::Relaxed) + 1;
+    let keep = move || {
+        let wanted = || LATEST.load(Ordering::Relaxed) == mine;
+        if let Err(err) = backdrop::keep_picture(&wallpaper, cover, &dirs, &wanted) {
+            warn!(%err, "the lock screen keeps its old picture");
         }
     };
-    if let Err(err) = std::thread::Builder::new()
-        .name("triton-greeter-picture".to_owned())
-        .spawn(copy)
+    if let Err(err) = thread::Builder::new()
+        .name("triton-keep-backdrop".to_owned())
+        .spawn(keep)
     {
-        warn!(%err, "the login screen keeps its old picture");
+        warn!(%err, "the lock screen keeps its old picture");
     }
 }

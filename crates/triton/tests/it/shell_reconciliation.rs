@@ -90,9 +90,11 @@ fn bar_mode_transitions_reconcile_autohide_pinned_and_hidden() {
         SurfaceSize::StableExtent { .. }
     ));
 
-    // Render Autohide bar through HeadlessSession.
+    // Render retracted Autohide bar: its reveal edge takes input without
+    // emitting any transparent quads.
     session.render_surface(&mut shell, autohide_bar.0, autohide_bar.1.sizing);
-    assert!(!session.draw_list().batches.is_empty());
+    assert!(session.hit_rect("bar-reveal-edge-eDP-1").is_some());
+    assert!(session.draw_list().batches.is_empty());
 
     // Switch to Pinned: 56px Mica strip with exclusive_zone = 56.
     tx.send(ShellEvent::SetBarMode(BarMode::Pinned)).unwrap();

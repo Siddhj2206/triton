@@ -422,7 +422,7 @@ fn atomic_write(dest: &Path, content: &str) -> Result<(), ThemePipelineError> {
         .map_err(|(op, path, source)| ThemePipelineError::Io { op, path, source })
 }
 
-fn hex6(c: Color) -> String {
+pub(crate) fn hex6(c: Color) -> String {
     format!(
         "#{:02x}{:02x}{:02x}",
         channel_u8(c.r),

@@ -5,13 +5,13 @@ use std::collections::HashMap;
 use std::time::Duration;
 use triton_engine::ui::ClickHandler;
 
+use crate::metric::agenda::{DOT, DOT_GAP, DOT_INSET, DOTS, PLUS, PLUS_LINE};
+use crate::metric::centre as m;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan};
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::Icon;
-use triton_design::metric::agenda::{DOT, DOT_GAP, DOT_INSET, DOTS, PLUS, PLUS_LINE};
-use triton_design::metric::centre as m;
 use triton_design::typography::TypeStyle;
 use triton_engine::{
     Easing, Edges, Element, FontSpec, Key, NodeKey, Rgba, Transition, ViewContext, box_, col, row,
@@ -26,7 +26,7 @@ use crate::state::ShellState;
 use crate::util::month;
 
 /// How long one view takes to fade in over another.
-const FADE: Duration = Duration::from_millis(triton_design::metric::centre::FADE_MS as u64);
+const FADE: Duration = Duration::from_millis(crate::metric::centre::FADE_MS as u64);
 
 /// Which of the bar's islands the panel is showing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use triton_engine::ui::ClickHandler;
 
+use crate::metric;
+use crate::metric::screenshot as m;
 use triton_design::icon::Icon;
 use triton_design::material::{Material, ShadowToken};
-use triton_design::metric;
-use triton_design::metric::screenshot as m;
 use triton_design::typography::TypeStyle;
 use triton_engine::{
     Edges, Element, ImageFit, ImageStyle, NodeKey, Rgba, SubtreeTransform, SurfaceAnchor,

@@ -13,6 +13,7 @@ use crate::settings::Page;
 use crate::state::{BarMode, ShellEvent, ShellState};
 use crate::surfaces::panel::auth::AuthMsg;
 use crate::surfaces::panel::centre::{CentreMsg, CentreView};
+use crate::surfaces::panel::cheatsheet::CheatMsg;
 use crate::surfaces::panel::clipboard::ClipMsg;
 use crate::surfaces::panel::launcher::LauncherMsg;
 use crate::surfaces::panel::power::PowerMsg;
@@ -453,7 +454,7 @@ impl TritonShell {
                         None => AppCommand::CancelTimer(tag),
                     });
                 }
-                Effect::OpenSettings => cmds.extend(self.open_settings(None, now)),
+                Effect::OpenSettings(page) => cmds.extend(self.open_settings(page, now)),
                 Effect::Notify(msg) => cmds.extend(self.update_notifications(msg, now)),
                 Effect::SetBarMode(mode) => {
                     cmds.extend(self.dispatch_event(ShellEvent::SetBarMode(mode), now));
@@ -608,6 +609,20 @@ impl TritonShell {
         let mut cmds = self.run_effects(effects, now);
         cmds.extend(reveal);
         self.refresh_pictures();
+        cmds.push(AppCommand::RedrawAll);
+        cmds
+    }
+
+    pub(super) fn update_cheatsheet(&mut self, msg: CheatMsg, now: Instant) -> Commands {
+        let Some(mut panel) = self.state.panel.take() else {
+            return Vec::new();
+        };
+        let effects = match &mut panel.view {
+            PanelView::Cheatsheet(view) if panel.open => view.update(msg, &self.state),
+            _ => Vec::new(),
+        };
+        self.state.panel = Some(panel);
+        let mut cmds = self.run_effects(effects, now);
         cmds.push(AppCommand::RedrawAll);
         cmds
     }

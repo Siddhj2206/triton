@@ -148,16 +148,21 @@ fn app_row(app: &App) -> Row {
 }
 
 fn app_rows(query: &str, state: &ShellState) -> Vec<Row> {
+    let mut extra = String::new();
     let mut found: Vec<(i32, &App)> = state
         .apps
         .iter()
         .filter_map(|app| {
-            let extra = [
-                app.generic_name.as_deref().unwrap_or_default(),
-                &app.id,
-                &app.keywords.join(" "),
-            ]
-            .join(" ");
+            extra.clear();
+            if let Some(generic) = app.generic_name.as_deref() {
+                extra.push_str(generic);
+            }
+            extra.push(' ');
+            extra.push_str(&app.id);
+            for kw in &app.keywords {
+                extra.push(' ');
+                extra.push_str(kw);
+            }
             let score = fuzzy::score(query, &app.name, &extra)?;
             Some((score + state.history.habit(&app.id), app))
         })

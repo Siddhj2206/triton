@@ -349,7 +349,9 @@ fn install_niri_config(app: &TritonShell) {
         }
     }
     // An older niri would reject the include and keep the user from the desktop.
+    // Only validate when `install` actually changed `config.kdl`.
     if let Some(before) = before
+        && std::fs::read_to_string(&config).ok().as_deref() != Some(before.as_str())
         && !owned::niri_accepts(&config)
         && let Err(err) = owned::restore(&config, &before)
     {

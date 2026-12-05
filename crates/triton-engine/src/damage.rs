@@ -137,6 +137,37 @@ impl DamageTracker {
         self.full_damage_pending = true;
     }
 
+    /// `true` while a full repaint is owed (first frame, resize, rescale, or
+    /// an invisible-to-the-diff change such as a new spec).
+    #[must_use]
+    pub const fn is_full_pending(&self) -> bool {
+        self.full_damage_pending
+    }
+
+    /// The region of the new frame that differs from the one on screen: what
+    /// `eglSwapBuffersWithDamage` reports to the compositor. The whole surface
+    /// while a full repaint is owed, else `current_dirty` clamped to the
+    /// surface; `None` when nothing visible changed, so the frame can skip
+    /// rendering and swapping altogether.
+    ///
+    /// The render pass repaints [`compute_damage`](Self::compute_damage)
+    /// instead, which also repairs whatever an older back buffer missed; that
+    /// always encloses this.
+    #[must_use]
+    pub fn swap_damage(
+        &self,
+        current_dirty: Option<DamageRect>,
+        surface_size: (i32, i32),
+    ) -> Option<DamageRect> {
+        let (w, h) = (surface_size.0.max(0), surface_size.1.max(0));
+        let rect = if self.is_full_pending() {
+            DamageRect { x: 0, y: 0, w, h }
+        } else {
+            current_dirty?.clamp_to_surface(w, h)
+        };
+        (!rect.is_empty()).then_some(rect)
+    }
+
     /// Push what this presented frame changed into the history ring and
     /// clear `full_damage_pending`. A frame painted in full because of
     /// [`mark_full`](Self::mark_full) is recorded as changing everything: what
@@ -416,5 +447,71 @@ mod tests {
                 h: 1080
             })
         );
+    }
+
+    #[test]
+    fn swap_damage_is_the_front_buffer_change_only() {
+        let mut tracker = DamageTracker::new();
+        let older = DamageRect {
+            x: 500,
+            y: 400,
+            w: 100,
+            h: 100,
+        };
+        let current = DamageRect {
+            x: 100,
+            y: 120,
+            w: 50,
+            h: 60,
+        };
+        tracker.record_frame(Some(older));
+        tracker.record_frame(Some(older));
+        // The back buffer is repaired over the history, but the compositor
+        // only hears about what differs from the frame on screen.
+        assert_eq!(tracker.swap_damage(Some(current), SURFACE), Some(current));
+        assert!(!tracker.is_full_pending());
+        for age in [None, Some(0), Some(1), Some(2), Some(3), Some(4)] {
+            let repaint = tracker
+                .compute_damage(age, Some(current), SURFACE)
+                .expect("a change repaints");
+            assert_eq!(repaint.union(current), repaint, "age {age:?} encloses it");
+        }
+    }
+
+    #[test]
+    fn swap_damage_is_none_when_nothing_visible_changed() {
+        let mut tracker = DamageTracker::new();
+        tracker.record_frame(Some(DamageRect {
+            x: 0,
+            y: 0,
+            w: 50,
+            h: 50,
+        }));
+        assert_eq!(tracker.swap_damage(None, SURFACE), None);
+        // A change wholly off the surface is no change either.
+        let offscreen = DamageRect {
+            x: 4000,
+            y: 10,
+            w: 20,
+            h: 20,
+        };
+        assert_eq!(tracker.swap_damage(Some(offscreen), SURFACE), None);
+    }
+
+    #[test]
+    fn swap_damage_is_everything_while_a_full_repaint_is_owed() {
+        let mut tracker = DamageTracker::new();
+        tracker.mark_full();
+        assert!(tracker.is_full_pending());
+        let full = Some(DamageRect {
+            x: 0,
+            y: 0,
+            w: 1920,
+            h: 1080,
+        });
+        assert_eq!(tracker.swap_damage(None, SURFACE), full);
+        tracker.record_frame(None);
+        assert!(!tracker.is_full_pending());
+        assert_eq!(tracker.swap_damage(None, SURFACE), None);
     }
 }

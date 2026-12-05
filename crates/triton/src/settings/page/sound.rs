@@ -1,5 +1,6 @@
 //! The Sound page.
 
+use crate::metric::settings as m;
 use crate::settings::blocks::{
     Elements, Setting, group, host, level, options, placeholder, send, toggle,
 };
@@ -9,7 +10,6 @@ use crate::sounds::Sounds;
 use crate::state::ShellState;
 use crate::surfaces::panel::quick_settings::{QsMessage, sound_content};
 use triton_design::icon::Icon;
-use triton_design::metric::settings as m;
 use triton_engine::ui::ClickHandler;
 use triton_engine::{Element, NodeKey, Rgba, Spring, ViewContext, box_, row};
 use triton_kit::{Button, ButtonSize, ButtonTone, SliderOptions, button, slider, switch};

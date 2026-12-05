@@ -1,11 +1,11 @@
 //! The window switcher: Alt+Tab through the windows, most recently used first.
 //! niri hands out no pictures of windows, so each card is its icon and title.
 
+use crate::metric;
+use crate::metric::switcher as m;
 use serde::{Deserialize, Serialize};
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::Material;
-use triton_design::metric;
-use triton_design::metric::switcher as m;
 use triton_design::motion::Motion;
 use triton_design::shape::SPACE;
 use triton_design::typography::TypeStyle;

@@ -1,8 +1,8 @@
 //! "Rename workspace": a name for the focused workspace, given to niri. An
 //! empty name takes the name away, as dux-shell does.
 
+use crate::metric::launcher;
 use triton_design::icon::Icon;
-use triton_design::metric::launcher;
 use triton_engine::ui::ClickHandler;
 use triton_engine::{Element, NodeKey, ViewContext};
 use triton_kit::{

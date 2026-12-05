@@ -23,8 +23,66 @@ pub(crate) struct Before {
     total: u64,
     /// Bytes read and written.
     io: HashMap<u32, (u64, u64)>,
+    /// Each process's command line as last read, kept while it runs.
+    commands: HashMap<u32, Command>,
     at: Option<Instant>,
     gpu: gpu::Before,
+}
+
+/// A command line as read, and which process it was read from: a process
+/// that `exec`s keeps its pid and start but takes the new program's name.
+#[derive(Debug, Clone)]
+struct Command {
+    started: u64,
+    comm: String,
+    argv0: String,
+    line: String,
+}
+
+impl Command {
+    /// `None` when the process has no command line.
+    fn read(dir: &Path, stat: &Stat) -> Option<Self> {
+        let argv = std::fs::read(dir.join("cmdline")).ok()?;
+        let (argv0, line) = command_line(&argv)?;
+        Some(Self {
+            started: stat.starttime,
+            comm: stat.comm.clone(),
+            argv0,
+            line,
+        })
+    }
+
+    fn is_of(&self, stat: &Stat) -> bool {
+        self.started == stat.starttime && self.comm == stat.comm
+    }
+}
+
+/// The kernel's own threads: `PF_KTHREAD` in a process's flags.
+const KERNEL_THREAD: u32 = 0x0020_0000;
+
+/// `argv0` and the whole command line, cut to [`COMMAND`] bytes, from the
+/// raw `cmdline`. `None` for an empty one.
+fn command_line(argv: &[u8]) -> Option<(String, String)> {
+    if argv.is_empty() {
+        return None;
+    }
+    let mut args = argv
+        .split(|&b| b == 0)
+        .filter(|a| !a.is_empty())
+        .map(String::from_utf8_lossy);
+    let argv0 = args.next().unwrap_or_default();
+    let mut line = std::iter::once(argv0.clone())
+        .chain(args)
+        .collect::<Vec<_>>()
+        .join(" ");
+    if line.len() > COMMAND {
+        let mut cut = COMMAND;
+        while !line.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        line.truncate(cut);
+    }
+    Some((argv0.into_owned(), line))
 }
 
 /// Names by uid, from `passwd`.
@@ -64,7 +122,7 @@ fn state(c: char) -> ProcState {
     }
 }
 
-fn total_ticks(proc: &Path) -> u64 {
+pub(super) fn total_ticks(proc: &Path) -> u64 {
     procfs::KernelStats::from_file(proc.join("stat"), procfs::current_system_info()).map_or(
         0,
         |s| {
@@ -124,51 +182,45 @@ fn share(part: u64, whole: u64) -> Tenths {
     u16::try_from((part.saturating_mul(1000) / whole).min(1000)).unwrap_or(1000)
 }
 
+/// `total` is the machine's ticks when the caller just read them.
 pub(super) fn read(
     tools: &MonitorTools,
     before: &mut Before,
     users: &HashMap<u32, String>,
     me: u32,
+    total: Option<u64>,
     now: Instant,
 ) -> Vec<Process> {
     let proc = &tools.proc;
     let page = procfs::page_size();
     let hz = procfs::ticks_per_second().max(1);
     let boot = procfs::boot_time_secs().unwrap_or(0);
-    let total = total_ticks(proc);
+    let total = total.unwrap_or_else(|| total_ticks(proc));
     let elapsed_ticks = total.saturating_sub(before.total);
     let secs = before
         .at
         .map_or(0.0, |at| now.saturating_duration_since(at).as_secs_f64());
     let mut ticks = HashMap::new();
     let mut io = HashMap::new();
+    let mut commands = HashMap::new();
     let mut list = Vec::new();
     for pid in pids(proc) {
         let dir = proc.join(pid.to_string());
         let Some(stat) = stat_of(proc, pid) else {
             continue;
         };
-        let argv = std::fs::read(dir.join("cmdline")).unwrap_or_default();
         // Kernel threads have no command line; they are not programs to end.
-        if argv.is_empty() {
+        if stat.flags & KERNEL_THREAD != 0 {
             continue;
         }
-        let mut args = argv
-            .split(|&b| b == 0)
-            .filter(|a| !a.is_empty())
-            .map(String::from_utf8_lossy);
-        let argv0 = args.next().unwrap_or_default();
-        let mut command = std::iter::once(argv0.clone())
-            .chain(args)
-            .collect::<Vec<_>>()
-            .join(" ");
-        if command.len() > COMMAND {
-            let mut cut = COMMAND;
-            while !command.is_char_boundary(cut) {
-                cut -= 1;
-            }
-            command.truncate(cut);
-        }
+        let known = before.commands.remove(&pid).filter(|c| c.is_of(&stat));
+        // Nor do processes that have ended and wait to be reaped.
+        let Some(cmd) = known.or_else(|| Command::read(&dir, &stat)) else {
+            continue;
+        };
+        let name = name_of(&stat.comm, &cmd.argv0);
+        let command = cmd.line.clone();
+        commands.insert(pid, cmd);
         let uid = owner(proc, pid).unwrap_or(u32::MAX);
         let spent = stat.utime + stat.stime;
         let key = (spent, stat.starttime);
@@ -200,7 +252,7 @@ pub(super) fn read(
         list.push(Process {
             pid,
             ppid: u32::try_from(stat.ppid).unwrap_or(0),
-            name: name_of(&stat.comm, &argv0),
+            name,
             command,
             user: users.get(&uid).cloned().unwrap_or_else(|| uid.to_string()),
             mine: uid == me,
@@ -227,6 +279,8 @@ pub(super) fn read(
     }
     before.ticks = ticks;
     before.io = io;
+    // Those that ended are dropped with the old map.
+    before.commands = commands;
     before.total = total;
     before.at = Some(now);
     list.sort_by_key(|p| p.pid);
@@ -318,6 +372,60 @@ mod tests {
     }
 
     #[test]
+    fn a_command_line_is_joined_and_cut() {
+        assert_eq!(command_line(b""), None);
+        let (argv0, line) = command_line(b"/usr/bin/foot\0--server\0\0").unwrap();
+        assert_eq!(
+            (argv0.as_str(), line.as_str()),
+            ("/usr/bin/foot", "/usr/bin/foot --server")
+        );
+        let long = "é".repeat(COMMAND);
+        let (_, line) = command_line(long.as_bytes()).unwrap();
+        assert!(line.len() <= COMMAND && line.len() >= COMMAND - 1);
+    }
+
+    #[test]
+    fn a_command_line_is_read_once_per_program() {
+        let root = tempfile::tempdir().unwrap();
+        let tools = MonitorTools {
+            proc: root.path().to_owned(),
+            ..MonitorTools::default()
+        };
+        let dir = root.path().join("40");
+        std::fs::create_dir_all(&dir).unwrap();
+        let stat = |comm: &str, start: u64| {
+            let rest = ["0"; 17].join(" ");
+            let after = ["0"; 30].join(" ");
+            let line = format!("40 ({comm}) S 1 {rest} {start} {after}");
+            std::fs::write(dir.join("stat"), line).unwrap();
+        };
+        let names = |before: &mut Before| -> Vec<String> {
+            read(&tools, before, &HashMap::new(), 0, Some(0), Instant::now())
+                .into_iter()
+                .map(|p| p.command)
+                .collect()
+        };
+        stat("sh", 100);
+        std::fs::write(dir.join("cmdline"), b"sh\0-c\0x\0").unwrap();
+        let mut before = Before::default();
+        assert_eq!(names(&mut before), ["sh -c x"]);
+        // Unchanged, the line is not read again.
+        std::fs::write(dir.join("cmdline"), b"changed\0").unwrap();
+        assert_eq!(names(&mut before), ["sh -c x"]);
+        // A new program in the same process is.
+        stat("foot", 100);
+        assert_eq!(names(&mut before), ["changed"]);
+        // As is another process under the same pid.
+        std::fs::write(dir.join("cmdline"), b"again\0").unwrap();
+        stat("foot", 200);
+        assert_eq!(names(&mut before), ["again"]);
+        // One that ended is forgotten.
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(names(&mut before).is_empty());
+        assert!(before.commands.is_empty());
+    }
+
+    #[test]
     fn users_are_named_from_passwd() {
         let root = tempfile::tempdir().unwrap();
         let passwd = root.path().join("passwd");
@@ -337,7 +445,7 @@ mod tests {
         let mut before = Before::default();
         let me = owner(Path::new("/proc"), std::process::id()).unwrap();
         let start = Instant::now();
-        let first = read(&tools, &mut before, &HashMap::new(), me, start);
+        let first = read(&tools, &mut before, &HashMap::new(), me, None, start);
         let this = first
             .iter()
             .find(|p| p.pid == std::process::id())
@@ -349,6 +457,7 @@ mod tests {
             &mut before,
             &HashMap::new(),
             me,
+            None,
             start + std::time::Duration::from_secs(2),
         );
         assert!(second.iter().all(|p| p.cpu <= 1000));

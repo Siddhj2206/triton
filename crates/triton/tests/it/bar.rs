@@ -484,7 +484,7 @@ fn clock_status_pill_and_notification_bell_align_to_minutes_and_update_live() {
         tag: TimerTag::BarClock,
         delay: Duration::from_secs(60),
     }));
-    assert!(timer_cmds.contains(&AppCommand::RedrawAll));
+    assert!(timer_cmds.contains(&AppCommand::Redraw(bar_id)));
     session.render_surface(&mut shell, bar_id, bar_spec.sizing);
     assert!(
         session.tree_json().contains("14:33"),

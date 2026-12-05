@@ -66,6 +66,13 @@ impl LayoutTree {
         self
     }
 
+    /// Forget every retained node and cached text measurement, so the next
+    /// frame lays out from scratch (the fonts behind the measurements changed).
+    pub fn invalidate(&mut self) {
+        self.tree.clear();
+        self.root = None;
+    }
+
     /// Number of live Taffy nodes held across frames.
     pub fn node_count(&self) -> usize {
         self.tree.total_node_count()

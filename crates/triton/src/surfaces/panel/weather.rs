@@ -1,10 +1,10 @@
 //! The weather view: now at one place on the left, the coming hours and the
 //! week on the right.
 
+use crate::metric::list;
+use crate::metric::weather as m;
 use jiff::Timestamp;
 use triton_design::icon::{Icon, IconStyle};
-use triton_design::metric::list;
-use triton_design::metric::weather as m;
 use triton_design::shape::SIZE;
 use triton_design::swatch;
 use triton_design::typography::TypeStyle;

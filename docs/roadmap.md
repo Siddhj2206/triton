@@ -13,7 +13,8 @@ Quick Settings (Wi-Fi, Bluetooth, sound, night light, brightness, volume),
 launcher (apps, windows, commands, maths), notifications (toasts, center, Do
 Not Disturb), OSD, media popover, clipboard history, screenshot card,
 wallpaper picker and colours from the wallpaper (shell, GTK, niri), power
-menu, Alt+Tab switcher, workspace preview, hotkey overlay, polkit agent, idle
+menu, Alt+Tab switcher, workspace preview, keyboard shortcuts cheatsheet (Super+/, in place of
+niri's hotkey overlay), polkit agent, idle
 (dim, blank, lock, suspend), night light, `triton lock` (PAM), `triton
 greeter` (greetd), and a Settings window whose pages are mostly thin.
 
@@ -33,7 +34,8 @@ dux-shell's `dms/*.kdl`.
   one by pressing the new keys, remove, reset to default; warn on a conflict.
   Saved to `triton/binds.kdl`, which comes last, so it overrides a bind with
   the same keys. Still to try with a real keyboard: recording keys niri
-  already binds.
+  already binds. Super+/ opens a cheatsheet of the same binds, by group and
+  searchable, in place of niri's hotkey overlay.
 - [x] **Keyboard:** layouts (add, remove, order), switching shortcut, repeat
   delay and rate, Num Lock at start, Compose and Caps Lock options; saved to
   `triton/input.kdl`. Layout indicator in the bar when there is more than one.
@@ -146,7 +148,10 @@ dux-shell's `dms/*.kdl`.
 - [x] **Greeter** works under the real greetd (keep another way in). It takes
   the keyboard layout from systemd-localed, as niri does with an empty `xkb`
   section. `dist/greetd/enable.sh` switches it on, with the previous login
-  screen as the fallback. It has the lock screen's earlier face.
+  screen as the fallback. It has the lock screen's face, and both open in
+  the shell's colours over its wallpaper from the first frame: the shell
+  keeps the picture, decoded to the screens' size, and its accent in
+  `~/.local/state/triton` and `/var/lib/triton-greeter`.
 
 ## 3. Run it for real
 
@@ -422,6 +427,22 @@ session will find bugs no nested session can.
   (a thin starter over `triton/base.kdl`), theming prerequisites, the service;
   `--root` seeds an image's `/etc/skel` and enables it for every user.
 - [x] Neptuno ships Triton from the latest release instead of DMS.
+
+## 6. Performance & architecture
+
+Audit findings to keep idle CPU near zero, 120 Hz interaction crisp, VRAM/RAM bounded, and incremental builds fast.
+
+- [x] **D-Bus signal isolation, backpressure & readiness (`triton-services`):** track unique bus owners in `dbus::Changes`, restrict NM profile invalidation to NM events, raise `MessageStream` `max_queued` to 256, and ensure zbus object-server dispatch is listening before returning from `connect()` (fixes dropped polkit/NM/BlueZ/keyring prompts).
+- [x] **Skip unchanged EGL renders & guard pointer flushes (`triton-engine`):** exit `present` before `eglMakeCurrent`/swap when `swap_damage` is `None` (advancing `prev_draw_list` only on swap success, with `commit_owed` for Wayland configures); skip `flush_app_commands` on 0-message pointer motion; skip no-op `resize_host` rebuffers.
+- [x] **GPU batch culling, VAOs & draw-list reuse (`triton-engine`):** skip settled zero-alpha box quads (fixes table/picker glyph batch splitting), cull batches outside damage/empty scissor, use 3 persistent VAOs + cached uniforms/textures, pool/swap `DrawList` storage, and compare `RoundClip` in `edge_fade_eq`.
+- [x] **Targeted redraws & no `SystemState::clone` (`triton`):** replace whole-`SystemState` cloning in `apply_updates` with per-update pre-images, gate `refresh_pictures` on image-affecting updates, make `Pictures::sync` $O(1)$ when idle, and narrow `RedrawAll` callers (`Stats`, `Processes`, `PictureReady`, clock, media tick) to affected surfaces.
+- [~] **Sysmon & printers polling hygiene (`triton-services`):** `MissedTickBehavior::Skip` + `.reset()` on watch activation, pre-read CPU/drive chip exclusion honoring the 60 s drive cache, `cmdline` cached by `(pid, starttime, comm)` (skipping kernel threads), shared `/proc/stat` total ticks, and throttled `/proc/<pid>/fd` DRM sweeps (full sweep every 5 polls; known GPU clients + new PIDs every poll). Optional follow-up: gate bar stats collection by requested metrics/visibility.
+- [x] **Clipboard proxy leak & transfer bounds (`triton-services`):** destroy/remove unselected, superseded, and `PrimarySelection` `DataOffer` proxies, single-flight incoming reads, async chunked outgoing pastes with 5 s stall timeout, and bounded pinned history (500 entries / 128 MiB).
+- [~] **Bar media meter & layout measure caching (`triton`, `triton-kit`):** switched `level_meter` to paint-only translation (no per-frame layout/Taffy invalidation) and eliminated duplicate bar build+measure in `BarController::parts`. Optional follow-up: cache `BarController::parts` fit measurements across identical frames.
+- [x] **Virtualized lists, icon/launcher bounds & wallpaper worker (`triton`, `triton-services`):** cached parsed `index.theme` files by mtime/size/inode, windowed System Monitor process rows with hoisted `columns(state)` and allocation-free sorting, reused launcher search scratch buffer + windowed icon decodes around selection (`32` rows), windowed wallpaper shelf thumbnails (`48` tiles), and replaced per-preview wallpaper threads with a single latest-wins `WallpaperDecoder` + per-output cover sizing.
+- [x] **Atlas, text cache bounds & fast font startup (`triton-engine`):** isolated 1024² R8 `path_mask` atlas (`AtlasKind::{Text, Path}`) so charts never evict text glyphs, replaced `TextEngine`'s wholesale 512-run clear with incremental `trim_lru` + `blank_glyphs` cache, drained `ImageStore` texture deletions independently of swap, and switched `Runtime::new` to `TextEngine::embedded_only()` + background `"triton-fonts"` scan (~240 ms faster startup for shell/lock/greeter).
+- [~] **Subprocess, startup & background cleanup (`triton-services`, `triton`):** cached parsed `pactl` lists + skipped redundant unmute calls, switched `pw-dump --monitor` to async `kill_on_drop` + `kill_on_drop` on `pactl`/`pw-metadata` (fixes orphaned helpers on service stop), started bus-independent services before D-Bus connect, per-feed calendar retry backoff, skipped no-op `niri validate` on startup, and blocked disabled `Housekeeper` on channel recv instead of hourly wakeups. Optional follow-up: non-blocking Settings I/O and debounced cross-output external theme sync.
+- [x] **Slim `triton-design` & drop `tokens.json`:** deleted `tokens.json` and `serde_json` build/dev deps, replaced JSON codegen with plain Rust `const`s in `triton-design/src/tokens.rs`, and moved all 497 `component.*` metric constants into `triton-kit/src/metric.rs` and `triton/src/metric.rs` so UI metric edits stop rebuilding `triton-engine`.
 
 ## Later
 

@@ -5,8 +5,8 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 use triton_engine::ui::ClickHandler;
 
+use crate::metric::media as m;
 use triton_design::icon::{Icon, IconStyle};
-use triton_design::metric::media as m;
 use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
 use triton_engine::{

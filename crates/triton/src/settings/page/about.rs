@@ -1,12 +1,12 @@
 //! The About page.
 
 use super::system::{line, system};
+use crate::metric::settings as m;
 use crate::settings::SystemField as Field;
 use crate::settings::blocks::small;
 use crate::settings::blocks::{Elements, Setting, group};
 use crate::settings::{State, SystemMsg};
 use crate::state::ShellState;
-use triton_design::metric::settings as m;
 use triton_engine::{ViewContext, col};
 use triton_kit::ButtonTone;
 

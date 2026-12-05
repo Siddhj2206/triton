@@ -8,8 +8,8 @@ use triton_engine::ui::ClickHandler;
 use triton_kit::{PillStatus, TagSize};
 use triton_kit::{empty_state, loading_state};
 
+use crate::metric::system_monitor as m;
 use triton_design::icon::{Icon, IconStyle};
-use triton_design::metric::system_monitor as m;
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{
@@ -36,9 +36,25 @@ fn disk(p: &Process) -> Option<u64> {
     Some(p.read? + p.write?)
 }
 
+fn cmp_ignore_case(a: &str, b: &str) -> Ordering {
+    let mut ai = a.chars().flat_map(char::to_lowercase);
+    let mut bi = b.chars().flat_map(char::to_lowercase);
+    loop {
+        match (ai.next(), bi.next()) {
+            (Some(ac), Some(bc)) => match ac.cmp(&bc) {
+                Ordering::Equal => {}
+                ord => return ord,
+            },
+            (None, None) => return Ordering::Equal,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+        }
+    }
+}
+
 fn compare(a: &Process, b: &Process, column: Column) -> Ordering {
     match column {
-        Column::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+        Column::Name => cmp_ignore_case(&a.name, &b.name),
         Column::Cpu => a.cpu.cmp(&b.cpu),
         Column::Memory => a.memory.cmp(&b.memory),
         Column::Gpu => a.gpu.cmp(&b.gpu),
@@ -158,7 +174,11 @@ fn total(column: Column, state: &ShellState) -> Option<String> {
     }
 }
 
-fn header(view: &State, state: &ShellState) -> Element<ShellMessage> {
+fn header(
+    view: &State,
+    state: &ShellState,
+    cols: &[(Column, &'static str, f32)],
+) -> Element<ShellMessage> {
     let head = |column: Column, label: &str, width: Option<f32>| TableColumn {
         label: label.to_owned(),
         width,
@@ -172,9 +192,8 @@ fn header(view: &State, state: &ShellState) -> Element<ShellMessage> {
     };
     let columns = std::iter::once(head(Column::Name, "Name", None))
         .chain(
-            columns(state)
-                .into_iter()
-                .map(|(column, label, width)| head(column, label, Some(width))),
+            cols.iter()
+                .map(|&(column, label, width)| head(column, label, Some(width))),
         )
         .collect();
     table_header(&state.theme, TableDensity::Regular, columns)
@@ -194,6 +213,7 @@ fn process_row(
     p: &Process,
     has_children: bool,
     picked: bool,
+    cols: &[(Column, &'static str, f32)],
     state: &ShellState,
 ) -> Element<ShellMessage> {
     let (ink, sub) = row_inks(picked, &state.theme);
@@ -224,7 +244,7 @@ fn process_row(
     }
     let pid = p.pid;
     let cells = std::iter::once((name, None))
-        .chain(columns(state).into_iter().map(|(column, _, width)| {
+        .chain(cols.iter().map(|&(column, _, width)| {
             let color = if column == super::Column::Cpu || column == super::Column::Memory {
                 ink
             } else {
@@ -493,36 +513,73 @@ pub(super) fn page(
         .child(search.flex_1())
         .children(filters(view, theme));
     let shown = rows(view, state);
+    let cols = columns(state);
     let picked = view.picked(state);
     let detail_el = picked.map(|p| detail(p, state, width, ctx));
-    let parents: std::collections::HashSet<u32> = state
-        .system
-        .processes
-        .iter()
-        .flatten()
-        .map(|p| p.ppid)
-        .collect();
+    let tree = view.tree && view.query.value.trim().is_empty();
+    let parents: std::collections::HashSet<u32> = if tree {
+        state
+            .system
+            .processes
+            .iter()
+            .flatten()
+            .map(|p| p.ppid)
+            .collect()
+    } else {
+        std::collections::HashSet::new()
+    };
+    let list_key = NodeKey::named("monitor-list");
     let list: Element<ShellMessage> = if state.system.processes.is_none() {
         loading_state("Reading…", theme, ctx.anim)
     } else if shown.is_empty() {
         empty_state(Some(Icon::Search), "Nothing running matches", None, theme)
     } else {
+        let count = shown.len().min(MOST);
         let more = shown.len().saturating_sub(MOST);
-        let tree = view.tree && view.query.value.trim().is_empty();
-        let mut items: Vec<Element<ShellMessage>> = shown
-            .iter()
-            .take(MOST)
-            .map(|&(depth, p)| {
-                let has_children = tree && parents.contains(&p.pid);
-                process_row(depth, p, has_children, view.selected == Some(p.pid), state)
-            })
-            .collect();
+        let row_h = crate::metric::table::ROW;
+        let scroll_y = ctx.interaction.scroll_offset(list_key).max(0.0);
+        let viewport_h = if ctx.logical_size.1 > 0 {
+            ctx.logical_size.1 as f32
+        } else {
+            m::HEIGHT
+        };
+        let overscan = 6usize;
+        let first = ((scroll_y / row_h).floor() as usize)
+            .saturating_sub(overscan)
+            .min(count);
+        let visible = (viewport_h / row_h).ceil() as usize + overscan * 2 + 1;
+        let end = (first + visible).min(count);
+
+        let mut items: Vec<Element<ShellMessage>> = Vec::with_capacity(end - first + 3);
+        if first > 0 {
+            items.push(box_().w_full().h(first as f32 * row_h).flex_shrink(0.0));
+        }
+        items.extend(shown[first..end].iter().map(|&(depth, p)| {
+            let has_children = tree && parents.contains(&p.pid);
+            process_row(
+                depth,
+                p,
+                has_children,
+                view.selected == Some(p.pid),
+                &cols,
+                state,
+            )
+        }));
+        if end < count {
+            items.push(
+                box_()
+                    .w_full()
+                    .h((count - end) as f32 * row_h)
+                    .flex_shrink(0.0),
+            );
+        }
         if more > 0 {
             items.push(
                 row()
-                    .h(triton_design::metric::table::ROW)
+                    .h(row_h)
                     .px(m::SMALL_GAP)
                     .items_center()
+                    .flex_shrink(0.0)
                     .child(text(
                         format!("{more} more; search to find them"),
                         TypeStyle::BODY_S,
@@ -531,7 +588,7 @@ pub(super) fn page(
             );
         }
         scroll_area(
-            NodeKey::named("monitor-list"),
+            list_key,
             ScrollExtent::Fill,
             ScrollAreaOptions {
                 bleed: m::PAD,
@@ -554,7 +611,7 @@ pub(super) fn page(
                 .w_full()
                 .flex_1()
                 .min_h(0.0)
-                .child(header(view, state))
+                .child(header(view, state, &cols))
                 .child(list),
         )
         .child_opt(detail_el)

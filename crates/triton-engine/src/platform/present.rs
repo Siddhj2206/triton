@@ -104,25 +104,42 @@ impl<A: ShellApp> Runtime<A> {
             self.sync_text_input();
         }
 
-        // 5b. Compute this frame's content-diff dirty rect for buffer-age
-        //     partial damage, then save it as the next frame's baseline.
-        let current_dirty = {
+        // 5b. Diff against the frame on screen. Nothing visible changed and
+        //    no full repaint owed: leave EGL alone (no make-current, no
+        //    render, no swap), so an idle surface stays idle whatever its
+        //    buffer age.
+        let atlas_reuse_gen = self.text.atlas_reuse_gen();
+        let (current_dirty, front_damage) = {
             let Some(host) = self.hosts.get_mut(&id) else {
                 return;
             };
+            if host.last_atlas_reuse_gen != atlas_reuse_gen {
+                host.damage.mark_full();
+            }
             let dirty = self.draw_list.diff_bounds(&host.prev_draw_list);
-            host.prev_draw_list.clone_from(&self.draw_list);
-            dirty
+            let surface_size = (
+                i32::try_from(bw).unwrap_or(i32::MAX),
+                i32::try_from(bh).unwrap_or(i32::MAX),
+            );
+            (dirty, host.damage.swap_damage(dirty, surface_size))
         };
 
         // 6. Render with GLES3 and swap with damage (arming the next vsync
         //    frame callback atomically on the swap commit).
-        let swapped = self.render_and_swap(id, bw, bh, egl_surface, current_dirty, qh);
-        if regions_changed
-            && !swapped
-            && let Some(host) = self.hosts.get(&id)
-        {
-            host.wl_surface().commit();
+        let swapped = front_damage.is_some_and(|front| {
+            self.render_and_swap(id, (bw, bh), egl_surface, current_dirty, front, qh)
+        });
+        if let Some(host) = self.hosts.get_mut(&id) {
+            if swapped {
+                // The presented list is the next frame's baseline: swap it
+                // in rather than clone it, and hand the old one's storage
+                // back to be refilled by the next surface.
+                std::mem::swap(&mut self.draw_list, &mut host.prev_draw_list);
+                host.last_atlas_reuse_gen = atlas_reuse_gen;
+            } else if regions_changed || host.commit_owed {
+                host.wl_surface().commit();
+            }
+            host.commit_owed = false;
         }
 
         // 7. Sync surface lifecycle (e.g. closing panel finished its spring) and re-arm pacing.
@@ -190,10 +207,10 @@ impl<A: ShellApp> Runtime<A> {
     pub(super) fn render_and_swap(
         &mut self,
         id: A::SurfaceId,
-        bw: u32,
-        bh: u32,
+        (bw, bh): (u32, u32),
         egl_surface: EglSurface,
         current_dirty: Option<DamageRect>,
+        front_damage: DamageRect,
         qh: &QueueHandle<Self>,
     ) -> bool {
         if let Err(e) = self.egl.make_current(Some(egl_surface)) {
@@ -243,7 +260,9 @@ impl<A: ShellApp> Runtime<A> {
         } else {
             false
         };
-        let egl_rect = dmg.to_egl_rect(i32::try_from(bh).unwrap_or(i32::MAX));
+        // The compositor hears what differs from the frame on screen; the
+        // repaint above also repaired what this older buffer missed.
+        let egl_rect = front_damage.to_egl_rect(i32::try_from(bh).unwrap_or(i32::MAX));
         match self.egl.swap(egl_surface, &[egl_rect]) {
             Ok(()) => {
                 if let Some(host) = self.hosts.get_mut(&id) {

@@ -6,9 +6,9 @@
 //! never store per-control `triton_engine::anim::Animated` state.
 
 use crate::Theme;
+use crate::metric;
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
-use triton_design::metric;
 use triton_design::motion::Spring;
 use triton_design::shape::SIZE;
 use triton_engine::anim::Animator;

@@ -183,8 +183,8 @@ fn a_long_list_leaves_the_picked_process_whole_at_the_foot() {
         .expect("the actions are shown");
     // The card's own padding under them, then the window's.
     let m = (
-        triton_design::metric::system_monitor::CARD_PAD,
-        triton_design::metric::system_monitor::PAD,
+        triton::metric::system_monitor::CARD_PAD,
+        triton::metric::system_monitor::PAD,
     );
     assert!(
         actions.y + actions.h + m.0 <= height - m.1 + 0.5,

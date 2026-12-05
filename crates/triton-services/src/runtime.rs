@@ -319,6 +319,20 @@ pub(crate) fn drain_latest(first: Command, queue: &mut mpsc::Receiver<Command>) 
     batch
 }
 
+/// An empty object served while a connection is built, and removed right after.
+///
+/// zbus dispatches method calls from a task that `object_server()` only
+/// spawns, and a call that arrives before that task listens is dropped, so an
+/// agent that registers with polkit, NetworkManager or BlueZ could miss the
+/// first call made to it, which then never returns. `build` waits for that
+/// task when it serves an object; once it runs, it serves every agent.
+struct Starting;
+
+#[zbus::interface(name = "org.triton.Starting")]
+impl Starting {}
+
+const STARTING_PATH: &str = "/org/triton/Starting";
+
 /// Connect to a bus. The session's own bus may not be up yet when the shell
 /// starts early, so that one is tried again for a while (100 ms doubling to
 /// 2 s, about 10 s in all) before its services are given up for the session.
@@ -332,8 +346,15 @@ async fn connect(address: Option<&str>, system: bool) -> Option<Connection> {
             None if system => Builder::system(),
             None => Builder::session(),
         };
-        match builder.build().await {
-            Ok(conn) => return Some(conn),
+        match builder.serve_at(STARTING_PATH, Starting).build().await {
+            Ok(conn) => {
+                // Only there to have `build` wait for the object server.
+                let _ = conn
+                    .object_server()
+                    .remove::<Starting, _>(STARTING_PATH)
+                    .await;
+                return Some(conn);
+            }
             Err(err) if address.is_none() && waited < CONNECT_PATIENCE => {
                 debug!(%err, system, ?wait, "D-Bus not up yet; trying again");
             }
@@ -350,10 +371,6 @@ async fn connect(address: Option<&str>, system: bool) -> Option<Connection> {
 
 /// Run every domain until the command channel closes.
 async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink) {
-    let (system, session_bus) = tokio::join!(
-        connect(config.system_bus.as_deref(), true),
-        connect(config.session_bus.as_deref(), false)
-    );
     let mut routes: Vec<(Domain, mpsc::Sender<Command>)> = Vec::new();
     let mut route = |domain| {
         let (tx, rx) = mpsc::channel(QUEUE);
@@ -409,6 +426,12 @@ async fn serve(config: Config, mut commands: mpsc::Receiver<Command>, sink: Sink
             sink.clone(),
         ));
     }
+    // Everything above needs no bus and is already running: a bus that is
+    // slow to come up holds back only what uses it.
+    let (system, session_bus) = tokio::join!(
+        connect(config.system_bus.as_deref(), true),
+        connect(config.session_bus.as_deref(), false)
+    );
     if let Some(conn) = system {
         if let Some(helper) = config.polkit.filter(|_| all) {
             tokio::spawn(polkit::run(
@@ -545,8 +568,9 @@ pub fn spawn(
         .name("triton-services".to_owned())
         .spawn(move || {
             runtime.block_on(serve(config, rx, sink));
-            // Readers on blocking threads (`pw-dump --monitor`) never end on
-            // their own: waiting for them would keep this thread forever.
+            // Dropping the tasks kills the programs they follow (`pw-dump`,
+            // `pactl subscribe`); a paste still being written is not waited
+            // for.
             runtime.shutdown_background();
         })?;
     Ok(ServiceHandle { commands: tx })

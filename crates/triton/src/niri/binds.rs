@@ -81,12 +81,12 @@ const BINDS: &[Shipped] = &[
     },
     Shipped {
         key: "Alt+Shift+Tab",
-        overlay_title: None,
+        overlay_title: Some("Triton: Previous Window"),
         action: Action::Spawn(&["triton", "msg", "switcher", "previous"]),
     },
     Shipped {
         key: "Alt+Grave",
-        overlay_title: None,
+        overlay_title: Some("Triton: Window of the Same App"),
         action: Action::Spawn(&["triton", "msg", "switcher", "same-app"]),
     },
     Shipped {
@@ -116,7 +116,7 @@ const BINDS: &[Shipped] = &[
     },
     Shipped {
         key: "XF86AudioMicMute",
-        overlay_title: None,
+        overlay_title: Some("Triton: Mute Microphone"),
         action: Action::Spawn(&["triton", "msg", "mic-mute"]),
     },
     Shipped {
@@ -131,7 +131,7 @@ const BINDS: &[Shipped] = &[
     },
     Shipped {
         key: "XF86AudioPlay",
-        overlay_title: None,
+        overlay_title: Some("Triton: Play or Pause"),
         action: Action::Spawn(&["triton", "msg", "media", "play-pause"]),
     },
     Shipped {
@@ -174,11 +174,11 @@ const BINDS: &[Shipped] = &[
         overlay_title: None,
         action: Action::Niri("toggle-window-floating"),
     },
-    // The list of all of these.
+    // The list of all of these, in place of niri's.
     Shipped {
         key: "Super+Slash",
-        overlay_title: None,
-        action: Action::Niri("show-hotkey-overlay"),
+        overlay_title: Some("Triton: Keyboard Shortcuts"),
+        action: Action::Spawn(&["triton", "msg", "panel", "shortcuts"]),
     },
 ];
 

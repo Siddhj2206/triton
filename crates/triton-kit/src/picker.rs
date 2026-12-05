@@ -1,9 +1,9 @@
 //! Rows and discs shared by keyboard-driven pickers.
 
 use crate::Theme;
+use crate::metric::picker as m;
 use crate::surface::row_inks;
 use crate::theme::StateLayerExt;
-use triton_design::metric::picker as m;
 use triton_design::shape::CORNER_SMOOTHING;
 use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;

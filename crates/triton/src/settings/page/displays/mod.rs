@@ -3,6 +3,7 @@
 pub(crate) mod draft;
 
 use crate::displays::{Display, Transform, refresh_label, resolution_label, scale_label};
+use crate::metric::settings as m;
 use crate::prefs::NIGHT_KELVIN;
 use crate::schedule::Schedule;
 use crate::settings::blocks::{
@@ -14,7 +15,6 @@ use crate::shell::ShellMessage;
 use crate::state::ShellState;
 use crate::surfaces::panel::quick_settings::QsMessage;
 use triton_design::icon::Icon;
-use triton_design::metric::settings as m;
 use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
 use triton_engine::{

@@ -97,7 +97,7 @@ fn run_effects(run: Run, state: &ShellState) -> Vec<Effect> {
         Run::Command(ShellCommand::NightLight(on)) => Effect::NightLight(on),
         Run::Command(ShellCommand::ToggleTheme) => Effect::ToggleTheme,
         // Opening the window dismisses the launcher.
-        Run::Command(ShellCommand::Settings) => return vec![Effect::OpenSettings],
+        Run::Command(ShellCommand::Settings) => return vec![Effect::OpenSettings(None)],
         Run::Command(ShellCommand::Bar(mode)) => Effect::SetBarMode(mode),
         Run::Shell(line) => Effect::Niri(NiriAction::Spawn(vec!["sh".into(), "-c".into(), line])),
     };
@@ -213,12 +213,22 @@ impl State {
         view::reveal(self, &self.rows(state))
     }
 
-    /// Icons of the results.
+    /// Icons of the visible and nearby results, prioritized near the selection
+    /// so opening the launcher does not decode the entire catalog up front.
     pub(crate) fn pictures(&self, state: &ShellState) -> Vec<PictureKey> {
-        self.rows(state)
+        const WINDOW: usize = 32;
+        let rows = self.rows(state);
+        if rows.is_empty() {
+            return Vec::new();
+        }
+        let sel = self.selected.min(rows.len() - 1);
+        let mut order: Vec<usize> = (0..rows.len()).collect();
+        order.sort_by_key(|&at| at.abs_diff(sel));
+        order
             .into_iter()
-            .filter_map(|row| match row.icon {
-                results::RowIcon::App(Some(name)) => Some(PictureKey::Icon(name)),
+            .take(WINDOW)
+            .filter_map(|at| match &rows[at].icon {
+                results::RowIcon::App(Some(name)) => Some(PictureKey::Icon(name.clone())),
                 _ => None,
             })
             .collect()

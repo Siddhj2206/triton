@@ -27,6 +27,7 @@ mod chart;
 mod chrome;
 mod control;
 mod input;
+pub mod metric;
 mod overlay;
 mod picker;
 mod power_menu;

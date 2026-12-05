@@ -3,14 +3,21 @@
 //! Features generation-based LRU eviction / atlas reset so long-running desktop
 //! sessions and animated panels never exhaust glyph atlas space, plus a bounded
 //! shaped-run cache and cursor-offset measurement for `TextInput`.
+//!
+//! Font glyphs and vector path masks live in separate R8 atlases, so charts
+//! that re-rasterize every tick never evict text glyphs.
+//!
+//! The live runtime starts on [`TextEngine::embedded_only`] (Triton's own
+//! fonts, no system scan) and swaps in the full system database with
+//! [`TextEngine::install_font_system`] once a background thread has built it.
 
 #![allow(
     unsafe_code,
     reason = "GL texture creation/upload via `glow::HasContext`"
 )]
 
-use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
 use cosmic_text::{
@@ -33,10 +40,10 @@ enum AtlasKey {
     Path(u64),
 }
 
-/// Largest path mask (texels per side) that fits the mask atlas with padding.
-pub const MAX_PATH_MASK: u32 = MASK_ATLAS_SIZE - 2 * ATLAS_PAD;
+/// Largest path mask (texels per side) that fits the path atlas with padding.
+pub const MAX_PATH_MASK: u32 = PATH_ATLAS_SIZE - 2 * ATLAS_PAD;
 
-/// A rasterized coverage mask placed in the mask atlas.
+/// A rasterized coverage mask placed in the path mask atlas.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MaskSlot {
     /// Normalized atlas UV rect `[u, v, w, h]`.
@@ -51,8 +58,15 @@ pub struct MaskSlot {
 
 const MASK_ATLAS_SIZE: u32 = 1024;
 const BITMAP_ATLAS_SIZE: u32 = 512;
+/// Vector path masks (icons, charts): their own atlas, apart from text.
+const PATH_ATLAS_SIZE: u32 = 1024;
 const ATLAS_PAD: u32 = 1;
+/// Shaped runs and ellipsized strings kept, each, before trimming.
 const MAX_CACHED_RUNS: usize = 512;
+/// Frames an entry may go unused before a trim drops it first.
+const RUN_IDLE_FRAMES: u64 = 120;
+/// Glyphs known to have no pixels (spaces) kept before the set is cleared.
+const MAX_BLANK_GLYPHS: usize = 4096;
 
 /// Metrics returned for a shaped text run.
 #[derive(Debug, Clone, Copy, Default)]
@@ -65,6 +79,13 @@ struct CachedRun {
     buffer: Buffer,
     width: f32,
     height: f32,
+    last_frame: u64,
+}
+
+/// An [`TextEngine::ellipsize`] result and the frame that last used it.
+#[derive(Debug)]
+struct CachedEllipsis {
+    text: String,
     last_frame: u64,
 }
 
@@ -110,6 +131,9 @@ struct GlyphAtlas {
     full_upload_needed: bool,
     /// Number of times this atlas reset after filling up (useful for telemetry/tests).
     resets: u64,
+    /// Bumped whenever an existing slot is evicted or the atlas resets, so
+    /// damage diffing cannot treat a reused UV rect with new pixels as identical.
+    reuse_gen: u64,
     /// Full of glyphs the frame in progress uses: reset before the next one,
     /// never under this one, whose earlier glyphs point into it.
     reset_pending: bool,
@@ -145,6 +169,7 @@ impl GlyphAtlas {
             dirty: Vec::new(),
             full_upload_needed: true,
             resets: 0,
+            reuse_gen: 0,
             reset_pending: false,
             fresh: false,
         }
@@ -210,6 +235,9 @@ impl GlyphAtlas {
                         evicted += 1;
                     }
                 }
+                if evicted > 0 {
+                    self.reuse_gen = self.reuse_gen.wrapping_add(1);
+                }
                 if let Some(res) = self.alloc(w, h) {
                     tracing::debug!(
                         is_color,
@@ -243,6 +271,7 @@ impl GlyphAtlas {
         self.dirty.clear();
         self.full_upload_needed = true;
         self.resets += 1;
+        self.reuse_gen = self.reuse_gen.wrapping_add(1);
     }
 
     fn write_pixels(&mut self, rect: [u32; 4], data: &[u8], is_color: bool) {
@@ -391,6 +420,11 @@ impl AtlasUpload<'_> {
         self.text.bitmap.tex
     }
 
+    /// Vector path mask atlas (sampled like the text mask, on unit 0).
+    pub fn path_mask_tex(&self) -> Option<glow::Texture> {
+        self.text.path_mask.tex
+    }
+
     /// Gradient ramp texture (bound on texture unit 3).
     pub fn ramp_tex(&self) -> Option<glow::Texture> {
         self.text.ramps.tex
@@ -399,6 +433,7 @@ impl AtlasUpload<'_> {
     pub fn upload(&mut self, gl: &glow::Context) {
         self.text.mask.upload(gl, glow::TEXTURE0);
         self.text.bitmap.upload(gl, glow::TEXTURE1);
+        self.text.path_mask.upload(gl, glow::TEXTURE0);
         self.text.ramps.upload(gl);
     }
 }
@@ -410,9 +445,14 @@ pub struct TextEngine {
     swash: SwashCache,
     runs: HashMap<u64, CachedRun>,
     /// `ellipsize` results keyed by run hash and width.
-    ellipsized: HashMap<u64, String>,
+    ellipsized: HashMap<u64, CachedEllipsis>,
+    /// Glyphs that rasterize to nothing (spaces, unsupported content), so
+    /// they skip `swash` after the first try.
+    blank_glyphs: HashSet<CacheKey>,
     mask: GlyphAtlas,
     bitmap: GlyphAtlas,
+    /// Vector path masks, apart from `mask` so they never evict text.
+    path_mask: GlyphAtlas,
     ramps: ramp::RampAtlas,
     frame_gen: u64,
     /// Reused per-run glyph staging buffer (avoids a per-text allocation).
@@ -426,43 +466,83 @@ impl Default for TextEngine {
 }
 
 impl TextEngine {
-    /// Create a text engine preloaded with Triton's embedded fonts (Jost,
-    /// Google Sans Flex, JetBrains Mono, Triton Symbols Regular, Bold & Filled).
+    /// Create a text engine with the system fonts and Triton's embedded fonts
+    /// (Jost, Google Sans Flex, JetBrains Mono, Triton Symbols Regular, Bold &
+    /// Filled). Scanning the system fonts takes a few hundred ms; see
+    /// [`Self::embedded_only`] for a start that cannot wait on it.
     pub fn new() -> Self {
+        Self::with_font_system(Self::build_full_font_system())
+    }
+
+    /// Create a text engine with only Triton's embedded fonts: no system font
+    /// scan, so it is ready at once. Text the embedded fonts cannot show
+    /// (other scripts, emoji) waits for [`Self::install_font_system`].
+    pub fn embedded_only() -> Self {
+        let mut db = cosmic_text::fontdb::Database::new();
+        load_embedded_fonts(&mut db);
+        Self::with_font_system(FontSystem::new_with_locale_and_db(env_locale(), db))
+    }
+
+    /// The system fonts and Triton's embedded fonts, for
+    /// [`Self::install_font_system`]. Slow (a full system font scan): build
+    /// it off the UI thread.
+    pub fn build_full_font_system() -> FontSystem {
         let mut font_system = FontSystem::new();
-        for data in triton_design::fonts::ALL {
-            // Read where the binary holds them, not copied to the heap.
-            let source = cosmic_text::fontdb::Source::Binary(std::sync::Arc::new(data));
-            font_system.db_mut().load_font_source(source);
-        }
+        load_embedded_fonts(font_system.db_mut());
+        font_system
+    }
+
+    /// Shape with `font_system` from now on. Every shaped run, ellipsized
+    /// string and rasterized glyph is dropped, since font ids differ between
+    /// databases; the next frame shapes and rasterizes them again. Path masks
+    /// and gradient ramps do not depend on fonts and stay.
+    pub fn install_font_system(&mut self, font_system: FontSystem) {
+        self.font_system = font_system;
+        self.swash = SwashCache::new();
+        self.runs.clear();
+        self.ellipsized.clear();
+        self.blank_glyphs.clear();
+        self.mask.reset();
+        self.bitmap.reset();
+    }
+
+    fn with_font_system(font_system: FontSystem) -> Self {
         Self {
             font_system,
             swash: SwashCache::new(),
             runs: HashMap::new(),
             ellipsized: HashMap::new(),
+            blank_glyphs: HashSet::new(),
             mask: GlyphAtlas::new(MASK_ATLAS_SIZE, 1),
             bitmap: GlyphAtlas::new(BITMAP_ATLAS_SIZE, 4),
+            path_mask: GlyphAtlas::new(PATH_ATLAS_SIZE, 1),
             ramps: ramp::RampAtlas::new(),
             frame_gen: 1,
             physical_scratch: Vec::new(),
         }
     }
 
-    /// Advance the frame generation counter and trim cold shaped-run entries.
+    /// Advance the frame generation counter and trim cold cache entries.
     pub fn begin_frame(&mut self) {
         self.frame_gen = self.frame_gen.wrapping_add(1).max(1);
         self.mask.begin_frame();
         self.bitmap.begin_frame();
-        if self.runs.len() > MAX_CACHED_RUNS {
-            let cutoff = self.frame_gen.saturating_sub(120);
-            self.runs.retain(|_, r| r.last_frame >= cutoff);
-            if self.runs.len() > MAX_CACHED_RUNS {
-                self.runs.clear();
-            }
+        self.path_mask.begin_frame();
+        trim_lru(&mut self.runs, self.frame_gen, |r| r.last_frame);
+        trim_lru(&mut self.ellipsized, self.frame_gen, |e| e.last_frame);
+        if self.blank_glyphs.len() > MAX_BLANK_GLYPHS {
+            self.blank_glyphs.clear();
         }
-        if self.ellipsized.len() > MAX_CACHED_RUNS {
-            self.ellipsized.clear();
-        }
+    }
+
+    /// Number of cached shaped runs.
+    pub fn cached_run_count(&self) -> usize {
+        self.runs.len()
+    }
+
+    /// Number of cached [`Self::ellipsize`] results.
+    pub fn cached_ellipsis_count(&self) -> usize {
+        self.ellipsized.len()
     }
 
     /// The longest prefix of the single-line `text` that fits `max_width`
@@ -475,8 +555,9 @@ impl TextEngine {
             max_width.to_bits().hash(&mut h);
             h.finish()
         };
-        if let Some(s) = self.ellipsized.get(&key) {
-            return s.clone();
+        if let Some(e) = self.ellipsized.get_mut(&key) {
+            e.last_frame = self.frame_gen;
+            return e.text.clone();
         }
         let full = self.measure(text, spec, None).width;
         let out = if full <= max_width + 0.5 {
@@ -523,7 +604,13 @@ impl TextEngine {
                 cut -= 1;
             }
         };
-        self.ellipsized.insert(key, out.clone());
+        self.ellipsized.insert(
+            key,
+            CachedEllipsis {
+                text: out.clone(),
+                last_frame: self.frame_gen,
+            },
+        );
         out
     }
 
@@ -532,10 +619,18 @@ impl TextEngine {
         AtlasUpload { text: self }
     }
 
+    /// Monotonic counter bumped whenever any atlas evicts a slot or resets.
+    pub fn atlas_reuse_gen(&self) -> u64 {
+        self.mask
+            .reuse_gen
+            .wrapping_add(self.bitmap.reuse_gen)
+            .wrapping_add(self.path_mask.reuse_gen)
+    }
+
     /// A glyph was left out of the frame just built for want of atlas room;
     /// the next frame has it.
     pub fn wants_another_frame(&self) -> bool {
-        self.mask.reset_pending || self.bitmap.reset_pending
+        self.mask.reset_pending || self.bitmap.reset_pending || self.path_mask.reset_pending
     }
 
     /// Number of times the mask glyph atlas compacted/reset.
@@ -546,6 +641,16 @@ impl TextEngine {
     /// Number of cached glyphs in the mask atlas.
     pub fn mask_glyph_count(&self) -> usize {
         self.mask.slots.len()
+    }
+
+    /// Number of times the vector path mask atlas reset.
+    pub fn path_mask_atlas_resets(&self) -> u64 {
+        self.path_mask.resets
+    }
+
+    /// Number of cached vector path masks.
+    pub fn path_mask_count(&self) -> usize {
+        self.path_mask.slots.len()
     }
 
     /// Measure `text` at `spec` within optional `max_width` (logical px).
@@ -729,7 +834,8 @@ impl TextEngine {
         raster: impl FnOnce() -> Option<(Vec<u8>, u32, u32, i32, i32)>,
     ) -> Option<MaskSlot> {
         let akey = AtlasKey::Path(key);
-        let slot = if let Some(slot) = self.mask.slots.get_mut(&akey) {
+        let atlas = &mut self.path_mask;
+        let slot = if let Some(slot) = atlas.slots.get_mut(&akey) {
             slot.last_frame = self.frame_gen;
             *slot
         } else {
@@ -737,8 +843,8 @@ impl TextEngine {
             if w == 0 || h == 0 || w > MAX_PATH_MASK || h > MAX_PATH_MASK {
                 return None;
             }
-            let (alloc_id, texel) = self.mask.alloc_with_eviction(w, h, self.frame_gen, false)?;
-            self.mask.write_pixels(texel, &data, false);
+            let (alloc_id, texel) = atlas.alloc_with_eviction(w, h, self.frame_gen, false)?;
+            atlas.write_pixels(texel, &data, false);
             let slot = GlyphSlot {
                 alloc_id,
                 texel,
@@ -747,10 +853,10 @@ impl TextEngine {
                 is_color: false,
                 last_frame: self.frame_gen,
             };
-            self.mask.slots.insert(akey, slot);
+            atlas.slots.insert(akey, slot);
             slot
         };
-        let inv = 1.0 / MASK_ATLAS_SIZE as f32;
+        let inv = 1.0 / PATH_ATLAS_SIZE as f32;
         let [tx, ty, tw, th] = slot.texel;
         Some(MaskSlot {
             uv: [
@@ -776,20 +882,25 @@ impl TextEngine {
             slot.last_frame = self.frame_gen;
             return Some(*slot);
         }
+        if self.blank_glyphs.contains(&cache_key) {
+            return None;
+        }
 
         let image = self
             .swash
-            .get_image_uncached(&mut self.font_system, cache_key)?;
+            .get_image_uncached(&mut self.font_system, cache_key);
+        let Some(image) = image.filter(|i| {
+            i.placement.width > 0
+                && i.placement.height > 0
+                && !matches!(i.content, SwashContent::SubpixelMask)
+        }) else {
+            // Nothing to draw, and nothing different next frame.
+            self.blank_glyphs.insert(cache_key);
+            return None;
+        };
         let w = image.placement.width;
         let h = image.placement.height;
-        if w == 0 || h == 0 {
-            return None;
-        }
-        let is_color = match image.content {
-            SwashContent::Color => true,
-            SwashContent::Mask => false,
-            SwashContent::SubpixelMask => return None,
-        };
+        let is_color = matches!(image.content, SwashContent::Color);
         let atlas = if is_color {
             &mut self.bitmap
         } else {
@@ -809,6 +920,60 @@ impl TextEngine {
         };
         atlas.slots.insert(key, slot);
         Some(slot)
+    }
+}
+
+fn load_embedded_fonts(db: &mut cosmic_text::fontdb::Database) {
+    for data in triton_design::fonts::ALL {
+        // Read where the binary holds them, not copied to the heap.
+        db.load_font_source(cosmic_text::fontdb::Source::Binary(std::sync::Arc::new(
+            data,
+        )));
+    }
+}
+
+/// The user's locale as a BCP 47 tag (`en-US`), from the same variables
+/// `FontSystem::new` reads, for fallback order.
+fn env_locale() -> String {
+    let from_env = std::env::var("LANGUAGE")
+        .ok()
+        .and_then(|v| v.split(':').next().map(str::to_owned))
+        .into_iter()
+        .chain(
+            ["LC_ALL", "LC_MESSAGES", "LANG"]
+                .into_iter()
+                .filter_map(|k| std::env::var(k).ok()),
+        )
+        .find_map(|v| posix_to_bcp47(&v));
+    from_env.unwrap_or_else(|| "en-US".to_owned())
+}
+
+/// `en_US.UTF-8@euro` to `en-US`; `None` for empty, `C` and `POSIX`.
+fn posix_to_bcp47(posix: &str) -> Option<String> {
+    let tag = posix.split(['.', '@']).next().unwrap_or_default();
+    if tag.is_empty() || tag == "C" || tag == "POSIX" {
+        return None;
+    }
+    Some(tag.replace('_', "-"))
+}
+
+/// Keep `map` within [`MAX_CACHED_RUNS`]: drop entries idle for
+/// [`RUN_IDLE_FRAMES`], then, if still over, the least recently used down to
+/// half, so the entries in use stay cached instead of all going at once.
+fn trim_lru<V>(map: &mut HashMap<u64, V>, frame_gen: u64, last_frame: impl Fn(&V) -> u64) {
+    if map.len() <= MAX_CACHED_RUNS {
+        return;
+    }
+    let cutoff = frame_gen.saturating_sub(RUN_IDLE_FRAMES);
+    map.retain(|_, v| last_frame(v) >= cutoff);
+    if map.len() <= MAX_CACHED_RUNS {
+        return;
+    }
+    let excess = map.len() - MAX_CACHED_RUNS / 2;
+    let mut by_age: Vec<(u64, u64)> = map.iter().map(|(&k, v)| (last_frame(v), k)).collect();
+    by_age.select_nth_unstable(excess - 1);
+    for &(_, key) in &by_age[..excess] {
+        map.remove(&key);
     }
 }
 
@@ -947,6 +1112,198 @@ mod tests {
         );
         assert!(atlas.resets >= 1);
         assert_eq!(atlas.slots.len(), 1);
+    }
+
+    fn pen() -> GlyphPen {
+        GlyphPen {
+            origin: (0.0, 0.0),
+            scale: 1.0,
+            color: Rgba::WHITE,
+            opacity: 1.0,
+        }
+    }
+
+    #[test]
+    fn embedded_only_shapes_and_install_upgrades() {
+        let mut text = TextEngine::embedded_only();
+        let spec = FontSpec::ui(16.0);
+        let embedded_faces = text.font_system.db().len();
+        assert!(embedded_faces >= triton_design::fonts::ALL.len());
+
+        let mut glyphs = Vec::new();
+        text.begin_frame();
+        let before = text.layout_glyphs("Triton", &spec, None, pen(), &mut glyphs);
+        assert!(before.width > 10.0, "embedded fonts shape Triton's UI face");
+        assert_eq!(glyphs.len(), 6);
+        assert!(text.mask_glyph_count() > 0);
+        text.ellipsize("Triton shell", &spec, 30.0);
+        // A path mask survives the swap: it does not depend on fonts.
+        text.path_mask(7, || Some((vec![255; 16], 4, 4, 0, 0)))
+            .expect("path mask");
+
+        let full = TextEngine::build_full_font_system();
+        assert!(full.db().len() >= embedded_faces);
+        text.install_font_system(full);
+        assert_eq!(text.cached_run_count(), 0);
+        assert_eq!(text.cached_ellipsis_count(), 0);
+        assert_eq!(text.mask_glyph_count(), 0, "old font ids leave the atlas");
+        assert_eq!(text.path_mask_count(), 1);
+
+        glyphs.clear();
+        text.begin_frame();
+        let after = text.layout_glyphs("Triton", &spec, None, pen(), &mut glyphs);
+        assert_eq!(glyphs.len(), 6, "glyphs rasterize again from the new fonts");
+        assert!(
+            (after.width - before.width).abs() < 0.01,
+            "same face either way"
+        );
+    }
+
+    /// Frames and cold entries per frame that overflow the caches inside
+    /// the idle window, where only the least-recently-used pass can trim.
+    const BURST_FRAMES: usize = 100;
+    const COLD_PER_FRAME: usize = 8;
+
+    #[test]
+    fn hot_runs_survive_cache_trims() {
+        let mut text = TextEngine::embedded_only();
+        let spec = FontSpec::ui(14.0);
+        let hot_key = run_hash("hot", &spec, None);
+        let mut trimmed = false;
+        for frame in 0..BURST_FRAMES {
+            let before = text.cached_run_count();
+            text.begin_frame();
+            let after = text.cached_run_count();
+            assert!(after <= MAX_CACHED_RUNS);
+            if after < before {
+                trimmed = true;
+                assert!(after >= MAX_CACHED_RUNS / 2, "trimmed to half, not wiped");
+            }
+            text.measure("hot", &spec, None);
+            for i in 0..COLD_PER_FRAME {
+                text.measure(&format!("cold {frame} {i}"), &spec, None);
+            }
+            assert!(
+                text.runs.contains_key(&hot_key),
+                "frame {frame}: the run used every frame stays cached"
+            );
+        }
+        assert!(trimmed, "the burst overflowed the cache");
+        let newest = format!("cold {} 0", BURST_FRAMES - 1);
+        assert!(text.runs.contains_key(&run_hash(&newest, &spec, None)));
+    }
+
+    #[test]
+    fn hot_ellipses_survive_cache_trims() {
+        let mut text = TextEngine::embedded_only();
+        let spec = FontSpec::ui(14.0);
+        let label = "A rather long window title that will not fit";
+        let hot = text.ellipsize(label, &spec, 60.0);
+        assert!(hot.ends_with('\u{2026}'));
+        let mut trimmed = false;
+        for frame in 0..BURST_FRAMES {
+            let before = text.cached_ellipsis_count();
+            text.begin_frame();
+            let after = text.cached_ellipsis_count();
+            assert!(after <= MAX_CACHED_RUNS);
+            if after < before {
+                trimmed = true;
+                assert!(after >= MAX_CACHED_RUNS / 2, "trimmed to half, not wiped");
+            }
+            assert_eq!(text.ellipsize(label, &spec, 60.0), hot);
+            for i in 0..COLD_PER_FRAME {
+                let width = 61.0 + (frame * COLD_PER_FRAME + i) as f32 * 0.25;
+                text.ellipsize(label, &spec, width);
+            }
+        }
+        assert!(trimmed, "the burst overflowed the cache");
+        let hot_key = {
+            let mut h = DefaultHasher::new();
+            run_hash(label, &spec, None).hash(&mut h);
+            60.0f32.to_bits().hash(&mut h);
+            h.finish()
+        };
+        assert!(text.ellipsized.contains_key(&hot_key));
+    }
+
+    #[test]
+    fn trim_lru_drops_oldest_to_half() {
+        // 513 entries over frames 0..=64, all inside the idle window.
+        let mut map: HashMap<u64, u64> = (0..=MAX_CACHED_RUNS as u64).map(|k| (k, k / 8)).collect();
+        trim_lru(&mut map, 64, |&f| f);
+        assert_eq!(map.len(), MAX_CACHED_RUNS / 2);
+        assert!(map.keys().all(|&k| k >= 256), "only the oldest went");
+        // Under the limit, nothing is touched.
+        let mut small: HashMap<u64, u64> = (0..10).map(|k| (k, 0)).collect();
+        trim_lru(&mut small, 10_000, |&f| f);
+        assert_eq!(small.len(), 10);
+    }
+
+    #[test]
+    fn blank_glyphs_are_not_rasterized_twice() {
+        let mut text = TextEngine::embedded_only();
+        let spec = FontSpec::ui(16.0);
+        let mut glyphs = Vec::new();
+        text.begin_frame();
+        text.layout_glyphs("a b", &spec, None, pen(), &mut glyphs);
+        assert_eq!(glyphs.len(), 2, "the space draws nothing");
+        assert_eq!(
+            text.blank_glyphs.len(),
+            1,
+            "the space is remembered as blank"
+        );
+        let cached = text.mask_glyph_count();
+        glyphs.clear();
+        text.begin_frame();
+        text.layout_glyphs("a b", &spec, None, pen(), &mut glyphs);
+        assert_eq!(glyphs.len(), 2);
+        assert_eq!(text.blank_glyphs.len(), 1);
+        assert_eq!(text.mask_glyph_count(), cached);
+    }
+
+    #[test]
+    fn path_masks_never_evict_text_glyphs() {
+        let mut text = TextEngine::embedded_only();
+        let spec = FontSpec::ui(16.0);
+        let mut glyphs = Vec::new();
+        text.begin_frame();
+        text.layout_glyphs("Triton glyphs", &spec, None, pen(), &mut glyphs);
+        let text_glyphs = text.mask_glyph_count();
+        assert!(text_glyphs > 0);
+
+        // A chart redrawn with new data every tick: big masks, never reused,
+        // far more than one atlas holds over the run.
+        let side = 300u32;
+        for frame in 0..40u64 {
+            text.begin_frame();
+            for i in 0..4u64 {
+                let key = frame * 4 + i;
+                let slot = text.path_mask(key, || {
+                    Some((vec![200; (side * side) as usize], side, side, 0, 0))
+                });
+                assert!(slot.is_some(), "frame {frame} mask {i} placed");
+            }
+            glyphs.clear();
+            text.layout_glyphs("Triton glyphs", &spec, None, pen(), &mut glyphs);
+        }
+        assert!(text.path_mask_count() <= 9, "path atlas stays bounded");
+        assert_eq!(text.mask_atlas_resets(), 0, "text atlas never resets");
+        assert_eq!(
+            text.mask_glyph_count(),
+            text_glyphs,
+            "no text glyph evicted"
+        );
+        assert!(!text.wants_another_frame());
+    }
+
+    #[test]
+    fn posix_locales_become_bcp47() {
+        assert_eq!(posix_to_bcp47("en_US.UTF-8").as_deref(), Some("en-US"));
+        assert_eq!(posix_to_bcp47("de_DE@euro").as_deref(), Some("de-DE"));
+        assert_eq!(posix_to_bcp47("fr").as_deref(), Some("fr"));
+        assert_eq!(posix_to_bcp47("C.UTF-8"), None);
+        assert_eq!(posix_to_bcp47("POSIX"), None);
+        assert_eq!(posix_to_bcp47(""), None);
     }
 
     #[test]

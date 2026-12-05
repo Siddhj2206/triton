@@ -514,9 +514,9 @@ impl TritonShell {
         let covered =
             self.state.prefs.bar_mode == BarMode::Autohide && self.bar.is_revealed(id.output);
         if covered {
-            triton_design::metric::popover::TOP
+            crate::metric::popover::TOP
         } else {
-            triton_design::metric::bar::SIDE
+            crate::metric::bar::SIDE
         }
     }
 }

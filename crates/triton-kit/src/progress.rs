@@ -10,7 +10,7 @@
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use crate::Theme;
-use triton_design::metric;
+use crate::metric;
 use triton_design::motion::Spring;
 use triton_design::shape::Point;
 use triton_design::wave::{
@@ -363,7 +363,14 @@ pub fn level_meter<M>(
         .children(targets.iter().enumerate().map(|(i, &target)| {
             let target_h = (h * target).clamp(h * 0.15, h);
             let bh = anim.spring_px(key.child(("level bar", i)), target_h, Spring::EFFECTS);
-            box_().w(bar_w).h(bh).pill(bar_w).bg(fill)
+            box_().w(bar_w).h(h).clip().child(
+                box_()
+                    .w(bar_w)
+                    .h(h)
+                    .pill(bar_w)
+                    .bg(fill)
+                    .transform(SubtreeTransform::translation(0.0, h - bh)),
+            )
         }))
 }
 

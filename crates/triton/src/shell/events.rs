@@ -10,8 +10,9 @@ use triton_engine::{AppCommand, OutputInfo};
 use triton_kit::Theme;
 
 use super::{SurfaceId, TritonShell};
-use crate::state::{BarMode, OutputKey, ShellEvent};
+use crate::state::{BarMode, OutputKey, ShellEvent, SurfaceRole};
 use crate::surfaces::osd::{OsdPayload, OsdState};
+use crate::surfaces::panel::PanelKind;
 use crate::timer::TimerTag;
 
 pub(super) type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
@@ -213,8 +214,11 @@ impl TritonShell {
                 vec![AppCommand::RedrawAll]
             }
             ShellEvent::PictureReady(decoded) => {
-                self.state.pictures.finish(decoded);
-                redraw()
+                let key = decoded.key.clone();
+                if !self.state.pictures.finish(decoded) {
+                    return Vec::new();
+                }
+                self.redraw_for_picture(&key)
             }
             ShellEvent::Quit => vec![AppCommand::Quit],
         }
@@ -407,6 +411,128 @@ impl TritonShell {
         self.wallpapers.retain_outputs(|k| active_keys.contains(k));
         self.bar
             .sync_outputs(&active_keys, self.state.prefs.reduce_motion, now)
+    }
+    pub(super) fn redraw_bars(&self) -> Commands {
+        if self.state.prefs.bar_mode == BarMode::Hidden {
+            return Vec::new();
+        }
+        self.state
+            .outputs
+            .iter()
+            .filter_map(|o| self.name_to_key.get(&o.name).copied())
+            .map(|output| {
+                AppCommand::Redraw(SurfaceId {
+                    role: SurfaceRole::Bar,
+                    output,
+                })
+            })
+            .collect()
+    }
+
+    pub(super) fn redraw_panel(&self, kind: PanelKind) -> Option<AppCommand<SurfaceId, TimerTag>> {
+        let panel = self.state.panel.as_ref().filter(|p| p.kind() == kind)?;
+        self.surface_id(kind.role(), &panel.output)
+            .map(AppCommand::Redraw)
+    }
+
+    pub(super) fn redraw_for_clock(&self) -> Commands {
+        let mut cmds = self.redraw_bars();
+        cmds.extend(self.redraw_panel(PanelKind::Centre));
+        cmds
+    }
+
+    pub(super) fn redraw_for_media_tick(&self) -> Commands {
+        self.redraw_panel(PanelKind::Centre).into_iter().collect()
+    }
+
+    pub(super) fn redraw_for_stats(&self) -> Commands {
+        let mut cmds = self.redraw_bars();
+        cmds.extend(self.redraw_panel(PanelKind::Stats));
+        cmds.extend(self.redraw_panel(PanelKind::QuickSettings));
+        if self.state.system_monitor.is_some() {
+            cmds.push(AppCommand::Redraw(super::system_monitor::WINDOW));
+        }
+        cmds
+    }
+
+    pub(super) fn redraw_for_processes(&self) -> Commands {
+        let mut cmds = Vec::new();
+        if self.state.system_monitor.is_some() {
+            cmds.push(AppCommand::Redraw(super::system_monitor::WINDOW));
+        }
+        cmds.extend(self.redraw_panel(PanelKind::Stats));
+        cmds
+    }
+
+    fn redraw_for_picture(&self, key: &crate::pictures::PictureKey) -> Commands {
+        use crate::pictures::PictureKey;
+        let mut cmds = Vec::new();
+        let toasts = || {
+            self.toasts_output
+                .as_deref()
+                .and_then(|out| self.surface_id(SurfaceRole::Toasts, out))
+                .map(AppCommand::Redraw)
+        };
+        match key {
+            PictureKey::Thumbnail(_) | PictureKey::Sample(_) => {
+                cmds.extend(self.redraw_panel(PanelKind::Wallpapers));
+            }
+            PictureKey::Hero(_) => {
+                if self.state.settings.is_some() {
+                    cmds.push(AppCommand::Redraw(super::settings::WINDOW));
+                }
+            }
+            PictureKey::Shot(_) => {
+                if let Some(shot) = self.state.screenshot.as_ref()
+                    && let Some(id) = self.surface_id(SurfaceRole::Screenshot, &shot.output)
+                {
+                    cmds.push(AppCommand::Redraw(id));
+                }
+            }
+            PictureKey::Clip(_) => {
+                cmds.extend(self.redraw_panel(PanelKind::Clipboard));
+            }
+            PictureKey::AppIcon { .. } | PictureKey::TrayPixels(..) => {
+                cmds.extend(self.redraw_panel(PanelKind::Tray));
+                cmds.extend(self.redraw_bars());
+            }
+            PictureKey::Pixels(..) => {
+                cmds.extend(toasts());
+                cmds.extend(self.redraw_panel(PanelKind::Notifications));
+            }
+            PictureKey::File(_) => {
+                cmds.extend(self.redraw_bars());
+                cmds.extend(self.redraw_panel(PanelKind::Centre));
+                cmds.extend(self.redraw_panel(PanelKind::Notifications));
+                cmds.extend(toasts());
+                if let Some(osd) = self.state.osd.as_ref()
+                    && let Some(id) = self.surface_id(SurfaceRole::Osd, &osd.output)
+                {
+                    cmds.push(AppCommand::Redraw(id));
+                }
+                if self.state.settings.is_some() {
+                    cmds.push(AppCommand::Redraw(super::settings::WINDOW));
+                }
+            }
+            PictureKey::Icon(_) => {
+                cmds.extend(self.redraw_bars());
+                cmds.extend(self.redraw_panel(PanelKind::Launcher));
+                cmds.extend(self.redraw_panel(PanelKind::Tray));
+                cmds.extend(self.redraw_panel(PanelKind::Notifications));
+                cmds.extend(toasts());
+                if let Some(preview) = self.state.preview.as_ref()
+                    && let Some(id) = self.surface_id(SurfaceRole::Preview, &preview.output)
+                {
+                    cmds.push(AppCommand::Redraw(id));
+                }
+                if let Some(switcher) = self.state.switcher.as_ref()
+                    && let Some(id) = self.surface_id(SurfaceRole::Switcher, &switcher.output)
+                {
+                    cmds.push(AppCommand::Redraw(id));
+                }
+            }
+        }
+        cmds
     }
 }
 

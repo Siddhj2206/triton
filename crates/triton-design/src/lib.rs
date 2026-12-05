@@ -1,8 +1,7 @@
 //! Material 3 Futura, Triton's design language, as code.
 //!
-//! Sizes, colours, type, materials and springs come from `tokens.json`, the token
-//! file of the design canvas, via `build.rs`: to change them, edit `tokens.json` and
-//! rebuild. The rest is the design's rules as pure, tested code: the easing curves
+//! Sizes, colours, type, materials and springs are plain constants in `tokens`
+//! (private; the public types re-export them). The rest is the design's rules as pure, tested code: the easing curves
 //! and the standard enter, exit and reduced motions (`motion`), squircle, wave and
 //! list-corner geometry (`shape`, `wave`), contrast (`color`) and when icons go
 //! bold (`icon`). Every surface (shell, lock, greeter, settings) and every
@@ -30,18 +29,7 @@ pub use motion::{Easing, Motion, Spring};
 pub use shape::{Point, RADII, Radii, SIZE, SPACE, Size};
 pub use typography::{Family, TypeStyle, Weight};
 
-/// Per-component sizes in logical px, from `component` in `tokens.json`.
-pub use tokens::metric;
-/// Fixed colours, from `swatch` in `tokens.json`.
+/// Fixed colours that do not follow the scheme.
 pub use tokens::swatch;
 
-/// The constants generated from `tokens.json`.
-mod tokens {
-    use crate::color::{Color, Scheme, StateLayer};
-    use crate::material::{MaterialSpec, ShadowToken};
-    use crate::motion::Spring;
-    use crate::shape::{Radii, Size};
-    use crate::typography::{Family, TypeStyle, Weight};
-
-    include!(concat!(env!("OUT_DIR"), "/tokens.rs"));
-}
+mod tokens;

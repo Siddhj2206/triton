@@ -4,8 +4,8 @@
 //! their filesystems; the System page is what the machine is, to copy into a
 //! bug report.
 
+use crate::metric::system_monitor as m;
 use triton_design::icon::Icon;
-use triton_design::metric::system_monitor as m;
 use triton_design::shape::RADII;
 use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
@@ -27,7 +27,7 @@ use crate::shell::ShellMessage;
 use crate::state::ShellState;
 
 /// Inside a row of a grouped list.
-const ROW_PAD: f32 = triton_design::metric::list::PAD_X;
+const ROW_PAD: f32 = crate::metric::list::PAD_X;
 
 fn ink(theme: &Theme) -> (Rgba, Rgba) {
     (

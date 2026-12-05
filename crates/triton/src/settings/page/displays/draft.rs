@@ -1,8 +1,8 @@
 //! The Displays page's working copy: choices are staged here until applied.
 
 use crate::displays::{Display, Transform, change, normalize, place};
+use crate::metric::settings as m;
 use crate::settings::OpenList;
-use triton_design::metric::settings as m;
 
 /// Which list of choices is open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

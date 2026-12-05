@@ -10,8 +10,8 @@ use triton_engine::ui::ClickHandler;
 use triton_kit::StateLayerExt;
 use triton_kit::loading_state;
 
+use crate::metric::stats as m;
 use triton_design::icon::IconStyle;
-use triton_design::metric::stats as m;
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{

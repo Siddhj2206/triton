@@ -5,9 +5,9 @@ use std::time::SystemTime;
 use triton_engine::ui::ClickHandler;
 use triton_kit::{SectionStyle, section_header};
 
+use crate::metric::{clipboard as m, picker};
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::Material;
-use triton_design::metric::{clipboard as m, picker};
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{

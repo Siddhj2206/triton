@@ -7,7 +7,6 @@
 use std::time::{Duration, Instant};
 
 use triton_design::color::STATE_LAYER;
-use triton_design::metric;
 use triton_design::shape::SIZE;
 use triton_engine::TextEngine;
 use triton_engine::anim::Animator;
@@ -18,6 +17,7 @@ use triton_engine::ui::{
     BuiltFrame, Element, InputEvent, InteractionState, NodeKey, layout_and_paint,
 };
 use triton_kit::Theme;
+use triton_kit::metric;
 use triton_kit::{SliderMode, SliderOptions, SliderSurface, slider, switch};
 
 const EPS: f32 = 1e-3;

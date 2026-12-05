@@ -13,7 +13,8 @@ pub const KIND_WAVE: f32 = 3.0;
 pub const KIND_CAPSULE: f32 = 4.0;
 
 /// Highest per-instance vertex attribute location used by any pass (`IMAGE`
-/// uses locations `1..=8`; `QUAD` `1..=6`; `GLYPH` `1..=4`).
+/// uses locations `1..=8`; `QUAD` `1..=6`; `GLYPH` `1..=4`); each pass has
+/// its own vertex array, so none sees another's.
 pub(super) const MAX_INSTANCE_ATTR: u32 = 8;
 
 /// Gradient kinds for [`QuadInstance::xf`]`[2]` and mask [`GlyphInstance`]s.
@@ -128,6 +129,16 @@ impl RoundClip {
     }
 }
 
+/// Which R8 coverage atlas a [`DrawBatch::Glyphs`] samples: text glyphs, or
+/// vector path masks (icons, charts), kept apart so masks that change every
+/// tick never evict text. Color glyphs read the bitmap atlas either way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AtlasKind {
+    #[default]
+    Text,
+    Path,
+}
+
 /// A batch of primitives sharing one scissor clip rect and edge fade, preserving z-order.
 #[derive(Debug, Clone)]
 pub enum DrawBatch {
@@ -139,6 +150,8 @@ pub enum DrawBatch {
     Glyphs {
         scissor: Option<ScissorRect>,
         edge_fade: Option<EdgeFade>,
+        /// The coverage atlas `instances`' UVs point into.
+        atlas: AtlasKind,
         instances: Vec<GlyphInstance>,
     },
     Images {
@@ -173,17 +186,86 @@ impl DrawBatch {
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
+
+    /// The batch's own scissor clip.
+    pub fn scissor(&self) -> Option<ScissorRect> {
+        match self {
+            DrawBatch::Quads { scissor, .. }
+            | DrawBatch::Glyphs { scissor, .. }
+            | DrawBatch::Images { scissor, .. } => *scissor,
+        }
+    }
+
+    /// Conservative bounds of every pixel the batch can touch (the same
+    /// padded, scissored rects the damage diff uses), or `None` when empty.
+    pub(super) fn bounds(&self) -> Option<DamageRect> {
+        batch_bounds(Some(self))
+    }
 }
 
 /// Ordered command buffer of scissor-aware batches for a single surface frame.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default)]
 pub struct DrawList {
     pub batches: Vec<DrawBatch>,
+    /// Emptied instance storage from cleared batches, reused by the next
+    /// frame's batches so a steady frame allocates nothing.
+    pool: InstancePool,
+}
+
+/// Instance `Vec`s kept, empty, for reuse.
+#[derive(Debug, Default)]
+struct InstancePool {
+    quads: Vec<Vec<QuadInstance>>,
+    glyphs: Vec<Vec<GlyphInstance>>,
+    images: Vec<Vec<ImageInstance>>,
+}
+
+impl InstancePool {
+    /// No more spare `Vec`s per kind than this: a frame that once had many
+    /// batches does not pin their storage forever.
+    const KEEP: usize = 256;
+
+    fn take<T>(pool: &mut Vec<Vec<T>>, first: T) -> Vec<T> {
+        let mut v = pool.pop().unwrap_or_default();
+        v.push(first);
+        v
+    }
+
+    fn give<T>(pool: &mut Vec<Vec<T>>, mut v: Vec<T>) {
+        if pool.len() < Self::KEEP && v.capacity() > 0 {
+            v.clear();
+            pool.push(v);
+        }
+    }
+}
+
+impl Clone for DrawList {
+    /// The batches only: the spare storage stays with the original.
+    fn clone(&self) -> Self {
+        Self {
+            batches: self.batches.clone(),
+            pool: InstancePool::default(),
+        }
+    }
 }
 
 impl DrawList {
+    /// Empty the list, keeping every batch's instance storage for reuse.
     pub fn clear(&mut self) {
-        self.batches.clear();
+        let pool = &mut self.pool;
+        for batch in self.batches.drain(..) {
+            match batch {
+                DrawBatch::Quads { instances, .. } => {
+                    InstancePool::give(&mut pool.quads, instances)
+                }
+                DrawBatch::Glyphs { instances, .. } => {
+                    InstancePool::give(&mut pool.glyphs, instances);
+                }
+                DrawBatch::Images { instances, .. } => {
+                    InstancePool::give(&mut pool.images, instances);
+                }
+            }
+        }
     }
 
     pub fn push_quad(&mut self, scissor: Option<ScissorRect>, quad: QuadInstance) {
@@ -207,10 +289,11 @@ impl DrawList {
             instances.push(quad);
             return;
         }
+        let instances = InstancePool::take(&mut self.pool.quads, quad);
         self.batches.push(DrawBatch::Quads {
             scissor,
             edge_fade,
-            instances: vec![quad],
+            instances,
         });
     }
 
@@ -224,24 +307,49 @@ impl DrawList {
         edge_fade: Option<EdgeFade>,
         glyphs: &[GlyphInstance],
     ) {
+        self.push_masks_in(AtlasKind::Text, scissor, edge_fade, glyphs);
+    }
+
+    /// Push vector path mask instances, whose UVs point into the path atlas.
+    pub fn push_path_masks_faded(
+        &mut self,
+        scissor: Option<ScissorRect>,
+        edge_fade: Option<EdgeFade>,
+        masks: &[GlyphInstance],
+    ) {
+        self.push_masks_in(AtlasKind::Path, scissor, edge_fade, masks);
+    }
+
+    fn push_masks_in(
+        &mut self,
+        atlas: AtlasKind,
+        scissor: Option<ScissorRect>,
+        edge_fade: Option<EdgeFade>,
+        glyphs: &[GlyphInstance],
+    ) {
         if glyphs.is_empty() {
             return;
         }
         if let Some(DrawBatch::Glyphs {
             scissor: last_sc,
             edge_fade: last_ef,
+            atlas: last_atlas,
             instances,
         }) = self.batches.last_mut()
             && *last_sc == scissor
             && *last_ef == edge_fade
+            && *last_atlas == atlas
         {
             instances.extend_from_slice(glyphs);
             return;
         }
+        let mut instances = self.pool.glyphs.pop().unwrap_or_default();
+        instances.extend_from_slice(glyphs);
         self.batches.push(DrawBatch::Glyphs {
             scissor,
             edge_fade,
-            instances: glyphs.to_vec(),
+            atlas,
+            instances,
         });
     }
 
@@ -286,7 +394,7 @@ impl DrawList {
             revisions,
             scissor,
             edge_fade,
-            instances: vec![image],
+            instances: InstancePool::take(&mut self.pool.images, image),
         });
     }
 
@@ -418,7 +526,12 @@ fn f4_eq(a: &[f32; 4], b: &[f32; 4]) -> bool {
 
 fn edge_fade_eq(a: Option<EdgeFade>, b: Option<EdgeFade>) -> bool {
     match (a, b) {
-        (Some(x), Some(y)) => f4_eq(&x.rect, &y.rect) && f4_eq(&x.widths, &y.widths),
+        (Some(x), Some(y)) => {
+            f4_eq(&x.rect, &y.rect)
+                && f4_eq(&x.widths, &y.widths)
+                && f4_eq(&x.round.rect, &y.round.rect)
+                && f4_eq(&x.round.radii, &y.round.radii)
+        }
         (None, None) => true,
         _ => false,
     }
@@ -474,14 +587,16 @@ fn batch_bit_eq(a: &DrawBatch, b: &DrawBatch) -> bool {
             DrawBatch::Glyphs {
                 scissor: sa,
                 edge_fade: ea,
+                atlas: aa,
                 instances: ia,
             },
             DrawBatch::Glyphs {
                 scissor: sb,
                 edge_fade: eb,
+                atlas: ab,
                 instances: ib,
             },
-        ) => sa == sb && edge_fade_eq(*ea, *eb) && slice_eq(ia, ib, glyph_eq),
+        ) => aa == ab && sa == sb && edge_fade_eq(*ea, *eb) && slice_eq(ia, ib, glyph_eq),
         (
             DrawBatch::Images {
                 image_id: ida,
@@ -526,19 +641,21 @@ fn batches_compatible(a: &DrawBatch, b: &DrawBatch) -> bool {
                 edge_fade: eb,
                 ..
             },
-        )
-        | (
+        ) => sa == sb && edge_fade_eq(*ea, *eb),
+        (
             DrawBatch::Glyphs {
                 scissor: sa,
                 edge_fade: ea,
+                atlas: aa,
                 ..
             },
             DrawBatch::Glyphs {
                 scissor: sb,
                 edge_fade: eb,
+                atlas: ab,
                 ..
             },
-        ) => sa == sb && edge_fade_eq(*ea, *eb),
+        ) => aa == ab && sa == sb && edge_fade_eq(*ea, *eb),
         (
             DrawBatch::Images {
                 image_id: ida,

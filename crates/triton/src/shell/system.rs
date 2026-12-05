@@ -12,9 +12,9 @@ use std::time::{Instant, SystemTime};
 use tracing::warn;
 use triton_engine::AppCommand;
 use triton_services::{
-    Audio, AudioDevice, Battery, ClipContent, ClipEntry, Command, Event, Failure, Idle, LinkState,
-    Notification, NotificationImage, Power, PowerProfile, SessionAction, SystemState, TrayIcon,
-    Update, apps, fake, xdg,
+    Audio, AudioDevice, Battery, ClipContent, Command, Event, Failure, Idle, KeyboardLight,
+    LinkState, Locks, Notification, NotificationImage, Power, PowerProfile, SessionAction,
+    SystemState, TrayIcon, Update, apps, fake, xdg,
 };
 
 use super::events::redraw;
@@ -40,35 +40,58 @@ const LOW_BATTERY: u8 = 20;
 
 /// The OSD worth showing for the difference between `old` and `new`. Values
 /// appearing for the first time are not news.
+#[cfg(test)]
 fn announcement(old: &SystemState, new: &SystemState) -> Option<OsdPayload> {
-    let (was, is) = (&old.audio, &new.audio);
-    if was.available && is.available {
-        if was.mic_muted != is.mic_muted {
-            return Some(OsdPayload::Mic {
-                muted: is.mic_muted,
-            });
-        }
-        if let (Some(was), Some(is)) = (default_output(was), default_output(is))
-            && was.id != is.id
-        {
-            return Some(OsdPayload::Output {
-                name: is.label.clone(),
-                headphones: headphones(is),
-            });
-        }
-        if (was.volume, was.muted) != (is.volume, is.muted) {
-            return Some(OsdPayload::Volume {
-                level: f32::from(is.volume) / 100.0,
-                muted: is.muted,
-            });
-        }
-        if was.mic_volume != is.mic_volume && !is.mic_muted {
-            return Some(OsdPayload::MicLevel {
-                level: f32::from(is.mic_volume) / 100.0,
-            });
+    announcement_from(
+        Some(&old.audio),
+        old.airplane,
+        (
+            old.power.active_profile,
+            old.power.saver_held,
+            old.power.keyboard_light,
+        ),
+        old.brightness,
+        new,
+    )
+}
+
+fn announcement_from(
+    audio_before: Option<&Audio>,
+    airplane_before: Option<bool>,
+    power_before: (Option<PowerProfile>, bool, Option<KeyboardLight>),
+    brightness_before: Option<u8>,
+    new: &SystemState,
+) -> Option<OsdPayload> {
+    if let Some(was) = audio_before {
+        let is = &new.audio;
+        if was.available && is.available {
+            if was.mic_muted != is.mic_muted {
+                return Some(OsdPayload::Mic {
+                    muted: is.mic_muted,
+                });
+            }
+            if let (Some(was), Some(is)) = (default_output(was), default_output(is))
+                && was.id != is.id
+            {
+                return Some(OsdPayload::Output {
+                    name: is.label.clone(),
+                    headphones: headphones(is),
+                });
+            }
+            if (was.volume, was.muted) != (is.volume, is.muted) {
+                return Some(OsdPayload::Volume {
+                    level: f32::from(is.volume) / 100.0,
+                    muted: is.muted,
+                });
+            }
+            if was.mic_volume != is.mic_volume && !is.mic_muted {
+                return Some(OsdPayload::MicLevel {
+                    level: f32::from(is.mic_volume) / 100.0,
+                });
+            }
         }
     }
-    if let (Some(was), Some(is)) = (old.airplane, new.airplane)
+    if let (Some(was), Some(is)) = (airplane_before, new.airplane)
         && was != is
     {
         return Some(OsdPayload::Toggle {
@@ -77,21 +100,22 @@ fn announcement(old: &SystemState, new: &SystemState) -> Option<OsdPayload> {
         });
     }
     // Power saver held for a low battery has its own warning.
-    let (was, is) = (&old.power, &new.power);
-    if let (Some(from), Some(to)) = (was.active_profile, is.active_profile)
+    let (was_profile, was_saver_held, was_kbd) = power_before;
+    let is = &new.power;
+    if let (Some(from), Some(to)) = (was_profile, is.active_profile)
         && from != to
-        && was.saver_held == is.saver_held
+        && was_saver_held == is.saver_held
     {
         return Some(OsdPayload::PowerMode { mode: to.into() });
     }
-    if let (Some(was), Some(is)) = (old.power.keyboard_light, new.power.keyboard_light)
+    if let (Some(was), Some(is)) = (was_kbd, new.power.keyboard_light)
         && was != is
     {
         return Some(OsdPayload::KeyboardLight {
             level: f32::from(is.level) / f32::from(is.max),
         });
     }
-    if let (Some(was), Some(is)) = (old.brightness, new.brightness)
+    if let (Some(was), Some(is)) = (brightness_before, new.brightness)
         && was != is
     {
         return Some(OsdPayload::Brightness {
@@ -103,8 +127,12 @@ fn announcement(old: &SystemState, new: &SystemState) -> Option<OsdPayload> {
 
 /// A lock key pressed: shown even over Quick Settings, which has no say in
 /// them.
+#[cfg(test)]
 fn lock_news(old: &SystemState, new: &SystemState) -> Option<OsdPayload> {
-    let (was, is) = (old.locks, new.locks);
+    lock_news_from(old.locks, new.locks)
+}
+
+fn lock_news_from(was: Locks, is: Locks) -> Option<OsdPayload> {
     let changed = |was: Option<bool>, is: Option<bool>| match (was, is) {
         (Some(was), Some(is)) if was != is => Some(is),
         _ => None,
@@ -273,7 +301,7 @@ impl TritonShell {
 
     /// Remember which application new clipboard entries came from. What was
     /// already there when the shell started has none.
-    fn note_sources(&mut self, before: &[ClipEntry]) {
+    fn note_sources(&mut self, before_ids: &HashSet<u64>) {
         let state = &mut self.state;
         let kept = state.system.clipboard.as_deref().unwrap_or_default();
         state
@@ -288,12 +316,12 @@ impl TritonShell {
             .focused_window
             .as_ref()
             .and_then(|w| w.app_id.as_deref());
-        let (false, false, Some(app)) = (picking, before.is_empty(), app) else {
+        let (false, false, Some(app)) = (picking, before_ids.is_empty(), app) else {
             return;
         };
         let name = apps::find_by_app_id(&state.apps, app).map_or(app, |a| a.name.as_str());
         for entry in kept {
-            if !before.iter().any(|old| old.id == entry.id) {
+            if !before_ids.contains(&entry.id) {
                 state.clip_sources.insert(entry.id, name.to_owned());
             }
         }
@@ -552,33 +580,104 @@ impl TritonShell {
         if updates.is_empty() {
             return Vec::new();
         }
-        let before = self.state.system.clone();
+        let has_audio = updates.iter().any(|u| matches!(u, Update::Audio(_)));
+        let has_clipboard = updates.iter().any(|u| matches!(u, Update::Clipboard(_)));
+        let has_network = updates.iter().any(|u| matches!(u, Update::Network(_)));
+
+        enum UpdateKind {
+            Stats,
+            Processes,
+            Clipboard,
+            Media,
+            Tray,
+            Account,
+            Network,
+            Other,
+        }
+
+        let before_audio = has_audio.then(|| self.state.system.audio.clone());
+        let before_clip_ids: Option<HashSet<u64>> = has_clipboard.then(|| {
+            self.state
+                .system
+                .clipboard
+                .as_deref()
+                .unwrap_or_default()
+                .iter()
+                .map(|e| e.id)
+                .collect()
+        });
+        let before_joined =
+            has_network.then(|| joined(&self.state.system).map(|w| w.map(str::to_owned)));
+
+        let before_prompt = self.state.system.prompt().map(|r| r.id);
+        let had_time = self.state.system.time.is_some();
+        let before_orientation = self.state.system.orientation;
+        let before_battery = self.state.system.power.battery;
+        let before_locks = self.state.system.locks;
+        let before_airplane = self.state.system.airplane;
+        let before_power = (
+            self.state.system.power.active_profile,
+            self.state.system.power.saver_held,
+            self.state.system.power.keyboard_light,
+        );
+        let before_brightness = self.state.system.brightness;
+
         let mut changed = false;
+        let mut stats_changed = false;
+        let mut processes_changed = false;
+        let mut clipboard_changed = false;
+        let mut media_changed = false;
+        let mut tray_changed = false;
+        let mut account_changed = false;
+        let mut network_changed = false;
+        let mut other_changed = false;
+
         for update in updates {
-            changed |= self.state.system.apply(update);
+            let kind = match &update {
+                Update::Stats(_) => UpdateKind::Stats,
+                Update::Processes(_) | Update::ProcessDetail(_) => UpdateKind::Processes,
+                Update::Clipboard(_) => UpdateKind::Clipboard,
+                Update::Media(_) => UpdateKind::Media,
+                Update::Tray(_) => UpdateKind::Tray,
+                Update::Account(_) => UpdateKind::Account,
+                Update::Network(_) => UpdateKind::Network,
+                _ => UpdateKind::Other,
+            };
+            if self.state.system.apply(update) {
+                changed = true;
+                match kind {
+                    UpdateKind::Stats => stats_changed = true,
+                    UpdateKind::Processes => processes_changed = true,
+                    UpdateKind::Clipboard => clipboard_changed = true,
+                    UpdateKind::Media => media_changed = true,
+                    UpdateKind::Tray => tray_changed = true,
+                    UpdateKind::Account => account_changed = true,
+                    UpdateKind::Network => network_changed = true,
+                    UpdateKind::Other => other_changed = true,
+                }
+            }
         }
         if !changed {
             return Vec::new();
         }
-        if before.stats != self.state.system.stats
-            && let Some(stats) = &self.state.system.stats
-        {
+        if stats_changed && let Some(stats) = &self.state.system.stats {
             self.state.monitor.record(stats);
         }
-        if before.clipboard != self.state.system.clipboard {
-            self.note_sources(before.clipboard.as_deref().unwrap_or_default());
+        if clipboard_changed && let Some(ids) = &before_clip_ids {
+            self.note_sources(ids);
         }
-        let mut cmds = if before.media == self.state.system.media {
-            Vec::new()
-        } else {
+        let mut cmds = if media_changed {
             self.players_changed(now)
+        } else {
+            Vec::new()
         };
-        if let Some(panel) = &mut self.state.panel
+        if (other_changed || network_changed)
+            && let Some(panel) = &mut self.state.panel
             && let PanelView::QuickSettings(view) = &mut panel.view
         {
             view.sync(&self.state.system);
         }
-        if let Some(open) = &mut self.state.settings {
+        if network_changed && let Some(open) = &mut self.state.settings {
             let net = &self.state.system.network;
             let connected = net
                 .access_points
@@ -586,31 +685,37 @@ impl TritonShell {
                 .find(|ap| ap.state == triton_services::LinkState::Connected);
             open.network.joined(connected.map(|ap| ap.ssid.as_str()));
         }
-        self.refresh_pictures();
+        if media_changed || clipboard_changed || tray_changed || account_changed {
+            self.refresh_pictures();
+        }
         // Only a new or ended prompt moves the card; the rest just redraws.
-        let prompt = |s: &SystemState| s.prompt().map(|r| r.id);
-        if prompt(&before) != prompt(&self.state.system) {
+        if before_prompt != self.state.system.prompt().map(|r| r.id) {
             cmds.extend(self.auth_changed(now));
         }
         // The first reading: the zone may be out of date since last time.
-        if before.time.is_none() && self.state.system.time.is_some() && self.state.prefs.auto_zone {
+        if !had_time && self.state.system.time.is_some() && self.state.prefs.auto_zone {
             self.tell(Command::Locate);
         }
-        if before.tray != self.state.system.tray {
+        if tray_changed {
             cmds.extend(self.tray_changed(now));
         }
-        if before.orientation != self.state.system.orientation {
+        if before_orientation != self.state.system.orientation {
             self.follow_orientation();
         }
-        if before.audio.cards != self.state.system.audio.cards {
-            cmds.extend(self.follow_jacks(&before, now));
+        if let Some(was_audio) = &before_audio
+            && was_audio.cards != self.state.system.audio.cards
+        {
+            cmds.extend(self.follow_jacks(&was_audio.cards, now));
         }
         // Back online: what is fetched from the web is likely old.
-        let online = joined(&self.state.system);
-        if online.is_some() && joined(&before) != online {
-            self.refresh_weather();
-            if !self.calendar_links.is_empty() {
-                self.tell(Command::RefreshCalendars);
+        if let Some(was_joined) = &before_joined {
+            let online = joined(&self.state.system);
+            let was = was_joined.as_ref().map(|w| w.as_deref());
+            if online.is_some() && was != online {
+                self.refresh_weather();
+                if !self.calendar_links.is_empty() {
+                    self.tell(Command::RefreshCalendars);
+                }
             }
         }
 
@@ -620,7 +725,7 @@ impl TritonShell {
             .panel
             .as_ref()
             .is_some_and(|p| p.is_open() && p.kind() == PanelKind::QuickSettings);
-        if let (Some(was), Some(is)) = (before.power.battery, self.state.system.power.battery)
+        if let (Some(was), Some(is)) = (before_battery, self.state.system.power.battery)
             && was.charging != is.charging
         {
             self.play(if is.charging {
@@ -629,11 +734,34 @@ impl TritonShell {
                 Sound::Unplugged
             });
         }
-        let news = lock_news(&before, &self.state.system)
-            .or_else(|| announcement(&before, &self.state.system).filter(|_| !watching));
+        let news = lock_news_from(before_locks, self.state.system.locks).or_else(|| {
+            announcement_from(
+                before_audio.as_ref(),
+                before_airplane,
+                before_power,
+                before_brightness,
+                &self.state.system,
+            )
+            .filter(|_| !watching)
+        });
         cmds.extend(news.map_or_else(Vec::new, |p| self.announce(p)));
         cmds.extend(self.watch_battery());
-        cmds.extend(redraw());
+
+        let only_monitor = !other_changed
+            && !network_changed
+            && !media_changed
+            && !tray_changed
+            && !clipboard_changed
+            && !account_changed;
+        if only_monitor {
+            if stats_changed {
+                cmds.extend(self.redraw_for_stats());
+            } else if processes_changed {
+                cmds.extend(self.redraw_for_processes());
+            }
+        } else {
+            cmds.extend(redraw());
+        }
         cmds
     }
 

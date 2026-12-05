@@ -457,10 +457,60 @@ fn escape_steps_back_before_it_dismisses() {
 fn forgetting_a_network_makes_it_ask_again() {
     let mut rig = Rig::open();
     rig.drill("qs-wifi");
-    rig.tap("qs-forget");
+    rig.tap("qs-forget-Neptune");
     assert!(rig.sent().contains(&Command::ForgetWifi {
         ssid: "Neptune".to_owned()
     }));
+}
+
+#[test]
+fn a_network_still_joining_can_be_stopped_and_kept_from_joining() {
+    let mut rig = Rig::open();
+    rig.drill("qs-wifi");
+    let mut network = rig.shell.state().system.network.clone();
+    for ap in &mut network.access_points {
+        ap.state = if ap.ssid == "Proteus" {
+            LinkState::Connecting
+        } else {
+            LinkState::Idle
+        };
+    }
+    rig.update(Update::Network(Box::new(network)));
+    assert!(rig.tree().contains("Stop"));
+
+    rig.tap("qs-wifi-auto-Proteus");
+    assert!(rig.sent().contains(&Command::SetAutoconnect {
+        ssid: "Proteus".to_owned(),
+        on: false,
+    }));
+    rig.tap("qs-disconnect");
+    assert!(rig.sent().contains(&Command::DisconnectWifi));
+    assert_eq!(rig.link("Proteus"), LinkState::Idle);
+}
+
+#[test]
+fn a_saved_network_out_of_use_opens_its_settings_without_joining() {
+    let mut rig = Rig::open();
+    rig.drill("qs-wifi");
+    assert!(rig.session.hit_rect("qs-wifi-auto-Proteus").is_none());
+
+    rig.tap("qs-net-options-Proteus");
+    assert_eq!(rig.link("Proteus"), LinkState::Idle, "not joined");
+    rig.tap("qs-wifi-auto-Proteus");
+    assert!(rig.sent().contains(&Command::SetAutoconnect {
+        ssid: "Proteus".to_owned(),
+        on: false,
+    }));
+    assert!(rig.tree().contains("Not automatic"));
+
+    rig.tap("qs-net-options-Proteus");
+    rig.render();
+    assert!(
+        rig.session.hit_rect("qs-wifi-auto-Proteus").is_none(),
+        "closes"
+    );
+    // Unsaved networks have nothing to set.
+    assert!(rig.session.hit_rect("qs-net-options-Nereid").is_none());
 }
 
 #[test]
@@ -600,8 +650,8 @@ fn the_network_in_use_can_be_shared_kept_from_joining_and_tethered() {
         rig.tree()
             .contains("5 GHz · 866 Mb/s · WPA2 · 192.168.1.20")
     );
-    rig.tap("qs-wifi-auto");
-    rig.tap("qs-wifi-share");
+    rig.tap("qs-wifi-auto-Neptune");
+    rig.tap("qs-wifi-share-Neptune");
     assert!(rig.tree().contains("Password: correct horse"));
     rig.tap("qs-share-done");
     assert!(rig.shell.state().system.wifi_share.is_none(), "not kept");
