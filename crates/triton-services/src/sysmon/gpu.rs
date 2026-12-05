@@ -309,7 +309,7 @@ mod tests {
             std::fs::create_dir_all(dir.join("fd")).unwrap();
             std::fs::create_dir_all(dir.join("fdinfo")).unwrap();
             let link = dir.join("fd/7");
-            if !link.exists() {
+            if link.symlink_metadata().is_err() {
                 std::os::unix::fs::symlink("/dev/dri/renderD128", link).unwrap();
             }
             std::fs::write(
