@@ -7,7 +7,6 @@
 //! and the colour its theme grows from. Reading those back is quick enough
 //! to do before the first frame; decoding the wallpaper is not.
 
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -77,27 +76,40 @@ impl Backdrop {
         let Self::Ready(id) = *self else {
             return root;
         };
-        let style = ImageStyle {
-            fit: ImageFit::Cover,
-            ..ImageStyle::default()
-        };
-        let layer = || box_().absolute().inset_xy(0.0, 0.0).size(width, height);
-        let fade = |angle: f32, strength: f32, end: f32| {
-            Gradient::linear(angle)
-                .stop(0.0, NIGHT.with_alpha(strength))
-                .stop(end, NIGHT.with_alpha(0.0))
-                .stop(1.0, NIGHT.with_alpha(0.0))
-        };
-        root.child(
-            image(id, style)
-                .absolute()
-                .inset_xy(0.0, 0.0)
-                .size(width, height),
-        )
-        .child(layer().bg(Rgba::new(0.0, 0.0, 0.0, dim)))
-        .child(layer().bg_gradient(fade(0.0, 0.3, 0.35)))
-        .child(layer().bg_gradient(fade(std::f32::consts::FRAC_PI_2, 0.25, 0.12)))
+        dimmed_image(root, id, dim, width, height)
     }
+}
+
+/// Lay `id` over `root` with the exact lock/greeter dim and edge vignettes so
+/// the shell's pre-lock bridge and the lock/greeter surfaces match pixel for
+/// pixel.
+pub(crate) fn dimmed_image<M>(
+    root: Element<M>,
+    id: ImageId,
+    dim: f32,
+    width: f32,
+    height: f32,
+) -> Element<M> {
+    let style = ImageStyle {
+        fit: ImageFit::Cover,
+        ..ImageStyle::default()
+    };
+    let layer = || box_().absolute().inset_xy(0.0, 0.0).size(width, height);
+    let fade = |angle: f32, strength: f32, end: f32| {
+        Gradient::linear(angle)
+            .stop(0.0, NIGHT.with_alpha(strength))
+            .stop(end, NIGHT.with_alpha(0.0))
+            .stop(1.0, NIGHT.with_alpha(0.0))
+    };
+    root.child(
+        image(id, style)
+            .absolute()
+            .inset_xy(0.0, 0.0)
+            .size(width, height),
+    )
+    .child(layer().bg(Rgba::new(0.0, 0.0, 0.0, dim)))
+    .child(layer().bg_gradient(fade(0.0, 0.3, 0.35)))
+    .child(layer().bg_gradient(fade(std::f32::consts::FRAC_PI_2, 0.25, 0.12)))
 }
 
 /// Read the picture at `path` and take dark colours from it. Blocking.
@@ -145,6 +157,14 @@ impl Source {
             modified: modified.as_nanos(),
             cover,
         })
+    }
+
+    fn covers(&self, expected: &Self) -> bool {
+        self.path == expected.path
+            && self.len == expected.len
+            && self.modified == expected.modified
+            && self.cover.0 >= expected.cover.0
+            && self.cover.1 >= expected.cover.1
     }
 
     fn line_v2(&self, seed: Color, mean_luminance: f32) -> Option<String> {
@@ -210,13 +230,32 @@ fn kept_source(dir: &Path) -> Option<Source> {
     meta.map(|_| source)
 }
 
-/// `bytes` into `dir/name`, for the login screen to read as well. Blocking.
+/// `bytes` into `dir/name` with `0o644` applied before `rename` so the login
+/// screen (`greetd`) never sees a restrictive mode. Blocking.
 fn keep(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), String> {
     let file = dir.join(name);
-    fs_util::atomic_write_bytes(&file, bytes, name)
-        .map_err(|(op, path, err)| format!("{op} {}: {err}", path.display()))?;
-    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644))
-        .map_err(|err| format!("{}: {err}", file.display()))
+    fs_util::atomic_write_bytes_with_mode(&file, bytes, name, Some(0o644))
+        .map_err(|(op, path, err)| format!("{op} {}: {err}", path.display()))
+}
+
+/// Partition `dirs` into directories that already hold an up-to-date v2 cache
+/// covering `source` and directories that still need to be written.
+fn partition_dirs<'a>(
+    dirs: &'a [PathBuf],
+    source: &Source,
+) -> (Option<&'a PathBuf>, Vec<&'a PathBuf>) {
+    let mut fresh = None;
+    let mut stale = Vec::new();
+    for dir in dirs {
+        if kept_source(dir).is_some_and(|kept| kept.covers(source)) {
+            if fresh.is_none() {
+                fresh = Some(dir);
+            }
+        } else {
+            stale.push(dir);
+        }
+    }
+    (fresh, stale)
 }
 
 /// Keep an already-decoded `decoded` wallpaper in each of `dirs`, where what is
@@ -231,11 +270,17 @@ pub(crate) fn keep_decoded_picture(
 ) -> Result<(), String> {
     let source = Source::of(wallpaper, cover)
         .ok_or_else(|| format!("cannot read {}", wallpaper.display()))?;
-    let stale: Vec<&PathBuf> = (dirs.iter())
-        .filter(|dir| kept_source(dir).as_ref() != Some(&source))
-        .collect();
+    let (fresh, stale) = partition_dirs(dirs, &source);
     if stale.is_empty() || !wanted() {
         return Ok(());
+    }
+    if let Some(src_dir) = fresh
+        && let Ok(bytes) = std::fs::read(src_dir.join(PICTURE))
+    {
+        if !wanted() {
+            return Ok(());
+        }
+        return keep_in_each(stale.into_iter(), PICTURE, &bytes);
     }
     let line = source
         .line_v2(decoded.seed, decoded.mean_luminance)
@@ -257,8 +302,9 @@ pub(crate) fn keep_decoded_picture(
 }
 
 /// Keep `wallpaper` in each of `dirs`, decoded to cover `cover`, where what
-/// is there was not already made from it. Blocking: it decodes. Nothing is
-/// written once `wanted` says a newer picture has been asked for.
+/// is there was not already made from it. Blocking: it decodes (unless another
+/// directory in `dirs` already holds a fresh v2 copy, which is copied directly).
+/// Nothing is written once `wanted` says a newer picture has been asked for.
 pub(crate) fn keep_picture(
     wallpaper: &Path,
     cover: (u32, u32),
@@ -267,11 +313,17 @@ pub(crate) fn keep_picture(
 ) -> Result<(), String> {
     let source = Source::of(wallpaper, cover)
         .ok_or_else(|| format!("cannot read {}", wallpaper.display()))?;
-    let stale: Vec<&PathBuf> = (dirs.iter())
-        .filter(|dir| kept_source(dir).as_ref() != Some(&source))
-        .collect();
+    let (fresh, stale) = partition_dirs(dirs, &source);
     if stale.is_empty() || !wanted() {
         return Ok(());
+    }
+    if let Some(src_dir) = fresh
+        && let Ok(bytes) = std::fs::read(src_dir.join(PICTURE))
+    {
+        if !wanted() {
+            return Ok(());
+        }
+        return keep_in_each(stale.into_iter(), PICTURE, &bytes);
     }
     let decoded = WallpaperImage::decode(wallpaper, cover).map_err(|err| err.to_string())?;
     keep_decoded_picture(wallpaper, cover, &decoded, dirs, wanted)
@@ -281,7 +333,16 @@ pub(crate) fn keep_picture(
 /// size. With `wallpaper`, only one made from that file as it is now. Blocking,
 /// and quick (QOI decode, no re-quantization for v2 caches).
 pub(crate) fn kept_wallpaper(dir: &Path, wallpaper: Option<&Path>) -> Option<KeptWallpaper> {
-    let bytes = std::fs::read(dir.join(PICTURE)).ok()?;
+    let file = dir.join(PICTURE);
+    let bytes = match std::fs::read(&file) {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            if err.kind() != std::io::ErrorKind::NotFound {
+                warn!(%err, path = %file.display(), "cannot read kept picture");
+            }
+            return None;
+        }
+    };
     let end = bytes.iter().position(|&b| b == b'\n')?;
     let (source, meta) = Source::parse(std::str::from_utf8(&bytes[..end]).ok()?)?;
     if let Some(wallpaper) = wallpaper
@@ -338,7 +399,16 @@ fn keep_in_each<'a>(
 
 /// The accent seed colour kept in `dir`.
 pub(crate) fn kept_seed(dir: &Path) -> Option<Color> {
-    let text = std::fs::read_to_string(dir.join(ACCENT)).ok()?;
+    let file = dir.join(ACCENT);
+    let text = match std::fs::read_to_string(&file) {
+        Ok(text) => text,
+        Err(err) => {
+            if err.kind() != std::io::ErrorKind::NotFound {
+                warn!(%err, path = %file.display(), "cannot read kept accent");
+            }
+            return None;
+        }
+    };
     parse_hex6(&text)
 }
 
@@ -404,11 +474,44 @@ mod tests {
 
     #[test]
     fn the_kept_colour_comes_back_as_the_same_theme() {
+        use std::os::unix::fs::PermissionsExt as _;
         let dir = tempfile::tempdir().expect("tempdir");
         let seed = Color::from_rgb8(0x33, 0x66, 0x99);
         keep_accent(seed, &[dir.path().to_path_buf()]).expect("kept");
         assert_eq!(kept_theme(dir.path()), Some(theme_from(seed)));
         let mode = std::fs::metadata(dir.path().join(ACCENT))
+            .expect("meta")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o644);
+    }
+
+    #[test]
+    fn keep_picture_copies_fresh_v2_cache_to_greeter_dir_with_world_read_mode() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let wall = picture(dir.path());
+        let user_dir = dir.path().join("state");
+        let greeter_dir = dir.path().join("greeter");
+        std::fs::create_dir_all(&user_dir).expect("state dir");
+        std::fs::create_dir_all(&greeter_dir).expect("greeter dir");
+
+        keep_picture(&wall, (32, 16), std::slice::from_ref(&user_dir), &|| true).expect("first");
+        let user_bytes = std::fs::read(user_dir.join(PICTURE)).expect("user bytes");
+
+        // Requesting a smaller cover copies the already-sufficient v2 cache
+        // verbatim into the greeter directory with 0o644 permissions.
+        keep_picture(
+            &wall,
+            (16, 8),
+            &[user_dir.clone(), greeter_dir.clone()],
+            &|| true,
+        )
+        .expect("synced");
+
+        let greeter_bytes = std::fs::read(greeter_dir.join(PICTURE)).expect("greeter bytes");
+        assert_eq!(greeter_bytes, user_bytes);
+        let mode = std::fs::metadata(greeter_dir.join(PICTURE))
             .expect("meta")
             .permissions()
             .mode();

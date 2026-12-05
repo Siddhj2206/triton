@@ -61,11 +61,10 @@ impl<A: ShellApp> CompositorHandler for Runtime<A> {
         // Fallback when wp_fractional_scale_v1 is absent.
         if self.fs_manager.is_none()
             && let Some(id) = self.surface_id_for_wl(surface)
+            && self.rescale_host(id, u32::try_from(new_factor.max(1)).unwrap_or(1) * 120)
+            && let Some(host) = self.hosts.get_mut(&id)
         {
-            self.rescale_host(id, u32::try_from(new_factor.max(1)).unwrap_or(1) * 120);
-            if let Some(host) = self.hosts.get_mut(&id) {
-                queue_frame(host, qh);
-            }
+            queue_frame(host, qh);
         }
     }
 
@@ -728,13 +727,12 @@ impl<A: ShellApp> Dispatch2<wp_fractional_scale_v1::WpFractionalScaleV1, Runtime
         _: &Connection,
         qh: &QueueHandle<Runtime<A>>,
     ) {
-        if let wp_fractional_scale_v1::Event::PreferredScale { scale } = event {
-            rt.rescale_host(self.0, scale);
-            if let Some(host) = rt.hosts.get_mut(&self.0)
-                && host.configured
-            {
-                queue_frame(host, qh);
-            }
+        if let wp_fractional_scale_v1::Event::PreferredScale { scale } = event
+            && rt.rescale_host(self.0, scale)
+            && let Some(host) = rt.hosts.get_mut(&self.0)
+            && host.configured
+        {
+            queue_frame(host, qh);
         }
     }
 }

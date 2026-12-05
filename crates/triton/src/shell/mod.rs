@@ -459,6 +459,7 @@ impl TritonShell {
     /// when `self.state().backend == BackendMode::RealServices`.
     pub fn set_theme_sync(&mut self, config: ThemeSyncConfig) {
         self.theme_sync = Some(config);
+        self.keep_for_screens();
     }
 
     /// Current external desktop theme sync configuration, if any.
@@ -941,7 +942,7 @@ impl ShellApp for TritonShell {
             },
             SurfaceRole::Toasts => toasts::view(&self.state, self.toast_top(id), ctx),
             SurfaceRole::Screenshot => shot::view(&self.state, ctx),
-            SurfaceRole::Lock => self.view_lock_veil(ctx),
+            SurfaceRole::Lock => self.view_lock_veil(id.output, ctx),
             SurfaceRole::Greeter => box_(),
             SurfaceRole::Settings => match &self.state.settings {
                 Some(open) => prefs_window::view(open, &self.state, ctx),

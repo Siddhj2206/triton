@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::io::{self, Write as _};
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -25,6 +26,17 @@ pub fn atomic_write_bytes(
     content: &[u8],
     fallback_name: &str,
 ) -> Result<(), (&'static str, PathBuf, std::io::Error)> {
+    atomic_write_bytes_with_mode(dest, content, fallback_name, None)
+}
+
+/// [`atomic_write_bytes`] setting POSIX `mode` on the temp file before `rename`
+/// so readers (such as the greeter user) never observe a restrictive mode.
+pub fn atomic_write_bytes_with_mode(
+    dest: &Path,
+    content: &[u8],
+    fallback_name: &str,
+    mode: Option<u32>,
+) -> Result<(), (&'static str, PathBuf, std::io::Error)> {
     static NEXT_NONCE: AtomicU64 = AtomicU64::new(0);
     let nonce = NEXT_NONCE.fetch_add(1, Ordering::Relaxed);
     let pid = std::process::id();
@@ -32,6 +44,12 @@ pub fn atomic_write_bytes(
     // A file that already says this is left alone: no write, no fsync, and
     // no reload for whatever watches it.
     if fs::read(dest).is_ok_and(|held| held == content) {
+        if let Some(mode) = mode
+            && fs::metadata(dest).is_ok_and(|m| m.permissions().mode() & 0o777 != mode)
+        {
+            fs::set_permissions(dest, fs::Permissions::from_mode(mode))
+                .map_err(|source| ("chmod", dest.clone(), source))?;
+        }
         return Ok(());
     }
     if let Some(parent) = dest.parent().filter(|p| !p.as_os_str().is_empty()) {
@@ -46,8 +64,11 @@ pub fn atomic_write_bytes(
 
     let mut file =
         fs::File::create(&tmp).map_err(|source| ("create temp file", tmp.clone(), source))?;
-    let written = fs::metadata(dest)
-        .map_or(Ok(()), |meta| file.set_permissions(meta.permissions()))
+    let perms = match mode {
+        Some(mode) => file.set_permissions(fs::Permissions::from_mode(mode)),
+        None => fs::metadata(dest).map_or(Ok(()), |meta| file.set_permissions(meta.permissions())),
+    };
+    let written = perms
         .and_then(|()| file.write_all(content))
         .and_then(|()| file.sync_all());
     if let Err(source) = written {
@@ -87,7 +108,7 @@ fn resolve_links(path: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::{PermissionsExt as _, symlink};
+    use std::os::unix::fs::symlink;
 
     use super::*;
 

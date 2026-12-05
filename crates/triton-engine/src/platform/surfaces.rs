@@ -40,26 +40,12 @@ impl<A: ShellApp> Runtime<A> {
                 let info = self.output_state.info(&wl_out)?;
                 let scale_factor = info.scale_factor.max(1);
                 let name = output_name(&info);
-                let logical_size = info
-                    .logical_size
-                    .and_then(|(w, h)| {
-                        (w > 0 && h > 0).then_some((
-                            u32::try_from(w).unwrap_or(1),
-                            u32::try_from(h).unwrap_or(1),
-                        ))
-                    })
-                    .or_else(|| {
-                        info.modes.iter().find(|m| m.current).and_then(|m| {
-                            let (w, h) = m.dimensions;
-                            (w > 0 && h > 0).then_some((
-                                u32::try_from(w / scale_factor).unwrap_or(1).max(1),
-                                u32::try_from(h / scale_factor).unwrap_or(1).max(1),
-                            ))
-                        })
-                    });
+                let physical_size = output_physical_size(&info);
+                let logical_size = output_logical_size(&info, physical_size, scale_factor);
                 Some(OutputInfo {
                     name,
                     logical_size,
+                    physical_size,
                     logical_position: info.logical_position,
                     scale_factor,
                 })
@@ -294,7 +280,7 @@ impl<A: ShellApp> Runtime<A> {
             tracing::warn!(?id, "xdg_wm_base unavailable; window not created");
             return Ok(());
         }
-        let initial_logical = self.compute_initial_size(id, &spec);
+        let initial_logical = self.compute_initial_size(id, &spec, target_output.as_ref());
         let wl = self.compositor.create_surface(qh);
         let role = match &spec.kind {
             SurfaceKind::Layer => {
@@ -353,7 +339,7 @@ impl<A: ShellApp> Runtime<A> {
                 self.output_scales
                     .get(&name)
                     .copied()
-                    .unwrap_or_else(|| (info.scale_factor.max(1)) as f32)
+                    .unwrap_or_else(|| inferred_output_scale(&info))
             });
         let initial_buffer = buffer_size(initial_logical, initial_scale);
         let surface = role.wl_surface().clone();
@@ -440,10 +426,20 @@ impl<A: ShellApp> Runtime<A> {
         &mut self,
         id: A::SurfaceId,
         spec: &SurfaceSpec,
+        target_output: Option<&wl_output::WlOutput>,
     ) -> (u32, u32) {
+        let output_logical = || {
+            target_output
+                .and_then(|o| self.output_state.info(o))
+                .and_then(|info| {
+                    let phys = output_physical_size(&info);
+                    output_logical_size(&info, phys, info.scale_factor.max(1))
+                })
+                .unwrap_or((640, 480))
+        };
         match &spec.kind {
             SurfaceKind::Layer => {}
-            SurfaceKind::Lock => return (640, 480),
+            SurfaceKind::Lock => return output_logical(),
             SurfaceKind::Window(_) => {
                 return match spec.sizing {
                     SurfaceSize::Fixed(w, h) => (w.max(1), h.max(1)),
@@ -457,7 +453,7 @@ impl<A: ShellApp> Runtime<A> {
                 width: w,
                 height: h,
             } => (w.max(1), h.max(1)),
-            SurfaceSize::Stretch => (640, 480),
+            SurfaceSize::Stretch => output_logical(),
             SurfaceSize::FitContent { max_w, max_h } => {
                 let now = Instant::now();
                 let interaction = InteractionState::default();
@@ -501,7 +497,9 @@ impl<A: ShellApp> Runtime<A> {
         }
     }
 
-    pub(super) fn rescale_host(&mut self, id: A::SurfaceId, scale_120: u32) {
+    /// Update a host's fractional scale, returning `true` if the scale changed
+    /// and a re-render is needed.
+    pub(super) fn rescale_host(&mut self, id: A::SurfaceId, scale_120: u32) -> bool {
         let scale = (scale_120 as f32 / 120.0).max(0.5);
         let output_for_scale = self.hosts.get(&id).and_then(|host| {
             host.spec.output.clone().or_else(|| match &host.role {
@@ -522,7 +520,9 @@ impl<A: ShellApp> Runtime<A> {
             rebuffer_host(host);
             host.damage.mark_full();
             host.needs_redraw = true;
+            return true;
         }
+        false
     }
 
     pub(super) fn surface_id_for_wl(
@@ -572,6 +572,96 @@ pub(super) fn output_name(info: &smithay_client_toolkit::output::OutputInfo) -> 
         .unwrap_or_else(|| format!("output-{}", info.id))
 }
 
+/// Active mode dimensions oriented to match `logical_size` (swapped for 90°/270° transforms).
+fn output_physical_size(info: &smithay_client_toolkit::output::OutputInfo) -> Option<(u32, u32)> {
+    let mode = info.modes.iter().find(|m| m.current)?;
+    let (mw, mh) = mode.dimensions;
+    if mw <= 0 || mh <= 0 {
+        return None;
+    }
+    let (w, h) = (u32::try_from(mw).ok()?, u32::try_from(mh).ok()?);
+    let swapped = matches!(
+        info.transform,
+        wl_output::Transform::_90
+            | wl_output::Transform::_270
+            | wl_output::Transform::Flipped90
+            | wl_output::Transform::Flipped270
+    );
+    Some(if swapped { (h, w) } else { (w, h) })
+}
+
+fn output_logical_size(
+    info: &smithay_client_toolkit::output::OutputInfo,
+    physical_size: Option<(u32, u32)>,
+    scale_factor: i32,
+) -> Option<(u32, u32)> {
+    info.logical_size
+        .and_then(|(w, h)| {
+            (w > 0 && h > 0)
+                .then_some((u32::try_from(w).unwrap_or(1), u32::try_from(h).unwrap_or(1)))
+        })
+        .or_else(|| {
+            let (pw, ph) = physical_size?;
+            let sf = u32::try_from(scale_factor.max(1)).unwrap_or(1);
+            Some(((pw / sf).max(1), (ph / sf).max(1)))
+        })
+}
+
+/// Infer the output's exact Wayland fractional scale (in 1/120th increments)
+/// from its oriented physical mode and `xdg_output` logical size before any
+/// surface receives `wp_fractional_scale_v1::PreferredScale`.
+fn inferred_output_scale(info: &smithay_client_toolkit::output::OutputInfo) -> f32 {
+    let physical = output_physical_size(info);
+    let logical = info.logical_size.and_then(|(w, h)| {
+        (w > 0 && h > 0).then_some((u32::try_from(w).unwrap_or(1), u32::try_from(h).unwrap_or(1)))
+    });
+    infer_fractional_scale(physical, logical, info.scale_factor)
+}
+
+fn infer_fractional_scale(
+    physical: Option<(u32, u32)>,
+    logical: Option<(u32, u32)>,
+    scale_factor: i32,
+) -> f32 {
+    if let (Some((pw, ph)), Some((lw, lh))) = (physical, logical)
+        && lw > 0
+        && lh > 0
+    {
+        let sx = (u64::from(pw) * 120 + u64::from(lw) / 2) / u64::from(lw);
+        let sy = (u64::from(ph) * 120 + u64::from(lh) / 2) / u64::from(lh);
+        if sx >= 60 && sx.abs_diff(sy) <= 2 {
+            let scale_120 = ((sx + sy) / 2).max(60);
+            return (scale_120 as f32 / 120.0).max(0.5);
+        }
+    }
+    (scale_factor.max(1)) as f32
+}
+
 pub(super) fn set_margin(layer: &LayerSurface, m: SurfaceMargin) {
     layer.set_margin(m.top, m.right, m.bottom, m.left);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::infer_fractional_scale;
+
+    #[test]
+    fn infers_exact_fractional_scales_from_physical_and_logical_sizes() {
+        assert!(
+            (infer_fractional_scale(Some((2880, 1800)), Some((1646, 1029)), 2) - 1.75).abs() < 1e-4
+        );
+        assert!(
+            (infer_fractional_scale(Some((2880, 1800)), Some((1920, 1200)), 2) - 1.5).abs() < 1e-4
+        );
+        assert!(
+            (infer_fractional_scale(Some((2880, 1800)), Some((2304, 1440)), 2) - 1.25).abs() < 1e-4
+        );
+        assert!(
+            (infer_fractional_scale(Some((2880, 1800)), Some((1440, 900)), 2) - 2.0).abs() < 1e-4
+        );
+        assert!(
+            (infer_fractional_scale(Some((1920, 1080)), Some((1920, 1080)), 1) - 1.0).abs() < 1e-4
+        );
+        assert!((infer_fractional_scale(None, Some((1646, 1029)), 2) - 2.0).abs() < 1e-4);
+    }
 }

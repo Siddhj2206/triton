@@ -591,7 +591,7 @@ impl WallpaperSet {
 
     /// What the background surface for `output` draws: its image, and the
     /// fade into it while one runs.
-    fn shown(&self, output: OutputKey) -> Option<(ImageId, Option<&Crossfade>)> {
+    pub(crate) fn shown(&self, output: OutputKey) -> Option<(ImageId, Option<&Crossfade>)> {
         let entry = self.outputs.get(&output)?;
         entry.current.map(|id| (id, entry.fade.as_ref()))
     }

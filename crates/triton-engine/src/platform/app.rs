@@ -60,6 +60,9 @@ pub struct OutputInfo {
     pub name: String,
     /// Logical dimensions `(width, height)` in compositor coordinates, if known.
     pub logical_size: Option<(u32, u32)>,
+    /// Oriented physical dimensions `(width, height)` in pixels from the active
+    /// `wl_output` mode, if known.
+    pub physical_size: Option<(u32, u32)>,
     /// Logical position `(x, y)` in compositor coordinates, if known.
     pub logical_position: Option<(i32, i32)>,
     /// Integer scale factor reported by `wl_output` (at least `1`).
@@ -72,6 +75,7 @@ impl OutputInfo {
         Self {
             name: name.into(),
             logical_size: Some(logical_size),
+            physical_size: None,
             logical_position: Some((0, 0)),
             scale_factor: 1,
         }
