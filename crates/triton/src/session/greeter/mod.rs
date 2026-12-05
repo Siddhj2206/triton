@@ -598,24 +598,46 @@ fn start(socket: &Path, attempt: &Attempt, say: &mut dyn FnMut(&str)) -> Result<
 /// `wallpaper` (or in [`backdrop::GREETER_DIR`]) for the login screen: read
 /// before the first frame, so nothing changes once it shows.
 fn open_as_kept(app: &mut GreeterApp, wallpaper: Option<&Path>) {
-    let dir = wallpaper
-        .and_then(Path::parent)
-        .unwrap_or_else(|| Path::new(backdrop::GREETER_DIR));
-    if let Some(theme) = backdrop::kept_theme(dir) {
-        app.theme = theme;
-        app.theme_kept = true;
-    }
-    if let Some(kept) = backdrop::kept_wallpaper(dir, None) {
-        if !app.theme_kept {
-            app.theme = backdrop::theme_from(kept.image.seed);
+    let greeter_dir = Path::new(backdrop::GREETER_DIR);
+    let primary_dir = wallpaper.and_then(Path::parent).unwrap_or(greeter_dir);
+    let search_dirs: Vec<&Path> = if primary_dir == greeter_dir {
+        vec![primary_dir]
+    } else {
+        vec![primary_dir, greeter_dir]
+    };
+
+    for dir in &search_dirs {
+        if let Some(theme) = backdrop::kept_theme(dir) {
+            app.theme = theme;
             app.theme_kept = true;
+            tracing::info!(dir = %dir.display(), "greeter loaded kept accent");
+            break;
         }
-        app.backdrop = Backdrop::Pending(kept.image.data);
-        return;
+    }
+    for dir in &search_dirs {
+        if let Some(kept) = backdrop::kept_wallpaper(dir, None) {
+            if !app.theme_kept {
+                app.theme = backdrop::theme_from(kept.image.seed);
+                app.theme_kept = true;
+            }
+            tracing::info!(
+                dir = %dir.display(),
+                width = kept.image.data.width,
+                height = kept.image.data.height,
+                "greeter loaded kept backdrop"
+            );
+            app.backdrop = Backdrop::Pending(kept.image.data);
+            return;
+        }
     }
     // Cache was missing or stale: decode synchronously before frame 1 so
     // greetd never flashes a blank surface or the default theme.
     let Some(path) = wallpaper.filter(|p| p.is_file()) else {
+        warn!(
+            wallpaper = ?wallpaper,
+            dir = %primary_dir.display(),
+            "greeter has no kept backdrop and no readable wallpaper file"
+        );
         return;
     };
     if let Some((image, theme)) = backdrop::decode(path) {
@@ -623,6 +645,12 @@ fn open_as_kept(app: &mut GreeterApp, wallpaper: Option<&Path>) {
             app.theme = theme;
             app.theme_kept = true;
         }
+        tracing::info!(
+            path = %path.display(),
+            width = image.width,
+            height = image.height,
+            "greeter decoded fallback wallpaper"
+        );
         app.backdrop = Backdrop::Pending(image);
     }
 }

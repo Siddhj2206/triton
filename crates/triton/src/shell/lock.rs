@@ -3,24 +3,32 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use tracing::{error, info, warn};
-use triton_design::material::Material;
-use triton_design::motion::Motion;
-use triton_engine::{AppCommand, Element, NodeKey, Rgba, ViewContext, box_};
-use triton_kit::MaterialExt;
+use triton_design::motion::Easing;
+use triton_engine::{AppCommand, Element, NodeKey, Rgba, Transition, ViewContext, box_};
 use triton_services::{Command, SessionAction};
 
 use super::TritonShell;
 use super::writes::Target;
+use crate::metric::lock as lock_metric;
 use crate::presence;
 use crate::session::locker::{self, Adopted, After, Found, LockState, LockerCommand, LockerEvent};
-use crate::state::ShellEvent;
-use crate::surfaces::panel::{PanelKind, power};
+use crate::state::{OutputKey, ShellEvent};
+use crate::surfaces::panel::PanelKind;
+use crate::theme::backdrop;
 use crate::timer::TimerTag;
 use crate::util::fs_util;
 use crate::{ShellMessage, SurfaceId};
+
+/// Smooth dissolve into the dimmed lock wallpaper before `triton lock` takes over.
+const LOCK_BRIDGE_IN: Transition =
+    Transition::tween(Duration::from_millis(140), Easing::OUT_STRONG);
+
+/// Smooth dissolve out of the dimmed lock wallpaper back to the live desktop on unlock.
+const LOCK_BRIDGE_OUT: Transition =
+    Transition::tween(Duration::from_millis(220), Easing::OUT_STRONG);
 
 type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
@@ -78,28 +86,30 @@ impl TritonShell {
         }
     }
 
-    /// Full-screen dim veil shown while locking and faded out on unlock,
-    /// matching the power menu's scrim + blur transition.
-    pub(super) fn view_lock_veil(&self, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
-        const BLUR_FROM: f32 = 0.75;
+    /// Full-screen dimmed wallpaper bridge shown while locking and faded out on
+    /// unlock. Matches `triton lock`'s backdrop pixel-for-pixel so the
+    /// `ext-session-lock-v1` handoff is invisible with zero blur snap or cut.
+    pub(super) fn view_lock_veil(
+        &self,
+        output: OutputKey,
+        ctx: &mut ViewContext<'_>,
+    ) -> Element<ShellMessage> {
         let opacity = presence::surface_with(
             ctx,
             "lock-veil",
             self.lock_veil,
-            power::DIM_IN,
-            Motion::EXIT.into(),
+            LOCK_BRIDGE_IN,
+            LOCK_BRIDGE_OUT,
         )
         .clamp(0.0, 1.0);
-        let scrim = power::scrim().with_alpha(power::scrim().a * opacity);
-        let root = box_().id(NodeKey::named("lock-veil")).w_full().h_full();
-        if opacity >= BLUR_FROM {
-            root.material(Material::Thick, &self.state.theme)
-                .border(0.0, Rgba::TRANSPARENT)
-                .top_highlight(Rgba::TRANSPARENT)
-                .bg(scrim)
+        let (width, height) = (ctx.logical_size.0 as f32, ctx.logical_size.1 as f32);
+        let bridge = box_().id(NodeKey::named("lock-veil")).size(width, height);
+        let bridge = if let Some((wallpaper_id, _)) = self.wallpapers.shown(output) {
+            backdrop::dimmed_image(bridge, wallpaper_id, lock_metric::DIM, width, height)
         } else {
-            root.bg(scrim)
-        }
+            bridge.bg(Rgba::from_color(self.state.dark_theme().scheme.surface))
+        };
+        bridge.opacity(opacity)
     }
 
     /// Start the lock screen, unless one is already up. `None` when this

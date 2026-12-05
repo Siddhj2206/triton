@@ -586,3 +586,21 @@ fn set_wallpaper_file_hydrates_theme_and_wallpaper_before_frame_1() {
     assert_eq!(batches.len(), 1, "frame 1 renders the wallpaper image");
     assert_eq!(batches[0].1, None, "frame 1 has no crossfade");
 }
+
+#[test]
+fn fractional_output_uses_physical_mode_size_for_wallpaper_cover() {
+    let mut shell = TritonShell::new(BackendMode::Fake);
+    let output = OutputInfo {
+        name: "eDP-1".to_owned(),
+        logical_size: Some((1646, 1029)),
+        physical_size: Some((2880, 1800)),
+        logical_position: Some((0, 0)),
+        scale_factor: 2,
+    };
+    let _ = shell.on_outputs_changed(&[output], std::time::Instant::now());
+    assert_eq!(
+        shell.wallpapers().cover(),
+        (2880, 1800),
+        "cover must match physical pixels instead of inflated logical*integer_scale (3292x2058)"
+    );
+}

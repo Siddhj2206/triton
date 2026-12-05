@@ -4,7 +4,7 @@
 // No keybindings on purpose: nothing here may open anything else. niri goes
 // away when the login screen does, and greetd then starts the chosen session.
 // The shell keeps the wallpaper and its colours in /var/lib/triton-greeter.
-spawn-sh-at-startup "@bindir@/triton greeter --wallpaper /var/lib/triton-greeter/wallpaper || touch \"$TRITON_GREETER_FAILED\"; niri msg action quit --skip-confirmation"
+spawn-sh-at-startup "(@bindir@/triton greeter --wallpaper /var/lib/triton-greeter/wallpaper || touch \"$TRITON_GREETER_FAILED\") 2>&1 | systemd-cat -t triton-greeter; niri msg action quit --skip-confirmation"
 
 hotkey-overlay {
     skip-at-startup

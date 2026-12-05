@@ -28,8 +28,7 @@ pub(super) fn screen(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Part {
     let s = &app.theme.scheme;
     let (width, height) = (ctx.logical_size.0 as f32, ctx.logical_size.1 as f32);
 
-    let clock = face::enter_clock(ctx, "greeter-enter");
-    let reveal = face::reveal_veil(ctx, "greeter-veil");
+    let clock = face::ui_presence(ctx, "greeter-enter", true);
 
     let mut root = box_()
         .id(NodeKey::named("greeter"))
@@ -40,7 +39,6 @@ pub(super) fn screen(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Part {
         root = root.on_click(|| GreeterMsg::CloseMenus);
     }
     root = app.backdrop.dimmed(root, m::DIM, width, height);
-    root = face::veil(root, reveal, width, height);
     root = face::time(root, &app.clock, ctx.now, s, height, clock);
 
     // The pill sits at the very middle; the face stands to its left and the
@@ -53,9 +51,8 @@ pub(super) fn screen(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Part {
     let avatar = face::arrive(
         wave_avatar(initials, m::FACE, &app.theme),
         clock,
-        (0.12, 0.82),
-        24.0,
-        0.92,
+        (0.06, 0.84),
+        10.0,
     );
     let who = face::arrive(
         col()
@@ -63,18 +60,16 @@ pub(super) fn screen(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Part {
             .justify_end()
             .child(who(app, ctx)),
         clock,
-        (0.12, 0.82),
-        20.0,
-        0.96,
+        (0.06, 0.84),
+        10.0,
     );
-    let field = face::arrive(pill(app, ctx), clock, (0.15, 0.85), 24.0, 0.94);
+    let field = face::arrive(pill(app, ctx), clock, (0.08, 0.86), 10.0);
     let (says, tone, weight) = words(app);
     let line = face::arrive(
         face::line(says, tone, weight, ctx.interaction.caps_lock(), &app.theme),
         clock,
-        (0.2, 0.9),
-        14.0,
-        1.0,
+        (0.12, 0.90),
+        8.0,
     );
 
     root = root
@@ -85,17 +80,10 @@ pub(super) fn screen(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Part {
         .child(face::arrive(
             others(app, width, height, ctx),
             clock,
-            (0.25, 1.0),
-            12.0,
-            0.96,
+            (0.16, 1.0),
+            8.0,
         ))
-        .child(face::arrive(
-            sessions(app, width),
-            clock,
-            (0.25, 1.0),
-            -10.0,
-            1.0,
-        ));
+        .child(face::arrive(sessions(app, width), clock, (0.16, 1.0), 6.0));
     face::power(
         root,
         &app.theme,

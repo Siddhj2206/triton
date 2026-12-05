@@ -89,7 +89,6 @@ pub fn render_layer_rules(variant: Variant, bar_mode: BarMode) -> String {
         (SurfaceRole::Preview.namespace(), Material::Glass),
         (SurfaceRole::Switcher.namespace(), Material::Thick),
         (SurfaceRole::Popout.namespace(), Material::Glass),
-        (SurfaceRole::Lock.namespace(), Material::Thick),
     ]
     .into_iter()
     .chain(panels);
@@ -148,9 +147,7 @@ fn render_layer_rule(out: &mut String, namespace: &str, material: Material, vari
     let _ = writeln!(out, "    match namespace=\"^{namespace}$\"");
     // Full-screen scrims cover the screen: what blurs behind them is what was
     // there, not niri's default of the wallpaper alone.
-    let xray = if namespace == PanelKind::PowerMenu.namespace()
-        || namespace == SurfaceRole::Lock.namespace()
-    {
+    let xray = if namespace == PanelKind::PowerMenu.namespace() {
         Some(false)
     } else {
         material.spec(variant).and_then(|spec| spec.xray)

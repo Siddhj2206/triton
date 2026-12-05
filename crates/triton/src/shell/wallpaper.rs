@@ -185,9 +185,9 @@ impl TritonShell {
                 let image = Arc::new(kept.image);
                 self.state.wallpaper.mean_luminance = image.mean_luminance;
                 self.state.wallpaper.cached_seed = Some(image.seed);
-                self.state.wallpaper.active_image = Some(Arc::clone(&image));
                 self.wallpapers
                     .seed_cached(image, kept.cover, Instant::now());
+                self.state.wallpaper.active_image = self.wallpapers.image_for_path(&path);
             }
         }
         self.state.theme.scheme = self.scheme_for(self.state.theme.variant);
@@ -249,9 +249,11 @@ impl TritonShell {
             std::collections::HashMap::new();
         let mut max_cover = (0u32, 0u32);
         for o in &self.state.outputs {
-            let px = o.logical_size.map(|(w, h)| {
-                let scale = u32::try_from(o.scale_factor.max(1)).unwrap_or(1);
-                (w * scale, h * scale)
+            let px = o.physical_size.or_else(|| {
+                o.logical_size.map(|(w, h)| {
+                    let scale = u32::try_from(o.scale_factor.max(1)).unwrap_or(1);
+                    (w * scale, h * scale)
+                })
             });
             if let Some((ow, oh)) = px {
                 max_cover = (max_cover.0.max(ow), max_cover.1.max(oh));
@@ -388,9 +390,11 @@ impl TritonShell {
             let failed = "Could not keep the colours for the lock screen";
             self.write(Target::Other, first.join(backdrop::ACCENT), failed, work);
         }
-        // Until the outputs are known, the size to cover is not.
+        // Keep the decoded backdrop in sync for lock and greeter. Before
+        // outputs connect, copy/sync using the cover we already loaded (or
+        // wait for outputs if none is cached yet).
         if let Some(path) = self.state.wallpaper.default_path.clone()
-            && !self.state.outputs.is_empty()
+            && (!self.state.outputs.is_empty() || self.state.wallpaper.active_image.is_some())
         {
             keep_picture_soon(path, self.wallpapers.cover(), dirs);
         }

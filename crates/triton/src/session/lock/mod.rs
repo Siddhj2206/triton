@@ -443,7 +443,12 @@ impl ShellApp for LockApp {
         }
         self.outputs
             .iter()
-            .map(|(id, name)| (*id, SurfaceSpec::lock("triton-lock", Some(name.clone()))))
+            .map(|(id, name)| {
+                (
+                    *id,
+                    SurfaceSpec::lock("triton-lock", Some(name.clone())).lingering(),
+                )
+            })
             .collect()
     }
 
