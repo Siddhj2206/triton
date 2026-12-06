@@ -444,6 +444,14 @@ Audit findings to keep idle CPU near zero, 120 Hz interaction crisp, VRAM/RAM bo
 - [~] **Subprocess, startup & background cleanup (`triton-services`, `triton`):** cached parsed `pactl` lists + skipped redundant unmute calls, switched `pw-dump --monitor` to async `kill_on_drop` + `kill_on_drop` on `pactl`/`pw-metadata` (fixes orphaned helpers on service stop), started bus-independent services before D-Bus connect, per-feed calendar retry backoff, skipped no-op `niri validate` on startup, and blocked disabled `Housekeeper` on channel recv instead of hourly wakeups. Optional follow-up: non-blocking Settings I/O and debounced cross-output external theme sync.
 - [x] **Slim `triton-design` & drop `tokens.json`:** deleted `tokens.json` and `serde_json` build/dev deps, replaced JSON codegen with plain Rust `const`s in `triton-design/src/tokens.rs`, and moved all 497 `component.*` metric constants into `triton-kit/src/metric.rs` and `triton/src/metric.rs` so UI metric edits stop rebuilding `triton-engine`.
 
+## 7. Mercury OOBE & Installer
+
+Built against Mercury's `mercury-install --json` backend and `systemd-homed` / OOBE plumbing. Reuses Triton's existing NetworkManager, `localed`, `timedated`, `fprintd`, `oo7` keyring prompter, and `triton greeter` infrastructure.
+
+- [ ] **`systemd-homed` client (`triton-services`):** talk to `org.freedesktop.home1` over D-Bus to create the first user (`storage=subvolume`, `memberOf=["wheel"]`, real name, password, avatar) and manage homed accounts in Settings → Users.
+- [ ] **First-boot OOBE (`triton --mode oobe`):** launched by `greetd` when `/var/lib/mercury/oobe-complete` is absent. Stepper flow: keyboard/display → Wi-Fi (auto-skipped if already online from the live ISO) → timezone → create account (`homed`) → optional fingerprint (`fprintd`, if sensor present) → optional Secure Boot/TPM2 auto-unlock (only when disk encryption is enabled and TPM2 is present) → calls `mercury-oobe-finish` for direct handoff into the live `niri` + Triton session; subtle ready notification when `mercury-flatpak-preinstall` finishes.
+- [ ] **Live ISO installer (`triton --mode installer`):** fullscreen 3-screen flow driving Mercury's `mercury-install --json` contract: pick target disk (`list-disks --json`, whole-disk v1) → optional LUKS2 encryption toggle (off by default, passphrase input when on) → streaming install progress (`run --json`) → reboot (`logind`). Support `--mock` so the flow can be iterated on locally without touching disks.
+
 ## Later
 
 Lock screen media and notifications, unlock animation; greeter status and
