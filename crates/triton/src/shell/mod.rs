@@ -1017,6 +1017,7 @@ impl ShellApp for TritonShell {
         self.refresh_pictures();
         self.read_input();
         self.hold_keys();
+        self.sync_bar_titles(now);
         let mut cmds = std::mem::take(&mut self.at_start);
         cmds.push(self.next_minute(now));
         cmds.extend(self.feed_watchdog());
@@ -1037,6 +1038,7 @@ impl ShellApp for TritonShell {
         now: Instant,
     ) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
         let mut cmds = self.reconcile_outputs(outputs, now);
+        self.sync_bar_titles(now);
         cmds.extend(self.outputs_changed(now));
         cmds
     }

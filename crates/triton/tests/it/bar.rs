@@ -7,7 +7,7 @@ use std::time::Duration;
 use triton::TimerTag;
 use triton::clock::Clock;
 use triton::testing::{BarMode, FocusedWindow, NiriAction, ScreenCast, SurfaceRole, WorkspaceInfo};
-use triton::{BackendMode, ShellEvent, ShellMessage, TritonShell};
+use triton::{BackendMode, ShellEvent, ShellMessage, SurfaceId, TritonShell};
 use triton::{
     surfaces::bar::BAR_HIDE_DELAY, surfaces::bar::BAR_REVEAL_DELAY_DEFAULT,
     surfaces::bar::BAR_REVEAL_DELAY_FULLSCREEN, surfaces::bar::BarTimer,
@@ -15,8 +15,9 @@ use triton::{
 use triton_design::color::{Scheme, Variant};
 use triton_design::material::Material;
 use triton_engine::draw::DrawBatch;
+use triton_engine::ui::{NodeInfo, NodeKind};
 use triton_engine::{
-    AppCommand, HeadlessSession, OutputInfo, ShellApp, SurfaceSize, event_channel,
+    AppCommand, HeadlessSession, OutputInfo, Rect, ShellApp, SurfaceSize, event_channel,
 };
 use triton_services::{Battery, Event, Update};
 
@@ -338,6 +339,259 @@ fn sample_workspaces() -> Vec<WorkspaceInfo> {
     ]
 }
 
+const PINNED_SIZE: SurfaceSize = SurfaceSize::Fixed(1920, 36);
+
+fn pinned_title_bar(
+    reduce_motion: bool,
+) -> (TritonShell, HeadlessSession<ShellMessage>, SurfaceId) {
+    let mut shell = TritonShell::new(BackendMode::Fake);
+    let mut session = HeadlessSession::new((1920.0, 1080.0), 1.0);
+    let now = session.now();
+    shell.handle_event(ShellEvent::SetBarMode(BarMode::Pinned), now);
+    shell.handle_event(ShellEvent::SetReduceMotion(reduce_motion), now);
+    session.set_reduce_motion(reduce_motion);
+    let mut workspaces = sample_workspaces();
+    for ws in &mut workspaces {
+        ws.active_window_id = None;
+    }
+    shell.handle_event(ShellEvent::WorkspacesUpdated(workspaces), now);
+    shell.handle_event(focus_title(10, "Test Editor", "Short"), now);
+    let (id, spec) = shell
+        .surfaces()
+        .into_iter()
+        .find(|(id, _)| id.role == SurfaceRole::Bar)
+        .expect("pinned bar");
+    assert_eq!(spec.sizing, PINNED_SIZE);
+    session.render_surface(&mut shell, id, PINNED_SIZE);
+    (shell, session, id)
+}
+
+fn focus_title(id: u64, app: &str, title: &str) -> ShellEvent {
+    ShellEvent::FocusedWindowChanged(Some(FocusedWindow {
+        id,
+        title: title.to_owned(),
+        app_id: Some(app.to_owned()),
+        tile: (956, 1029),
+        output: Some("eDP-1".to_owned()),
+    }))
+}
+
+fn bar_rect(session: &HeadlessSession<ShellMessage>, key: &str) -> Rect {
+    session
+        .hit_rect(key)
+        .unwrap_or_else(|| panic!("missing visible bar node {key}"))
+}
+
+fn bar_text<'a>(session: &'a HeadlessSession<ShellMessage>, text: &str) -> Option<&'a NodeInfo> {
+    session
+        .frame()
+        .nodes
+        .iter()
+        .find(|node| matches!(&node.kind, NodeKind::Text(label) if label == text))
+}
+
+fn assert_bar_position(actual: f32, expected: f32) {
+    assert!(
+        (actual - expected).abs() < 0.5,
+        "expected {expected}, got {actual}"
+    );
+}
+
+#[test]
+fn pinned_launcher_and_workspaces_keep_their_position_as_title_width_changes() {
+    let (mut shell, mut session, id) = pinned_title_bar(false);
+    let launcher = "bar-launcher-eDP-1";
+    let workspace = "bar-ws-eDP-1-1";
+    let island = "bar-island-left-eDP-1";
+    let launcher_x = bar_rect(&session, launcher).x;
+    let workspace_x = bar_rect(&session, workspace).x;
+    let mut settled = bar_rect(&session, island).w;
+
+    for title in [
+        "A much longer document title that grows the left island",
+        "Short",
+    ] {
+        session.advance(Duration::from_millis(50));
+        shell.handle_event(focus_title(10, "Test Editor", title), session.now());
+        session.render_surface(&mut shell, id, PINNED_SIZE);
+        session.advance(Duration::from_millis(32));
+        session.render_surface(&mut shell, id, PINNED_SIZE);
+        let mid = bar_rect(&session, island).w;
+        assert_bar_position(bar_rect(&session, launcher).x, launcher_x);
+        assert_bar_position(bar_rect(&session, workspace).x, workspace_x);
+
+        session.advance(Duration::from_millis(500));
+        session.render_surface(&mut shell, id, PINNED_SIZE);
+        let end = bar_rect(&session, island).w;
+        assert!(
+            settled.min(end) < mid && mid < settled.max(end),
+            "{settled} -> {mid} -> {end}"
+        );
+        assert_bar_position(bar_rect(&session, launcher).x, launcher_x);
+        assert_bar_position(bar_rect(&session, workspace).x, workspace_x);
+        settled = end;
+    }
+}
+
+#[test]
+fn workspace_indicator_slides_to_the_clicked_workspace_without_moving_the_title() {
+    let (mut shell, mut session, id) = pinned_title_bar(false);
+    let indicator = "bar-ws-indicator-eDP-1";
+    let title = "bar-title-eDP-1";
+    let title_x = bar_rect(&session, title).x;
+    let ws1 = bar_rect(&session, "bar-ws-eDP-1-1");
+    assert_bar_position(bar_rect(&session, indicator).x, ws1.x);
+
+    session.advance(Duration::from_millis(50));
+    let msgs = session
+        .tap_key("bar-ws-eDP-1-3")
+        .expect("click workspace 3");
+    assert_eq!(msgs.last(), Some(&ShellMessage::FocusWorkspace(3)));
+    for msg in msgs {
+        shell.update(id, msg, session.now());
+    }
+    session.render_surface(&mut shell, id, PINNED_SIZE);
+    session.advance(Duration::from_millis(32));
+    session.render_surface(&mut shell, id, PINNED_SIZE);
+    let mid = bar_rect(&session, indicator);
+    assert_bar_position(bar_rect(&session, title).x, title_x);
+
+    session.advance(Duration::from_millis(500));
+    session.render_surface(&mut shell, id, PINNED_SIZE);
+    let ws3 = bar_rect(&session, "bar-ws-eDP-1-3");
+    let end = bar_rect(&session, indicator);
+    assert!(
+        ws1.x < mid.x && mid.x < ws3.x,
+        "{ws1:?} -> {mid:?} -> {ws3:?}"
+    );
+    assert_bar_position(end.x, ws3.x);
+    assert_bar_position(end.w, ws3.w);
+    assert_bar_position(bar_rect(&session, title).x, title_x);
+}
+
+#[test]
+fn document_change_only_animates_the_document_and_window_change_crossfades_titles() {
+    let (mut shell, mut session, id) = pinned_title_bar(false);
+    let app_rect = bar_text(&session, "Test Editor").expect("initial app").rect;
+    let doc_slot = "bar-title-doc-eDP-1";
+    for (event, old, new) in [
+        (
+            focus_title(10, "Test Editor", "Revised"),
+            "Short",
+            "Revised",
+        ),
+        (
+            focus_title(20, "Test Browser", "Homepage"),
+            "Test Editor",
+            "Test Browser",
+        ),
+    ] {
+        session.advance(Duration::from_millis(50));
+        shell.handle_event(event, session.now());
+        session.render_surface(&mut shell, id, PINNED_SIZE);
+        session.advance(Duration::from_millis(32));
+        session.render_surface(&mut shell, id, PINNED_SIZE);
+        assert!(shell.is_animating(id, session.now()));
+        let before = bar_text(&session, old).expect("outgoing text");
+        let after = bar_text(&session, new).expect("incoming text");
+        assert!((0.0..1.0).contains(&before.opacity) && before.opacity > 0.0);
+        assert!((0.0..1.0).contains(&after.opacity) && after.opacity > 0.0);
+        assert!((before.opacity + after.opacity - 1.0).abs() < 0.01);
+        if new == "Revised" {
+            let app = bar_text(&session, "Test Editor").expect("unchanged app");
+            assert_eq!(app.opacity, 1.0);
+            assert_eq!(app.rect, app_rect);
+            assert!(session.hit_rect(doc_slot).is_some());
+        }
+
+        session.advance(Duration::from_millis(500));
+        session.render_surface(&mut shell, id, PINNED_SIZE);
+        assert!(!shell.is_animating(id, session.now()));
+        assert!(bar_text(&session, old).is_none());
+        assert_eq!(bar_text(&session, new).expect("settled title").opacity, 1.0);
+        assert_eq!(session.hit_rect(doc_slot).is_some(), new == "Revised");
+    }
+}
+
+#[test]
+fn title_slot_fades_out_while_the_left_island_closes_and_fades_in_on_return() {
+    let (mut shell, mut session, id) = pinned_title_bar(false);
+    let island = "bar-island-left-eDP-1";
+    let title = "bar-title-eDP-1";
+    let initial_width = bar_rect(&session, island).w;
+    session.advance(Duration::from_millis(50));
+    shell.handle_event(ShellEvent::FocusedWindowChanged(None), session.now());
+    session.render_surface(&mut shell, id, PINNED_SIZE);
+    session.advance(Duration::from_millis(32));
+    session.render_surface(&mut shell, id, PINNED_SIZE);
+    let mid_width = bar_rect(&session, island).w;
+    assert!(mid_width < initial_width);
+    assert!(shell.is_animating(id, session.now()));
+    assert!(session.hit_rect(title).is_some());
+    let old = bar_text(&session, "Test Editor").expect("outgoing app");
+    assert!(old.opacity > 0.0 && old.opacity < 1.0);
+
+    session.advance(Duration::from_millis(500));
+    session.render_surface(&mut shell, id, PINNED_SIZE);
+    assert!(bar_rect(&session, island).w < mid_width);
+    assert!(session.hit_rect(title).is_none());
+    assert!(bar_text(&session, "Test Editor").is_none());
+    assert!(!shell.is_animating(id, session.now()));
+
+    shell.handle_event(focus_title(10, "Test Editor", "Short"), session.now());
+    session.render_surface(&mut shell, id, PINNED_SIZE);
+    session.advance(Duration::from_millis(32));
+    session.render_surface(&mut shell, id, PINNED_SIZE);
+    let new = bar_text(&session, "Test Editor").expect("incoming app");
+    assert!(new.opacity > 0.0 && new.opacity < 1.0);
+    assert!(shell.is_animating(id, session.now()));
+}
+
+#[test]
+fn reduced_motion_title_crossfade_keeps_text_in_place_and_settles_at_120ms() {
+    let (mut shell, mut session, id) = pinned_title_bar(true);
+    let before_y = bar_text(&session, "Short")
+        .expect("initial document")
+        .rect
+        .y;
+    session.advance(Duration::from_millis(50));
+    shell.handle_event(focus_title(10, "Test Editor", "Revised"), session.now());
+    session.render_surface(&mut shell, id, PINNED_SIZE);
+    session.advance(Duration::from_millis(60));
+    session.render_surface(&mut shell, id, PINNED_SIZE);
+    assert!(shell.is_animating(id, session.now()));
+    for text in ["Short", "Revised"] {
+        let node = bar_text(&session, text).expect("crossfading document");
+        assert_bar_position(node.rect.y, before_y);
+        assert!((node.opacity - 0.5).abs() < 0.01);
+    }
+
+    session.advance(Duration::from_millis(60));
+    session.render_surface(&mut shell, id, PINNED_SIZE);
+    assert!(!shell.is_animating(id, session.now()));
+    assert!(bar_text(&session, "Short").is_none());
+    assert_eq!(
+        bar_text(&session, "Revised")
+            .expect("settled document")
+            .opacity,
+        1.0
+    );
+
+    shell.handle_event(focus_title(10, "Test Editor", "Test Editor"), session.now());
+    session.render_surface(&mut shell, id, PINNED_SIZE);
+    session.advance(Duration::from_millis(60));
+    session.render_surface(&mut shell, id, PINNED_SIZE);
+    let outgoing = bar_text(&session, "Revised").expect("disappearing document");
+    assert_bar_position(outgoing.rect.y, before_y);
+    assert!((outgoing.opacity - 0.5).abs() < 0.01);
+    assert_eq!(bar_text(&session, "Test Editor").expect("app").opacity, 1.0);
+    session.advance(Duration::from_millis(60));
+    session.render_surface(&mut shell, id, PINNED_SIZE);
+    assert!(!shell.is_animating(id, session.now()));
+    assert!(bar_text(&session, "Revised").is_none());
+    assert!(session.hit_rect("bar-title-doc-eDP-1").is_none());
+}
+
 #[test]
 fn workspaces_and_edge_faded_title_compose_kit_and_update_live() {
     let mut shell = TritonShell::new(BackendMode::Fake);
@@ -505,6 +759,9 @@ fn clock_status_pill_and_notification_bell_align_to_minutes_and_update_live() {
     tx.send(ShellEvent::Service(Event::Update(Update::Camera(true))))
         .unwrap();
     let _ = session.drain_events(&mut shell, &rx, TritonShell::handle_event);
+    session.render_surface(&mut shell, bar_id, bar_spec.sizing);
+    // The right island reveals the privacy chip as its left edge expands.
+    session.advance(Duration::from_millis(500));
     session.render_surface(&mut shell, bar_id, bar_spec.sizing);
     assert!(session.hit_rect("bar-privacy-eDP-1").is_some());
     assert!(session.tree_json().contains("Camera"));

@@ -30,7 +30,12 @@ impl TritonShell {
     pub(super) fn after(&mut self, mut cmds: Commands, now: Instant) -> Commands {
         cmds.extend(self.say_failures(now));
         cmds.extend(self.sync_bar_clearance(now));
+        self.sync_bar_titles(now);
         cmds
+    }
+
+    pub(super) fn sync_bar_titles(&mut self, now: Instant) {
+        self.bar.sync_titles(&self.state, &self.name_to_key, now);
     }
 
     /// Tell each Autohide bar whether a window wants its place: any tiled one on
