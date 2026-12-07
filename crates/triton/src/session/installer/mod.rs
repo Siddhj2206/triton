@@ -15,7 +15,7 @@ use triton_engine::{
     AppCommand, Element, EngineError, EventSender, ImageStore, Key, NodeKey, OutputInfo, ShellApp,
     SurfaceSpec, ViewContext, event_channel, run_with_events,
 };
-use triton_kit::{TextInputAction, TextInputState, Theme};
+use triton_kit::{TextInputState, Theme};
 use triton_services::Secret;
 use triton_services::mercury::{
     self, DiskInfo, InstallEvent, InstallRequest, mock_disks, mock_install_stages,
@@ -446,17 +446,14 @@ impl ShellApp for InstallerApp {
                 }
             }
             InstallerMsg::HostnameKey(press) => {
-                if press.key == Key::Enter && self.can_continue_disk() {
-                    self.step = Step::Encryption;
-                    self.error = None;
-                    refocus = true;
-                } else if let Some(TextInputAction::Submit) =
-                    self.hostname.apply_key(&press.to_event())
-                    && self.can_continue_disk()
-                {
-                    self.step = Step::Encryption;
-                    self.error = None;
-                    refocus = true;
+                if press.key == Key::Enter {
+                    if self.can_continue_disk() {
+                        self.step = Step::Encryption;
+                        self.error = None;
+                        refocus = true;
+                    }
+                } else {
+                    self.hostname.apply_key(&press.to_event());
                 }
             }
             InstallerMsg::PassphraseKey(press) => {
@@ -512,6 +509,9 @@ impl ShellApp for InstallerApp {
                 if matches!(self.step, Step::Encryption)
                     || (matches!(self.step, Step::Progress) && !self.installing)
                 {
+                    if matches!(self.step, Step::Progress) {
+                        self.confirm_erase = false;
+                    }
                     self.step = Step::Disk;
                     self.error = None;
                     refocus = true;

@@ -63,14 +63,11 @@ pub fn set_x11_keyboard_blocking(
     convert: bool,
     interactive: bool,
 ) -> zbus::Result<()> {
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|err| zbus::Error::Failure(err.to_string()))?;
-    rt.block_on(async {
+    crate::runtime::block_on(async {
         let conn = Connection::system().await?;
         set_x11_keyboard(&conn, layout, model, variant, options, convert, interactive).await
     })
+    .map_err(|err| zbus::Error::Failure(err.to_string()))?
 }
 
 pub async fn set_locale(
@@ -91,14 +88,11 @@ pub async fn set_locale(
 
 /// Run [`set_locale`] on a temporary single-threaded Tokio runtime.
 pub fn set_locale_blocking(locales: &[String], interactive: bool) -> zbus::Result<()> {
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|err| zbus::Error::Failure(err.to_string()))?;
-    rt.block_on(async {
+    crate::runtime::block_on(async {
         let conn = Connection::system().await?;
         set_locale(&conn, locales, interactive).await
     })
+    .map_err(|err| zbus::Error::Failure(err.to_string()))?
 }
 
 #[cfg(test)]

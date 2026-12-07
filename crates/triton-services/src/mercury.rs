@@ -362,11 +362,8 @@ pub async fn probe_capabilities() -> SystemCapabilities {
 
 /// Run [`list_disks`] on a temporary single-threaded Tokio runtime.
 pub fn list_disks_blocking() -> Result<Vec<DiskInfo>, String> {
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|err| format!("failed to start async runtime: {err}"))?;
-    rt.block_on(list_disks())
+    crate::runtime::block_on(list_disks())
+        .map_err(|err| format!("failed to start async runtime: {err}"))?
 }
 
 /// Run [`run_install`] on a temporary single-threaded Tokio runtime.
@@ -374,31 +371,19 @@ pub fn run_install_blocking(
     req: InstallRequest,
     on_event: impl FnMut(InstallEvent) + Send,
 ) -> Result<(), String> {
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|err| format!("failed to start async runtime: {err}"))?;
-    rt.block_on(run_install(req, on_event))
+    crate::runtime::block_on(run_install(req, on_event))
+        .map_err(|err| format!("failed to start async runtime: {err}"))?
 }
 
 /// Run [`finish_oobe`] on a temporary single-threaded Tokio runtime.
 pub fn finish_oobe_blocking(req: OobeFinishRequest) -> Result<OobeFinishResult, String> {
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|err| format!("failed to start async runtime: {err}"))?;
-    rt.block_on(finish_oobe(req))
+    crate::runtime::block_on(finish_oobe(req))
+        .map_err(|err| format!("failed to start async runtime: {err}"))?
 }
 
 /// Run [`probe_capabilities`] on a temporary single-threaded Tokio runtime.
 pub fn probe_capabilities_blocking() -> SystemCapabilities {
-    let Ok(rt) = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    else {
-        return SystemCapabilities::default();
-    };
-    rt.block_on(probe_capabilities())
+    crate::runtime::block_on(probe_capabilities()).unwrap_or_default()
 }
 
 pub fn mock_disks() -> Vec<DiskInfo> {

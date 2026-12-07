@@ -17,18 +17,13 @@ pub async fn has_reader(conn: &Connection) -> bool {
 
 /// Probe for a default fingerprint reader synchronously.
 pub fn has_reader_blocking() -> bool {
-    let Ok(rt) = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    else {
-        return false;
-    };
-    rt.block_on(async {
+    crate::runtime::block_on(async {
         let Ok(conn) = Connection::system().await else {
             return false;
         };
         has_reader(&conn).await
     })
+    .unwrap_or(false)
 }
 
 /// Handle to a background fingerprint enrollment thread; dropping cancels it.

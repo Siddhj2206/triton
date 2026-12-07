@@ -141,9 +141,10 @@ pub fn surface_specs(namespace: &str, outputs: &[(u32, String)]) -> Vec<(u32, Su
 /// Triton's default dark theme.
 pub(crate) fn load_theme_and_backdrop() -> (Theme, Backdrop) {
     let dir = Path::new(backdrop::GREETER_DIR);
-    let mut theme = backdrop::kept_theme(dir).unwrap_or_default();
+    let kept_theme = backdrop::kept_theme(dir);
+    let mut theme = kept_theme.unwrap_or_default();
     let backdrop = if let Some(kept) = backdrop::kept_wallpaper(dir, None) {
-        if backdrop::kept_theme(dir).is_none() {
+        if kept_theme.is_none() {
             theme = backdrop::theme_from(kept.image.seed);
         }
         Backdrop::Pending(kept.image.data)
@@ -532,6 +533,33 @@ pub(crate) fn searchable_picker<M: 'static>(
     }
 
     el
+}
+
+/// Key/value summary row inside a `list_group(ListFill::Container, ...)`.
+pub fn summary_row<M: 'static>(
+    theme: &Theme,
+    key: NodeKey,
+    row_icon: Icon,
+    label: &str,
+    value: &str,
+) -> Element<M> {
+    let s = &theme.scheme;
+    list_row(
+        key,
+        ListFill::Container,
+        false,
+        theme,
+        None,
+        [
+            icon(row_icon, IconStyle::Outlined, SIZE.icon_m, rgba(s.primary)),
+            list_row_text(label, None, false, theme),
+            text(
+                value.to_owned(),
+                FontSpec::from_type_style(TypeStyle::BODY_M).weight(Weight::Medium),
+                rgba(s.on_surface),
+            ),
+        ],
+    )
 }
 
 /// Inline callout banner for info, warning, or error states.

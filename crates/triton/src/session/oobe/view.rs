@@ -27,7 +27,7 @@ use crate::session::face::rgba;
 use crate::session::passwd;
 use crate::session::setup::{
     self, BannerTone, PickerMatch, RAIL_WIDTH, SHEET_WIDTH, STAGE_PAD_X, SearchablePicker,
-    SetupShell, StepRailItem, info_banner, searchable_picker, strength_meter,
+    SetupShell, StepRailItem, info_banner, searchable_picker, strength_meter, summary_row,
 };
 use crate::settings::FINGERS;
 
@@ -37,7 +37,8 @@ pub(super) fn screen(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
     let os = &app.os_name;
     let (step_index, _) = app.step_position();
     let active_steps = app.active_steps();
-    let can_jump = !app.creating_account && !app.finishing && !app.handing_off;
+    let can_jump =
+        !app.creating_account && !app.finishing && !app.handing_off && app.finish_result.is_none();
 
     let rail: Vec<StepRailItem<OobeMsg>> = active_steps
         .iter()
@@ -968,48 +969,48 @@ fn finish_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
     if let Some(res) = &app.finish_result {
         let mut rows = Vec::new();
         if let Some(user) = &app.created_username {
-            rows.push(finish_row(
+            rows.push(summary_row(
                 &app.theme,
-                "user",
+                NodeKey::named("oobe-finish-user"),
                 Icon::Person,
                 "Account",
                 user,
             ));
         }
-        rows.push(finish_row(
+        rows.push(summary_row(
             &app.theme,
-            "lang",
+            NodeKey::named("oobe-finish-lang"),
             Icon::Language,
             "Language",
             &app.locale_display(&app.selected_locale),
         ));
-        rows.push(finish_row(
+        rows.push(summary_row(
             &app.theme,
-            "kb",
+            NodeKey::named("oobe-finish-kb"),
             Icon::Keyboard,
             "Keyboard",
             &app.layout_display(&app.selected_layout),
         ));
-        rows.push(finish_row(
+        rows.push(summary_row(
             &app.theme,
-            "tz",
+            NodeKey::named("oobe-finish-tz"),
             Icon::Schedule,
             "Time zone",
             &app.selected_tz.replace('_', " "),
         ));
         if !res.tpm2_enrolled_devices.is_empty() {
-            rows.push(finish_row(
+            rows.push(summary_row(
                 &app.theme,
-                "tpm2",
+                NodeKey::named("oobe-finish-tpm2"),
                 Icon::Key,
                 "TPM2 unlock",
                 "Enrolled",
             ));
         }
         if res.secure_boot_enrolled {
-            rows.push(finish_row(
+            rows.push(summary_row(
                 &app.theme,
-                "sb",
+                NodeKey::named("oobe-finish-sb"),
                 Icon::Lock,
                 "Secure Boot",
                 "Enrolled",
@@ -1029,32 +1030,6 @@ fn finish_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
         BannerTone::Warning,
         "Setup did not complete",
         Some("Go back to review your settings or try again."),
-    )
-}
-
-fn finish_row(
-    theme: &triton_kit::Theme,
-    id: &str,
-    row_icon: Icon,
-    label: &str,
-    value: &str,
-) -> Part {
-    let s = &theme.scheme;
-    list_row(
-        NodeKey::named(&format!("oobe-finish-{id}")),
-        ListFill::Container,
-        false,
-        theme,
-        None,
-        [
-            icon(row_icon, IconStyle::Outlined, SIZE.icon_m, rgba(s.primary)),
-            list_row_text(label, None, false, theme),
-            text(
-                value.to_owned(),
-                FontSpec::from_type_style(TypeStyle::BODY_M).weight(Weight::Medium),
-                rgba(s.on_surface),
-            ),
-        ],
     )
 }
 

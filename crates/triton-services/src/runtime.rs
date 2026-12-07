@@ -25,6 +25,14 @@ use crate::{
     sysmon, timedate, tray, weather,
 };
 
+/// Run a future to completion on a temporary single-threaded Tokio runtime.
+pub(crate) fn block_on<F: std::future::Future>(future: F) -> std::io::Result<F::Output> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map(|rt| rt.block_on(future))
+}
+
 /// Commands queued per domain before new ones are dropped.
 const QUEUE: usize = 64;
 /// How long a bus that is not up yet is waited for.

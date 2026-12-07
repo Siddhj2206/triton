@@ -19,7 +19,7 @@ use crate::keys::KeyPress;
 use crate::session::face::rgba;
 use crate::session::setup::{
     self, BannerTone, PartitionSlice, RAIL_WIDTH, SHEET_WIDTH, STAGE_PAD_X, SetupPower, SetupShell,
-    SliceTone, StepRailItem, format_bytes, info_banner, partition_bar, strength_meter,
+    SliceTone, StepRailItem, format_bytes, info_banner, partition_bar, strength_meter, summary_row,
 };
 
 type Part = Element<InstallerMsg>;
@@ -702,10 +702,16 @@ fn complete_step(
 ) -> Part {
     let s = &app.theme.scheme;
     let mut rows = vec![
-        summary_row(&app.theme, "disk", Icon::HardDrive, "Installed to", disk),
         summary_row(
             &app.theme,
-            "enc",
+            NodeKey::named("installer-summary-disk"),
+            Icon::HardDrive,
+            "Installed to",
+            disk,
+        ),
+        summary_row(
+            &app.theme,
+            NodeKey::named("installer-summary-enc"),
             Icon::Lock,
             "Disk encryption",
             if encrypted {
@@ -723,7 +729,7 @@ fn complete_step(
         };
         rows.push(summary_row(
             &app.theme,
-            "wifi",
+            NodeKey::named("installer-summary-wifi"),
             Icon::Wifi,
             "Network",
             &label,
@@ -755,32 +761,6 @@ fn complete_step(
                     rgba(s.on_surface_variant),
                 )),
         )
-}
-
-fn summary_row(
-    theme: &triton_kit::Theme,
-    id: &str,
-    line_icon: Icon,
-    label: &str,
-    value: &str,
-) -> Part {
-    let s = &theme.scheme;
-    list_row(
-        NodeKey::named(&format!("installer-summary-{id}")),
-        ListFill::Container,
-        false,
-        theme,
-        None,
-        [
-            icon(line_icon, IconStyle::Outlined, SIZE.icon_m, rgba(s.primary)),
-            list_row_text(label, None, false, theme),
-            text(
-                value.to_owned(),
-                FontSpec::from_type_style(TypeStyle::BODY_M).weight(Weight::Medium),
-                rgba(s.on_surface),
-            ),
-        ],
-    )
 }
 
 fn footer_buttons(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> (Vec<Part>, Vec<Part>) {

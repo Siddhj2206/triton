@@ -267,14 +267,11 @@ pub async fn create_home(conn: &Connection, req: &CreateHomeRequest) -> zbus::Re
 
 /// Run [`create_home`] on a temporary single-threaded Tokio runtime.
 pub fn create_home_blocking(req: &CreateHomeRequest) -> zbus::Result<()> {
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|err| zbus::Error::Failure(err.to_string()))?;
-    rt.block_on(async {
+    crate::runtime::block_on(async {
         let conn = Connection::system().await?;
         create_home(&conn, req).await
     })
+    .map_err(|err| zbus::Error::Failure(err.to_string()))?
 }
 
 pub async fn update_profile(

@@ -18,7 +18,7 @@ use triton_engine::{
     AppCommand, Element, EngineError, EventSender, ImageStore, Key, NodeKey, OutputInfo, ShellApp,
     SurfaceSpec, ViewContext, event_channel, run_with_events,
 };
-use triton_kit::{TextInputAction, TextInputState, Theme};
+use triton_kit::{TextInputState, Theme};
 use triton_services::greetd::Greetd;
 use triton_services::homed::CreateHomeRequest;
 use triton_services::mercury::{
@@ -297,7 +297,9 @@ fn load_locales(mock: bool) -> Vec<(String, String)> {
     let mut list = if mock {
         Vec::new()
     } else {
-        Locales::read(Path::new("/nonexistent")).all
+        // OOBE runs as `greeter` with no per-user locale override file; pass
+        // an empty path so `Locales::read` only enumerates installed system locales.
+        Locales::read(Path::new("")).all
     };
     if list.is_empty() {
         list = CURATED_LOCALES
@@ -745,7 +747,9 @@ impl OobeApp {
                     Some(OobeStep::Account)
                 }
             }
-            OobeStep::Finish if !self.finishing && !self.handing_off => {
+            OobeStep::Finish
+                if !self.finishing && !self.handing_off && self.finish_result.is_none() =>
+            {
                 if self.has_security_step() {
                     Some(OobeStep::Security)
                 } else if self.has_fingerprint {
@@ -845,6 +849,9 @@ impl OobeApp {
                 }
                 let next = self.step_after(OobeStep::Account);
                 self.enter_step(next);
+                let mut cmds = self.focus_cmd();
+                cmds.push(AppCommand::RedrawAll);
+                return cmds;
             }
             OobeEvent::AccountCreated(Err(err)) => {
                 self.creating_account = false;
@@ -922,6 +929,7 @@ impl ShellApp for OobeApp {
                 if !self.creating_account
                     && !self.finishing
                     && !self.handing_off
+                    && self.finish_result.is_none()
                     && target != self.step
                 {
                     self.enter_step(target);
@@ -1057,16 +1065,13 @@ impl ShellApp for OobeApp {
                 if press.key == Key::Tab {
                     self.account_focus = AccountField::RealName;
                     refocus = true;
-                } else if press.key == Key::Enter && self.can_advance() {
-                    self.advance();
-                    refocus = true;
-                } else {
-                    if let Some(TextInputAction::Submit) = self.confirm.apply_key(&press.to_event())
-                        && self.can_advance()
-                    {
+                } else if press.key == Key::Enter {
+                    if self.can_advance() {
                         self.advance();
                         refocus = true;
                     }
+                } else {
+                    self.confirm.apply_key(&press.to_event());
                     self.error = None;
                 }
             }
@@ -1256,7 +1261,12 @@ fn greetd_handoff(sock: &Path, username: &str, password: &Secret) -> Result<(), 
         "XDG_SESSION_TYPE=wayland".to_owned(),
         "XDG_SESSION_DESKTOP=niri".to_owned(),
     ];
-    let cmd = vec!["/usr/bin/niri-session".to_owned()];
+    let cmd = vec![
+        "systemd-cat".to_owned(),
+        "-t".to_owned(),
+        "triton-session".to_owned(),
+        "/usr/bin/niri-session".to_owned(),
+    ];
     Greetd::connect(sock)
         .map_err(|err| err.to_string())?
         .login(username, password, &cmd, &env, &mut |_| {})
@@ -1467,5 +1477,15 @@ mod tests {
         };
         assert!(!app.has_security_step());
         assert_eq!(app.step_after(OobeStep::Account), OobeStep::Finish);
+    }
+
+    #[test]
+    fn locks_back_navigation_once_oobe_finish_succeeds() {
+        let mut app = OobeApp::sample_at(Some("finish"));
+        assert!(app.finish_result.is_some());
+        assert_eq!(app.step_before(OobeStep::Finish), None);
+
+        app.finish_result = None;
+        assert_eq!(app.step_before(OobeStep::Finish), Some(OobeStep::Security));
     }
 }
