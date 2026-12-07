@@ -3,8 +3,9 @@
 //! (`triton oobe`).
 //!
 //! Built directly from `triton-kit`'s window grammar (`nav_item`,
-//! `page_heading`, `scroll_area`, `wave_avatar`, `tag`, `icon_button`) so the
-//! installer and first-boot flow feel unmistakably like Triton.
+//! `page_heading`, `scroll_area`, `section_header`, `list_group`, `list_row`,
+//! `search_field`, `tag`) and `session::face` power controls so setup flows
+//! match Triton's Settings and Greeter screens.
 
 use std::path::Path;
 
@@ -14,23 +15,27 @@ use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE};
 use triton_design::typography::{TypeStyle, Weight};
 use triton_engine::ui::ClickHandler;
 use triton_engine::{
-    Edges, Element, FontSpec, NodeKey, SurfaceAnchor, SurfaceKeyboard, SurfaceLayer, SurfaceSize,
-    SurfaceSpec, ViewContext, box_, col, icon, row, text,
+    Edges, Element, FontSpec, InputEvent, NodeKey, SurfaceAnchor, SurfaceKeyboard, SurfaceLayer,
+    SurfaceSize, SurfaceSpec, ViewContext, box_, col, icon, row, text,
 };
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, NavItem, PillStatus, ScrollAreaOptions, ScrollExtent, TagSize,
-    Theme, button, nav_item, page_heading, panel, scroll_area, tag, wave_avatar,
+    Button, ButtonSize, ButtonTone, ListFill, NavItem, PillStatus, ScrollAreaOptions, ScrollExtent,
+    SearchField, SearchMode, SectionStyle, TagSize, TextInputState, Theme, button, list_group,
+    list_row, list_row_text, nav_item, page_heading, panel, scroll_area, search_field,
+    section_header, tag,
 };
 
 use crate::keys::KeyPress;
+use crate::metric::settings as sm;
 use crate::session::face::{self, rgba};
 use crate::theme::backdrop::{self, Backdrop};
 
-/// Floating setup window dimensions (clamped to smaller outputs).
-pub const SHEET_WIDTH: f32 = 960.0;
-pub const SHEET_HEIGHT: f32 = 640.0;
-/// Width of the left step rail, matching Triton's Settings sidebar proportions.
-pub const RAIL_WIDTH: f32 = 264.0;
+/// Floating setup window dimensions (clamped to smaller outputs), scaled from
+/// Settings (`920x640`, `220px` sidebar) for comfortable multi-step setup flows.
+pub const SHEET_WIDTH: f32 = 1040.0;
+pub const SHEET_HEIGHT: f32 = 680.0;
+/// Width of the left step rail, aligned with Settings' sidebar proportions.
+pub const RAIL_WIDTH: f32 = 236.0;
 /// Content pane inner horizontal padding.
 pub const STAGE_PAD_X: f32 = 36.0;
 /// Content pane inner vertical padding.
@@ -56,6 +61,41 @@ impl PowerAction {
             Self::ShutDown => "poweroff",
         }
     }
+}
+
+/// Read the OS display name from `/etc/os-release` (`NAME=...`), falling back
+/// to `"Mercury"` in `--mock` mode or when absent.
+pub fn os_name(mock: bool) -> String {
+    if mock {
+        return "Mercury".to_owned();
+    }
+    std::fs::read_to_string("/etc/os-release")
+        .ok()
+        .and_then(|text| parse_os_name(&text))
+        .unwrap_or_else(|| "Mercury".to_owned())
+}
+
+fn parse_os_name(os_release: &str) -> Option<String> {
+    for line in os_release.lines() {
+        let trimmed = line.trim();
+        if let Some(raw) = trimmed.strip_prefix("NAME=") {
+            let unquoted = raw.trim();
+            let clean = unquoted
+                .strip_prefix('"')
+                .and_then(|s| s.strip_suffix('"'))
+                .or_else(|| {
+                    unquoted
+                        .strip_prefix('\'')
+                        .and_then(|s| s.strip_suffix('\''))
+                })
+                .unwrap_or(unquoted)
+                .trim();
+            if !clean.is_empty() {
+                return Some(clean.to_owned());
+            }
+        }
+    }
+    None
 }
 
 /// Trigger reboot or poweroff via systemd (no-op when `mock` is true).
@@ -124,17 +164,27 @@ pub struct StepRailItem<M> {
     pub on_click: Option<ClickHandler<M>>,
 }
 
+/// Optional power button configuration rendered on the backdrop corner for
+/// environments that allow reboot/power-off (such as the live ISO installer).
+pub struct SetupPower<M> {
+    pub open: bool,
+    pub on_toggle: M,
+    pub on_close: M,
+    pub on_restart: M,
+    pub on_shutdown: M,
+}
+
 /// What a setup screen renders inside the shared two-pane Triton window chrome.
 pub struct SetupShell<'a, M> {
     pub root_key: &'static str,
+    pub os_name: &'a str,
     pub brand_tag: &'a str,
     pub mock: bool,
     pub rail: Vec<StepRailItem<M>>,
     pub title: &'a str,
     pub subtitle: &'a str,
     pub error: Option<&'a str>,
-    pub on_restart: M,
-    pub on_shutdown: M,
+    pub power: Option<SetupPower<M>>,
     pub on_key: Box<dyn Fn(KeyPress) -> M>,
     pub body: Element<M>,
     pub footer_left: Vec<Element<M>>,
@@ -161,76 +211,81 @@ pub(crate) fn setup_screen<M: Clone + 'static>(
         .bg(rgba(s.surface))
         .on_surface_key(move |event| KeyPress::from_event(event).map(&on_key));
 
+    if let Some(power) = &shell.power
+        && power.open
+    {
+        let on_close = power.on_close.clone();
+        root = root.on_click(move || on_close.clone());
+    }
+
     root = backdrop.dimmed(root, 0.50, width, height);
 
     let sheet_w = SHEET_WIDTH.min((width - 64.0).max(680.0));
     let sheet_h = SHEET_HEIGHT.min((height - 64.0).max(480.0));
 
-    // Left rail: Mercury identity + step nav_items + power controls at bottom.
-    let mut name_row = row().items_center().gap(8.0).child(text(
-        "Mercury",
+    // Left rail: quiet typographic header matching Triton Settings' calm tone,
+    // followed by the Setup section header and `nav_item` step list.
+    let mut title_row = row().w_full().items_center().gap(8.0).child(text(
+        shell.os_name.to_owned(),
         FontSpec::from_type_style(TypeStyle::TITLE_L).weight(Weight::Semibold),
         rgba(s.on_surface),
     ));
     if shell.mock {
-        name_row = name_row.child(tag("Mock", None, PillStatus::Attention, TagSize::S, theme));
+        title_row = title_row.child(tag("Mock", None, PillStatus::Attention, TagSize::S, theme));
     }
 
-    let brand_head = row()
+    let brand_head = col()
         .w_full()
-        .items_center()
-        .gap(12.0)
-        .p(Edges::new(4.0, 4.0, 8.0, 4.0))
-        .child(wave_avatar("M", 44.0, theme))
-        .child(
-            col()
-                .flex_1()
-                .min_w(0.0)
-                .gap(4.0)
-                .child(name_row)
-                .child(tag(
-                    shell.brand_tag,
-                    None,
-                    PillStatus::Primary,
-                    TagSize::S,
-                    theme,
-                )),
-        );
+        .gap(2.0)
+        .p(Edges::new(4.0, 8.0, 8.0, 8.0))
+        .child(title_row)
+        .child(text(
+            shell.brand_tag.to_owned(),
+            FontSpec::from_type_style(TypeStyle::BODY_S),
+            rgba(s.on_surface_variant),
+        ));
 
-    let nav_items: Vec<Element<M>> = shell
-        .rail
-        .into_iter()
-        .map(|item| {
-            let trailing = if item.done {
-                Some(icon(
-                    Icon::CheckCircle,
-                    IconStyle::Filled,
-                    SIZE.icon_s,
-                    rgba(s.primary),
-                ))
-            } else {
-                item.detail.map(|detail| {
-                    text(
-                        detail,
-                        FontSpec::from_type_style(TypeStyle::LABEL_S),
-                        rgba(s.on_surface_variant),
-                    )
-                })
-            };
-            nav_item(
-                theme,
-                NavItem {
-                    key: item.key,
-                    icon: item.icon,
-                    label: item.label.to_owned(),
-                    trailing,
-                    selected: item.selected,
-                    on_click: item.on_click,
-                    ..NavItem::default()
-                },
-            )
-        })
-        .collect();
+    let mut nav_items: Vec<Element<M>> = vec![
+        row()
+            .p(Edges::new(
+                4.0,
+                sm::ROW_PAD - triton_kit::metric::section::PAD,
+                4.0,
+                sm::ROW_PAD - triton_kit::metric::section::PAD,
+            ))
+            .child(section_header("Setup", SectionStyle::List, theme)),
+    ];
+
+    nav_items.extend(shell.rail.into_iter().map(|item| {
+        let trailing = if item.done {
+            Some(icon(
+                Icon::CheckCircle,
+                IconStyle::Filled,
+                SIZE.icon_s,
+                rgba(s.primary),
+            ))
+        } else {
+            item.detail.map(|detail| {
+                text(
+                    detail,
+                    FontSpec::from_type_style(TypeStyle::LABEL_S),
+                    rgba(s.on_surface_variant),
+                )
+            })
+        };
+        nav_item(
+            theme,
+            NavItem {
+                key: item.key,
+                icon: item.icon,
+                label: item.label.to_owned(),
+                trailing,
+                selected: item.selected,
+                on_click: item.on_click,
+                ..NavItem::default()
+            },
+        )
+    }));
 
     let nav_list = scroll_area(
         NodeKey::named(shell.root_key).child("rail-scroll"),
@@ -246,57 +301,15 @@ pub(crate) fn setup_screen<M: Clone + 'static>(
         nav_items,
     );
 
-    let on_restart = shell.on_restart;
-    let on_shutdown = shell.on_shutdown;
-    let power_bar = row()
-        .w_full()
-        .gap(8.0)
-        .items_center()
-        .child(box_().flex_1().child(button(
-            theme,
-            ctx.interaction,
-            ctx.anim,
-            Button {
-                key: NodeKey::named("setup-rail-restart"),
-                label: "Restart".to_owned(),
-                lead_icon: Some(Icon::RestartAlt),
-                tone: ButtonTone::Neutral,
-                size: ButtonSize::S,
-                on_click: Some(ClickHandler::new(move || on_restart.clone())),
-                ..Button::default()
-            },
-        )))
-        .child(box_().flex_1().child(button(
-            theme,
-            ctx.interaction,
-            ctx.anim,
-            Button {
-                key: NodeKey::named("setup-rail-shutdown"),
-                label: "Power off".to_owned(),
-                lead_icon: Some(Icon::PowerSettingsNew),
-                tone: ButtonTone::Neutral,
-                size: ButtonSize::S,
-                on_click: Some(ClickHandler::new(move || on_shutdown.clone())),
-                ..Button::default()
-            },
-        )));
-
     let rail = col()
         .w(RAIL_WIDTH)
         .h_full()
         .flex_shrink(0.0)
         .p(Edges::all(16.0))
-        .gap(12.0)
+        .gap(8.0)
         .bg(rgba(s.surface_container_low))
         .child(brand_head)
-        .child(nav_list)
-        .child(
-            box_()
-                .w_full()
-                .h(1.0)
-                .bg(rgba(s.outline_variant).with_alpha(0.35)),
-        )
-        .child(power_bar);
+        .child(nav_list);
 
     // Right content stage: page_heading + scrollable body + bottom action bar.
     let mut stage_items = Vec::new();
@@ -368,7 +381,157 @@ pub(crate) fn setup_screen<M: Clone + 'static>(
         .justify_center()
         .child(face::arrive(sheet, enter, (0.04, 0.88), 14.0));
 
-    root.child(centered)
+    let root = root.child(centered);
+    if let Some(power) = shell.power {
+        face::power(
+            root,
+            theme,
+            face::Power {
+                key: "setup-power",
+                open: power.open,
+                toggle: power.on_toggle,
+                choices: vec![
+                    (Icon::RestartAlt, "Restart", power.on_restart),
+                    (Icon::PowerSettingsNew, "Shut down", power.on_shutdown),
+                ],
+            },
+            height,
+            enter,
+        )
+    } else {
+        root
+    }
+}
+
+/// One candidate row inside an expanded [`searchable_picker`].
+pub struct PickerMatch<M> {
+    pub key: NodeKey,
+    pub label: String,
+    pub supporting: Option<String>,
+    pub selected: bool,
+    pub on_click: ClickHandler<M>,
+}
+
+pub type SearchKeyHandler<M> = Box<dyn Fn(&InputEvent) -> Option<M>>;
+
+/// Configuration for a Settings-style expandable searchable dropdown row
+/// inside a `list_group(ListFill::Container, ...)`.
+pub struct SearchablePicker<'a, M> {
+    pub button_key: NodeKey,
+    pub search_key: NodeKey,
+    pub icon: Icon,
+    pub label: &'a str,
+    pub current: &'a str,
+    pub open: bool,
+    pub placeholder: &'a str,
+    pub query: &'a TextInputState,
+    pub on_toggle: ClickHandler<M>,
+    pub on_search_event: SearchKeyHandler<M>,
+    pub matches: Vec<PickerMatch<M>>,
+}
+
+/// Settings-grammar searchable picker row: displays the current value with a
+/// tonal `Change` / `Done` button, and when open expands a `search_field` plus
+/// a raised `list_group` of matching choices directly beneath.
+pub(crate) fn searchable_picker<M: 'static>(
+    theme: &Theme,
+    ctx: &mut ViewContext<'_>,
+    spec: SearchablePicker<'_, M>,
+) -> Element<M> {
+    let s = &theme.scheme;
+    let toggle = button(
+        theme,
+        ctx.interaction,
+        ctx.anim,
+        Button {
+            key: spec.button_key,
+            label: if spec.open { "Done" } else { "Change" }.to_owned(),
+            tone: ButtonTone::Tonal,
+            size: ButtonSize::S,
+            on_click: Some(spec.on_toggle),
+            ..Button::default()
+        },
+    );
+
+    let line = row()
+        .min_h(sm::ROW_HEIGHT)
+        .py(sm::HEADING_GAP)
+        .gap(sm::ROW_GAP)
+        .items_center()
+        .child(icon(
+            spec.icon,
+            IconStyle::Outlined,
+            SIZE.icon_m,
+            rgba(s.on_surface),
+        ))
+        .child(row().flex_1().min_w(0.0).child(list_row_text(
+            spec.label,
+            Some(spec.current),
+            false,
+            theme,
+        )))
+        .child(toggle);
+
+    let mut el = col().px(sm::ROW_PAD).child(line);
+
+    if spec.open {
+        let field = search_field(
+            theme,
+            ctx.interaction,
+            ctx.text,
+            spec.query,
+            SearchField {
+                key: spec.search_key,
+                placeholder: spec.placeholder.to_owned(),
+                mode: SearchMode::Search,
+                keycap_hint: None,
+                on_clear: None,
+                on_event: Some(spec.on_search_event),
+            },
+        );
+        let list_body = if spec.matches.is_empty() {
+            text(
+                "No matches",
+                FontSpec::from_type_style(TypeStyle::BODY_S),
+                rgba(s.on_surface_variant),
+            )
+        } else {
+            let rows = spec.matches.into_iter().take(6).map(|m| {
+                let trailing = m.selected.then(|| {
+                    icon(
+                        Icon::CheckCircle,
+                        IconStyle::Filled,
+                        SIZE.icon_m,
+                        rgba(s.primary),
+                    )
+                });
+                list_row(
+                    m.key,
+                    ListFill::Raised,
+                    m.selected,
+                    theme,
+                    Some(m.on_click),
+                    [list_row_text(
+                        &m.label,
+                        m.supporting.as_deref(),
+                        m.selected,
+                        theme,
+                    )]
+                    .into_iter()
+                    .chain(trailing),
+                )
+            });
+            list_group(ListFill::Raised, theme, rows)
+        };
+        let below = col()
+            .p(Edges::new(0.0, 0.0, sm::ROW_PAD, 0.0))
+            .gap(sm::HEADING_GAP)
+            .child(field)
+            .child(list_body);
+        el = el.child(below);
+    }
+
+    el
 }
 
 /// Inline callout banner for info, warning, or error states.
@@ -436,6 +599,7 @@ pub fn partition_bar<M>(theme: &Theme, slices: &[PartitionSlice], total_bytes: u
     };
 
     let denom = total_bytes.max(1) as f32;
+    let slice_gap = if slices.len() > 1 { 2.0 } else { 0.0 };
     let bar_slices: Vec<Element<M>> = if slices.is_empty() {
         vec![
             box_()
@@ -447,7 +611,7 @@ pub fn partition_bar<M>(theme: &Theme, slices: &[PartitionSlice], total_bytes: u
         slices
             .iter()
             .map(|slice| {
-                let weight = ((slice.bytes as f32) / denom).max(0.06);
+                let weight = ((slice.bytes as f32) / denom).max(0.05);
                 box_().flex_grow(weight).h_full().bg(color_for(slice.tone))
             })
             .collect()
@@ -456,23 +620,22 @@ pub fn partition_bar<M>(theme: &Theme, slices: &[PartitionSlice], total_bytes: u
     let bar = row()
         .w_full()
         .h(12.0)
-        .gap(2.0)
+        .gap(slice_gap)
         .rounded(RADII.full)
         .clip()
         .bg(rgba(s.surface_container_high))
         .children(bar_slices);
 
-    let legend_items: Vec<Element<M>> = if slices.is_empty() {
-        vec![text(
-            "Unallocated / empty drive",
+    let legend: Element<M> = if slices.is_empty() {
+        text(
+            "Empty / unpartitioned drive",
             FontSpec::from_type_style(TypeStyle::BODY_S),
             rgba(s.on_surface_variant),
-        )]
+        )
     } else {
-        slices
-            .iter()
-            .take(5)
-            .map(|slice| {
+        let mut legend_rows = col().w_full().gap(4.0);
+        for chunk in slices.iter().take(6).collect::<Vec<_>>().chunks(3) {
+            let items = chunk.iter().map(|slice| {
                 row()
                     .items_center()
                     .gap(6.0)
@@ -487,17 +650,14 @@ pub fn partition_bar<M>(theme: &Theme, slices: &[PartitionSlice], total_bytes: u
                         FontSpec::from_type_style(TypeStyle::BODY_S),
                         rgba(s.on_surface_variant),
                     ))
-            })
-            .collect()
+            });
+            legend_rows =
+                legend_rows.child(row().w_full().gap(16.0).items_center().children(items));
+        }
+        legend_rows
     };
 
-    col().w_full().gap(8.0).child(bar).child(
-        row()
-            .w_full()
-            .gap(14.0)
-            .items_center()
-            .children(legend_items),
-    )
+    col().w_full().gap(8.0).child(bar).child(legend)
 }
 
 /// Evaluate password strength on a 0..=4 scale for the live strength bar.
@@ -555,7 +715,7 @@ pub fn strength_meter<M>(theme: &Theme, password: &str) -> Element<M> {
         .items_center()
         .gap(10.0)
         .child(row().flex_1().gap(6.0).children(bars))
-        .child(text(
+        .child(box_().w(48.0).items_end().child(text(
             label.to_owned(),
             FontSpec::from_type_style(TypeStyle::LABEL_S).weight(Weight::Medium),
             if score == 0 {
@@ -563,7 +723,7 @@ pub fn strength_meter<M>(theme: &Theme, password: &str) -> Element<M> {
             } else {
                 active_color
             },
-        ))
+        )))
 }
 
 /// Format byte sizes cleanly for disk selection cards (decimal SI units,
@@ -602,5 +762,15 @@ mod tests {
         assert_eq!(format_bytes(1_000_000_000_000), "1.0 TB");
         assert_eq!(format_bytes(64_000_000_000), "64.0 GB");
         assert_eq!(format_bytes(500_000_000), "500 MB");
+    }
+
+    #[test]
+    fn parses_os_release_name() {
+        assert_eq!(
+            parse_os_name("NAME=\"Mercury Linux\"\nID=mercury\n"),
+            Some("Mercury Linux".to_owned())
+        );
+        assert_eq!(parse_os_name("NAME=Mercury\n"), Some("Mercury".to_owned()));
+        assert_eq!(parse_os_name("ID=fedora\n"), None);
     }
 }

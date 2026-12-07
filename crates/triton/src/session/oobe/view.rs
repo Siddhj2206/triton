@@ -1,6 +1,7 @@
 //! View for `triton oobe` using Triton's two-pane Material 3 Futura window
 //! grammar (`nav_item` rail, `page_heading`, `section`, `list_group`,
-//! `list_row_text`, `search_field`, `wave_avatar`, `wavy_ring`, `tag`).
+//! `list_row_text`, `search_field`, `segmented`, `wave_avatar`, `wavy_ring`,
+//! `tag`).
 
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::shape::SIZE;
@@ -8,38 +9,42 @@ use triton_design::typography::{TypeStyle, Weight};
 use triton_engine::ui::ClickHandler;
 use triton_engine::{Element, FontSpec, NodeKey, ViewContext, box_, col, icon, row, text};
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, CapsHint, Chip, ChipKind, IconButton, ListFill, PasswordField,
-    PasswordStatus, PasswordStyle, PillStatus, Progress, SearchField, SectionStyle, TagSize,
-    TextInput, button, card, chip, icon_button, list_group, list_row, list_row_text,
-    password_field, row_inks, search_field, section, switch, tag, text_input, wave_avatar,
-    wavy_progress, wavy_ring,
+    Button, ButtonSize, ButtonTone, CapsHint, IconButton, ListFill, PasswordField, PasswordStatus,
+    PasswordStyle, PillStatus, Progress, SearchField, SectionStyle, SegmentedItem, SegmentedStyle,
+    TagSize, TextInput, button, card, icon_button, list_group, list_row, list_row_text,
+    password_field, row_inks, search_field, section, section_header, segmented, switch, tag,
+    text_input, wave_avatar, wavy_progress, wavy_ring,
 };
 use triton_services::LinkState;
 
 use super::{
-    KEYBOARD_LAYOUTS, OobeApp, OobeMsg, OobeStep, confirm_key, keyboard_test_key, luks_pass_key,
-    password_key, real_name_key, tz_search_key, username_key, wifi_pass_key,
+    OobeApp, OobeMsg, OobeStep, WelcomePicker, confirm_key, kb_search_key, keyboard_test_key,
+    lang_search_key, luks_pass_key, password_key, real_name_key, tz_search_key, username_key,
+    wifi_pass_key,
 };
 use crate::keys::KeyPress;
 use crate::session::face::rgba;
 use crate::session::passwd;
 use crate::session::setup::{
-    self, BannerTone, RAIL_WIDTH, SHEET_WIDTH, STAGE_PAD_X, SetupShell, StepRailItem, info_banner,
-    strength_meter,
+    self, BannerTone, PickerMatch, RAIL_WIDTH, SHEET_WIDTH, STAGE_PAD_X, SearchablePicker,
+    SetupShell, StepRailItem, info_banner, searchable_picker, strength_meter,
 };
+use crate::settings::FINGERS;
 
 type Part = Element<OobeMsg>;
 
 pub(super) fn screen(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
+    let os = &app.os_name;
     let (step_index, _) = app.step_position();
     let active_steps = app.active_steps();
+    let can_jump = !app.creating_account && !app.finishing && !app.handing_off;
 
     let rail: Vec<StepRailItem<OobeMsg>> = active_steps
         .iter()
         .enumerate()
         .map(|(idx, &step)| {
             let (step_icon, label) = match step {
-                OobeStep::Welcome => (Icon::Keyboard, "Keyboard"),
+                OobeStep::Welcome => (Icon::Language, "Language"),
                 OobeStep::Wifi => (Icon::Wifi, "Wi-Fi"),
                 OobeStep::Timezone => (Icon::Schedule, "Timezone"),
                 OobeStep::Account => (Icon::Person, "Account"),
@@ -48,59 +53,65 @@ pub(super) fn screen(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
                 OobeStep::Finish => (Icon::CheckCircle, "Finish"),
             };
             let detail = match step {
-                OobeStep::Welcome => KEYBOARD_LAYOUTS
-                    .get(app.selected_layout)
-                    .map(|(code, _)| code.to_uppercase()),
+                OobeStep::Welcome => Some(app.selected_layout.code.to_uppercase()),
                 OobeStep::Account => app.created_username.clone(),
                 _ => None,
             };
+            let done = idx < step_index || (step == OobeStep::Wifi && app.is_online());
+            let clickable = can_jump
+                && step != app.step
+                && (idx < step_index || (step == OobeStep::Wifi && app.is_online()));
             StepRailItem {
                 key: NodeKey::named(&format!("oobe-rail-{idx}")),
                 icon: step_icon,
                 label,
                 selected: step == app.step,
-                done: idx < step_index,
-                detail: (idx >= step_index).then_some(detail).flatten(),
-                on_click: None,
+                done,
+                detail: (!done).then_some(detail).flatten(),
+                on_click: clickable.then(|| ClickHandler::new(move || OobeMsg::JumpTo(step))),
             }
         })
         .collect();
 
     let (title, subtitle) = match app.step {
         OobeStep::Welcome => (
-            "Welcome to Mercury",
-            "Choose your keyboard layout to get started.",
+            format!("Welcome to {os}"),
+            "Choose your language and keyboard layout.",
         ),
         OobeStep::Wifi => (
-            "Connect to Wi-Fi",
-            "Connect to the internet for time sync and default applications, or skip for now.",
+            "Connect to Wi-Fi".to_owned(),
+            "Connect to sync the clock and apps, or skip for now.",
         ),
         OobeStep::Timezone => (
-            "Select your timezone",
-            "Choose your region so your clock and calendar stay accurate.",
+            "Date & time".to_owned(),
+            "Choose your time zone and clock sync preference.",
         ),
         OobeStep::Account => (
-            "Create your account",
-            "Set up your personal Mercury account backed by systemd-homed.",
+            "Create your account".to_owned(),
+            "Set up your personal account for this device.",
         ),
         OobeStep::Fingerprint => (
-            "Set up fingerprint",
-            "Touch your fingerprint sensor repeatedly to unlock Mercury with a tap.",
+            "Fingerprint".to_owned(),
+            "Enroll a finger to unlock without typing your password.",
         ),
         OobeStep::Security => (
-            "Device security",
-            "Optional hardware-backed boot security for this machine.",
+            "Device security".to_owned(),
+            "Optional hardware-backed protection for startup.",
         ),
         OobeStep::Finish => (
-            if app.finishing {
-                "Finishing setup"
+            if app.handing_off {
+                "Signing in".to_owned()
+            } else if app.finishing {
+                "Finishing setup".to_owned()
             } else {
-                "You're all set"
+                "All set".to_owned()
             },
-            if app.finishing {
-                "Applying your final system settings and preparing your desktop…"
+            if app.handing_off {
+                "Starting your desktop session…"
+            } else if app.finishing {
+                "Applying final settings…"
             } else {
-                "Mercury is ready. Enjoy your new desktop."
+                "Setup is complete. Your desktop is ready."
             },
         ),
     };
@@ -123,14 +134,14 @@ pub(super) fn screen(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
         ctx,
         SetupShell {
             root_key: "triton-oobe",
-            brand_tag: "First-Boot Setup",
+            os_name: os,
+            brand_tag: "Initial setup",
             mock: app.mock,
             rail,
-            title,
+            title: &title,
             subtitle,
             error: app.error.as_deref(),
-            on_restart: OobeMsg::Restart,
-            on_shutdown: OobeMsg::ShutDown,
+            power: None,
             on_key: Box::new(OobeMsg::Key),
             body,
             footer_left,
@@ -140,44 +151,103 @@ pub(super) fn screen(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
 }
 
 fn welcome_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
-    let mut rows_col = col().w_full().gap(8.0);
-    let mut iter = KEYBOARD_LAYOUTS.iter().enumerate();
-    loop {
-        let mut r = row().w_full().gap(8.0);
-        let mut count = 0;
-        for _ in 0..4 {
-            if let Some((idx, &(_, label))) = iter.next() {
-                r = r.child(chip(
-                    &app.theme,
-                    Chip {
-                        key: NodeKey::named(&format!("oobe-kb-layout-{idx}")),
-                        label: label.to_owned(),
-                        kind: ChipKind::Filter,
-                        selected: app.selected_layout == idx,
-                        on_click: Some(ClickHandler::new(move || OobeMsg::SelectLayout(idx))),
-                        ..Chip::default()
-                    },
-                ));
-                count += 1;
-            }
-        }
-        if count == 0 {
-            break;
-        }
-        rows_col = rows_col.child(r);
-    }
+    let lang_open = app.open_picker == Some(WelcomePicker::Language);
+    let kb_open = app.open_picker == Some(WelcomePicker::Keyboard);
+
+    let locale_matches: Vec<PickerMatch<OobeMsg>> = if lang_open {
+        app.matching_locales(6)
+            .into_iter()
+            .enumerate()
+            .map(|(idx, (code, name))| {
+                let selected = code == app.selected_locale;
+                let pick = code.clone();
+                PickerMatch {
+                    key: NodeKey::named(&format!("oobe-locale-match-{idx}")),
+                    label: name,
+                    supporting: Some(code),
+                    selected,
+                    on_click: ClickHandler::new(move || OobeMsg::SelectLocale(pick.clone())),
+                }
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+
+    let kb_matches: Vec<PickerMatch<OobeMsg>> = if kb_open {
+        app.matching_layouts(6)
+            .into_iter()
+            .enumerate()
+            .map(|(idx, (layout, name))| {
+                let selected = layout == app.selected_layout;
+                let code = layout.code;
+                let variant = layout.variant;
+                PickerMatch {
+                    key: NodeKey::named(&format!("oobe-kb-match-{idx}")),
+                    label: name,
+                    supporting: (!variant.is_empty()).then(|| format!("{code} · {variant}")),
+                    selected,
+                    on_click: ClickHandler::new(move || OobeMsg::SelectLayout {
+                        code: code.clone(),
+                        variant: variant.clone(),
+                    }),
+                }
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+
+    let current_locale = app.locale_display(&app.selected_locale);
+    let current_layout = app.layout_display(&app.selected_layout);
+
+    let lang_row = searchable_picker(
+        &app.theme,
+        ctx,
+        SearchablePicker {
+            button_key: NodeKey::named("oobe-lang-toggle"),
+            search_key: lang_search_key(),
+            icon: Icon::Language,
+            label: "Language",
+            current: &current_locale,
+            open: lang_open,
+            placeholder: "Search language or country…",
+            query: &app.lang_search,
+            on_toggle: ClickHandler::new(|| OobeMsg::ToggleWelcomePicker(WelcomePicker::Language)),
+            on_search_event: Box::new(|ev| KeyPress::from_event(ev).map(OobeMsg::LangSearchKey)),
+            matches: locale_matches,
+        },
+    );
+
+    let kb_row = searchable_picker(
+        &app.theme,
+        ctx,
+        SearchablePicker {
+            button_key: NodeKey::named("oobe-kb-toggle"),
+            search_key: kb_search_key(),
+            icon: Icon::Keyboard,
+            label: "Keyboard layout",
+            current: &current_layout,
+            open: kb_open,
+            placeholder: "Search keyboard layout or language…",
+            query: &app.kb_search,
+            on_toggle: ClickHandler::new(|| OobeMsg::ToggleWelcomePicker(WelcomePicker::Keyboard)),
+            on_search_event: Box::new(|ev| KeyPress::from_event(ev).map(OobeMsg::KbSearchKey)),
+            matches: kb_matches,
+        },
+    );
 
     col()
         .w_full()
         .gap(20.0)
         .child(section(
-            "Keyboard layout",
+            "Language & keyboard",
             SectionStyle::Group,
-            rows_col,
+            list_group(ListFill::Container, &app.theme, [lang_row, kb_row]),
             &app.theme,
         ))
         .child(section(
-            "Try typing",
+            "Test keyboard",
             SectionStyle::Group,
             text_input(
                 &app.theme,
@@ -186,7 +256,7 @@ fn welcome_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
                 &app.keyboard_test,
                 TextInput {
                     key: keyboard_test_key(),
-                    placeholder: "Type here to test your keyboard…".to_owned(),
+                    placeholder: "Type here to test your keys…".to_owned(),
                     lead_icon: Some(Icon::Keyboard),
                     on_event: Some(Box::new(|ev| {
                         KeyPress::from_event(ev).map(OobeMsg::KeyboardTestKey)
@@ -215,14 +285,14 @@ fn wifi_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
         .w_full()
         .items_center()
         .justify_between()
-        .child(text(
+        .child(section_header(
             if app.is_online() {
                 "Connected"
             } else {
-                "Available networks"
+                "Networks"
             },
-            FontSpec::from_type_style(TypeStyle::LABEL_L).weight(Weight::Medium),
-            rgba(s.on_surface_variant),
+            SectionStyle::Group,
+            &app.theme,
         ))
         .child(icon_button(
             &app.theme,
@@ -268,64 +338,48 @@ fn wifi_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
                 } else if ap.saved {
                     "Saved"
                 } else if ap.secure {
-                    "Secured"
+                    "Password required"
                 } else {
-                    "Open"
+                    "Open network"
                 };
-                let badge = if connected {
-                    tag(
+                let mut row_items: Vec<Part> = vec![
+                    icon(
+                        wifi_signal_icon(ap.strength),
+                        IconStyle::Outlined,
+                        SIZE.icon_m,
+                        fg,
+                    ),
+                    list_row_text(&ap.ssid, Some(status), selected, &app.theme),
+                ];
+                if ap.secure && !connected {
+                    row_items.push(icon(Icon::Lock, IconStyle::Outlined, SIZE.icon_s, sub));
+                }
+                if connected {
+                    row_items.push(tag(
                         "Connected",
                         Some(Icon::CheckCircle),
                         PillStatus::Primary,
                         TagSize::S,
                         &app.theme,
-                    )
-                } else if ap.secure {
-                    tag(
-                        "Secured",
-                        Some(Icon::Lock),
-                        PillStatus::Neutral,
-                        TagSize::S,
-                        &app.theme,
+                    ));
+                }
+                row_items.push(if connected {
+                    icon(
+                        Icon::CheckCircle,
+                        IconStyle::Filled,
+                        SIZE.icon_m,
+                        rgba(s.primary),
                     )
                 } else {
-                    tag("Open", None, PillStatus::Neutral, TagSize::S, &app.theme)
-                };
+                    box_().size(SIZE.icon_m, SIZE.icon_m)
+                });
                 list_row(
                     NodeKey::named(&format!("oobe-wifi-ap-{idx}")),
                     ListFill::Container,
                     selected,
                     &app.theme,
                     Some(ClickHandler::new(move || OobeMsg::SelectWifi(ssid.clone()))),
-                    [
-                        icon(
-                            wifi_signal_icon(ap.strength),
-                            IconStyle::Outlined,
-                            SIZE.icon_m,
-                            fg,
-                        ),
-                        list_row_text(
-                            &ap.ssid,
-                            Some(&format!("{status} · {}%", ap.strength)),
-                            selected,
-                            &app.theme,
-                        ),
-                        badge,
-                        icon(
-                            if connected {
-                                Icon::CheckCircle
-                            } else {
-                                Icon::ChevronRight
-                            },
-                            if connected {
-                                IconStyle::Filled
-                            } else {
-                                IconStyle::Outlined
-                            },
-                            SIZE.icon_m,
-                            if connected { rgba(s.primary) } else { sub },
-                        ),
-                    ],
+                    row_items,
                 )
             });
         body = body.child(list_group(ListFill::Container, &app.theme, rows));
@@ -385,22 +439,71 @@ fn wifi_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
 
 fn timezone_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
     let s = &app.theme.scheme;
+
+    let ntp_row = list_row(
+        NodeKey::named("oobe-tz-ntp-row"),
+        ListFill::Container,
+        false,
+        &app.theme,
+        Some(ClickHandler::new(|| OobeMsg::ToggleNtp)),
+        [
+            icon(
+                Icon::Schedule,
+                IconStyle::Outlined,
+                SIZE.icon_m,
+                rgba(s.on_surface),
+            ),
+            list_row_text(
+                "Set time automatically",
+                Some("Synchronize clock from the network"),
+                false,
+                &app.theme,
+            ),
+            switch(
+                NodeKey::named("oobe-tz-ntp-switch"),
+                app.auto_ntp,
+                false,
+                &app.theme,
+                ctx.interaction,
+                ctx.anim,
+                || OobeMsg::ToggleNtp,
+            ),
+        ],
+    );
+
     let query = app.tz_search.value.trim().to_ascii_lowercase();
-    let matches: Vec<&String> = app
-        .zones
-        .iter()
-        .filter(|z| {
-            query.is_empty()
-                || z.to_ascii_lowercase().contains(&query)
-                || z.replace('_', " ").to_ascii_lowercase().contains(&query)
-        })
-        .take(6)
-        .collect();
+    let matches: Vec<&String> = if query.is_empty() {
+        app.zones
+            .iter()
+            .filter(|z| **z == app.selected_tz)
+            .chain(app.zones.iter().filter(|z| **z != app.selected_tz))
+            .take(6)
+            .collect()
+    } else {
+        app.zones
+            .iter()
+            .filter(|z| {
+                z.to_ascii_lowercase().contains(&query)
+                    || z.replace('_', " ").to_ascii_lowercase().contains(&query)
+            })
+            .take(6)
+            .collect()
+    };
 
     let rows = matches.iter().enumerate().map(|(idx, zone)| {
         let selected = **zone == app.selected_tz;
         let z = (*zone).clone();
-        let (fg, sub) = row_inks(selected, &app.theme);
+        let (fg, _) = row_inks(selected, &app.theme);
+        let check = if selected {
+            icon(
+                Icon::CheckCircle,
+                IconStyle::Filled,
+                SIZE.icon_m,
+                rgba(s.primary),
+            )
+        } else {
+            box_().size(SIZE.icon_m, SIZE.icon_m)
+        };
         list_row(
             NodeKey::named(&format!("oobe-tz-row-{idx}")),
             ListFill::Container,
@@ -412,45 +515,41 @@ fn timezone_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
             [
                 icon(Icon::Public, IconStyle::Outlined, SIZE.icon_m, fg),
                 list_row_text(&zone.replace('_', " "), None, selected, &app.theme),
-                icon(
-                    if selected {
-                        Icon::CheckCircle
-                    } else {
-                        Icon::ChevronRight
-                    },
-                    if selected {
-                        IconStyle::Filled
-                    } else {
-                        IconStyle::Outlined
-                    },
-                    SIZE.icon_m,
-                    if selected { rgba(s.primary) } else { sub },
-                ),
+                check,
             ],
         )
     });
 
     col()
         .w_full()
-        .gap(16.0)
-        .child(search_field(
+        .gap(18.0)
+        .child(section(
+            "Clock",
+            SectionStyle::Group,
+            list_group(ListFill::Container, &app.theme, [ntp_row]),
             &app.theme,
-            ctx.interaction,
-            ctx.text,
-            &app.tz_search,
-            SearchField {
-                key: tz_search_key(),
-                placeholder: "Search city or region (e.g. New York, London, Kolkata)…".to_owned(),
-                on_event: Some(Box::new(|ev| {
-                    KeyPress::from_event(ev).map(OobeMsg::TzSearchKey)
-                })),
-                ..SearchField::default()
-            },
         ))
         .child(section(
-            "Regions",
+            "Time zone",
             SectionStyle::Group,
-            list_group(ListFill::Container, &app.theme, rows),
+            col()
+                .w_full()
+                .gap(10.0)
+                .child(search_field(
+                    &app.theme,
+                    ctx.interaction,
+                    ctx.text,
+                    &app.tz_search,
+                    SearchField {
+                        key: tz_search_key(),
+                        placeholder: "Search city or region…".to_owned(),
+                        on_event: Some(Box::new(|ev| {
+                            KeyPress::from_event(ev).map(OobeMsg::TzSearchKey)
+                        })),
+                        ..SearchField::default()
+                    },
+                ))
+                .child(list_group(ListFill::Container, &app.theme, rows)),
             &app.theme,
         ))
 }
@@ -463,12 +562,12 @@ fn account_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
             Icon::CheckCircle,
             BannerTone::Info,
             &format!("Account \"{user}\" created"),
-            Some("Your systemd-homed profile is ready. Continue to finish setup."),
+            Some("Your personal home directory is ready."),
         );
     }
 
     let preview_name = if app.real_name.value.trim().is_empty() {
-        "New User"
+        "New user"
     } else {
         app.real_name.value.trim()
     };
@@ -479,36 +578,21 @@ fn account_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
     };
     let initials = passwd::initials(preview_name);
 
-    let profile_preview = card(&app.theme).w_full().child(
-        row()
-            .w_full()
-            .items_center()
-            .gap(16.0)
-            .child(wave_avatar(initials, 56.0, &app.theme))
-            .child(
-                col()
-                    .flex_1()
-                    .min_w(0.0)
-                    .gap(3.0)
-                    .child(text(
-                        preview_name.to_owned(),
-                        FontSpec::from_type_style(TypeStyle::TITLE_L).weight(Weight::Semibold),
-                        rgba(s.on_surface),
-                    ))
-                    .child(text(
-                        preview_user,
-                        FontSpec::from_type_style(TypeStyle::BODY_M),
-                        rgba(s.on_surface_variant),
-                    )),
-            )
-            .child(tag(
-                "Administrator",
-                Some(Icon::Key),
-                PillStatus::Primary,
-                TagSize::S,
-                &app.theme,
-            )),
-    );
+    let profile_head = col()
+        .w_full()
+        .items_center()
+        .gap(6.0)
+        .child(wave_avatar(initials, 64.0, &app.theme))
+        .child(text(
+            preview_name.to_owned(),
+            FontSpec::from_type_style(TypeStyle::TITLE_L).weight(Weight::Medium),
+            rgba(s.on_surface),
+        ))
+        .child(text(
+            preview_user,
+            FontSpec::from_type_style(TypeStyle::BODY_S),
+            rgba(s.on_surface_variant),
+        ));
 
     let issue = app.account_issue();
     let confirm_status = if issue.is_some() && !app.confirm.value.is_empty() {
@@ -542,7 +626,7 @@ fn account_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
             &app.username,
             TextInput {
                 key: username_key(),
-                placeholder: "Username (e.g. ada)".to_owned(),
+                placeholder: "User name".to_owned(),
                 lead_icon: Some(Icon::Home),
                 on_event: Some(Box::new(|ev| {
                     KeyPress::from_event(ev).map(OobeMsg::UsernameKey)
@@ -611,16 +695,12 @@ fn account_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
         ));
     }
 
-    col()
-        .w_full()
-        .gap(16.0)
-        .child(profile_preview)
-        .child(section(
-            "Credentials",
-            SectionStyle::Group,
-            form,
-            &app.theme,
-        ))
+    col().w_full().gap(16.0).child(profile_head).child(section(
+        "Details",
+        SectionStyle::Group,
+        form,
+        &app.theme,
+    ))
 }
 
 fn fingerprint_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
@@ -632,13 +712,13 @@ fn fingerprint_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
     };
     let done = app.enroll.done && app.enroll.status == "enroll-completed";
     let status_text = match app.enroll.status.as_str() {
-        "enroll-completed" => "Fingerprint enrolled!".to_owned(),
+        "enroll-completed" => "Fingerprint enrolled.".to_owned(),
         "enroll-stage-passed" => format!(
-            "Good! Touch the sensor again ({} of {})",
+            "Touch the sensor again ({} of {})",
             app.enroll.passed, app.enroll.stages
         ),
         "enroll-retry-scan" | "enroll-swipe-too-short" | "enroll-finger-not-centered" => {
-            "Didn't quite catch that — center your finger and try again.".to_owned()
+            "Center your finger on the sensor and try again.".to_owned()
         }
         "enroll-disconnected" | "enroll-unknown-error" => {
             "Fingerprint reader interrupted.".to_owned()
@@ -646,11 +726,25 @@ fn fingerprint_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
         _ => "Place and lift your finger on the sensor.".to_owned(),
     };
 
+    let finger_items: Vec<SegmentedItem<OobeMsg>> = FINGERS
+        .iter()
+        .enumerate()
+        .map(|(idx, &(_, label))| SegmentedItem {
+            icon: None,
+            label: Some(label.to_owned()),
+            on_click: Some(ClickHandler::new(move || OobeMsg::SelectFinger(idx))),
+        })
+        .collect();
+
     let ring = box_()
         .size(120.0, 120.0)
         .items_center()
         .justify_center()
-        .child(wavy_ring(120.0, 6.0, progress, &app.theme, ctx.anim))
+        .child(
+            wavy_ring(120.0, 6.0, progress, &app.theme, ctx.anim)
+                .absolute()
+                .inset_xy(0.0, 0.0),
+        )
         .child(icon(
             if done {
                 Icon::CheckCircle
@@ -666,7 +760,7 @@ fn fingerprint_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
             rgba(s.primary),
         ));
 
-    let mut content = card(&app.theme)
+    let mut enroll_card = card(&app.theme)
         .w_full()
         .py(24.0)
         .gap(16.0)
@@ -690,13 +784,13 @@ fn fingerprint_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
         ));
 
     if app.mock && !done {
-        content = content.child(button(
+        enroll_card = enroll_card.child(button(
             &app.theme,
             ctx.interaction,
             ctx.anim,
             Button {
                 key: NodeKey::named("oobe-fprint-mock-touch"),
-                label: "Simulate sensor touch".to_owned(),
+                label: "Simulate touch".to_owned(),
                 lead_icon: Some(Icon::Fingerprint),
                 tone: ButtonTone::Tonal,
                 size: ButtonSize::M,
@@ -705,7 +799,7 @@ fn fingerprint_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
             },
         ));
     } else if !app.enroll_active && !done {
-        content = content.child(button(
+        enroll_card = enroll_card.child(button(
             &app.theme,
             ctx.interaction,
             ctx.anim,
@@ -721,7 +815,22 @@ fn fingerprint_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
         ));
     }
 
-    content
+    col()
+        .w_full()
+        .gap(16.0)
+        .child(section(
+            "Finger",
+            SectionStyle::Group,
+            segmented(
+                NodeKey::named("oobe-finger-seg"),
+                SegmentedStyle::Standard,
+                Some(app.selected_finger),
+                &app.theme,
+                finger_items,
+            ),
+            &app.theme,
+        ))
+        .child(enroll_card)
 }
 
 fn security_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
@@ -738,8 +847,8 @@ fn security_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
             [
                 icon(Icon::Key, IconStyle::Outlined, SIZE.icon_m, rgba(s.primary)),
                 list_row_text(
-                    "TPM2 automatic disk unlock",
-                    Some("Bind LUKS2 unlock to your TPM2 chip (PCR 7) so you don't type the disk passphrase on every boot."),
+                    "TPM2 automatic unlock",
+                    Some("Bind LUKS2 unlock to your TPM2 chip (PCR 7) at startup."),
                     false,
                     &app.theme,
                 ),
@@ -772,7 +881,7 @@ fn security_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
                 ),
                 list_row_text(
                     "Enroll Secure Boot keys",
-                    Some("Enroll Mercury's Secure Boot keys into firmware (requires Setup Mode)."),
+                    Some("Enroll signing keys into firmware (requires Setup Mode)."),
                     false,
                     &app.theme,
                 ),
@@ -790,7 +899,7 @@ fn security_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
     }
 
     let mut body = col().w_full().gap(16.0).child(section(
-        "Hardware security",
+        "Boot security",
         SectionStyle::Group,
         list_group(ListFill::Container, &app.theme, rows),
         &app.theme,
@@ -830,7 +939,7 @@ fn security_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
 
 fn finish_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
     let s = &app.theme.scheme;
-    if app.finishing {
+    if app.finishing || app.handing_off {
         let bar_w = (SHEET_WIDTH - RAIL_WIDTH - STAGE_PAD_X * 2.0 - 40.0).max(240.0);
         return card(&app.theme)
             .w_full()
@@ -846,7 +955,11 @@ fn finish_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
                 ctx.anim,
             ))
             .child(text(
-                "Finalizing Mercury first-boot setup…",
+                if app.handing_off {
+                    "Starting your desktop session…".to_owned()
+                } else {
+                    format!("Finalizing {} setup…", app.os_name)
+                },
                 FontSpec::from_type_style(TypeStyle::BODY_M),
                 rgba(s.on_surface_variant),
             ));
@@ -865,9 +978,23 @@ fn finish_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
         }
         rows.push(finish_row(
             &app.theme,
+            "lang",
+            Icon::Language,
+            "Language",
+            &app.locale_display(&app.selected_locale),
+        ));
+        rows.push(finish_row(
+            &app.theme,
+            "kb",
+            Icon::Keyboard,
+            "Keyboard",
+            &app.layout_display(&app.selected_layout),
+        ));
+        rows.push(finish_row(
+            &app.theme,
             "tz",
             Icon::Schedule,
-            "Timezone",
+            "Time zone",
             &app.selected_tz.replace('_', " "),
         ));
         if !res.tpm2_enrolled_devices.is_empty() {
@@ -885,11 +1012,11 @@ fn finish_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
                 "sb",
                 Icon::Lock,
                 "Secure Boot",
-                "Keys enrolled",
+                "Enrolled",
             ));
         }
         return section(
-            "Setup summary",
+            "Summary",
             SectionStyle::Group,
             list_group(ListFill::Container, &app.theme, rows),
             &app.theme,
@@ -900,7 +1027,7 @@ fn finish_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
         &app.theme,
         Icon::Warning,
         BannerTone::Warning,
-        "First-boot setup did not complete",
+        "Setup did not complete",
         Some("Go back to review your settings or try again."),
     )
 }
@@ -935,7 +1062,11 @@ fn footer_buttons(app: &OobeApp, ctx: &mut ViewContext<'_>) -> (Vec<Part>, Vec<P
     let mut left = Vec::new();
     let mut right = Vec::new();
 
-    if app.step_before(app.step).is_some() && !app.creating_account && !app.finishing {
+    if app.step_before(app.step).is_some()
+        && !app.creating_account
+        && !app.finishing
+        && !app.handing_off
+    {
         left.push(button(
             &app.theme,
             ctx.interaction,
@@ -1006,14 +1137,14 @@ fn footer_buttons(app: &OobeApp, ctx: &mut ViewContext<'_>) -> (Vec<Part>, Vec<P
             ));
         }
         OobeStep::Finish => {
-            if !app.finishing && app.finish_result.is_some() {
+            if !app.finishing && !app.handing_off && app.finish_result.is_some() {
                 right.push(button(
                     &app.theme,
                     ctx.interaction,
                     ctx.anim,
                     Button {
                         key: NodeKey::named("oobe-done"),
-                        label: "Start Using Mercury".to_owned(),
+                        label: format!("Start {}", app.os_name),
                         lead_icon: Some(Icon::RocketLaunch),
                         tone: ButtonTone::Filled,
                         size: ButtonSize::L,

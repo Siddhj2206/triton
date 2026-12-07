@@ -10,37 +10,38 @@ use triton_engine::{Edges, Element, FontSpec, NodeKey, ViewContext, box_, col, i
 use triton_kit::{
     Button, ButtonSize, ButtonTone, CapsHint, IconButton, ListFill, PasswordField, PasswordStatus,
     PasswordStyle, PillStatus, Progress, SectionStyle, TagSize, TextInput, button, card,
-    icon_button, list_group, list_row, list_row_text, password_field, row_inks, section, switch,
-    tag, text_input, wavy_progress,
+    icon_button, list_group, list_row, list_row_text, password_field, row_inks, section,
+    section_header, switch, tag, text_input, wavy_progress,
 };
 
 use super::{InstallerApp, InstallerMsg, Step, confirm_key, hostname_key, passphrase_key};
 use crate::keys::KeyPress;
 use crate::session::face::rgba;
 use crate::session::setup::{
-    self, BannerTone, PartitionSlice, RAIL_WIDTH, SHEET_WIDTH, STAGE_PAD_X, SetupShell, SliceTone,
-    StepRailItem, format_bytes, info_banner, partition_bar, strength_meter,
+    self, BannerTone, PartitionSlice, RAIL_WIDTH, SHEET_WIDTH, STAGE_PAD_X, SetupPower, SetupShell,
+    SliceTone, StepRailItem, format_bytes, info_banner, partition_bar, strength_meter,
 };
 
 type Part = Element<InstallerMsg>;
 
 pub(super) fn screen(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
+    let os = &app.os_name;
     let (title, subtitle) = match &app.step {
         Step::Disk => (
-            "Choose installation disk",
-            "Select the drive where Mercury will be installed. A whole-disk layout will be created.",
+            format!("Install {os}"),
+            "Choose a drive. Everything on it will be erased.",
         ),
         Step::Encryption => (
-            "Encryption & confirmation",
-            "Optionally protect your system with LUKS2 full-disk encryption, then confirm the target drive.",
+            "Encryption & review".to_owned(),
+            "Optionally lock the drive with a passphrase, then confirm.",
         ),
         Step::Progress => (
-            "Installing Mercury",
-            "Writing the system image and configuring the bootloader. Do not power off.",
+            format!("Installing {os}"),
+            "Writing the system image. Do not turn off this device.",
         ),
         Step::Complete { .. } => (
-            "Installation complete",
-            "Mercury is installed and ready. Remove the installation media and restart.",
+            "Installed".to_owned(),
+            "Remove the installation media and restart.",
         ),
     };
 
@@ -48,7 +49,7 @@ pub(super) fn screen(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
         StepRailItem {
             key: NodeKey::named("installer-rail-disk"),
             icon: Icon::HardDrive,
-            label: "Target disk",
+            label: "Target drive",
             selected: matches!(app.step, Step::Disk),
             done: !matches!(app.step, Step::Disk),
             detail: app.selected().map(|d| format_bytes(d.size_bytes)),
@@ -94,14 +95,20 @@ pub(super) fn screen(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
         ctx,
         SetupShell {
             root_key: "triton-installer",
-            brand_tag: "Live Installer",
+            os_name: os,
+            brand_tag: "Live installer",
             mock: app.mock,
             rail,
-            title,
+            title: &title,
             subtitle,
             error: app.error.as_deref(),
-            on_restart: InstallerMsg::Restart,
-            on_shutdown: InstallerMsg::ShutDown,
+            power: Some(SetupPower {
+                open: app.power_open,
+                on_toggle: InstallerMsg::PowerMenu,
+                on_close: InstallerMsg::CloseMenus,
+                on_restart: InstallerMsg::Restart,
+                on_shutdown: InstallerMsg::ShutDown,
+            }),
             on_key: Box::new(InstallerMsg::Key),
             body,
             footer_left,
@@ -138,8 +145,8 @@ fn disk_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
             &app.theme,
             Icon::Warning,
             BannerTone::Warning,
-            "No eligible installation disks found",
-            Some("Connect an internal or external drive and click Rescan."),
+            "No eligible installation drives found",
+            Some("Connect a drive and click Rescan."),
         )
     } else {
         let rows = app.disks.iter().enumerate().map(|(idx, disk)| {
@@ -150,64 +157,78 @@ fn disk_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
                 disk.model.clone()
             };
             let media = if disk.rotational { "HDD" } else { "SSD" };
-            let transport = disk.transport.to_uppercase();
+            let transport = disk.transport.trim().to_uppercase();
             let parts = match disk.partitions.len() {
                 0 => "Empty".to_owned(),
                 1 => "1 partition".to_owned(),
                 n => format!("{n} partitions"),
             };
             let detail = format!("{} · {}", disk.path, parts);
-            let (fg, sub) = row_inks(selected, &app.theme);
+            let (fg, _) = row_inks(selected, &app.theme);
+            let mut row_items: Vec<Part> = vec![
+                icon(
+                    Icon::HardDrive,
+                    if selected {
+                        IconStyle::Filled
+                    } else {
+                        IconStyle::Outlined
+                    },
+                    SIZE.icon_m,
+                    fg,
+                ),
+                list_row_text(&name, Some(&detail), selected, &app.theme),
+            ];
+            if disk.removable {
+                row_items.push(tag(
+                    "USB",
+                    None,
+                    PillStatus::Attention,
+                    TagSize::S,
+                    &app.theme,
+                ));
+            }
+            if !transport.is_empty() {
+                row_items.push(tag(
+                    &transport,
+                    None,
+                    if selected {
+                        PillStatus::Primary
+                    } else {
+                        PillStatus::Neutral
+                    },
+                    TagSize::S,
+                    &app.theme,
+                ));
+            }
+            row_items.push(tag(
+                media,
+                None,
+                PillStatus::Neutral,
+                TagSize::S,
+                &app.theme,
+            ));
+            row_items.push(text(
+                format_bytes(disk.size_bytes),
+                FontSpec::from_type_style(TypeStyle::TITLE_M).weight(Weight::Semibold),
+                fg,
+            ));
+            row_items.push(if selected {
+                icon(
+                    Icon::CheckCircle,
+                    IconStyle::Filled,
+                    SIZE.icon_m,
+                    rgba(s.primary),
+                )
+            } else {
+                box_().size(SIZE.icon_m, SIZE.icon_m)
+            });
             list_row(
                 NodeKey::named(&format!("installer-disk-row-{idx}")),
                 ListFill::Container,
                 selected,
                 &app.theme,
                 Some(ClickHandler::new(move || InstallerMsg::SelectDisk(idx))),
-                [
-                    icon(
-                        Icon::HardDrive,
-                        if selected {
-                            IconStyle::Filled
-                        } else {
-                            IconStyle::Outlined
-                        },
-                        SIZE.icon_m,
-                        fg,
-                    ),
-                    list_row_text(&name, Some(&detail), selected, &app.theme),
-                    tag(
-                        &transport,
-                        None,
-                        if selected {
-                            PillStatus::Primary
-                        } else {
-                            PillStatus::Neutral
-                        },
-                        TagSize::S,
-                        &app.theme,
-                    ),
-                    tag(media, None, PillStatus::Neutral, TagSize::S, &app.theme),
-                    text(
-                        format_bytes(disk.size_bytes),
-                        FontSpec::from_type_style(TypeStyle::TITLE_M).weight(Weight::Semibold),
-                        fg,
-                    ),
-                    icon(
-                        if selected {
-                            Icon::CheckCircle
-                        } else {
-                            Icon::ChevronRight
-                        },
-                        if selected {
-                            IconStyle::Filled
-                        } else {
-                            IconStyle::Outlined
-                        },
-                        SIZE.icon_m,
-                        if selected { rgba(s.primary) } else { sub },
-                    ),
-                ],
+                row_items,
             )
         });
         list_group(ListFill::Container, &app.theme, rows)
@@ -217,11 +238,7 @@ fn disk_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
         .w_full()
         .items_center()
         .justify_between()
-        .child(text(
-            "Storage devices",
-            FontSpec::from_type_style(TypeStyle::LABEL_L).weight(Weight::Medium),
-            rgba(s.primary),
-        ))
+        .child(section_header("Drives", SectionStyle::Group, &app.theme))
         .child(icon_button(
             &app.theme,
             ctx.interaction,
@@ -263,7 +280,7 @@ fn disk_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
     let mut content = col().w_full().gap(20.0).child(
         col()
             .w_full()
-            .gap(8.0)
+            .gap(triton_kit::metric::section::GAP)
             .child(drives_header)
             .child(disks_body),
     );
@@ -271,7 +288,7 @@ fn disk_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
     if let Some(disk) = app.selected() {
         let slices = existing_slices(disk);
         content = content.child(section(
-            "Current layout on selected disk",
+            "On this drive",
             SectionStyle::Group,
             card(&app.theme)
                 .w_full()
@@ -313,10 +330,10 @@ fn existing_slices(disk: &triton_services::mercury::DiskInfo) -> Vec<PartitionSl
         .collect()
 }
 
+/// Real `mercury-install` 2-partition GPT layout: 2048 MiB FAT32 ESP + Btrfs root.
 fn planned_slices(total_bytes: u64, encrypt: bool) -> Vec<PartitionSlice> {
-    let efi: u64 = 512 * 1_000_000;
-    let boot: u64 = 1_000 * 1_000_000;
-    let root = total_bytes.saturating_sub(efi + boot);
+    let efi: u64 = 2048 * 1024 * 1024;
+    let root = total_bytes.saturating_sub(efi);
     vec![
         PartitionSlice {
             label: "EFI".to_owned(),
@@ -324,16 +341,12 @@ fn planned_slices(total_bytes: u64, encrypt: bool) -> Vec<PartitionSlice> {
             tone: SliceTone::Tertiary,
         },
         PartitionSlice {
-            label: "boot".to_owned(),
-            bytes: boot,
-            tone: SliceTone::Secondary,
-        },
-        PartitionSlice {
             label: if encrypt {
-                "Mercury (LUKS2 + Btrfs)".to_owned()
+                "Root (LUKS2 + Btrfs)"
             } else {
-                "Mercury (Btrfs)".to_owned()
-            },
+                "Root (Btrfs)"
+            }
+            .to_owned(),
             bytes: root,
             tone: SliceTone::Primary,
         },
@@ -366,9 +379,9 @@ fn encryption_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
                 },
             ),
             list_row_text(
-                "Encrypt disk with LUKS2",
+                "Encrypt with LUKS2",
                 Some(
-                    "Requires a passphrase at boot. TPM2 auto-unlock can be enabled after reboot.",
+                    "Requires a passphrase at startup. TPM2 auto-unlock can be set up on first boot.",
                 ),
                 false,
                 &app.theme,
@@ -455,6 +468,11 @@ fn encryption_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
                 rgba(s.error),
             ));
         }
+        fields = fields.child(text(
+            "If you lose this passphrase and do not enroll TPM2 on first boot, data on the drive cannot be recovered.",
+            FontSpec::from_type_style(TypeStyle::BODY_S),
+            rgba(s.on_surface_variant),
+        ));
         body = body.child(section(
             "Passphrase",
             SectionStyle::Group,
@@ -481,7 +499,7 @@ fn encryption_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
             "Unencrypted"
         };
         let detail = format!(
-            "Target: {} ({}, {}) · Hostname: {} · {}",
+            "{} ({}, {}) · Hostname: {} · {}",
             model,
             disk.path,
             format_bytes(disk.size_bytes),
@@ -506,9 +524,9 @@ fn encryption_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
                     rgba(s.error),
                 ),
                 list_row_text(
-                    &format!("Erase {} and install Mercury", disk.path),
+                    &format!("Erase {} and install {}", disk.path, app.os_name),
                     Some(
-                        "I understand all existing partitions and data on this drive will be permanently lost.",
+                        "All existing partitions and files on this drive will be permanently lost.",
                     ),
                     false,
                     &app.theme,
@@ -553,22 +571,44 @@ fn progress_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
     } else {
         Progress::Determinate(f32::from(app.percent) / 100.0)
     };
-    let stage_label = if app.stage.is_empty() {
-        "Installing".to_owned()
-    } else {
-        app.stage.replace('_', " ")
-    };
 
-    card(&app.theme)
+    let mut ordered_stages: Vec<(&str, &str)> = vec![
+        ("validate", "Check target disk"),
+        ("partition", "Partition disk"),
+    ];
+    if app.encrypt {
+        ordered_stages.push(("encrypt", "Set up LUKS2 encryption"));
+    }
+    ordered_stages.extend([
+        ("format", "Format EFI and Btrfs"),
+        ("mount", "Mount filesystems"),
+        ("install", "Write system image"),
+        ("configure", "Apply system settings"),
+        ("finalize", "Sync and unmount"),
+    ]);
+
+    let active_idx = ordered_stages.iter().position(|(id, _)| *id == app.stage);
+    let active_label = active_idx
+        .and_then(|idx| ordered_stages.get(idx))
+        .map(|(_, label)| (*label).to_owned())
+        .unwrap_or_else(|| {
+            if app.stage.is_empty() {
+                "Starting".to_owned()
+            } else {
+                app.stage.replace('_', " ")
+            }
+        });
+
+    let top_card = card(&app.theme)
         .w_full()
-        .gap(18.0)
+        .gap(16.0)
         .child(
             row()
                 .w_full()
                 .items_center()
                 .justify_between()
                 .child(tag(
-                    &stage_label,
+                    &active_label,
                     Some(Icon::Download),
                     PillStatus::Primary,
                     TagSize::M,
@@ -592,7 +632,66 @@ fn progress_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
             app.status_message.clone(),
             FontSpec::from_type_style(TypeStyle::BODY_M),
             rgba(s.on_surface_variant),
-        ))
+        ));
+
+    let stage_rows = ordered_stages.iter().enumerate().map(|(idx, (id, label))| {
+        let done = active_idx.is_some_and(|a| idx < a) || (!app.installing && app.percent >= 100);
+        let active = app.installing && active_idx == Some(idx);
+        let (glyph, style, color, weight) = if done {
+            (
+                Icon::CheckCircle,
+                IconStyle::Filled,
+                rgba(s.primary),
+                Weight::Normal,
+            )
+        } else if active {
+            (
+                Icon::ProgressActivity,
+                IconStyle::Outlined,
+                rgba(s.primary),
+                Weight::Semibold,
+            )
+        } else {
+            (
+                Icon::FiberManualRecord,
+                IconStyle::Filled,
+                rgba(s.on_surface_variant).with_alpha(0.45),
+                Weight::Normal,
+            )
+        };
+        let glyph_size = if done || active { 18.0 } else { 8.0 };
+        let label_ink = if done || active {
+            rgba(s.on_surface)
+        } else {
+            rgba(s.on_surface_variant)
+        };
+        list_row(
+            NodeKey::named(&format!("installer-stage-{id}")),
+            ListFill::Container,
+            active,
+            &app.theme,
+            None,
+            [
+                box_()
+                    .size(20.0, 20.0)
+                    .items_center()
+                    .justify_center()
+                    .child(icon(glyph, style, glyph_size, color)),
+                text(
+                    (*label).to_owned(),
+                    FontSpec::from_type_style(TypeStyle::BODY_M).weight(weight),
+                    label_ink,
+                ),
+            ],
+        )
+    });
+
+    col().w_full().gap(16.0).child(top_card).child(section(
+        "Progress",
+        SectionStyle::Group,
+        list_group(ListFill::Container, &app.theme, stage_rows),
+        &app.theme,
+    ))
 }
 
 fn complete_step(
@@ -635,7 +734,7 @@ fn complete_step(
         .w_full()
         .gap(16.0)
         .child(section(
-            "Installation summary",
+            "Summary",
             SectionStyle::Group,
             list_group(ListFill::Container, &app.theme, rows),
             &app.theme,
@@ -648,7 +747,10 @@ fn complete_step(
                 .smoothing(CORNER_SMOOTHING)
                 .bg(rgba(s.surface_container_low))
                 .child(text(
-                    "On first boot, Mercury will guide you through creating your account and optional security settings.",
+                    format!(
+                        "On first boot, {} will walk you through creating your account and optional security settings.",
+                        app.os_name
+                    ),
                     FontSpec::from_type_style(TypeStyle::BODY_S),
                     rgba(s.on_surface_variant),
                 )),
@@ -764,7 +866,7 @@ fn footer_buttons(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> (Vec<Part>, 
                     label: if app.mock {
                         "Done".to_owned()
                     } else {
-                        "Restart Now".to_owned()
+                        "Restart".to_owned()
                     },
                     lead_icon: Some(Icon::RestartAlt),
                     tone: ButtonTone::Filled,

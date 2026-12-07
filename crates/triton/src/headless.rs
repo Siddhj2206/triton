@@ -88,6 +88,9 @@ pub struct HeadlessArgs {
     /// System Monitor page to render.
     #[arg(long = "monitor-page", value_parser = monitor_page, requires = "target")]
     pub monitor_page: Option<crate::system_monitor::Page>,
+    /// Setup step to render for `installer` or `oobe`.
+    #[arg(long = "setup-step", requires = "target")]
+    pub setup_step: Option<String>,
     /// Hover the Autohide reveal edge so the Bar shows.
     #[arg(long, requires = "target")]
     pub reveal: bool,
@@ -143,6 +146,7 @@ impl Default for HeadlessArgs {
             osd: None,
             settings_page: None,
             monitor_page: None,
+            setup_step: None,
             reveal: false,
             scale: DEFAULT_SCALE,
             size: None,
@@ -538,7 +542,7 @@ fn snap_installer(
         single,
     };
     let mut session = HeadlessSession::<InstallerMsg>::new(session_size(args), args.scale);
-    let mut app = InstallerApp::sample();
+    let mut app = InstallerApp::sample_at(args.setup_step.as_deref());
     let sizing = SurfaceSize::Stretch;
     session.render_surface(&mut app, 0, sizing);
     if let Some(path) = &args.script {
@@ -581,7 +585,7 @@ fn snap_oobe(
         single,
     };
     let mut session = HeadlessSession::<OobeMsg>::new(session_size(args), args.scale);
-    let mut app = OobeApp::sample();
+    let mut app = OobeApp::sample_at(args.setup_step.as_deref());
     let sizing = SurfaceSize::Stretch;
     session.render_surface(&mut app, 0, sizing);
     if let Some(path) = &args.script {

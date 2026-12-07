@@ -74,6 +74,8 @@ pub enum InstallerMsg {
     Back,
     Next,
     StartInstall,
+    PowerMenu,
+    CloseMenus,
     Restart,
     ShutDown,
 }
@@ -94,6 +96,7 @@ type InstallRunner = Box<dyn FnMut(InstallRequest)>;
 
 pub struct InstallerApp {
     pub(super) mock: bool,
+    pub(super) os_name: String,
     pub(super) step: Step,
     pub(super) disks: Vec<DiskInfo>,
     pub(super) selected_disk: Option<usize>,
@@ -111,6 +114,7 @@ pub struct InstallerApp {
     pub(super) installing: bool,
     mock_queue: VecDeque<InstallEvent>,
     pub(super) error: Option<String>,
+    pub(super) power_open: bool,
     outputs: Vec<(u32, String)>,
     next_output: u32,
     pub(super) theme: Theme,
@@ -147,6 +151,7 @@ impl InstallerApp {
         let (theme, backdrop) = setup::load_theme_and_backdrop();
         Self {
             mock,
+            os_name: setup::os_name(mock),
             step: Step::Disk,
             disks: Vec::new(),
             selected_disk: None,
@@ -164,6 +169,7 @@ impl InstallerApp {
             installing: false,
             mock_queue: VecDeque::new(),
             error: None,
+            power_open: false,
             outputs: Vec::new(),
             next_output: 0,
             theme,
@@ -175,10 +181,42 @@ impl InstallerApp {
 
     /// Pre-populated sample for headless snapshots (`--snap --surface installer`).
     pub fn sample() -> Self {
+        Self::sample_at(None)
+    }
+
+    /// Pre-populated sample at a specific step (`disk`, `encryption`, `progress`,
+    /// or `complete`) for multi-step visual verification.
+    pub fn sample_at(step: Option<&str>) -> Self {
         let mut app = Self::new(true, Box::new(|| {}), Box::new(|_| {}));
         app.disks = mock_disks();
         app.selected_disk = Some(0);
         app.loading_disks = false;
+        match step {
+            Some("encryption") => {
+                app.step = Step::Encryption;
+                app.encrypt = true;
+                app.passphrase = TextInputState::new("correct-horse-9");
+                app.confirm = TextInputState::new("correct-horse-9");
+            }
+            Some("progress") => {
+                app.step = Step::Progress;
+                app.encrypt = true;
+                app.installing = true;
+                app.stage = "install".to_owned();
+                app.percent = 50;
+                app.status_message = "Installing the Mercury image".to_owned();
+            }
+            Some("complete") => {
+                app.encrypt = true;
+                app.percent = 100;
+                app.step = Step::Complete {
+                    disk: "/dev/nvme0n1".to_owned(),
+                    encrypted: true,
+                    wifi_profiles_copied: 1,
+                };
+            }
+            _ => {}
+        }
         app
     }
 
@@ -267,7 +305,20 @@ impl InstallerApp {
         if self.mock {
             self.mock_queue = mock_install_stages()
                 .into_iter()
+                .filter(|ev| {
+                    self.encrypt
+                        || !matches!(ev, InstallEvent::Stage { stage, .. } if stage == "encrypt")
+                })
                 .map(|ev| match ev {
+                    InstallEvent::Stage {
+                        stage,
+                        percent,
+                        message: _,
+                    } if stage == "partition" => InstallEvent::Stage {
+                        stage,
+                        percent,
+                        message: format!("Partitioning {}", disk.path),
+                    },
                     InstallEvent::Complete {
                         wifi_profiles_copied,
                         ..
@@ -370,7 +421,9 @@ impl ShellApp for InstallerApp {
         match msg {
             InstallerMsg::Key(press) => {
                 if press.key == Key::Escape {
-                    if matches!(self.step, Step::Encryption) {
+                    if self.power_open {
+                        self.power_open = false;
+                    } else if matches!(self.step, Step::Encryption) {
                         self.step = Step::Disk;
                         self.error = None;
                         refocus = true;
@@ -476,13 +529,21 @@ impl ShellApp for InstallerApp {
                     extra = self.begin_install();
                 }
             }
+            InstallerMsg::PowerMenu => {
+                self.power_open = !self.power_open;
+            }
+            InstallerMsg::CloseMenus => {
+                self.power_open = false;
+            }
             InstallerMsg::Restart => {
+                self.power_open = false;
                 setup::run_power_action(PowerAction::Restart, self.mock);
                 if self.mock {
                     return vec![AppCommand::Quit];
                 }
             }
             InstallerMsg::ShutDown => {
+                self.power_open = false;
                 setup::run_power_action(PowerAction::ShutDown, self.mock);
                 if self.mock {
                     return vec![AppCommand::Quit];
