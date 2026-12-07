@@ -35,7 +35,6 @@ use triton_kit::Theme;
 use triton_kit::{
     Badge, Button, ButtonSize, ButtonTone, DividerStyle, IconButton, Orientation, PillStatus,
     badged, button, divider, icon_button, island, panel, shadow_gutter, status_pill,
-    workspace_pill,
 };
 use triton_services::apps;
 
@@ -84,6 +83,8 @@ const DEFAULT_OUTPUT_WIDTH: u32 = 1920;
 
 /// Settle threshold for the 0..=1 bar reveal animation.
 const REVEAL_EPSILON: f32 = 0.001;
+const TITLE_EPSILON: f32 = 0.001;
+const TITLE_SLIDE_PX: f32 = 4.0;
 
 /// Configurable Autohide timing parameters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,6 +108,96 @@ impl Default for BarConfig {
 }
 
 #[derive(Debug, Clone)]
+struct TitleTransition {
+    initialized_at: Option<Instant>,
+    current: Option<TitleSnapshot>,
+    outgoing: Option<TitleSnapshot>,
+    kind: TitleSwapKind,
+    anim: Animated,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct TitleSnapshot {
+    window_id: u64,
+    app_id: Option<String>,
+    name: String,
+    document: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TitleSwapKind {
+    /// The entire slot, including the divider, enters or exits.
+    Slot,
+    /// The window or application changes, leaving the divider in place.
+    Window,
+    /// Only the document changes.
+    Document,
+}
+
+impl TitleTransition {
+    fn new(reduce_motion: bool, now: Instant) -> Self {
+        Self {
+            initialized_at: None,
+            current: None,
+            outgoing: None,
+            kind: TitleSwapKind::Slot,
+            anim: Animated::new(
+                1.0,
+                Motion::ENTER.or_reduced(reduce_motion),
+                TITLE_EPSILON,
+                now,
+            ),
+        }
+    }
+
+    fn sync(&mut self, next: Option<TitleSnapshot>, reduce_motion: bool, now: Instant) -> bool {
+        // Startup events can all arrive at the same timestamp.
+        if self.initialized_at.is_none() || self.initialized_at == Some(now) {
+            self.initialized_at = Some(now);
+            self.current = next;
+            self.outgoing = None;
+            self.kind = TitleSwapKind::Slot;
+            self.anim.snap(f32::from(self.current.is_some()), now);
+            return false;
+        }
+        if self.current == next {
+            return false;
+        }
+
+        self.kind = match (&self.current, &next) {
+            (Some(old), Some(new))
+                if old.window_id == new.window_id
+                    && old.app_id == new.app_id
+                    && old.name == new.name =>
+            {
+                TitleSwapKind::Document
+            }
+            (Some(_), Some(_)) => TitleSwapKind::Window,
+            _ => TitleSwapKind::Slot,
+        };
+        self.outgoing = std::mem::replace(&mut self.current, next);
+        self.set_reduce_motion(reduce_motion, now);
+        let target = f32::from(self.current.is_some());
+        self.anim.snap(1.0 - target, now);
+        self.anim.set_target(target, now);
+        true
+    }
+
+    fn set_reduce_motion(&mut self, enabled: bool, now: Instant) {
+        let motion = if self.kind == TitleSwapKind::Slot && self.current.is_none() {
+            Motion::EXIT
+        } else {
+            Motion::ENTER
+        };
+        self.anim.set_motion(motion.or_reduced(enabled), now);
+    }
+
+    fn is_settled(&self, now: Instant) -> bool {
+        self.anim.is_settled(now)
+    }
+}
+
+#[derive(Debug, Clone)]
 struct OutputBarState {
     pointer_inside: bool,
     revealed: bool,
@@ -115,6 +206,7 @@ struct OutputBarState {
     /// No window wants the bar's place: stay revealed.
     clear: bool,
     reveal_anim: Animated,
+    title: TitleTransition,
 }
 
 impl OutputBarState {
@@ -130,6 +222,7 @@ impl OutputBarState {
                 REVEAL_EPSILON,
                 now,
             ),
+            title: TitleTransition::new(reduce_motion, now),
         }
     }
 }
@@ -201,6 +294,23 @@ impl BarController {
         cmds
     }
 
+    /// Update the title displayed on each output after a shell state change.
+    pub fn sync_titles(
+        &mut self,
+        state: &ShellState,
+        outputs: &HashMap<String, OutputKey>,
+        now: Instant,
+    ) {
+        for (output_name, &output_key) in outputs {
+            let next = title_snapshot(state, output_name);
+            self.outputs
+                .entry(output_key)
+                .or_insert_with(|| OutputBarState::new(state.prefs.reduce_motion, now))
+                .title
+                .sync(next, state.prefs.reduce_motion, now);
+        }
+    }
+
     /// Reset transient Autohide timers/state when switching away from Autohide.
     pub fn on_mode_changed(
         &mut self,
@@ -225,12 +335,12 @@ impl BarController {
         cmds
     }
 
-    /// Swap all per-output reveal animations between `Spring::SPATIAL` and the
-    /// 120 ms reduced-motion fade without jumping.
+    /// Switch the per-output reveal and title animations to or from fades.
     pub fn set_reduce_motion(&mut self, enabled: bool, now: Instant) {
         let motion = Motion::ENTER.or_reduced(enabled);
         for out in self.outputs.values_mut() {
             out.reveal_anim.set_motion(motion, now);
+            out.title.set_reduce_motion(enabled, now);
         }
     }
 
@@ -424,12 +534,11 @@ impl BarController {
         })]
     }
 
-    /// Returns `true` only while the Bar reveal/retract animation for `output`
-    /// is still moving (0% idle CPU when settled).
+    /// Whether the bar reveal or title is animating on this output.
     pub fn is_animating(&self, output: OutputKey, now: Instant) -> bool {
         self.outputs
             .get(&output)
-            .is_some_and(|out| !out.reveal_anim.is_settled(now))
+            .is_some_and(|out| !out.reveal_anim.is_settled(now) || !out.title.is_settled(now))
     }
 
     /// Returns the declarative [`SurfaceSpec`] for `output` in `mode`, or `None`
@@ -475,13 +584,14 @@ impl BarController {
         ctx: &mut ViewContext<'_>,
     ) -> Element<ShellMessage> {
         match state.prefs.bar_mode {
-            BarMode::Pinned => self.view_pinned(output_name, state, ctx),
+            BarMode::Pinned => self.view_pinned(id.output, output_name, state, ctx),
             BarMode::Autohide | BarMode::Hidden => self.view_autohide(id, output_name, state, ctx),
         }
     }
 
     fn view_pinned(
         &self,
+        output_key: OutputKey,
         output_name: &str,
         state: &ShellState,
         ctx: &mut ViewContext<'_>,
@@ -491,7 +601,7 @@ impl BarController {
         let adaptive_fill =
             Material::Mica.fill_adaptive(&theme.scheme, theme.variant, bright_backdrop);
 
-        let parts = self.parts(output_name, state, ctx, 0.0, |cluster| cluster);
+        let parts = self.parts(output_key, output_name, state, ctx, 0.0, |cluster| cluster);
         let content = row()
             .w_full()
             .items_center()
@@ -528,6 +638,7 @@ impl BarController {
     /// whatever it sits in.
     fn parts(
         &self,
+        output_key: OutputKey,
         output_name: &str,
         state: &ShellState,
         ctx: &mut ViewContext<'_>,
@@ -537,7 +648,7 @@ impl BarController {
         let screen = ctx.logical_size.0 as f32;
         let mut fit = Fit::FULL;
         let chosen = loop {
-            let raw = self.build_raw(output_name, state, &fit, ctx);
+            let raw = self.build_raw(output_key, output_name, state, &fit, ctx);
             let over = raw.over(screen, frame_extra_w);
             if over == Side::Neither {
                 break raw;
@@ -556,19 +667,19 @@ impl BarController {
             Arriving::Shown
         };
         ctx.anim.animate(up, 0.0, Transition::INSTANT);
-        let wrap = |(cluster, key, width): RawIsland, ctx: &mut ViewContext<'_>| {
-            let (cluster, shown) = settle(cluster, width, key, arriving, ctx);
+        let wrap = |(cluster, key, width): RawIsland, section, ctx: &mut ViewContext<'_>| {
+            let (cluster, shown) = settle(cluster, width, key, section, arriving, ctx);
             frame(cluster).id(key).opacity(shown)
         };
         Parts {
-            left: chosen.left.map(|item| wrap(item, ctx)),
+            left: chosen.left.map(|item| wrap(item, Section::Left, ctx)),
             centre: chosen
                 .centre
                 .into_iter()
-                .map(|item| wrap(item, ctx))
+                .map(|item| wrap(item, Section::Centre, ctx))
                 .collect(),
             pivot: chosen.pivot,
-            right: chosen.right.map(|item| wrap(item, ctx)),
+            right: chosen.right.map(|item| wrap(item, Section::Right, ctx)),
         }
     }
 
@@ -576,6 +687,7 @@ impl BarController {
     /// the winning fit is reused directly for drawing.
     fn build_raw(
         &self,
+        output_key: OutputKey,
         output_name: &str,
         state: &ShellState,
         fit: &Fit,
@@ -586,7 +698,7 @@ impl BarController {
             let items: Vec<Element<ShellMessage>> = layout
                 .section(section)
                 .into_iter()
-                .flat_map(|item| self.item(item, output_name, state, fit, ctx))
+                .flat_map(|item| self.item(item, output_key, output_name, state, fit, ctx))
                 .collect();
             let name = match section {
                 Section::Left => "left",
@@ -604,7 +716,7 @@ impl BarController {
         let mut centre = Vec::new();
         let mut pivot = None;
         for item in layout.section(Section::Centre) {
-            let parts = self.item(item, output_name, state, fit, ctx);
+            let parts = self.item(item, output_key, output_name, state, fit, ctx);
             if parts.is_empty() {
                 continue;
             }
@@ -628,6 +740,7 @@ impl BarController {
     fn item(
         &self,
         item: BarItem,
+        output_key: OutputKey,
         output_name: &str,
         state: &ShellState,
         fit: &Fit,
@@ -636,9 +749,16 @@ impl BarController {
         match item {
             BarItem::Launcher => vec![view_launcher_button(output_name, &state.theme)],
             BarItem::Workspaces => vec![view_workspaces(output_name, state, ctx)],
-            BarItem::Title => view_focused_title(output_name, state, fit.title)
-                .into_iter()
-                .collect(),
+            BarItem::Title => view_focused_title(
+                self.outputs.get(&output_key).map(|out| &out.title),
+                output_name,
+                state,
+                fit.title,
+                ctx.now,
+                ctx.anim.reduce_motion(),
+            )
+            .into_iter()
+            .collect(),
             BarItem::Media => state
                 .media
                 .on_bar(&state.system.media)
@@ -748,9 +868,14 @@ impl BarController {
                 ..SubtreeTransform::IDENTITY
             };
 
-            let parts = self.parts(output_name, state, ctx, metric::bar::PAD * 2.0, |cluster| {
-                island(theme).child(cluster)
-            });
+            let parts = self.parts(
+                output,
+                output_name,
+                state,
+                ctx,
+                metric::bar::PAD * 2.0,
+                |cluster| island(theme).child(cluster),
+            );
             // The shadow gutter pads each island; pull it back so the island
             // itself sits `bar::SIDE` from the screen edge.
             let left_island = parts.left.map(|left| {
@@ -979,6 +1104,7 @@ fn settle(
     cluster: Element<ShellMessage>,
     width: f32,
     key: NodeKey,
+    section: Section,
     arriving: Arriving,
     ctx: &mut ViewContext<'_>,
 ) -> (Element<ShellMessage>, f32) {
@@ -996,9 +1122,13 @@ fn settle(
         .w(drawn)
         .flex_shrink(0.0)
         .items_center()
-        .justify_center()
         .clip()
         .child(cluster.flex_shrink(0.0));
+    let held = match section {
+        Section::Left => held,
+        Section::Centre => held.justify_center(),
+        Section::Right => held.justify_end(),
+    };
     (held, shown)
 }
 
@@ -1146,33 +1276,115 @@ fn view_workspaces(
         BarMode::Autohide | BarMode::Hidden => theme.material_fill(Material::Glass),
     };
 
-    // The wheel over the strip walks the workspaces.
-    let mut ws_row = row()
-        .id(NodeKey::named(&format!("bar-workspaces-{output_name}")))
-        .gap(metric::bar::GAP)
-        .items_center()
-        .on_scroll(|delta| Some(ShellMessage::ScrollWorkspaces(delta.dy)));
+    let ws_strip_key = NodeKey::named(&format!("bar-workspaces-{output_name}"));
+    let h = metric::bar::WORKSPACE;
+    let mut buttons = Vec::with_capacity(workspaces.len());
+    let mut active_target = None;
+    let mut x = 0.0;
     for ws in workspaces {
         let label = ws.name.clone().unwrap_or_else(|| ws.idx.to_string());
+        let named = label.chars().count() > 2;
         let ws_id = ws.id;
         let key = NodeKey::named(&format!("bar-ws-{output_name}-{ws_id}"));
-        let mut el = workspace_pill(key, label, ws.is_active, theme, ctx.anim, move || {
-            ShellMessage::FocusWorkspace(ws_id)
-        })
-        .on_hover(move |inside| ShellMessage::Preview(PreviewMsg::Pill(ws_id, inside)));
+        let m = ctx.anim.spring(
+            key.child("pill morph"),
+            f32::from(ws.is_active),
+            Spring::SPATIAL_FAST,
+        );
+        let w = h + (metric::bar::WORKSPACE_ACTIVE - h) * m;
+
+        let settled_min = if ws.is_active {
+            metric::bar::WORKSPACE_ACTIVE
+        } else {
+            h
+        };
+        let settled_w = if named {
+            let font = FontSpec::from(TypeStyle::WORKSPACE);
+            let text_w = ctx.text.measure(&label, &font, None).width.ceil();
+            (text_w + metric::bar::STATUS_PAD * 2.0)
+                .clamp(settled_min, metric::bar::WORKSPACE_NAME_MAX)
+        } else {
+            settled_min
+        };
+        if ws.is_active {
+            active_target = Some((x, settled_w));
+        }
+        x += settled_w + metric::bar::GAP;
+
+        let fg_t = if ws.is_active {
+            theme.scheme.on_primary
+        } else {
+            theme.scheme.on_surface_variant
+        };
+        let fg = ctx.anim.color(
+            key.child("pill fg"),
+            Rgba::from_color(fg_t),
+            Spring::EFFECTS_FAST,
+        );
+        let pill = box_().id(key).h(h);
+        let pill = if named {
+            pill.min_w(w)
+                .max_w(metric::bar::WORKSPACE_NAME_MAX)
+                .px(metric::bar::STATUS_PAD)
+                .flex_shrink(0.0)
+        } else {
+            pill.w(w)
+        };
+        let label = text(label, TypeStyle::WORKSPACE, fg);
+        let mut el = pill
+            .items_center()
+            .justify_center()
+            .pill(h)
+            .bg(Rgba::TRANSPARENT)
+            .state_layers(Rgba::TRANSPARENT, fg)
+            .press_scale(triton_design::motion::PRESS_SCALE)
+            .on_click(move || ShellMessage::FocusWorkspace(ws_id))
+            .on_hover(move |inside| ShellMessage::Preview(PreviewMsg::Pill(ws_id, inside)))
+            .child(if named {
+                label.min_w(0.0).truncate()
+            } else {
+                label
+            });
         if ws.is_urgent {
             el = badged(el, Badge::Dot(ring), theme);
         }
-        ws_row = ws_row.child(el);
+        buttons.push(el);
     }
-    ws_row
+    let indicator = active_target.map(|(target_x, target_w)| {
+        let ind_x = ctx.anim.spring_px(
+            ws_strip_key.child("active-x"),
+            target_x,
+            Spring::SPATIAL_FAST,
+        );
+        let ind_w = ctx.anim.spring_px(
+            ws_strip_key.child("active-w"),
+            target_w,
+            Spring::SPATIAL_FAST,
+        );
+        box_()
+            .id(NodeKey::named(&format!("bar-ws-indicator-{output_name}")))
+            .absolute()
+            .inset_xy(ind_x, 0.0)
+            .w(ind_w)
+            .h(h)
+            .pill(h)
+            .bg(Rgba::from_color(theme.scheme.primary))
+    });
+
+    // Paint the shared indicator behind the buttons. The wheel walks the strip.
+    row()
+        .id(ws_strip_key)
+        .h(h)
+        .gap(metric::bar::GAP)
+        .items_center()
+        .on_scroll(|delta| Some(ShellMessage::ScrollWorkspaces(delta.dy)))
+        .child_opt(indicator)
+        .children(buttons)
 }
 
 /// The window's application icon, or a generic one.
-fn window_icon(win: &crate::state::FocusedWindow, state: &ShellState) -> Element<ShellMessage> {
-    let loaded = win
-        .app_id
-        .as_deref()
+fn window_icon_by_app(app_id: Option<&str>, state: &ShellState) -> Element<ShellMessage> {
+    let loaded = app_id
         .and_then(|id| apps::find_by_app_id(&state.apps, id))
         .and_then(|app| app.icon.clone())
         .and_then(|name| state.pictures.get(&PictureKey::Icon(name)));
@@ -1201,55 +1413,145 @@ fn window_names(win: &crate::state::FocusedWindow, state: &ShellState) -> (Strin
     }
 }
 
-/// Divider, app icon, app name and document. The document fades out on the
-/// right, only when it does not fit.
+fn title_snapshot(state: &ShellState, output_name: &str) -> Option<TitleSnapshot> {
+    let win = titled_window(state, output_name)?;
+    let (name, document) = window_names(&win, state);
+    (!name.is_empty()).then_some(TitleSnapshot {
+        window_id: win.id,
+        app_id: win.app_id,
+        name,
+        document,
+    })
+}
+
+fn title_content(
+    snapshot: &TitleSnapshot,
+    state: &ShellState,
+    document: Option<Element<ShellMessage>>,
+) -> Element<ShellMessage> {
+    row()
+        .gap(metric::bar::TITLE_GAP)
+        .items_center()
+        .child(window_icon_by_app(snapshot.app_id.as_deref(), state))
+        .child(text(
+            snapshot.name.clone(),
+            TypeStyle::LABEL_L,
+            Rgba::from_color(state.theme.scheme.on_surface),
+        ))
+        .child_opt(document)
+}
+
+fn title_doc(document: &str, room: f32, theme: &Theme) -> Option<Element<ShellMessage>> {
+    (!document.is_empty() && room > 0.0).then(|| {
+        box_().max_w(room).child(
+            text(
+                document.to_owned(),
+                TypeStyle::BODY_S,
+                Rgba::from_color(theme.scheme.on_surface_variant),
+            )
+            .text_overflow(TextOverflow::Fade(metric::bar::TITLE_FADE as u16)),
+        )
+    })
+}
+
+fn title_transform(opacity: f32, slide: f32, reduce_motion: bool) -> SubtreeTransform {
+    SubtreeTransform {
+        translate_y: if reduce_motion {
+            0.0
+        } else {
+            slide * (1.0 - opacity)
+        },
+        opacity,
+        ..SubtreeTransform::IDENTITY
+    }
+}
+
+/// Keep the divider and application identity in place when only the document changes.
 fn view_focused_title(
+    title_state: Option<&TitleTransition>,
     output_name: &str,
     state: &ShellState,
     room: f32,
+    now: Instant,
+    reduce_motion: bool,
 ) -> Option<Element<ShellMessage>> {
-    let win = &titled_window(state, output_name)?;
-    let (name, document) = window_names(win, state);
-    if name.is_empty() {
-        return None;
-    }
     let theme = &state.theme;
-    let mut title = row()
-        .id(NodeKey::named(&format!("bar-title-{output_name}")))
-        .gap(metric::bar::TITLE_GAP)
-        .items_center()
-        .child(window_icon(win, state))
-        .child(text(
-            name,
-            TypeStyle::LABEL_L,
-            Rgba::from_color(theme.scheme.on_surface),
-        ));
-    if !document.is_empty() && room > 0.0 {
-        let body = text(
-            document,
-            TypeStyle::BODY_S,
-            Rgba::from_color(theme.scheme.on_surface_variant),
-        )
-        .text_overflow(TextOverflow::Fade(metric::bar::TITLE_FADE as u16));
-        title = title.child(box_().max_w(room).child(body));
-    }
-
-    Some(
+    let key = NodeKey::named(&format!("bar-title-{output_name}"));
+    let with_divider = |title| {
         row()
             .gap(metric::bar::TITLE_PAD)
-            .p(Edges::new(
-                0.0,
-                metric::bar::TITLE_PAD,
-                0.0,
-                metric::bar::TITLE_PAD,
-            ))
+            .px(metric::bar::TITLE_PAD)
             .items_center()
             .child(
                 divider(Orientation::Vertical, DividerStyle::OnGlass, theme)
                     .h(metric::bar::DIVIDER),
             )
-            .child(title),
-    )
+            .child(title)
+    };
+    let doc = |snapshot: &TitleSnapshot| title_doc(&snapshot.document, room, theme);
+    let content = |snapshot| title_content(snapshot, state, doc(snapshot));
+    let Some(transition) = title_state.filter(|ts| ts.initialized_at.is_some()) else {
+        let current = title_snapshot(state, output_name)?;
+        return Some(with_divider(content(&current).id(key)));
+    };
+
+    let p = transition.anim.value(now).clamp(0.0, 1.0);
+    let Some(cur) = &transition.current else {
+        let old = transition.outgoing.as_ref()?;
+        if transition.is_settled(now) && p <= TITLE_EPSILON {
+            return None;
+        }
+        return Some(
+            box_().w(0.0).h(metric::bar::ITEM).items_center().child(
+                with_divider(content(old).id(key))
+                    .absolute()
+                    .inset_xy(0.0, 0.0)
+                    .h(metric::bar::ITEM)
+                    .transform(title_transform(p, -TITLE_SLIDE_PX, reduce_motion)),
+            ),
+        );
+    };
+
+    let animating = !transition.is_settled(now) && p < 1.0 - TITLE_EPSILON;
+    let incoming = if animating {
+        title_transform(p, TITLE_SLIDE_PX, reduce_motion)
+    } else {
+        SubtreeTransform::IDENTITY
+    };
+    let outgoing = title_transform(1.0 - p, -TITLE_SLIDE_PX, reduce_motion);
+    let overlay = |el: Element<ShellMessage>| el.absolute().inset_xy(0.0, 0.0).transform(outgoing);
+    let old = transition.outgoing.as_ref().filter(|_| animating);
+    Some(match transition.kind {
+        TitleSwapKind::Slot => with_divider(content(cur).id(key)).transform(incoming),
+        TitleSwapKind::Window => with_divider(
+            box_()
+                .id(key)
+                .items_center()
+                .child(content(cur).transform(incoming))
+                .child_opt(old.map(|snapshot| overlay(content(snapshot)))),
+        ),
+        TitleSwapKind::Document => {
+            let next_doc = doc(cur);
+            let prev_doc = old.and_then(doc);
+            let document = (next_doc.is_some() || prev_doc.is_some()).then(|| {
+                let slot = box_()
+                    .id(NodeKey::named(&format!("bar-title-doc-{output_name}")))
+                    .items_center();
+                if let Some(next) = next_doc {
+                    slot.child(next.transform(incoming))
+                        .child_opt(prev_doc.map(overlay))
+                } else {
+                    slot.w(0.0).h(metric::bar::ITEM).child(overlay(
+                        row()
+                            .h(metric::bar::ITEM)
+                            .items_center()
+                            .child_opt(prev_doc),
+                    ))
+                }
+            });
+            with_divider(title_content(cur, state, document).id(key))
+        }
+    })
 }
 
 /// Whether the centre panel on this output is showing `view`.

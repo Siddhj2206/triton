@@ -445,6 +445,8 @@ impl TritonShell {
         if cfg.apply_gsettings {
             let scheme = pipeline::color_scheme(self.state.theme.variant);
             self.desktop_setting(crate::accessibility::INTERFACE, "color-scheme", scheme);
+            let accent = pipeline::accent_color_name(self.state.theme.scheme.primary);
+            self.desktop_setting(crate::accessibility::INTERFACE, "accent-color", accent);
         }
     }
 

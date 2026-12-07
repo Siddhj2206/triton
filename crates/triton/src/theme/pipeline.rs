@@ -99,6 +99,41 @@ pub const fn color_scheme(variant: Variant) -> &'static str {
     }
 }
 
+/// Nearest GNOME `org.gnome.desktop.interface accent-color` enum name for
+/// `color`, so `xdg-desktop-portal-gnome` advertises a matching appearance
+/// portal accent to sandboxed GTK and Qt apps.
+pub fn accent_color_name(color: Color) -> &'static str {
+    let r = color.r.clamp(0.0, 1.0);
+    let g = color.g.clamp(0.0, 1.0);
+    let b = color.b.clamp(0.0, 1.0);
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let delta = max - min;
+    if delta < 0.08 {
+        return "slate";
+    }
+    let mut hue = if (max - r).abs() < f32::EPSILON {
+        60.0 * (((g - b) / delta) % 6.0)
+    } else if (max - g).abs() < f32::EPSILON {
+        60.0 * (((b - r) / delta) + 2.0)
+    } else {
+        60.0 * (((r - g) / delta) + 4.0)
+    };
+    if hue < 0.0 {
+        hue += 360.0;
+    }
+    match hue {
+        h if !(12.0..345.0).contains(&h) => "red",
+        h if h < 45.0 => "orange",
+        h if h < 75.0 => "yellow",
+        h if h < 155.0 => "green",
+        h if h < 195.0 => "teal",
+        h if h < 255.0 => "blue",
+        h if h < 305.0 => "purple",
+        _ => "pink",
+    }
+}
+
 /// Maximum sample dimension along each axis before quantizing wallpaper pixels.
 /// 128x128 = 16,384 pixels keeps Celebi quantization under ~1-2 ms even on 4K
 /// wallpapers while preserving dominant chromatic clusters.
@@ -482,4 +517,33 @@ fn color_to_rgb(c: Color) -> Rgb {
 
 fn channel_u8(v: f32) -> u8 {
     (v.clamp(0.0, 1.0) * 255.0).round() as u8
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_scheme_primary_to_gnome_accent_name() {
+        assert_eq!(
+            accent_color_name(Color::from_rgb8(0xff, 0xb5, 0x9b)),
+            "orange"
+        );
+        assert_eq!(
+            accent_color_name(Color::from_rgb8(0x80, 0xd5, 0xd4)),
+            "teal"
+        );
+        assert_eq!(
+            accent_color_name(Color::from_rgb8(0xa8, 0xc7, 0xfa)),
+            "blue"
+        );
+        assert_eq!(
+            accent_color_name(Color::from_rgb8(0xa6, 0xd3, 0x99)),
+            "green"
+        );
+        assert_eq!(
+            accent_color_name(Color::from_rgb8(0x88, 0x88, 0x88)),
+            "slate"
+        );
+    }
 }

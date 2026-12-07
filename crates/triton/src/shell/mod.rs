@@ -630,6 +630,8 @@ impl TritonShell {
             | SurfaceRole::Monitor
             | SurfaceRole::Lock
             | SurfaceRole::Greeter
+            | SurfaceRole::Installer
+            | SurfaceRole::Oobe
             | SurfaceRole::DisplayLabel => {}
         }
         Vec::new()
@@ -943,7 +945,7 @@ impl ShellApp for TritonShell {
             SurfaceRole::Toasts => toasts::view(&self.state, self.toast_top(id), ctx),
             SurfaceRole::Screenshot => shot::view(&self.state, ctx),
             SurfaceRole::Lock => self.view_lock_veil(id.output, ctx),
-            SurfaceRole::Greeter => box_(),
+            SurfaceRole::Greeter | SurfaceRole::Installer | SurfaceRole::Oobe => box_(),
             SurfaceRole::Settings => match &self.state.settings {
                 Some(open) => prefs_window::view(open, &self.state, ctx),
                 None => box_(),
@@ -997,6 +999,8 @@ impl ShellApp for TritonShell {
             | SurfaceRole::Switcher
             | SurfaceRole::Lock
             | SurfaceRole::Greeter
+            | SurfaceRole::Installer
+            | SurfaceRole::Oobe
             | SurfaceRole::Settings
             | SurfaceRole::Monitor
             | SurfaceRole::DisplayLabel
@@ -1017,6 +1021,7 @@ impl ShellApp for TritonShell {
         self.refresh_pictures();
         self.read_input();
         self.hold_keys();
+        self.sync_bar_titles(now);
         let mut cmds = std::mem::take(&mut self.at_start);
         cmds.push(self.next_minute(now));
         cmds.extend(self.feed_watchdog());
@@ -1037,6 +1042,7 @@ impl ShellApp for TritonShell {
         now: Instant,
     ) -> Vec<AppCommand<Self::SurfaceId, Self::Timer>> {
         let mut cmds = self.reconcile_outputs(outputs, now);
+        self.sync_bar_titles(now);
         cmds.extend(self.outputs_changed(now));
         cmds
     }

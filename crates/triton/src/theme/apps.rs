@@ -165,29 +165,28 @@ fn merge_ini(text: &str, groups: &[Group]) -> String {
     lines.join("\n") + "\n"
 }
 
-/// Write the Qt colours under `config_root`, if qt6ct is in use there.
+/// Write the Qt/KDE colours under `config_root`: always updates `kdeglobals`
+/// (used by KDE/Qt Flatpaks), and writes the `qt6ct` palette when `qt6ct/` exists.
 /// Blocking.
 pub(crate) fn write(
     config_root: &Path,
     scheme: &Scheme,
 ) -> Result<(), (&'static str, PathBuf, std::io::Error)> {
+    let mut updates = vec![(config_root.join("kdeglobals"), kde_groups(scheme))];
     let qt6ct = config_root.join("qt6ct");
-    if !qt6ct.is_dir() {
-        return Ok(());
+    if qt6ct.is_dir() {
+        let colors = qt6ct.join("colors").join("triton.conf");
+        fs_util::atomic_write(&colors, &qt6ct_colors(scheme), "triton.conf")?;
+        let appearance = (
+            "Appearance".to_owned(),
+            vec![
+                ("color_scheme_path", colors.display().to_string()),
+                ("custom_palette", "true".to_owned()),
+            ],
+        );
+        updates.push((qt6ct.join("qt6ct.conf"), vec![appearance]));
     }
-    let colors = qt6ct.join("colors").join("triton.conf");
-    fs_util::atomic_write(&colors, &qt6ct_colors(scheme), "triton.conf")?;
-    let appearance = (
-        "Appearance".to_owned(),
-        vec![
-            ("color_scheme_path", colors.display().to_string()),
-            ("custom_palette", "true".to_owned()),
-        ],
-    );
-    for (file, groups) in [
-        (qt6ct.join("qt6ct.conf"), vec![appearance]),
-        (config_root.join("kdeglobals"), kde_groups(scheme)),
-    ] {
+    for (file, groups) in updates {
         let was = std::fs::read_to_string(&file).unwrap_or_default();
         let now = merge_ini(&was, &groups);
         if now != was {
@@ -219,5 +218,15 @@ mod tests {
         let kde = std::fs::read_to_string(dir.path().join("kdeglobals")).expect("kde");
         assert_eq!(kde.matches("[Colors:View]").count(), 1);
         assert_eq!(palette(&Scheme::DARK, false).split(", ").count(), 22);
+    }
+
+    #[test]
+    fn kdeglobals_is_written_without_qt6ct() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        write(dir.path(), &Scheme::DARK).expect("sync");
+        assert!(!dir.path().join("qt6ct").exists());
+        let kde = std::fs::read_to_string(dir.path().join("kdeglobals")).expect("kde");
+        assert!(kde.contains("[Colors:Window]"));
+        assert!(kde.contains("[Colors:Selection]"));
     }
 }

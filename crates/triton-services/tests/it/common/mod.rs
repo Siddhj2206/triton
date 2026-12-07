@@ -142,6 +142,7 @@ impl Bus {
             polkit: None,
             idle: None,
             status_only: false,
+            setup_only: false,
         }
     }
 }

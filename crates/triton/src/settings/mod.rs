@@ -36,6 +36,7 @@ pub use page::system::draft::Draft as SystemDraft;
 pub use page::system::draft::Field as SystemField;
 pub use page::system::draft::Held as SystemHeld;
 pub use page::system::draft::SystemMsg;
+pub(crate) use page::users::FINGERS;
 use std::path::PathBuf;
 use std::time::Duration;
 use triton_design::color::Variant;

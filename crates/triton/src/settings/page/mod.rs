@@ -21,7 +21,7 @@ pub(super) mod region;
 pub(super) mod shortcuts;
 pub(super) mod sound;
 pub(super) mod system;
-pub(super) mod users;
+pub(crate) mod users;
 pub(super) mod windows;
 
 use crate::settings::blocks::Elements;

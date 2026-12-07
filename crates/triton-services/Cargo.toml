@@ -14,7 +14,7 @@ workspace = true
 calcard.workspace = true
 jiff.workspace = true
 futures-util = { workspace = true, features = ["std"] }
-rustix = { workspace = true, features = ["std", "event", "fs", "param"] }
+rustix = { workspace = true, features = ["std", "event", "fs", "param", "process"] }
 serde = { workspace = true, features = ["derive", "std"] }
 serde_json.workspace = true
 thiserror.workspace = true

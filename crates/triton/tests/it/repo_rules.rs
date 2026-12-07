@@ -291,6 +291,8 @@ fn layer_namespaces_are_triton_role() {
             | SurfaceRole::Switcher
             | SurfaceRole::Lock
             | SurfaceRole::Greeter
+            | SurfaceRole::Installer
+            | SurfaceRole::Oobe
             | SurfaceRole::Settings
             | SurfaceRole::Monitor
             | SurfaceRole::Panel(_)
@@ -309,6 +311,8 @@ fn layer_namespaces_are_triton_role() {
         SurfaceRole::Switcher,
         SurfaceRole::Lock,
         SurfaceRole::Greeter,
+        SurfaceRole::Installer,
+        SurfaceRole::Oobe,
         SurfaceRole::Popout,
         SurfaceRole::DisplayLabel,
     ];
