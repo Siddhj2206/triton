@@ -1,6 +1,10 @@
 //! Who can sign in.
 
+use std::collections::HashSet;
 use std::fs;
+use std::path::Path;
+
+use triton_services::homed::{HomedUser, list_identity_files, list_system_homes};
 
 use crate::session::passwd;
 
@@ -42,12 +46,62 @@ pub fn in_passwd(passwd: &str) -> Vec<Person> {
 }
 
 pub(super) fn on_this_machine() -> Vec<Person> {
-    in_passwd(&fs::read_to_string("/etc/passwd").unwrap_or_default())
+    let mut homes = list_identity_files(Path::new("/var/lib/systemd/home"));
+    homes.extend(list_system_homes());
+    merge(
+        in_passwd(&fs::read_to_string("/etc/passwd").unwrap_or_default()),
+        homes,
+    )
+}
+
+fn merge(people: Vec<Person>, homes: Vec<HomedUser>) -> Vec<Person> {
+    let mut logins = HashSet::new();
+    people
+        .into_iter()
+        .chain(homes.into_iter().map(|home| Person {
+            login: home.user_name,
+            name: home.real_name,
+        }))
+        .filter(|person| logins.insert(person.login.clone()))
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn combines_passwd_and_homed_and_keeps_one_person_per_login() {
+        let passwd = in_passwd("ada:x:1000:1000:Ada Lovelace:/home/ada:/bin/bash");
+        let home = |login: &str, name: &str| HomedUser {
+            user_name: login.into(),
+            real_name: name.into(),
+            icon_name: None,
+            uid: None,
+            storage: None,
+        };
+        let people = merge(
+            passwd,
+            vec![
+                home("ada", "Alternate name"),
+                home("grace", "Grace Hopper"),
+                home("grace", "Another duplicate"),
+                home("turing", ""),
+            ],
+        );
+        let shown: Vec<_> = people
+            .iter()
+            .map(|p| (p.login.as_str(), p.shown_name()))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("ada", "Ada Lovelace"),
+                ("grace", "Grace Hopper"),
+                ("turing", "turing")
+            ]
+        );
+    }
 
     #[test]
     fn people_have_ordinary_ids_and_a_shell() {

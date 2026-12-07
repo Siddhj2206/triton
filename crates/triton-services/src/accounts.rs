@@ -1,28 +1,22 @@
-//! The signed-in user: `AccountsService` for the name and picture, `passwd`
-//! for the password, and fprintd for fingerprints.
+//! The signed-in user, managed by systemd-homed or AccountsService and passwd.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
-use futures_util::StreamExt as _;
 use tokio::io::AsyncWriteExt as _;
 use tokio::sync::mpsc;
 use tracing::{debug, warn};
-use zbus::OwnedObjectPath;
-use zbus::{Connection, MatchRule, MessageStream, message};
+use zbus::{Connection, OwnedObjectPath};
 
 use crate::autologin::AutoLogin;
 use crate::dbus::{self, Changes};
 use crate::model::{Account, Command, Enroll, Secret, Update};
 use crate::model::{Event, Failure};
 use crate::runtime::{Shown, Sink};
+use crate::{fprintd, homed};
 
 const ACCOUNTS: &str = "org.freedesktop.Accounts";
 const USER: &str = "org.freedesktop.Accounts.User";
-const FPRINT: &str = "net.reactivated.Fprint";
-const MANAGER_PATH: &str = "/net/reactivated/Fprint/Manager";
-const MANAGER: &str = "net.reactivated.Fprint.Manager";
-const DEVICE: &str = "net.reactivated.Fprint.Device";
 
 struct User {
     conn: Connection,
@@ -45,39 +39,32 @@ impl User {
         .await
     }
 
-    async fn reader(&self) -> Option<OwnedObjectPath> {
-        dbus::call(
-            &self.conn,
-            FPRINT,
-            MANAGER_PATH,
-            MANAGER,
-            "GetDefaultDevice",
-            &(),
-        )
-        .await
-        .inspect_err(|err| debug!(%err, "no fingerprint reader"))
-        .ok()
-    }
-
-    /// The fingers enrolled; `None` without a reader. fprintd exits when
-    /// idle, so this is read only when they may have changed.
-    async fn fingerprints(&self) -> Option<Vec<String>> {
-        let reader = self.reader().await?;
-        // An empty name is the caller's own.
-        let listed = dbus::call(
-            &self.conn,
-            FPRINT,
-            reader.as_str(),
-            DEVICE,
-            "ListEnrolledFingers",
-            &("",),
-        )
-        .await;
-        // It is an error to have none.
-        Some(listed.unwrap_or_default())
+    async fn home(&self) -> Option<homed::HomedUser> {
+        match homed::get_user_by_uid(&self.conn, self.uid).await {
+            Ok(home) => home,
+            Err(_) => homed::list_identity_files(Path::new(homed::IDENTITY_DIR))
+                .into_iter()
+                .find(|home| home.uid == Some(self.uid)),
+        }
     }
 
     async fn read(&self, fingerprints: Option<Vec<String>>) -> Option<Account> {
+        if let Some(home) = self.home().await {
+            return Some(Account {
+                name: home.real_name,
+                icon: home.icon_name.and_then(|name| {
+                    let path = PathBuf::from(&name);
+                    if path.is_file() {
+                        Some(path)
+                    } else {
+                        crate::icons::Theme::current().lookup(&name, 96)
+                    }
+                }),
+                auto_login: self.auto_login.read(&home.user_name),
+                user: home.user_name,
+                fingerprints,
+            });
+        }
         let path = self.path().await.ok()?;
         let props = dbus::get_all(&self.conn, ACCOUNTS, path.as_str(), USER)
             .await
@@ -100,8 +87,39 @@ impl User {
         dbus::call(&self.conn, ACCOUNTS, path.as_str(), USER, method, &(value,)).await
     }
 
+    async fn set_real_name(&self, name: &str) -> zbus::Result<()> {
+        if let Some(home) = self.home().await {
+            homed::update_profile(&self.conn, &home.user_name, Some(name), None).await
+        } else {
+            self.set("SetRealName", name).await
+        }
+    }
+
+    async fn set_avatar(&self, path: &str) -> zbus::Result<()> {
+        if let Some(home) = self.home().await {
+            let icon = (!path.is_empty()).then_some(path);
+            homed::update_profile(&self.conn, &home.user_name, None, Some(icon)).await
+        } else {
+            self.set("SetIconFile", path).await
+        }
+    }
+
+    async fn change_password(&self, old: &Secret, new: &Secret) -> bool {
+        if let Some(home) = self.home().await {
+            homed::change_password(&self.conn, &home.user_name, old, new)
+                .await
+                .inspect_err(|_| warn!("systemd-homed could not change the password"))
+                .is_ok()
+        } else {
+            self.change_passwd(old, new)
+                .await
+                .inspect_err(|err| warn!(%err, "cannot run passwd"))
+                .unwrap_or(false)
+        }
+    }
+
     /// `passwd` asks for the old password, then the new one twice.
-    async fn change_password(&self, old: &Secret, new: &Secret) -> std::io::Result<bool> {
+    async fn change_passwd(&self, old: &Secret, new: &Secret) -> std::io::Result<bool> {
         let mut child = tokio::process::Command::new(&self.passwd)
             .env("LC_ALL", "C")
             .stdin(Stdio::piped())
@@ -118,91 +136,9 @@ impl User {
     }
 }
 
-/// One go at enrolling a finger, with the reader claimed while it lasts.
-struct Enrolling {
-    reader: String,
-    statuses: MessageStream,
-    at: Enroll,
-}
-
-async fn enroll(user: &User, finger: &str) -> zbus::Result<Enrolling> {
-    let reader = user
-        .reader()
-        .await
-        .ok_or_else(|| zbus::Error::Failure("no reader".to_owned()))?;
-    let rule = MatchRule::builder()
-        .msg_type(message::Type::Signal)
-        .sender(FPRINT)
-        .path(reader.as_str())
-        .member("EnrollStatus")
-        .build()?;
-    let statuses = MessageStream::for_match_rule(rule, &user.conn, None).await?;
-    let stages = dbus::get_all(&user.conn, FPRINT, reader.as_str(), DEVICE)
-        .await
-        .ok()
-        .and_then(|p| {
-            p.get("num-enroll-stages")
-                .and_then(|v| v.downcast_ref::<i32>().ok())
-        })
-        .and_then(|n| u32::try_from(n).ok())
-        .unwrap_or(0);
-    let call = |method, body: &'static str| {
-        let conn = user.conn.clone();
-        let reader = reader.as_str().to_owned();
-        let body = body.to_owned();
-        async move { dbus::call::<_, ()>(&conn, FPRINT, &reader, DEVICE, method, &(body,)).await }
-    };
-    call("Claim", "").await?;
-    let started = dbus::call::<_, ()>(
-        &user.conn,
-        FPRINT,
-        reader.as_str(),
-        DEVICE,
-        "EnrollStart",
-        &(finger,),
-    )
-    .await;
-    if let Err(err) = started {
-        release(&user.conn, reader.as_str()).await;
-        return Err(err);
-    }
-    Ok(Enrolling {
-        reader: reader.as_str().to_owned(),
-        statuses,
-        at: Enroll {
-            finger: finger.to_owned(),
-            passed: 0,
-            stages,
-            status: String::new(),
-            done: false,
-        },
-    })
-}
-
-async fn release(conn: &Connection, reader: &str) {
-    for method in ["EnrollStop", "Release"] {
-        let result: zbus::Result<()> = dbus::call(conn, FPRINT, reader, DEVICE, method, &()).await;
-        if let Err(err) = result {
-            debug!(%err, method, "fingerprint reader");
-        }
-    }
-}
-
-/// Fold in what the reader says.
-fn heard(at: &mut Enroll, status: &str, done: bool) {
-    if status == "enroll-stage-passed" {
-        at.passed += 1;
-    }
-    status.clone_into(&mut at.status);
-    at.done = done;
-}
-
-async fn next_status(enrolling: &mut Option<Enrolling>) -> Option<(String, bool)> {
+async fn next_status(enrolling: &mut Option<fprintd::EnrollSession>) -> Option<Enroll> {
     match enrolling {
-        Some(e) => {
-            let signal = e.statuses.next().await?.ok()?;
-            signal.body().deserialize().ok()
-        }
+        Some(session) => session.next().await,
         None => std::future::pending().await,
     }
 }
@@ -223,15 +159,15 @@ pub(crate) async fn run(
     };
     // Another tool changing the name or picture, or AccountsService
     // starting again, comes as a signal.
-    let mut changes = match Changes::watch(&user.conn, ACCOUNTS).await {
+    let mut changes = match Changes::watch_all(&user.conn, &[ACCOUNTS, homed::SERVICE]).await {
         Ok(changes) => changes,
         Err(err) => {
-            warn!(%err, "cannot watch AccountsService");
+            warn!(%err, "cannot watch account services");
             return;
         }
     };
-    let mut enrolling: Option<Enrolling> = None;
-    let mut fingerprints = user.fingerprints().await;
+    let mut enrolling = None;
+    let mut fingerprints = fprintd::list_enrolled(&user.conn, "").await;
     let mut shown = Shown::new(sink.clone(), Update::Account);
     shown.show(user.read(fingerprints.clone()).await);
     loop {
@@ -244,23 +180,31 @@ pub(crate) async fn run(
             }
             status = next_status(&mut enrolling) => {
                 let Some(e) = enrolling.as_mut() else { continue };
-                match status {
-                    Some((status, done)) => heard(&mut e.at, &status, done),
-                    None => heard(&mut e.at, "enroll-disconnected", true),
-                }
-                sink.update(Update::Enroll(Some(e.at.clone())));
-                if e.at.done {
-                    release(&user.conn, &e.reader).await;
-                    enrolling = None;
-                    fingerprints = user.fingerprints().await;
+                let status = status.unwrap_or_else(|| Enroll {
+                    status: "enroll-disconnected".to_owned(),
+                    done: true,
+                    ..e.current().clone()
+                });
+                let done = status.done;
+                sink.update(Update::Enroll(Some(status)));
+                if done {
+                    if let Some(session) = enrolling.take() {
+                        session.stop().await;
+                    }
+                    fingerprints = fprintd::list_enrolled(&user.conn, "").await;
                     shown.show(user.read(fingerprints.clone()).await);
                 }
             }
             command = commands.recv() => {
-                let Some(command) = command else { return };
+                let Some(command) = command else {
+                    if let Some(session) = enrolling.take() {
+                        session.stop().await;
+                    }
+                    return;
+                };
                 match command {
                     Command::SetRealName(name) => {
-                        if let Err(err) = user.set("SetRealName", &name).await {
+                        if let Err(err) = user.set_real_name(&name).await {
                             warn!(%err, "cannot set the name");
                             sink.event(Event::Failed(Failure::Account));
                         }
@@ -276,23 +220,22 @@ pub(crate) async fn run(
                         }
                     }
                     Command::SetAvatar(path) => {
-                        if let Err(err) = user.set("SetIconFile", &path).await {
+                        if let Err(err) = user.set_avatar(&path).await {
                             warn!(%err, "cannot set the picture");
                             sink.event(Event::Failed(Failure::Account));
                         }
                     }
                     Command::ChangePassword { old, new } => {
                         let changed = user.change_password(&old, &new).await;
-                        let changed = changed.inspect_err(|err| warn!(%err, "cannot run passwd"));
-                        sink.event(Event::PasswordChanged(changed.unwrap_or(false)));
+                        sink.event(Event::PasswordChanged(changed));
                     }
                     Command::EnrollFinger(finger) => {
                         if let Some(old) = enrolling.take() {
-                            release(&user.conn, &old.reader).await;
+                            old.stop().await;
                         }
-                        match enroll(&user, &finger).await {
+                        match fprintd::EnrollSession::start(&user.conn, "", &finger).await {
                             Ok(started) => {
-                                sink.update(Update::Enroll(Some(started.at.clone())));
+                                sink.update(Update::Enroll(Some(started.current().clone())));
                                 enrolling = Some(started);
                             }
                             Err(err) => {
@@ -303,47 +246,21 @@ pub(crate) async fn run(
                     }
                     Command::StopEnroll => {
                         if let Some(old) = enrolling.take() {
-                            release(&user.conn, &old.reader).await;
+                            old.stop().await;
                         }
                         sink.update(Update::Enroll(None));
                     }
                     Command::DeleteFingers => {
-                        if let Some(reader) = user.reader().await {
-                            let deleted = delete_fingers(&user.conn, reader.as_str()).await;
-                            if let Err(err) = deleted {
-                                warn!(%err, "cannot delete fingerprints");
-                                sink.event(Event::Failed(Failure::Fingerprint));
-                            }
+                        if let Err(err) = fprintd::delete_all(&user.conn, "").await {
+                            warn!(%err, "cannot delete fingerprints");
+                            sink.event(Event::Failed(Failure::Fingerprint));
                         }
-                        fingerprints = user.fingerprints().await;
+                        fingerprints = fprintd::list_enrolled(&user.conn, "").await;
                     }
                     other => debug!(?other, "not an account command"),
                 }
                 shown.show(user.read(fingerprints.clone()).await);
             }
         }
-    }
-}
-
-async fn delete_fingers(conn: &Connection, reader: &str) -> zbus::Result<()> {
-    let claimed: zbus::Result<()> = dbus::call(conn, FPRINT, reader, DEVICE, "Claim", &("",)).await;
-    claimed?;
-    let deleted = dbus::call(conn, FPRINT, reader, DEVICE, "DeleteEnrolledFingers2", &()).await;
-    release(conn, reader).await;
-    deleted
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn passed_stages_are_counted_until_done() {
-        let mut at = Enroll::default();
-        heard(&mut at, "enroll-stage-passed", false);
-        heard(&mut at, "enroll-swipe-too-short", false);
-        heard(&mut at, "enroll-completed", true);
-        assert_eq!((at.passed, at.done), (1, true));
-        assert_eq!(at.status, "enroll-completed");
     }
 }
