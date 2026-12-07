@@ -15,6 +15,36 @@ pub(crate) const SERVICE: &str = "org.freedesktop.home1";
 const PATH: &str = "/org/freedesktop/home1";
 const MANAGER: &str = "org.freedesktop.home1.Manager";
 pub(crate) const IDENTITY_DIR: &str = "/var/lib/systemd/home";
+const USERADD_DEFAULTS: &str = "/etc/default/useradd";
+const FALLBACK_SHELL: &str = "/usr/bin/bash";
+
+/// Default login shell from `/etc/default/useradd`, falling back to `/usr/bin/bash`.
+pub fn default_user_shell() -> String {
+    default_user_shell_from(Path::new(USERADD_DEFAULTS))
+}
+
+/// Default login shell from `path`, falling back to `/usr/bin/bash`.
+fn default_user_shell_from(path: &Path) -> String {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|contents| parse_useradd_shell(&contents))
+        .unwrap_or_else(|| FALLBACK_SHELL.to_owned())
+}
+
+fn parse_useradd_shell(contents: &str) -> Option<String> {
+    contents.lines().find_map(|line| {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            return None;
+        }
+        let value = trimmed
+            .strip_prefix("SHELL=")?
+            .trim()
+            .trim_matches(['"', '\'']);
+        (value.starts_with('/') && !value.chars().any(char::is_whitespace))
+            .then(|| value.to_owned())
+    })
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HomedUser {
@@ -47,7 +77,7 @@ impl CreateHomeRequest {
             real_name: real_name.into(),
             password,
             icon_name: None,
-            shell: Some("/usr/bin/bash".into()),
+            shell: Some(default_user_shell()),
             storage: "subvolume".into(),
             member_of: vec!["wheel".into()],
         }
@@ -381,10 +411,37 @@ mod tests {
                 "disposition": "regular",
                 "storage": "subvolume",
                 "memberOf": ["wheel"],
-                "shell": "/usr/bin/bash",
+                "shell": default_user_shell(),
                 "secret": { "password": ["a\"b"] },
             })
         );
+    }
+
+    #[test]
+    fn reads_default_shell_from_useradd_with_fallback() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let missing = dir.path().join("missing");
+        assert_eq!(default_user_shell_from(&missing), FALLBACK_SHELL);
+
+        let fish = dir.path().join("useradd-fish");
+        std::fs::write(
+            &fish,
+            "# comment\n\nGROUP=100\nSHELL=/usr/bin/fish\nSKEL=/etc/skel\n",
+        )
+        .expect("write");
+        assert_eq!(default_user_shell_from(&fish), "/usr/bin/fish");
+
+        let quoted = dir.path().join("useradd-quoted");
+        std::fs::write(&quoted, "SHELL=\"/usr/bin/zsh\"\n").expect("write");
+        assert_eq!(default_user_shell_from(&quoted), "/usr/bin/zsh");
+
+        let invalid = dir.path().join("useradd-invalid");
+        std::fs::write(&invalid, "SHELL=fish\n").expect("write");
+        assert_eq!(default_user_shell_from(&invalid), FALLBACK_SHELL);
+
+        let empty = dir.path().join("useradd-empty");
+        std::fs::write(&empty, "SHELL=\n").expect("write");
+        assert_eq!(default_user_shell_from(&empty), FALLBACK_SHELL);
     }
 
     #[test]
