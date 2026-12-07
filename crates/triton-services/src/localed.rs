@@ -89,6 +89,18 @@ pub async fn set_locale(
     .await
 }
 
+/// Run [`set_locale`] on a temporary single-threaded Tokio runtime.
+pub fn set_locale_blocking(locales: &[String], interactive: bool) -> zbus::Result<()> {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|err| zbus::Error::Failure(err.to_string()))?;
+    rt.block_on(async {
+        let conn = Connection::system().await?;
+        set_locale(&conn, locales, interactive).await
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
