@@ -94,6 +94,10 @@ pub enum SurfaceRole {
     Lock,
     /// The login screen, `triton greeter`: a process of its own, like the lock.
     Greeter,
+    /// Mercury's live ISO installer, `triton installer`.
+    Installer,
+    /// Mercury's first-boot OOBE, `triton oobe`.
+    Oobe,
     /// The Settings window, an ordinary toplevel.
     Settings,
     /// The System Monitor window, another.
@@ -124,6 +128,8 @@ impl SurfaceRole {
             Self::Switcher => "triton-switcher",
             Self::Lock => "triton-lock",
             Self::Greeter => "triton-greeter",
+            Self::Installer => "triton-installer",
+            Self::Oobe => "triton-oobe",
             Self::Settings => crate::settings::APP_ID,
             Self::Monitor => crate::system_monitor::APP_ID,
             Self::Panel(kind) => kind.namespace(),
@@ -144,6 +150,8 @@ impl SurfaceRole {
             Self::Switcher => "switcher",
             Self::Lock => "lock",
             Self::Greeter => "greeter",
+            Self::Installer => "installer",
+            Self::Oobe => "oobe",
             Self::Settings => "settings",
             Self::Monitor => "monitor",
             Self::Panel(kind) => kind.as_str(),

@@ -9,6 +9,8 @@ use triton_design::color::Variant;
 use crate::headless::HeadlessArgs;
 use crate::ipc::IpcCommand;
 use crate::session::greeter::GreeterOptions;
+use crate::session::installer::InstallerOptions;
+use crate::session::oobe::OobeOptions;
 use crate::state::{BackendMode, SurfaceRole};
 use crate::surfaces::osd::OsdPayload;
 use crate::surfaces::panel::PanelKind;
@@ -49,6 +51,10 @@ enum Sub {
     FingerWait { service: String },
     /// The login screen greetd runs.
     Greeter(GreeterOptions),
+    /// Mercury's fullscreen Live ISO installer.
+    Installer(InstallerOptions),
+    /// Mercury's fullscreen First-Boot OOBE.
+    Oobe(OobeOptions),
 }
 
 /// Options for `triton init`.
@@ -104,6 +110,8 @@ pub enum CliCommand {
     /// Offscreen dev loop (`--snap`/`--tree`/`--script`): no daemon, no Wayland.
     Headless(Box<HeadlessArgs>),
     Greeter(GreeterOptions),
+    Installer(InstallerOptions),
+    Oobe(OobeOptions),
     Lock {
         fake_auth: bool,
     },
@@ -128,6 +136,8 @@ where
         Some(Sub::Lock { fake_auth }) => CliCommand::Lock { fake_auth },
         Some(Sub::FingerWait { service }) => CliCommand::FingerWait { service },
         Some(Sub::Greeter(options)) => CliCommand::Greeter(options),
+        Some(Sub::Installer(options)) => CliCommand::Installer(options),
+        Some(Sub::Oobe(options)) => CliCommand::Oobe(options),
         None if cli.headless.has_target() => CliCommand::Headless(Box::new(cli.headless)),
         None => CliCommand::Daemon(DaemonArgs {
             backend: if cli.real_services {
@@ -151,6 +161,8 @@ pub(crate) fn surface_role(raw: &str) -> Result<SurfaceRole, String> {
         "switcher" => SurfaceRole::Switcher,
         "lock" => SurfaceRole::Lock,
         "greeter" => SurfaceRole::Greeter,
+        "installer" => SurfaceRole::Installer,
+        "oobe" => SurfaceRole::Oobe,
         "settings" => SurfaceRole::Settings,
         "monitor" => SurfaceRole::Monitor,
         "wallpaper" => SurfaceRole::Background,

@@ -54,6 +54,16 @@ fn run_cli() -> Result<()> {
             install_panic_hook();
             triton::session::greeter::run(&options).context("login screen")
         }
+        CliCommand::Installer(options) => {
+            init_logging();
+            install_panic_hook();
+            triton::session::installer::run(&options).context("installer")
+        }
+        CliCommand::Oobe(options) => {
+            init_logging();
+            install_panic_hook();
+            triton::session::oobe::run(&options).context("first-boot setup")
+        }
         CliCommand::FingerWait { service } => {
             triton::session::lock::finger_wait(&service);
             Ok(())

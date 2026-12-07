@@ -27,7 +27,9 @@ use crate::clock::Clock;
 use crate::displays;
 use crate::ipc::PanelCommand;
 use crate::session::greeter::{GreeterApp, GreeterMsg};
+use crate::session::installer::{InstallerApp, InstallerMsg};
 use crate::session::lock::{LockApp, LockMsg};
+use crate::session::oobe::{OobeApp, OobeMsg};
 use crate::settings::Page;
 use crate::shell::{SurfaceId, TritonShell};
 use crate::state::{BackendMode, BarMode, FAKE_OUTPUT, ShellEvent, SurfaceRole, variant_as_str};
@@ -371,6 +373,8 @@ fn own_app(role: SurfaceRole) -> Option<SnapApp> {
     match role {
         SurfaceRole::Greeter => Some(snap_greeter),
         SurfaceRole::Lock => Some(snap_lock),
+        SurfaceRole::Installer => Some(snap_installer),
+        SurfaceRole::Oobe => Some(snap_oobe),
         _ => None,
     }
 }
@@ -512,6 +516,96 @@ fn snap_greeter(
     }
     if let Some(base) = &args.tree {
         write_tree(base, target, &session.tree_json(), report)?;
+    }
+    Ok(())
+}
+
+/// Snapshot Mercury's Live ISO installer.
+fn snap_installer(
+    args: &HeadlessArgs,
+    variant: Variant,
+    single: bool,
+    renderer: Option<&mut HeadlessRenderer>,
+    report: &mut HeadlessReport,
+) -> Result<(), HeadlessError> {
+    let stem = format!(
+        "{}-{}",
+        SurfaceRole::Installer.as_str(),
+        variant_as_str(variant)
+    );
+    let target = Target {
+        stem: &stem,
+        single,
+    };
+    let mut session = HeadlessSession::<InstallerMsg>::new(session_size(args), args.scale);
+    let mut app = InstallerApp::sample();
+    let sizing = SurfaceSize::Stretch;
+    session.render_surface(&mut app, 0, sizing);
+    if let Some(path) = &args.script {
+        let script = Script::from_json(&fs::read_to_string(path)?)?;
+        let cell = RefCell::new(&mut app);
+        let outcome = session.run_script(
+            &script,
+            |ctx| cell.borrow().view(0, ctx),
+            |msg, now| {
+                cell.borrow_mut().update(0, msg, now);
+            },
+        )?;
+        report.events_dispatched += outcome.events_dispatched;
+    }
+    session.render_surface(&mut app, 0, sizing);
+    session.advance(Duration::from_millis(args.settle_ms));
+    session.render_surface(&mut app, 0, sizing);
+    if let (Some(base), Some(renderer)) = (&args.snap, renderer) {
+        let out = prepare(base, "png", &target)?;
+        renderer.snap_png_with_backdrop(&mut session, backdrop(args, Variant::Dark), &out)?;
+        report.snapshots.push(out);
+    }
+    if let Some(base) = &args.tree {
+        write_tree(base, &target, &session.tree_json(), report)?;
+    }
+    Ok(())
+}
+
+/// Snapshot Mercury's First-Boot OOBE.
+fn snap_oobe(
+    args: &HeadlessArgs,
+    variant: Variant,
+    single: bool,
+    renderer: Option<&mut HeadlessRenderer>,
+    report: &mut HeadlessReport,
+) -> Result<(), HeadlessError> {
+    let stem = format!("{}-{}", SurfaceRole::Oobe.as_str(), variant_as_str(variant));
+    let target = Target {
+        stem: &stem,
+        single,
+    };
+    let mut session = HeadlessSession::<OobeMsg>::new(session_size(args), args.scale);
+    let mut app = OobeApp::sample();
+    let sizing = SurfaceSize::Stretch;
+    session.render_surface(&mut app, 0, sizing);
+    if let Some(path) = &args.script {
+        let script = Script::from_json(&fs::read_to_string(path)?)?;
+        let cell = RefCell::new(&mut app);
+        let outcome = session.run_script(
+            &script,
+            |ctx| cell.borrow().view(0, ctx),
+            |msg, now| {
+                cell.borrow_mut().update(0, msg, now);
+            },
+        )?;
+        report.events_dispatched += outcome.events_dispatched;
+    }
+    session.render_surface(&mut app, 0, sizing);
+    session.advance(Duration::from_millis(args.settle_ms));
+    session.render_surface(&mut app, 0, sizing);
+    if let (Some(base), Some(renderer)) = (&args.snap, renderer) {
+        let out = prepare(base, "png", &target)?;
+        renderer.snap_png_with_backdrop(&mut session, backdrop(args, Variant::Dark), &out)?;
+        report.snapshots.push(out);
+    }
+    if let Some(base) = &args.tree {
+        write_tree(base, &target, &session.tree_json(), report)?;
     }
     Ok(())
 }
