@@ -7,9 +7,9 @@ name: ci
 
 on:
   push:
-    branches: [main, master]
+    branches: [main]
   pull_request:
-    branches: [main, master]
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
@@ -98,6 +98,23 @@ jobs:
             --title "Triton $TAG" \
             --generate-notes \
             --latest
+      - name: Notify Mercury of new release
+        if: env.IS_RELEASE == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.MERCURY_DISPATCH_TOKEN }}
+          MERCURY_REPO: ${{ github.repository_owner }}/mercury
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::MERCURY_DISPATCH_TOKEN not set; skipping Mercury upstream-release dispatch."
+            exit 0
+          fi
+          gh api "repos/${MERCURY_REPO}/dispatches" \
+            -f event_type=upstream-release \
+            -f "client_payload[source]=triton" \
+            -f "client_payload[group]=core" \
+            -f "client_payload[tag]=${TAG}"
 
   image:
     needs: build
