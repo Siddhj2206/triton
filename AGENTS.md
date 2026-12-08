@@ -1,7 +1,7 @@
 # Triton
 
 A desktop shell for niri, in Rust: Sid's daily shell. Live work items and
-roadmap tracking live on the **[Mercury Stack](https://github.com/users/Siddhj2206/projects/1)**
+roadmap tracking live on the **[Project Solstice](https://github.com/orgs/projectsolstice/projects/1)**
 GitHub Project and repository Issues (vision and known risks in `docs/roadmap.md`).
 
 ## Stack boundaries

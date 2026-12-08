@@ -1,6 +1,6 @@
 # Triton Roadmap & Architecture Notes
 
-> **Live roadmap & task tracking** live on the **[Mercury Stack](https://github.com/users/Siddhj2206/projects/1)** GitHub Project and [Triton Issues](https://github.com/Siddhj2206/triton/issues). This document summarizes what Triton owns and known constraints rather than duplicating a live checklist.
+> **Live roadmap & task tracking** live on the **[Project Solstice](https://github.com/orgs/projectsolstice/projects/1)** GitHub Project and [Triton Issues](https://github.com/projectsolstice/triton/issues). This document summarizes what Triton owns and known constraints rather than duplicating a live checklist.
 
 ## Goal
 

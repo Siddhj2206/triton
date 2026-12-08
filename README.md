@@ -6,10 +6,10 @@ It needs niri 26.04 or later. `triton doctor` checks that and the rest of what i
 
 ## Install
 
-Every commit to `master` is a [release](https://github.com/Siddhj2206/triton/releases/latest): a binary for x86-64 Linux with the files it installs. It works the same on mutable distros and image-based ones (Fedora Atomic, bootc), where `/usr/local` and `/etc` are writable.
+Every commit to `master` is a [release](https://github.com/projectsolstice/triton/releases/latest): a binary for x86-64 Linux with the files it installs. It works the same on mutable distros and image-based ones (Fedora Atomic, bootc), where `/usr/local` and `/etc` are writable.
 
 ```sh
-curl -LO https://github.com/Siddhj2206/triton/releases/latest/download/triton-x86_64-linux.tar.zst
+curl -LO https://github.com/projectsolstice/triton/releases/latest/download/triton-x86_64-linux.tar.zst
 tar -xf triton-x86_64-linux.tar.zst && cd triton-x86_64-linux
 sudo sh install.sh     # under /usr/local; or `sh install.sh` for ~/.local, no root
 triton init            # as yourself: niri config, theming, the service
