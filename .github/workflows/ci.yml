@@ -98,22 +98,49 @@ jobs:
             --title "Triton $TAG" \
             --generate-notes \
             --latest
+
+  zizmor:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          # renovate: datasource=pypi depName=zizmor
+          version: 1.33.1
+          advanced-security: false
+          annotations: true
+
+  notify:
+    needs: build
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && vars.UPDATES_APP_CLIENT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Create App token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.UPDATES_APP_CLIENT_ID }}
+          private-key: ${{ secrets.UPDATES_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: mercury
+          permission-contents: write
       - name: Notify Mercury of new release
-        if: env.IS_RELEASE == 'true'
         continue-on-error: true
         env:
-          GH_TOKEN: ${{ secrets.MERCURY_DISPATCH_TOKEN }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           MERCURY_REPO: ${{ github.repository_owner }}/mercury
-          TAG: ${{ steps.tag.outputs.tag }}
+          TAG: ${{ needs.build.outputs.tag }}
         run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::notice::MERCURY_DISPATCH_TOKEN not set; skipping Mercury upstream-release dispatch."
-            exit 0
-          fi
           gh api "repos/${MERCURY_REPO}/dispatches" \
             -f event_type=upstream-release \
             -f "client_payload[source]=triton" \
-            -f "client_payload[group]=core" \
+            -f "client_payload[group]=routine" \
             -f "client_payload[tag]=${TAG}"
 
   image:
