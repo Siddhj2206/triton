@@ -1,85 +1,51 @@
-# Every push and pull request is checked. Every push to master is released:
-# the binary is built, packaged with dist/ and published as a GitHub release
-# `rN` (N commits on master), and as ghcr.io/<owner>/triton:rN and :latest, an
-# image of Triton installed under /usr for images to COPY from. Both carry a
-# build-provenance attestation.
-#
-# Development happens on branches (`dev` and feature branches); master only
-# moves by merge, and each merge is a release.
+# Pull requests and default-branch pushes are checked in one job. Every push to
+# the default branch (`main` / `master`) also builds and publishes the release
+# in the same container (reusing installed deps and warm mbx cache): a GitHub
+# release `rN` (N commits on default branch) and ghcr.io/<owner>/triton:rN and
+# :latest, both carrying a build-provenance attestation.
 name: ci
 
 on:
   push:
-    branches: ["**"]
+    branches: [main, master]
   pull_request:
+    branches: [main, master]
   workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
-  # A newer push to a branch replaces its run; master's runs all finish.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+  # A newer push to a PR replaces its run; default-branch releases serialize.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-permissions:
-  contents: read
+permissions: {}
 
 env:
   CARGO_TERM_COLOR: always
-  CARGO_INCREMENTAL: 0
-  # Caches are saved by pushes to the long-lived branches only; pull requests
-  # and feature branches read master's and dev's.
-  SAVE_CACHE: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev') }}
 
 jobs:
-  check:
+  build:
     runs-on: ubuntu-latest
     container: registry.fedoraproject.org/fedora:45
     timeout-minutes: 60
-    steps:
-      - run: dnf install -y -q git-core
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - id: week
-        run: echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: /var/cache/libdnf5
-          key: dnf-f45-${{ steps.week.outputs.week }}
-          restore-keys: dnf-f45-
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.rustup
-            ~/.cargo/bin
-          key: rustup-${{ steps.week.outputs.week }}-${{ hashFiles('mise.toml') }}
-          restore-keys: rustup-
-      - run: sh dev/ci.sh deps
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: check
-          save-if: ${{ env.SAVE_CACHE }}
-      - run: SKIP_DEPS=1 sh dev/ci.sh check
-
-  release:
-    needs: check
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-    runs-on: ubuntu-latest
-    container: registry.fedoraproject.org/fedora:45
-    timeout-minutes: 60
-    concurrency:
-      group: release
-      cancel-in-progress: false
     permissions:
       contents: write
       id-token: write
       attestations: write
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
+    env:
+      IS_RELEASE: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') }}
     steps:
-      - run: dnf install -y -q git-core gh
+      - name: Install bootstrap tools
+        run: |
+          if [ "$IS_RELEASE" = true ]; then
+            dnf install -y -q git-core gh
+          else
+            dnf install -y -q git-core
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')) && 0 || 1 }}
           persist-credentials: false
       - id: week
         run: echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
@@ -96,23 +62,31 @@ jobs:
           key: rustup-${{ steps.week.outputs.week }}-${{ hashFiles('mise.toml') }}
           restore-keys: rustup-
       - run: sh dev/ci.sh deps
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: release
-      - run: SKIP_DEPS=1 sh dev/ci.sh release
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      - name: Add cargo bin to PATH for mbx
+        run: echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6 # v1.10.0
+      - name: Check (fmt, clippy, tests)
+        run: SKIP_DEPS=1 sh dev/ci.sh check
+      - name: Build release tarball
+        if: env.IS_RELEASE == 'true'
+        run: SKIP_DEPS=1 sh dev/ci.sh release
+      - if: env.IS_RELEASE == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist-out/*.tar.zst
       - id: tag
+        if: env.IS_RELEASE == 'true'
         run: |
           git config --global --add safe.directory "$PWD"
           echo "tag=r$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: env.IS_RELEASE == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
           path: dist-out/
           retention-days: 7
-      - name: Publish
+      - name: Publish GitHub Release
+        if: env.IS_RELEASE == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
@@ -126,7 +100,8 @@ jobs:
             --latest
 
   image:
-    needs: release
+    needs: build
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -160,10 +135,10 @@ jobs:
           push: true
           provenance: false
           tags: |
-            ${{ steps.name.outputs.image }}:${{ needs.release.outputs.tag }}
+            ${{ steps.name.outputs.image }}:${{ needs.build.outputs.tag }}
             ${{ steps.name.outputs.image }}:latest
           labels: |
-            org.opencontainers.image.version=${{ needs.release.outputs.tag }}
+            org.opencontainers.image.version=${{ needs.build.outputs.tag }}
             org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

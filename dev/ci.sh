@@ -41,20 +41,25 @@ git config --global --add safe.directory "$PWD"
 sh dev/setup.sh
 export LIBRARY_PATH="$PWD/dev/lib" PKG_CONFIG_PATH="$PWD/dev/lib/pkgconfig"
 
+CARGO_CMD=cargo
+if command -v mbx >/dev/null 2>&1; then
+    CARGO_CMD=mbx
+fi
+
 case $what in
 deps) ;;
 check)
     # The pushed commit's subject is `area: what changed`.
     git log -1 --format=%B >/tmp/commit-msg && sh dev/hooks/commit-msg /tmp/commit-msg
     cargo fmt --all --check
-    cargo clippy --workspace --all-targets --locked -- -D warnings
+    "$CARGO_CMD" clippy --workspace --all-targets --locked -- -D warnings
     # polkit's agent registers for a login session, which a container has not.
     export XDG_SESSION_ID=1
-    cargo test --workspace --all-targets --locked --no-fail-fast
-    cargo test --workspace --doc --locked
+    "$CARGO_CMD" test --workspace --all-targets --locked --no-fail-fast
+    "$CARGO_CMD" test --workspace --doc --locked
     ;;
 release)
-    cargo build --release --locked -p triton
+    "$CARGO_CMD" build --release --locked -p triton
     sh dev/package.sh "${CARGO_TARGET_DIR:-target}/release/triton" dist-out
     ;;
 *)
