@@ -45,7 +45,7 @@ jobs:
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')) && 0 || 1 }}
+          fetch-depth: 0
           persist-credentials: false
       - id: week
         run: echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
