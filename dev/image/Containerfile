@@ -1,6 +1,6 @@
 # Triton installed under /usr, as an image layer for other images to copy:
 #
-#   COPY --from=ghcr.io/siddhj2206/triton:latest / /
+#   COPY --from=ghcr.io/projectsolstice/triton:latest / /
 #
 # Built by CI from the release tarball (in the build context), for Fedora's
 # PAM stack. Nothing runs in it; it is files only.
@@ -14,5 +14,5 @@ FROM scratch
 COPY --from=stage /out/ /
 LABEL org.opencontainers.image.title="triton" \
       org.opencontainers.image.description="Triton, a desktop shell for niri, installed under /usr: a layer to COPY into an image" \
-      org.opencontainers.image.source="https://github.com/Siddhj2206/triton" \
+      org.opencontainers.image.source="https://github.com/projectsolstice/triton" \
       org.opencontainers.image.licenses="MIT"

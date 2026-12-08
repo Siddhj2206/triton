@@ -1,6 +1,6 @@
 [Unit]
 Description=Triton Desktop Shell for niri
-Documentation=https://github.com/Siddhj2206/triton
+Documentation=https://github.com/projectsolstice/triton
 PartOf=graphical-session.target
 After=graphical-session.target
 Requisite=graphical-session.target
