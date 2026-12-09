@@ -11,9 +11,9 @@ use triton_design::shape::SIZE;
 use triton_engine::ui::ClickHandler;
 use triton_engine::{Edges, Element, NodeKey, Rgba, ViewContext, col, icon, row};
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, ListFill, SectionStyle, SegmentedItem, SegmentedStyle,
-    SliderOptions, StateLayerExt, button, empty_state, list_group, list_row, list_row_text,
-    row_inks, section, segmented, slider, switch,
+    Button, ButtonSize, ButtonTone, IconButton, ListFill, SectionStyle, SegmentedItem,
+    SegmentedStyle, SliderOptions, StateLayerExt, button, empty_state, icon_button, list_group,
+    list_row, list_row_text, page_heading, row_inks, section, segmented, slider, switch,
 };
 
 type Message = Element<ShellMessage>;
@@ -384,4 +384,68 @@ pub(super) fn flip(
         ctx.anim,
         send(to),
     )
+}
+
+/// Trailing chevron for a clickable row that drills into a sub-page.
+pub(super) fn chevron(state: &ShellState) -> Message {
+    icon(
+        Icon::ChevronRight,
+        IconStyle::Outlined,
+        SIZE.icon_m,
+        Rgba::from_color(state.theme.scheme.on_surface_variant),
+    )
+    .flex_shrink(0.0)
+}
+
+/// Trailing expand/collapse chevron for an inline disclosure row.
+pub(super) fn disclosure_chevron(open: bool, state: &ShellState) -> Message {
+    icon(
+        if open {
+            Icon::ExpandLess
+        } else {
+            Icon::ExpandMore
+        },
+        IconStyle::Outlined,
+        SIZE.icon_m,
+        Rgba::from_color(state.theme.scheme.on_surface_variant),
+    )
+    .flex_shrink(0.0)
+}
+
+/// Header for a grounded Settings drill-in sub-page: back button, page title,
+/// and an optional trailing action (such as Save or Add).
+pub(super) fn subpage_header(
+    key: &str,
+    title: &str,
+    on_back: SettingsMsg,
+    trailing: Option<Message>,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Message {
+    let back = icon_button(
+        &state.theme,
+        ctx.interaction,
+        ctx.anim,
+        IconButton {
+            key: NodeKey::named(key),
+            icon: Icon::ArrowBack,
+            toggled: false,
+            tone: ButtonTone::Text,
+            size: ButtonSize::M,
+            disabled: false,
+            on_click: Some(ClickHandler::new(send(on_back))),
+        },
+    );
+    row()
+        .w_full()
+        .gap(m::ROW_GAP)
+        .items_center()
+        .child(back)
+        .child(
+            row()
+                .flex_1()
+                .min_w(0.0)
+                .child(page_heading(title, None, &state.theme)),
+        )
+        .child_opt(trailing)
 }

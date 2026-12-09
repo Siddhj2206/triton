@@ -61,8 +61,30 @@ pub(super) fn body(
     }
 }
 
-/// Optional full-window modal overlay owned by the active page (editor dialogs,
-/// destructive confirmations, etc.).
+/// Optional drill-in sub-page header replacing the top-level page heading.
+pub(super) fn subpage_header(
+    settings: &State,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Option<Element<ShellMessage>> {
+    match settings.page {
+        Page::Shortcuts => shortcuts::subpage_header(settings, state, ctx),
+        Page::Windows => windows::subpage_header(settings, state, ctx),
+        _ => None,
+    }
+}
+
+/// Optional scroll-key suffix so drill-in sub-pages keep their own scroll state.
+pub(super) fn scroll_suffix(settings: &State) -> &'static str {
+    match settings.page {
+        Page::Shortcuts => shortcuts::scroll_suffix(settings),
+        Page::Windows => windows::scroll_suffix(settings),
+        _ => "",
+    }
+}
+
+/// Optional full-window modal overlay owned by the active page (short
+/// destructive confirmations).
 pub(super) fn modal(
     settings: &State,
     state: &ShellState,
