@@ -4,13 +4,12 @@ use crate::metric;
 use triton_design::material::{Material, ShadowToken};
 use triton_engine::{
     Edges, Element, NodeKey, SubtreeTransform, SurfaceAnchor, SurfaceKeyboard, SurfaceLayer,
-    SurfaceSize, SurfaceSpec, ViewContext, col, measure_tree,
+    SurfaceSize, SurfaceSpec, ViewContext, col,
 };
 use triton_kit::MaterialExt;
 use triton_kit::overflow_pill;
 
 use super::card::{self, NotifyMsg, Place};
-use crate::presence;
 use crate::shell::ShellMessage;
 use crate::state::{ShellState, SurfaceRole};
 
@@ -57,7 +56,7 @@ pub fn view(state: &ShellState, top: f32, ctx: &mut ViewContext<'_>) -> Element<
         .p(Edges::new(top, metric::bar::SIDE, 0.0, 0.0));
     // Where the next card is laid out, so the ones below a card that comes
     // or goes spring to their new place.
-    let mut y = 0.0;
+    let mut reflow = triton_kit::ReflowStack::new(place.width, metric::toast::GAP_STACK);
     for entry in state.inbox.toasts() {
         let Some((progress, leaving)) = entry.on_screen(ctx.now) else {
             continue;
@@ -71,9 +70,7 @@ pub fn view(state: &ShellState, top: f32, ctx: &mut ViewContext<'_>) -> Element<
         };
         let id = entry.note.id;
         let card = card::card(entry, place, state, ctx);
-        let (_, height) = measure_tree(&card, (Some(place.width), None), ctx.text);
-        let shift = presence::reflow(ctx, card::card_key(id).child("y"), y);
-        y += height + metric::toast::GAP_STACK;
+        let shift = reflow.shift(&card, card::card_key(id), ctx);
         let card = card
             .on_hover(move |on| ShellMessage::Notify(NotifyMsg::Hold(id, on)))
             .transform(SubtreeTransform {

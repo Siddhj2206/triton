@@ -3,13 +3,12 @@
 //! A surface that comes and goes is [`triton_engine::SurfaceSpec::lingering`]
 //! and takes its progress from [`surface`]. A toast leaves a surface that
 //! stays, so the inbox has to know when it has gone: it owns a [`Presence`].
-//! Items of a stack that move when another comes or goes take [`reflow`].
 
 use std::time::{Duration, Instant};
 
 use triton_design::motion::Motion;
 use triton_engine::anim::Animated;
-use triton_engine::{NodeKey, Spring, Transition, ViewContext};
+use triton_engine::{Transition, ViewContext};
 
 /// Re-check cadence while an exit morph is in flight.
 pub(crate) const REAP_INTERVAL: Duration = Duration::from_millis(100);
@@ -71,11 +70,4 @@ pub(crate) fn surface_with(
     exit: Transition,
 ) -> f32 {
     ctx.anim.presence(key, shown, enter, exit).value
-}
-
-/// How far an item laid out at `y` in a stack is drawn from there, so that it
-/// springs from its last place instead of jumping when an item above it comes
-/// or goes. An item seen for the first time starts in place.
-pub(crate) fn reflow(ctx: &mut ViewContext<'_>, key: NodeKey, y: f32) -> f32 {
-    ctx.anim.spring_px(key, y, Spring::SPATIAL) - y
 }
