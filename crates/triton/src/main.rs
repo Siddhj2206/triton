@@ -225,8 +225,23 @@ fn run_daemon(args: &DaemonArgs) -> Result<()> {
     if args.backend == BackendMode::RealServices
         && let Some(config_home) = triton_services::xdg::config_home()
     {
+        for report in triton::migrate::run_all(&config_home) {
+            match report.outcome {
+                triton::migrate::MigrationOutcome::Applied => {
+                    info!(
+                        version = report.version,
+                        name = report.name,
+                        "{}",
+                        report.summary
+                    );
+                }
+                triton::migrate::MigrationOutcome::Failed(err) => {
+                    warn!(version = report.version, name = report.name, error = %err, "config migration failed");
+                }
+            }
+        }
         let dir = config_home.join("triton");
-        app.set_prefs_file(dir.join("config.kdl"));
+        app.set_prefs_file(dir.join("config.json"));
         app.set_color_profiles_file(dir.join("color-profiles"));
         watch_prefs(&dir, event_tx.clone());
     }
@@ -317,9 +332,9 @@ fn connect_services(app: &mut TritonShell, events: EventSender<ShellEvent>) {
     }
 }
 
-/// Take up hand edits to the settings files while running.
+/// Take up hand edits to the settings file while running.
 fn watch_prefs(dir: &Path, events: EventSender<ShellEvent>) {
-    let files = [dir.join("config.kdl"), dir.join("notifications.kdl")];
+    let files = [dir.join("config.json")];
     let watched = std::fs::create_dir_all(dir).and_then(|()| {
         triton_services::watch_files(&files, move || {
             let _ = events.send(ShellEvent::PrefsEdited);

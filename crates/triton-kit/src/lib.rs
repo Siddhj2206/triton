@@ -40,7 +40,7 @@ mod window;
 
 pub use button::{
     Button, ButtonSize, ButtonTone, Chip, ChipKind, IconButton, SegmentedItem, SegmentedStyle,
-    ToggleTile, button, chip, icon_button, segmented, toggle_tile,
+    ToggleTile, button, chip, chip_strip, icon_button, segmented, toggle_tile,
 };
 pub use chart::{area_chart, chart_card};
 pub use chrome::{
@@ -58,9 +58,10 @@ pub use picker::{PickerRow, picker_disc, picker_row};
 pub use power_menu::{PowerCellTone, PowerItem, power_menu};
 pub use progress::{MeterMode, Progress, level_meter, wavy_progress, wavy_ring, wavy_slider};
 pub use surface::{
-    DialogCard, DividerStyle, ListFill, Orientation, ScrollAreaOptions, ScrollExtent, SectionStyle,
-    card, dialog_card, divider, empty_state, island, list_group, list_row, list_row_text,
-    loading_state, panel, row_inks, scrim, scroll_area, section, section_header, shadow_gutter,
+    ConfirmDialog, DialogCard, DividerStyle, ListFill, Orientation, ScrollAreaOptions,
+    ScrollExtent, SectionStyle, card, confirm_dialog, dialog_card, divider, empty_state, island,
+    list_group, list_row, list_row_text, loading_state, modal_overlay, panel, row_inks, scrim,
+    scroll_area, section, section_header, shadow_gutter,
 };
 pub use table::{SortDir, TableColumn, TableDensity, table_header, table_row};
 pub use theme::{MaterialExt, StateLayerExt, Theme};

@@ -1,5 +1,5 @@
-//! The niri files rendered from the shell's look: `colors.kdl` from the
-//! theme, `layer-rules.kdl` from the materials and `window-rules.kdl`.
+//! The niri theme file (`triton/theme.kdl`): colors from the theme, layer rules
+//! from the materials, and `recent-windows { off; }`.
 
 use std::fmt::Write as _;
 
@@ -10,13 +10,25 @@ use super::owned::GENERATED_HEADER;
 use crate::state::{BarMode, SurfaceRole};
 use crate::surfaces::panel::PanelKind;
 
-/// Render `triton/colors.kdl` from a [`Scheme`]: niri's accent, shadow, and
+/// Render `triton/theme.kdl` from a [`Scheme`], [`Variant`], and [`BarMode`].
+pub fn render_theme(scheme: &Scheme, variant: Variant, bar_mode: BarMode) -> String {
+    let mut out = String::from(GENERATED_HEADER);
+    render_colors_body(&mut out, scheme);
+    render_layer_rules_body(&mut out, variant, bar_mode);
+    // Alt+Tab is Triton's switcher, not niri's.
+    out.push_str("recent-windows {\n    off\n}\n");
+    out
+}
+
+/// Render `triton/colors.kdl` body from a [`Scheme`]: niri's accent, shadow, and
 /// backdrop colors harmonized with the live Material 3 theme.
-///
-/// Focus ring, border, and tab indicators take `primary`/`outline`/`error`,
-/// window shadows take the floating-material shadow color, the insert hint is
-/// a translucent `primary`, and the overview backdrop takes `surface`.
 pub fn render_colors(scheme: &Scheme) -> String {
+    let mut out = String::from(GENERATED_HEADER);
+    render_colors_body(&mut out, scheme);
+    out
+}
+
+fn render_colors_body(out: &mut String, scheme: &Scheme) {
     let active = hex8(scheme.primary);
     let inactive = hex8(scheme.outline);
     let urgent = hex8(scheme.error);
@@ -26,9 +38,9 @@ pub fn render_colors(scheme: &Scheme) -> String {
         .map_or_else(|| hex8(Color::BLACK), |token| hex8(token.color));
     let backdrop = hex8(scheme.surface);
 
-    format!(
-        "{GENERATED_HEADER}\
-layout {{
+    let _ = write!(
+        out,
+        "layout {{
     background-color \"transparent\"
     focus-ring {{
         active-color \"{active}\"
@@ -59,22 +71,17 @@ overview {{
     }}
 }}
 "
-    )
+    );
 }
 
 /// Render `triton/layer-rules.kdl` from [`triton_design::MaterialSpec`] values.
-///
-/// Each Triton layer-shell namespace gets `xray` from its material's spec
-/// (Mica `true`, Glass/Thick `false`) and nothing else. Rule-side
-/// `blur` is never emitted: blur regions are submitted per-surface via
-/// `ext-background-effect-v1`, which niri follows exactly. A rule's blur would
-/// follow the layer surface's rectangle instead, shadow margins included
-/// (niri's `docs/wiki/Window-Effects.md`).
-///
-/// `bar_mode` selects the bar's material: `Pinned` is a Mica strip while
-/// `Autohide` is floating Glass islands; `Hidden` leaves the (unmounted) Glass
-/// rule in place.
 pub fn render_layer_rules(variant: Variant, bar_mode: BarMode) -> String {
+    let mut out = String::from(GENERATED_HEADER);
+    render_layer_rules_body(&mut out, variant, bar_mode);
+    out
+}
+
+fn render_layer_rules_body(out: &mut String, variant: Variant, bar_mode: BarMode) {
     let bar_material = match bar_mode {
         BarMode::Pinned => Material::Mica,
         BarMode::Autohide | BarMode::Hidden => Material::Glass,
@@ -93,7 +100,6 @@ pub fn render_layer_rules(variant: Variant, bar_mode: BarMode) -> String {
     .into_iter()
     .chain(panels);
 
-    let mut out = String::from(GENERATED_HEADER);
     // The wallpaper stays put behind the workspaces, and fills the overview.
     let _ = write!(
         out,
@@ -101,40 +107,8 @@ pub fn render_layer_rules(variant: Variant, bar_mode: BarMode) -> String {
         SurfaceRole::Background.namespace()
     );
     for (namespace, material) in surfaces {
-        render_layer_rule(&mut out, namespace, material, variant);
+        render_layer_rule(out, namespace, material, variant);
     }
-    out
-}
-
-/// Render `triton/window-rules.kdl`: blur behind whatever a window leaves
-/// see-through (GTK apps' glass), and Settings and the System Monitor
-/// floating at their own size. These
-/// are defaults: it is an app like any other, so `config.kdl` includes this file
-/// first ([`DEFAULTS_LINE`](super::owned::DEFAULTS_LINE)), before the user's window rules, and its shape is
-/// left to them.
-pub fn render_window_rules() -> String {
-    let mut out = format!(
-        "{GENERATED_HEADER}window-rule {{\n    draw-border-with-background false\n    \
-         background-effect {{\n        blur true\n    }}\n}}\n"
-    );
-    // Triton's own windows float at their own size.
-    let monitor = (
-        crate::metric::system_monitor::WIDTH as u32,
-        crate::metric::system_monitor::HEIGHT as u32,
-    );
-    for (app_id, (width, height)) in [
-        (crate::settings::APP_ID, crate::settings::SIZE),
-        (crate::system_monitor::APP_ID, monitor),
-    ] {
-        let _ = write!(
-            out,
-            "window-rule {{\n    match app-id=\"^{}$\"\n    \
-             open-floating true\n    default-column-width {{ fixed {width}; }}\n    \
-             default-window-height {{ fixed {height}; }}\n}}\n",
-            app_id.replace('.', r"\\."),
-        );
-    }
-    out
 }
 
 /// Render one `layer-rule` block for a namespace styled with `material`.

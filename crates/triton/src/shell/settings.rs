@@ -3,6 +3,7 @@
 use super::writes::Target;
 use crate::niri::layout::Layout;
 use crate::niri::owned;
+use crate::niri::window_rules::WindowRule;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -35,7 +36,18 @@ impl TritonShell {
         self.state.window_layout = layout.clone();
         let write = move |dir: PathBuf| owned::write_layout(&dir, &layout);
         let failed = "Could not save the window setting";
-        self.write_niri(Target::Niri, "layout.kdl", failed, write);
+        self.write_niri(Target::Niri, "settings.kdl", failed, write);
+        Vec::new()
+    }
+
+    pub(super) fn keep_window_rules(&mut self, rules: Vec<WindowRule>) -> Commands {
+        if rules == self.state.window_rules.rules {
+            return Vec::new();
+        }
+        self.state.window_rules.rules = rules.clone();
+        let write = move |dir: PathBuf| owned::write_window_rules(&dir, &rules);
+        let failed = "Could not save the window rules";
+        self.write_niri(Target::Niri, "window-rules.kdl", failed, write);
         Vec::new()
     }
 
@@ -104,6 +116,7 @@ impl TritonShell {
         open.browsing = false;
         // A list left open stays behind with its page.
         open.list = None;
+        open.window_rules.close_modal();
         open.query = triton_kit::TextInputState::new("");
         // Scanning and discovery run only while their page is up.
         let wanted = match page {
@@ -289,11 +302,12 @@ impl TritonShell {
             SettingsMsg::NightTemperature(kelvin) => self.set_night_temperature(kelvin),
             SettingsMsg::NoticeApp(choice) => self.set_notice_app(choice, now),
             SettingsMsg::Privacy(choice) => self.set_privacy(choice),
-            SettingsMsg::Layout(layout) => {
-                let before = self.state.window_layout.rules.len();
+            SettingsMsg::Layout(layout) => self.keep_layout(*layout),
+            SettingsMsg::WindowRules(rules) => {
+                let before = self.state.window_rules.rules.len();
                 // A rule stays open while it is changed; a new one starts open.
                 if let Some(open) = &mut self.state.settings {
-                    let after = layout.rules.len();
+                    let after = rules.len();
                     open.list = match open.list {
                         _ if after > before => Some(Picking::EditRule(after - 1)),
                         Some(OpenList::Pick(Picking::EditRule(at))) if after == before => {
@@ -303,7 +317,17 @@ impl TritonShell {
                     }
                     .map(OpenList::Pick);
                 }
-                self.keep_layout(*layout)
+                self.keep_window_rules(rules)
+            }
+            SettingsMsg::WindowRule(msg) => {
+                let next = self.state.settings.as_mut().and_then(|open| {
+                    open.window_rules
+                        .update(msg, &self.state.window_rules.rules)
+                });
+                match next {
+                    Some(rules) => self.keep_window_rules(rules),
+                    None => Vec::new(),
+                }
             }
             SettingsMsg::Apps(choice) => {
                 self.close_list();
@@ -356,6 +380,12 @@ impl TritonShell {
         let Some(open) = self.state.settings.as_mut() else {
             return Vec::new();
         };
+        if open.page == Page::Windows && open.window_rules.has_modal() {
+            if press.key == triton_engine::Key::Escape {
+                open.window_rules.close_modal();
+            }
+            return Vec::new();
+        }
         match open.key(press, narrow) {
             Some(page) => self.show_page(page, now),
             None => Vec::new(),

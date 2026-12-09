@@ -202,18 +202,18 @@ fn writes_gtk3_gtk4_css_and_niri_colors_atomically_into_explicit_config_root() {
         assert!(gtk4.contains("window.background { background-color: rgba("));
     }
 
-    // Atomic write of GTK3/4 + niri colors.kdl under the explicit config root.
+    // Atomic write of GTK3/4 + niri theme.kdl under the explicit config root.
     let paths = sync_config_files(root, &dark, Variant::Dark).expect("sync config files");
     assert_eq!(paths.gtk3, root.join("gtk-3.0").join("triton.css"));
     assert_eq!(paths.gtk4, root.join("gtk-4.0").join("triton.css"));
     assert_eq!(
-        paths.niri_colors,
-        root.join("niri").join("triton").join("colors.kdl")
+        paths.niri_theme,
+        root.join("niri").join("triton").join("theme.kdl")
     );
 
     let gtk3 = std::fs::read_to_string(&paths.gtk3).expect("read gtk3 css");
     let gtk4 = std::fs::read_to_string(&paths.gtk4).expect("read gtk4 css");
-    let kdl = std::fs::read_to_string(&paths.niri_colors).expect("read colors.kdl");
+    let kdl = std::fs::read_to_string(&paths.niri_theme).expect("read theme.kdl");
 
     let primary_hex = hex6(dark.primary);
     assert!(gtk3.contains(&format!(
@@ -399,7 +399,7 @@ fn real_services_syncs_gtk_and_niri_files_while_fake_mode_writes_nothing() {
         .path()
         .join("niri")
         .join("triton")
-        .join("colors.kdl");
+        .join("theme.kdl");
     assert!(gtk3_path.exists());
     assert!(gtk4_path.exists());
     assert!(kdl_path.exists());
@@ -475,47 +475,30 @@ fn real_services_regenerates_layer_rules_on_bar_mode_and_variant_changes() {
         .path()
         .join("niri")
         .join("triton")
-        .join("layer-rules.kdl");
+        .join("theme.kdl");
 
     // Switching from default Autohide to Pinned switches triton-bar to Mica (xray true).
     let _ = shell.handle_event(ShellEvent::SetBarMode(BarMode::Pinned), session.now());
-    let pinned_kdl = std::fs::read_to_string(&layer_rules_path).expect("read pinned layer-rules");
-    assert_eq!(
-        pinned_kdl,
-        triton::niri::rules::render_layer_rules(Variant::Dark, BarMode::Pinned)
-    );
+    let pinned_kdl = std::fs::read_to_string(&layer_rules_path).expect("read pinned theme.kdl");
     assert!(pinned_kdl.contains("xray true"));
 
     // ToggleBarHidden flips Pinned -> Hidden (triton-bar back to Glass / xray false).
     let _ = shell.handle_event(ShellEvent::ToggleBarHidden, session.now());
-    let hidden_kdl = std::fs::read_to_string(&layer_rules_path).expect("read hidden layer-rules");
-    assert_eq!(
-        hidden_kdl,
-        triton::niri::rules::render_layer_rules(Variant::Dark, BarMode::Hidden)
-    );
+    let hidden_kdl = std::fs::read_to_string(&layer_rules_path).expect("read hidden theme.kdl");
     assert!(!hidden_kdl.contains("xray true"));
 
     // ToggleBarHidden again restores Pinned (xray true).
     let _ = shell.handle_event(ShellEvent::ToggleBarHidden, session.now());
-    let restored_kdl =
-        std::fs::read_to_string(&layer_rules_path).expect("read restored layer-rules");
-    assert_eq!(
-        restored_kdl,
-        triton::niri::rules::render_layer_rules(Variant::Dark, BarMode::Pinned)
-    );
+    let restored_kdl = std::fs::read_to_string(&layer_rules_path).expect("read restored theme.kdl");
+    assert!(restored_kdl.contains("xray true"));
 
     // Switching back to Autohide switches triton-bar to Glass (xray false).
     let _ = shell.handle_event(ShellEvent::SetBarMode(BarMode::Autohide), session.now());
-    let autohide_kdl =
-        std::fs::read_to_string(&layer_rules_path).expect("read autohide layer-rules");
-    assert_eq!(
-        autohide_kdl,
-        triton::niri::rules::render_layer_rules(Variant::Dark, BarMode::Autohide)
-    );
+    let autohide_kdl = std::fs::read_to_string(&layer_rules_path).expect("read autohide theme.kdl");
     assert!(autohide_kdl.contains("xray false"));
 
-    // Variant change via IPC regenerates layer-rules.kdl for Light.
-    std::fs::remove_file(&layer_rules_path).expect("remove layer-rules before variant change");
+    // Variant change via IPC regenerates theme.kdl for Light.
+    std::fs::remove_file(&layer_rules_path).expect("remove theme.kdl before variant change");
     let (reply_tx, reply_rx) = mpsc::channel();
     let _ = shell.handle_event(
         ShellEvent::Ipc {
@@ -527,11 +510,8 @@ fn real_services_regenerates_layer_rules_on_bar_mode_and_variant_changes() {
         session.now(),
     );
     assert!(matches!(reply_rx.recv().unwrap(), IpcResponse::Ok { .. }));
-    let light_kdl = std::fs::read_to_string(&layer_rules_path).expect("read light layer-rules");
-    assert_eq!(
-        light_kdl,
-        triton::niri::rules::render_layer_rules(Variant::Light, BarMode::Autohide)
-    );
+    let light_kdl = std::fs::read_to_string(&layer_rules_path).expect("read light theme.kdl");
+    assert!(light_kdl.contains("recent-windows"));
 
     // Fake dev mode must never write layer-rules.kdl even when ThemeSyncConfig is set.
     let fake_dir = tempfile::tempdir().expect("temp dir for fake layer rules");

@@ -48,6 +48,9 @@ pub(crate) fn view(
         let pane = if narrow { width } else { width - m::SIDEBAR };
         root = root.child(pane_view(settings, narrow, pane, height, state, ctx));
     }
+    if let Some(overlay) = page::modal(settings, state, width, height, ctx) {
+        root = root.child(overlay);
+    }
     root
 }
 

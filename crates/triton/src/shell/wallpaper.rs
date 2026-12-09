@@ -417,8 +417,9 @@ impl TritonShell {
         let root = cfg.config_root.clone();
         let scheme = self.state.theme.scheme;
         let variant = self.state.theme.variant;
+        let bar_mode = self.state.prefs.bar_mode;
         let work = move || {
-            pipeline::sync_config_files(&root, &scheme, variant)
+            pipeline::sync_config_files_for_bar(&root, &scheme, variant, bar_mode)
                 .map(drop)
                 .map_err(|err| err.to_string())
         };
@@ -427,7 +428,7 @@ impl TritonShell {
             .config_root
             .join("niri")
             .join(OWNED_DIR)
-            .join("colors.kdl");
+            .join("theme.kdl");
         self.write(
             Target::Other,
             key,
@@ -450,16 +451,18 @@ impl TritonShell {
         }
     }
 
-    /// Regenerate `<config_root>/niri/triton/layer-rules.kdl` when bar mode
+    /// Regenerate `<config_root>/niri/triton/theme.kdl` when bar mode
     /// or theme variant changes. Strictly gated behind [`BackendMode::RealServices`].
     pub(super) fn sync_layer_rules(&mut self) {
         if self.state.backend != BackendMode::RealServices {
             return;
         }
+        let scheme = self.state.theme.scheme;
         let (variant, bar_mode) = (self.state.theme.variant, self.state.prefs.bar_mode);
-        let write = move |dir: PathBuf| owned::write_layer_rules(&dir, variant, bar_mode).map(drop);
-        let failed = "Could not update niri's layer rules";
-        self.write_niri(Target::Other, "layer-rules.kdl", failed, write);
+        let write =
+            move |dir: PathBuf| owned::write_theme(&dir, &scheme, variant, bar_mode).map(drop);
+        let failed = "Could not update niri's theme";
+        self.write_niri(Target::Other, "theme.kdl", failed, write);
     }
 }
 

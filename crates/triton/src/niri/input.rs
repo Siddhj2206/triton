@@ -1,5 +1,5 @@
 //! niri's `input` section: what is set now, and what Triton sets, kept in
-//! `triton/input.kdl`.
+//! `triton/settings.kdl`.
 //!
 //! niri takes a later file's `keyboard` settings one by one, but its `xkb`,
 //! `touchpad` and `mouse` sections whole. So a section Triton writes carries
@@ -193,7 +193,7 @@ impl Input {
     /// Read the config in `dir`. Settings after Triton's include are theirs
     /// to keep, and not shown.
     pub fn read(dir: &Path) -> Self {
-        let ours_path = dir.join("triton").join("input.kdl");
+        let ours_path = dir.join("triton").join("settings.kdl");
         let mut input = Self::default();
         let mut past = false;
         files::walk(dir, &ours_path, &mut |found| match found {
@@ -215,6 +215,19 @@ impl Input {
                 .unwrap_or(false);
         }
         input
+    }
+
+    /// Parse a standalone `triton/input.kdl` or `triton/settings.kdl` text.
+    pub(crate) fn from_file_text(text: &str) -> Self {
+        Self {
+            ours: Self::parse(text),
+            power_key: power_key(text),
+            hover_focus: KdlDocument::parse_v1(text)
+                .ok()
+                .and_then(|doc| doc.get("input").map(|n| hover_node(n).is_some()))
+                .unwrap_or(false),
+            ..Self::default()
+        }
     }
 
     fn parse(text: &str) -> Sections {
@@ -332,7 +345,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         std::fs::write(
             dir.path().join("config.kdl"),
-            format!("{theirs}\ninclude optional=true \"triton/input.kdl\"\n"),
+            format!("{theirs}\ninclude optional=true \"triton/settings.kdl\"\n"),
         )
         .expect("write");
         let input = Input::read(dir.path());
@@ -383,7 +396,7 @@ mod tests {
         let file = input.render("");
         assert!(!file.contains("numlock"), "left to their file: {file}");
         std::fs::create_dir(dir.path().join("triton")).expect("dir");
-        std::fs::write(dir.path().join("triton/input.kdl"), &file).expect("write");
+        std::fs::write(dir.path().join("triton/settings.kdl"), &file).expect("write");
         assert_eq!(Input::read(dir.path()), input);
     }
 
@@ -395,7 +408,7 @@ mod tests {
         let text = input.render("");
         assert!(text.contains("focus-follows-mouse"));
         std::fs::create_dir_all(dir.path().join("triton")).expect("dir");
-        std::fs::write(dir.path().join("triton/input.kdl"), text).expect("write");
+        std::fs::write(dir.path().join("triton/settings.kdl"), text).expect("write");
         assert!(Input::read(dir.path()).hover_focus());
         let (_dir, mut theirs) =
             read("input {\n    focus-follows-mouse max-scroll-amount=\"10%\"\n}");

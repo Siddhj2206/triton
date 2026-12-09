@@ -3,7 +3,7 @@
 //! Extracts a 28-role [`triton_design::Scheme`] from the active wallpaper for
 //! both [`Variant::Dark`] and [`Variant::Light`] (replacing the hand-picked
 //! reference light scheme at runtime), writes GTK3/4 `triton.css` (imported
-//! by the user's `gtk.css`) and niri `triton/colors.kdl` atomically under an explicit config root, and gates
+//! by the user's `gtk.css`) and niri `triton/theme.kdl` atomically under an explicit config root, and gates
 //! `gsettings` strictly behind [`BackendMode::RealServices`].
 
 use std::fs;
@@ -37,8 +37,8 @@ pub enum ThemePipelineError {
         /// The underlying IO error.
         source: std::io::Error,
     },
-    /// Updating niri's owned `triton/colors.kdl` failed.
-    #[error("update niri colors.kdl: {0}")]
+    /// Updating niri's owned `triton/theme.kdl` failed.
+    #[error("update niri theme.kdl: {0}")]
     NiriConfig(#[from] NiriConfigError),
 }
 
@@ -54,7 +54,7 @@ impl ThemePipelineError {
 pub struct ThemeSyncPaths {
     pub gtk3: PathBuf,
     pub gtk4: PathBuf,
-    pub niri_colors: PathBuf,
+    pub niri_theme: PathBuf,
 }
 
 /// Target configuration for syncing the live [`Scheme`] and [`Variant`] to
@@ -431,22 +431,38 @@ fn ensure_import(gtk_css: &Path) -> Result<(), ThemePipelineError> {
 }
 
 /// Atomically regenerate GTK3/4 `gtk.css`, the Qt and Ghostty colours, and
-/// `<config_root>/niri/triton/colors.kdl`.
+/// `<config_root>/niri/triton/theme.kdl`.
 pub fn sync_config_files(
     config_root: &Path,
     scheme: &Scheme,
     variant: Variant,
+) -> Result<ThemeSyncPaths, ThemePipelineError> {
+    sync_config_files_for_bar(
+        config_root,
+        scheme,
+        variant,
+        crate::state::BarMode::default(),
+    )
+}
+
+/// Like [`sync_config_files`], specifying the active [`BarMode`] for
+/// `triton/theme.kdl` layer rules.
+pub fn sync_config_files_for_bar(
+    config_root: &Path,
+    scheme: &Scheme,
+    variant: Variant,
+    bar_mode: crate::state::BarMode,
 ) -> Result<ThemeSyncPaths, ThemePipelineError> {
     let (gtk3, gtk4) = write_gtk_css(config_root, scheme, variant)?;
     crate::theme::apps::write(config_root, scheme)
         .map_err(|(op, path, source)| ThemePipelineError::Io { op, path, source })?;
     crate::theme::terminal::write(config_root, scheme, variant)
         .map_err(|(op, path, source)| ThemePipelineError::Io { op, path, source })?;
-    let niri_colors = owned::write_colors(&config_root.join("niri"), scheme)?;
+    let niri_theme = owned::write_theme(&config_root.join("niri"), scheme, variant, bar_mode)?;
     Ok(ThemeSyncPaths {
         gtk3,
         gtk4,
-        niri_colors,
+        niri_theme,
     })
 }
 

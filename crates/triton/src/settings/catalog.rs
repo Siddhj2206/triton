@@ -394,6 +394,22 @@ const ENTRIES: &[Entry] = &[
         "keyboard shortcuts launcher switcher strip",
         Page::Shortcuts,
     ),
+    entry(
+        "Apps and commands",
+        "shortcuts terminal spawn",
+        Page::Shortcuts,
+    ),
+    entry(
+        "Workspaces",
+        "shortcuts workspace focus move",
+        Page::Shortcuts,
+    ),
+    entry("Monitors", "shortcuts monitor focus move", Page::Shortcuts),
+    entry(
+        "Screenshots",
+        "shortcuts screenshot screencast",
+        Page::Shortcuts,
+    ),
     entry("Calendars", "events ics ical google agenda", Page::Calendar),
     entry(
         "Weather",

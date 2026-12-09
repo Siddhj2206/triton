@@ -12,6 +12,7 @@ pub(crate) use self::view::{closes, nav_key, view};
 use crate::keys::KeyPress;
 use crate::niri::input::PowerKey;
 use crate::niri::layout::Layout;
+use crate::niri::window_rules::WindowRule;
 use crate::pointer::{Change, Device};
 use crate::prefs::{Accent, SuspendAfter};
 use crate::schedule::Schedule;
@@ -37,6 +38,7 @@ pub use page::system::draft::Field as SystemField;
 pub use page::system::draft::Held as SystemHeld;
 pub use page::system::draft::SystemMsg;
 pub(crate) use page::users::FINGERS;
+pub use page::windows::draft::{RuleField, WindowRuleMsg, WindowRulesDraft};
 use std::path::PathBuf;
 use std::time::Duration;
 use triton_design::color::Variant;
@@ -135,8 +137,12 @@ pub enum SettingsMsg {
     /// What an application's notifications may do.
     NoticeApp(crate::notice_apps::NoticeApp),
     Privacy(Privacy),
-    /// The layout and window rules as they should now be.
+    /// The layout and global corner radius as they should now be.
     Layout(Box<Layout>),
+    /// The window rules in `triton/window-rules.kdl`.
+    WindowRules(Vec<WindowRule>),
+    /// Actions on the Windows page's window-rules list and modal editor.
+    WindowRule(WindowRuleMsg),
     Apps(AppChoice),
     /// A screen's colour profile, or none.
     ColorProfile(String, Option<std::path::PathBuf>),
@@ -211,6 +217,7 @@ pub struct State {
     pub system: SystemDraft,
     pub calendar: page::calendar::links::Draft,
     pub weather: page::calendar::weather::Draft,
+    pub window_rules: WindowRulesDraft,
     /// The microphone's level, from 0 to 100, while the Sound page meters it.
     pub mic_level: Option<u8>,
     /// What the pointer test area last felt, and when; the last primary click.
@@ -233,6 +240,7 @@ impl State {
             system: SystemDraft::default(),
             calendar: page::calendar::links::Draft::default(),
             weather: page::calendar::weather::Draft::default(),
+            window_rules: WindowRulesDraft::default(),
             mic_level: None,
             pointer_test: None,
             last_click: None,

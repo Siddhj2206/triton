@@ -148,10 +148,9 @@ fn run_user(options: &Options, starter: &str) -> Vec<Step> {
         )];
     };
     let niri_dir = config_home.join("niri");
-    let mut steps = vec![
-        seed_niri_config(&niri_dir, starter),
-        include_triton(&niri_dir),
-    ];
+    let mut steps = migration_steps(&config_home);
+    steps.push(seed_niri_config(&niri_dir, starter));
+    steps.push(include_triton(&niri_dir));
     if which("qt6ct") {
         steps.extend(prepare_theming(&config_home));
     } else {
@@ -166,6 +165,36 @@ fn run_user(options: &Options, starter: &str) -> Vec<Step> {
         steps.extend(user_service(options.replace));
     }
     steps
+}
+
+fn migration_steps(config_home: &Path) -> Vec<Step> {
+    let reports = crate::migrate::run_all(config_home);
+    if reports.is_empty() {
+        return vec![step(
+            Outcome::Kept,
+            "migrate",
+            format!("config schema v{}", crate::migrate::CURRENT_VERSION),
+        )];
+    }
+    reports
+        .into_iter()
+        .map(|report| match report.outcome {
+            crate::migrate::MigrationOutcome::Applied => step(
+                if report.changed {
+                    Outcome::Done
+                } else {
+                    Outcome::Kept
+                },
+                "migrate",
+                format!("v{} ({}): {}", report.version, report.name, report.summary),
+            ),
+            crate::migrate::MigrationOutcome::Failed(err) => step(
+                Outcome::Warn,
+                "migrate",
+                format!("v{} ({}) failed: {err}", report.version, report.name),
+            ),
+        })
+        .collect()
 }
 
 /// What the shell does itself at start, so theming needs no `init`: qt6ct's
@@ -288,10 +317,10 @@ pub fn include_triton(niri_dir: &Path) -> Step {
             !line.trim_start().starts_with("//") && line.contains("include") && line.contains(file)
         })
     };
-    if mentions("triton/index.kdl")
-        && mentions("triton/window-rules.kdl")
-        && niri_dir.join(owned::OWNED_DIR).join("index.kdl").is_file()
-    {
+    let all_present = owned::INCLUDE_LINES
+        .iter()
+        .all(|(file, _)| mentions(file) && niri_dir.join(file).is_file());
+    if all_present {
         return step(
             Outcome::Kept,
             "include",
@@ -526,12 +555,10 @@ mod tests {
     }
 
     #[test]
-    fn the_base_leaves_tritons_keys_free() {
-        for key in ["Space", "A", "N", "X", "B", "V", "Comma", "Slash"] {
-            let bind = format!("Mod+{key} ");
-            assert!(!owned::BASE.contains(&bind), "the base binds {bind}");
+    fn starter_includes_all_four_triton_files() {
+        for (file, line) in owned::INCLUDE_LINES {
+            assert!(STARTER.contains(line), "starter missing {file}");
         }
-        assert!(STARTER.contains("triton/base.kdl"));
     }
 
     #[test]

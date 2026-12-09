@@ -29,7 +29,7 @@ type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 pub(super) enum Target {
     /// A niri file Settings reads back.
     Niri,
-    /// The choices file, `config.kdl`.
+    /// The choices file, `config.json`.
     Prefs,
     Other,
 }
@@ -240,15 +240,17 @@ impl TritonShell {
             input,
             system_layout,
             binds,
-            changes,
+            triton_binds,
             layout,
+            window_rules,
             cursor,
         } = files;
         self.state.input = input;
         self.state.system_layout = system_layout;
         self.state.niri_binds = binds;
-        self.state.bind_changes = changes;
+        self.state.triton_binds = triton_binds;
         self.state.window_layout = layout;
+        self.state.window_rules = window_rules;
         self.state.cursor = cursor;
         self.hold_keys();
     }
@@ -278,7 +280,7 @@ mod tests {
         std::fs::create_dir_all(niri.join(OWNED_DIR)).expect("dir");
         std::fs::write(
             niri.join("config.kdl"),
-            "include optional=true \"triton/input.kdl\"\n",
+            "include optional=true \"triton/settings.kdl\"\n",
         )
         .expect("config");
         let mut shell = shell(root.path());
@@ -300,7 +302,7 @@ mod tests {
         std::fs::write(
             niri.join("config.kdl"),
             "input {\n    touchpad {\n        tap\n    }\n}\n\
-             include optional=true \"triton/input.kdl\"\n",
+             include optional=true \"triton/settings.kdl\"\n",
         )
         .expect("config");
         let _ = shell.written(
@@ -321,7 +323,7 @@ mod tests {
     #[test]
     fn the_choices_file_is_reloaded_once_the_shells_own_write_is_done() {
         let root = tempfile::tempdir().expect("tempdir");
-        let file = root.path().join("config.kdl");
+        let file = root.path().join("config.json");
         let mut shell = shell(root.path());
         shell.set_prefs_file(file.clone());
         assert!(shell.state.prefs.key_hints);
@@ -330,7 +332,8 @@ mod tests {
 
         // The watcher fires for a write still on its way: what the file
         // holds now is not the choice the user just made.
-        std::fs::write(&file, "bar {\n    key-hints #false\n}\n").expect("write");
+        std::fs::write(&file, "{\n  \"bar\": {\n    \"key_hints\": false\n  }\n}\n")
+            .expect("write");
         let _ = shell.prefs_edited(Instant::now());
         assert!(shell.state.prefs.key_hints, "not taken up yet");
 
