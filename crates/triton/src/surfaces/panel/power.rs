@@ -579,11 +579,14 @@ fn menu(
             TypeStyle::TITLE_L,
             quiet,
         ));
-    col()
+    let anchor = col()
         .items_center()
         .gap(m::SECTION)
         .child(arrive(heading, clock, (0.1, 0.7), -24.0, 1.0))
-        .child(arrive(group, clock, (0.15, 0.85), 32.0, 0.92))
+        .child(arrive(group, clock, (0.15, 0.85), 32.0, 0.92));
+    let extras = col()
+        .flex_1()
+        .items_center()
         .child_opt(unfold(
             "power-targets",
             restarting,
@@ -601,12 +604,19 @@ fn menu(
             ends,
             blockers.map(|line| note(Icon::Warning, line, theme)),
             ctx,
-        ))
+        ));
+    col()
+        .w_full()
+        .h_full()
+        .items_center()
+        .child(box_().flex_1())
+        .child(anchor)
+        .child(extras)
 }
 
 /// `part` under the actions while `shown`, opening out and folding away
-/// again, so the centred menu glides to make room instead of jumping. It
-/// takes the gap above it as it opens.
+/// again in the space below the anchored menu. It takes the gap above it
+/// as it opens.
 fn unfold(
     key: &'static str,
     shown: bool,
@@ -623,7 +633,6 @@ fn unfold(
     Some(
         col()
             .h(open)
-            .m(Edges::new(-m::SECTION, 0.0, 0.0, 0.0))
             .items_center()
             .justify_end()
             .clip()
