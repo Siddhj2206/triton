@@ -36,5 +36,5 @@ screenshot-path "~/Pictures/Screenshots/Screenshot from %Y-%m-%d %H-%M-%S.png"
 // --- Triton (keep last) -----------------------------------------------------
 include optional=true "triton/theme.kdl"
 include optional=true "triton/binds.kdl"
-include optional=true "triton/window-rules.kdl"
 include optional=true "triton/settings.kdl"
+include optional=true "triton/window-rules.kdl"

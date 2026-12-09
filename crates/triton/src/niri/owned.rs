@@ -50,13 +50,15 @@ pub const INCLUDE_LINES: [(&str, &str); 4] = [
         "triton/binds.kdl",
         "include optional=true \"triton/binds.kdl\"",
     ),
-    (
-        "triton/window-rules.kdl",
-        "include optional=true \"triton/window-rules.kdl\"",
-    ),
+    // `settings.kdl` holds the global corner-radius window-rule, so it must
+    // precede `window-rules.kdl` where per-window overrides live (later wins).
     (
         "triton/settings.kdl",
         "include optional=true \"triton/settings.kdl\"",
+    ),
+    (
+        "triton/window-rules.kdl",
+        "include optional=true \"triton/window-rules.kdl\"",
     ),
 ];
 

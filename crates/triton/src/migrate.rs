@@ -22,7 +22,7 @@ use crate::state::BarMode;
 use crate::util::fs_util;
 
 /// Current config schema version.
-pub const CURRENT_VERSION: u32 = 2;
+pub const CURRENT_VERSION: u32 = 3;
 
 /// What a single migration step produced.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,6 +66,11 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 2,
         name: "niri-4-file-layout",
         run: migrate_v2,
+    },
+    Migration {
+        version: 3,
+        name: "niri-settings-before-window-rules",
+        run: migrate_v3,
     },
 ];
 
@@ -468,6 +473,62 @@ fn migrate_v2(config_root: &Path) -> Result<MigrationNote, String> {
     })
 }
 
+fn is_active_include_for(line: &str, target: &str) -> bool {
+    let trimmed = line.trim();
+    !trimmed.starts_with("//") && trimmed.starts_with("include") && trimmed.contains(target)
+}
+
+/// v3: Ensure `triton/settings.kdl` is included before `triton/window-rules.kdl`
+/// so per-window rules override the global corner radius written to `settings.kdl`.
+fn migrate_v3(config_root: &Path) -> Result<MigrationNote, String> {
+    let config_kdl = config_root.join("niri").join("config.kdl");
+    let Ok(before) = fs::read_to_string(&config_kdl) else {
+        return Ok(MigrationNote {
+            changed: false,
+            summary: "no niri config.kdl to reorder".to_owned(),
+        });
+    };
+
+    let mut lines: Vec<&str> = before.lines().collect();
+    let rules_idx = lines
+        .iter()
+        .position(|l| is_active_include_for(l, "triton/window-rules.kdl"));
+    let settings_idx = lines
+        .iter()
+        .position(|l| is_active_include_for(l, "triton/settings.kdl"));
+
+    let (Some(r), Some(s)) = (rules_idx, settings_idx) else {
+        return Ok(MigrationNote {
+            changed: false,
+            summary: "niri include order already up to date".to_owned(),
+        });
+    };
+    if s < r {
+        return Ok(MigrationNote {
+            changed: false,
+            summary: "niri include order already up to date".to_owned(),
+        });
+    }
+
+    lines.swap(r, s);
+    let mut after = lines.join("\n");
+    if before.ends_with('\n') {
+        after.push('\n');
+    }
+
+    fs_util::atomic_write(&config_kdl, &after, "triton.kdl")
+        .map_err(|(op, p, err)| format!("{op} {}: {err}", p.display()))?;
+    if let Some(why) = owned::niri_refuses(&config_kdl) {
+        let _ = owned::restore(&config_kdl, &before);
+        return Err(format!("niri rejected reordered config.kdl: {why}"));
+    }
+
+    Ok(MigrationNote {
+        changed: true,
+        summary: "moved triton/settings.kdl before triton/window-rules.kdl".to_owned(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -510,7 +571,7 @@ privacy {
         fs::write(triton_dir.join("settings.toml"), "old = true\n").expect("write settings.toml");
 
         let first = run_all(root);
-        assert_eq!(first.len(), 2);
+        assert_eq!(first.len(), 3);
         assert_eq!(first[0].version, 1);
         assert_eq!(first[0].name, "triton-config-to-json");
         assert_eq!(first[0].outcome, MigrationOutcome::Applied);
@@ -519,6 +580,10 @@ privacy {
         assert_eq!(first[1].name, "niri-4-file-layout");
         assert_eq!(first[1].outcome, MigrationOutcome::Applied);
         assert!(!first[1].changed);
+        assert_eq!(first[2].version, 3);
+        assert_eq!(first[2].name, "niri-settings-before-window-rules");
+        assert_eq!(first[2].outcome, MigrationOutcome::Applied);
+        assert!(!first[2].changed);
 
         // Legacy files were backed up.
         assert!(!triton_dir.join("config.kdl").exists());
@@ -528,12 +593,12 @@ privacy {
         assert!(!triton_dir.join("settings.toml").exists());
         assert!(triton_dir.join("settings.toml.pre-v1.bak").exists());
 
-        // config.json has schema_version: 2, prefs, and notifications.
+        // config.json has schema_version: 3, prefs, and notifications.
         let json_path = triton_dir.join("config.json");
         assert!(json_path.exists());
         let raw = fs::read_to_string(&json_path).expect("read json");
         let parsed: Value = serde_json::from_str(&raw).expect("valid json");
-        assert_eq!(parsed["schema_version"], 2);
+        assert_eq!(parsed["schema_version"], 3);
 
         let prefs = Prefs::load(&json_path);
         assert_eq!(prefs.variant, Variant::Light);
@@ -561,16 +626,18 @@ privacy {
         let root = dir.path();
 
         let first = run_all(root);
-        assert_eq!(first.len(), 2);
+        assert_eq!(first.len(), 3);
         assert_eq!(first[0].outcome, MigrationOutcome::Applied);
         assert!(!first[0].changed);
         assert_eq!(first[1].outcome, MigrationOutcome::Applied);
         assert!(!first[1].changed);
+        assert_eq!(first[2].outcome, MigrationOutcome::Applied);
+        assert!(!first[2].changed);
 
         let json_path = root.join("triton/config.json");
         let parsed: Value =
             serde_json::from_str(&fs::read_to_string(&json_path).expect("read")).expect("json");
-        assert_eq!(parsed["schema_version"], 2);
+        assert_eq!(parsed["schema_version"], 3);
 
         let second = run_all(root);
         assert!(second.is_empty());
@@ -640,10 +707,13 @@ privacy {
         .expect("shortcuts");
 
         let reports = run_all(root);
-        assert_eq!(reports.len(), 1);
+        assert_eq!(reports.len(), 2);
         assert_eq!(reports[0].version, 2);
         assert_eq!(reports[0].outcome, MigrationOutcome::Applied);
         assert!(reports[0].changed);
+        assert_eq!(reports[1].version, 3);
+        assert_eq!(reports[1].outcome, MigrationOutcome::Applied);
+        assert!(!reports[1].changed);
 
         // Obsolete files are deleted.
         for obsolete in OBSOLETE_NIRI_FILES {
@@ -689,6 +759,47 @@ privacy {
         // Idempotent on second run.
         let second = run_all(root);
         assert!(second.is_empty());
+    }
+
+    #[test]
+    fn v3_reorders_settings_before_window_rules_and_is_idempotent() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path();
+        let niri_dir = root.join("niri");
+        fs::create_dir_all(&niri_dir).expect("mkdir niri");
+        fs::create_dir_all(root.join("triton")).expect("mkdir triton");
+        fs::write(
+            root.join("triton/config.json"),
+            "{\n  \"schema_version\": 2\n}\n",
+        )
+        .expect("write config.json");
+        fs::write(
+            niri_dir.join("config.kdl"),
+            "prefer-no-csd\n\
+             include optional=true \"triton/theme.kdl\"\n\
+             include optional=true \"triton/binds.kdl\"\n\
+             include optional=true \"triton/window-rules.kdl\"\n\
+             include optional=true \"triton/settings.kdl\"\n",
+        )
+        .expect("write config.kdl");
+
+        let reports = run_all(root);
+        assert_eq!(reports.len(), 1);
+        assert_eq!(reports[0].version, 3);
+        assert_eq!(reports[0].outcome, MigrationOutcome::Applied);
+        assert!(reports[0].changed);
+
+        let cfg = fs::read_to_string(niri_dir.join("config.kdl")).expect("read");
+        let settings_pos = cfg.find("triton/settings.kdl").expect("settings");
+        let rules_pos = cfg.find("triton/window-rules.kdl").expect("window-rules");
+        assert!(
+            settings_pos < rules_pos,
+            "settings.kdl must precede window-rules.kdl:\n{cfg}"
+        );
+        assert!(owned::niri_accepts(&niri_dir.join("config.kdl")));
+
+        // Idempotent on second run.
+        assert!(run_all(root).is_empty());
     }
 
     #[test]
