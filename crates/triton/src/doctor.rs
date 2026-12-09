@@ -102,7 +102,9 @@ fn includes(config: &str, file: &str) -> bool {
 }
 
 fn includes_triton(config: &str) -> bool {
-    includes(config, "triton/index.kdl")
+    owned::INCLUDE_LINES
+        .iter()
+        .all(|(file, _)| includes(config, file))
 }
 
 fn config(dir: &Path) -> Vec<Finding> {
@@ -112,25 +114,27 @@ fn config(dir: &Path) -> Vec<Finding> {
         return vec![finding(Level::Fail, "config", missing)];
     };
     let mut found = Vec::new();
-    found.push(if !includes_triton(&text) {
-        let line = owned::INCLUDE_LINE;
+    let missing_include = (!includes_triton(&text))
+        .then(|| {
+            owned::INCLUDE_LINES
+                .iter()
+                .find(|(f, _)| !includes(&text, f))
+        })
+        .flatten();
+    let missing_file = owned::INCLUDE_LINES
+        .iter()
+        .find(|(f, _)| !dir.join(f).is_file());
+    found.push(if let Some((_, line)) = missing_include {
         finding(
             Level::Fail,
             "include",
             format!("{} lacks `{line}`", file.display()),
         )
-    } else if !dir.join("triton/index.kdl").is_file() {
+    } else if let Some((f, _)) = missing_file {
         finding(
             Level::Fail,
             "include",
-            "triton/index.kdl is missing; start the shell once",
-        )
-    } else if !includes(&text, "triton/window-rules.kdl") {
-        let line = owned::DEFAULTS_LINE;
-        finding(
-            Level::Warn,
-            "include",
-            format!("{} lacks `{line}` at the top", file.display()),
+            format!("{f} is missing; start the shell once"),
         )
     } else {
         finding(Level::Ok, "include", "niri reads Triton's files")
@@ -249,9 +253,12 @@ mod tests {
         assert_eq!(niri_version("niri 25.11.1"), Some((25, 11)));
         assert_eq!(niri_version("niri"), None);
         assert!(includes_triton(
-            "  include optional=true \"triton/index.kdl\"\n"
+            "  include optional=true \"triton/theme.kdl\"\n\
+             include optional=true \"triton/binds.kdl\"\n\
+             include optional=true \"triton/window-rules.kdl\"\n\
+             include optional=true \"triton/settings.kdl\"\n"
         ));
-        assert!(!includes_triton("// include \"triton/index.kdl\"\n"));
+        assert!(!includes_triton("// include \"triton/theme.kdl\"\n"));
     }
 
     #[test]

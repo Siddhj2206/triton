@@ -26,8 +26,9 @@ pub(super) mod windows;
 
 use crate::settings::blocks::Elements;
 use crate::settings::{Page, State};
+use crate::shell::ShellMessage;
 use crate::state::ShellState;
-use triton_engine::ViewContext;
+use triton_engine::{Element, ViewContext};
 
 pub(super) fn body(
     settings: &State,
@@ -57,5 +58,21 @@ pub(super) fn body(
         Page::Region => region::body(settings, state, ctx),
         Page::Accessibility => accessibility::body(state, ctx),
         Page::About => about::body(settings, state, ctx),
+    }
+}
+
+/// Optional full-window modal overlay owned by the active page (editor dialogs,
+/// destructive confirmations, etc.).
+pub(super) fn modal(
+    settings: &State,
+    state: &ShellState,
+    width: f32,
+    height: f32,
+    ctx: &mut ViewContext<'_>,
+) -> Option<Element<ShellMessage>> {
+    match settings.page {
+        Page::Shortcuts => shortcuts::modal(settings, state, width, height, ctx),
+        Page::Windows => windows::modal(settings, state, width, height, ctx),
+        _ => None,
     }
 }

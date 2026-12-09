@@ -25,6 +25,7 @@ use crate::keyboard;
 use crate::media::Media;
 use crate::niri::input;
 use crate::niri::shortcuts;
+use crate::niri::window_rules;
 use crate::pictures::Pictures;
 use crate::prefs::Prefs;
 use crate::session::locker::LockerEvent;
@@ -438,8 +439,10 @@ pub struct ShellState {
     pub a11y: crate::accessibility::A11y,
     /// Who has notified, and what they may do.
     pub notice_apps: NoticeApps,
-    /// niri's layout and Triton's window rules.
+    /// niri's layout and global corner radius.
     pub window_layout: layout::Layout,
+    /// Triton's window rules and any external window rules.
+    pub window_rules: window_rules::WindowRulesConfig,
     /// The application chosen for each kind, by desktop id.
     pub default_apps: Vec<(Kind, Option<String>)>,
     pub autostart: Vec<Autostart>,
@@ -447,10 +450,10 @@ pub struct ShellState {
     pub settings: Option<crate::settings::State>,
     /// The System Monitor window, while it is open.
     pub system_monitor: Option<crate::system_monitor::State>,
-    /// The binds of the user's own niri files.
+    /// The binds of the user's own niri files (before/after `triton/binds.kdl`).
     pub niri_binds: shortcuts::Config,
-    /// What the user changed about the shortcuts.
-    pub bind_changes: shortcuts::Changes,
+    /// Direct binds stored in `triton/binds.kdl`.
+    pub triton_binds: Vec<shortcuts::Bind>,
     /// niri's input settings, and the system's layout behind them.
     pub input: input::Input,
     pub system_layout: keyboard::System,
@@ -557,6 +560,7 @@ impl ShellState {
             a11y: crate::accessibility::A11y::default(),
             notice_apps: NoticeApps::default(),
             window_layout: layout::Layout::default(),
+            window_rules: window_rules::WindowRulesConfig::default(),
             default_apps: Vec::new(),
             autostart: Vec::new(),
             settings: None,
@@ -571,7 +575,11 @@ impl ShellState {
             display_profiles: crate::display_profiles::Profiles::default(),
             display_set: None,
             niri_binds: shortcuts::Config::default(),
-            bind_changes: shortcuts::Changes::default(),
+            triton_binds: if backend == BackendMode::Fake {
+                crate::niri::binds::default_binds()
+            } else {
+                Vec::new()
+            },
             input: input::Input::default(),
             system_layout: keyboard::System::default(),
             layouts: Vec::new(),

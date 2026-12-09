@@ -1,13 +1,14 @@
 //! What the user chose in Settings and elsewhere, kept in
-//! `triton/config.kdl`. Only the values the shell knows are written; the rest of
-//! the file, comments included, is left as it is.
+//! `triton/config.json`. Only the values the shell knows are written; unknown
+//! keys are preserved as they are.
 
 use std::fs;
 use std::io;
 use std::path::Path;
 use std::time::Duration;
 
-use kdl::{KdlDocument, KdlNode, KdlValue};
+use kdl::{KdlDocument, KdlValue};
+use serde_json::{Map, Value};
 use tracing::warn;
 use triton_design::color::{Color, Variant};
 
@@ -214,50 +215,49 @@ impl Default for Prefs {
     }
 }
 
-fn value<'a>(doc: &'a KdlDocument, section: &str, key: &str) -> Option<&'a KdlValue> {
-    doc.get(section)?.children()?.get(key)?.get(0)
+fn json_val<'a>(root: &'a Map<String, Value>, section: &str, key: &str) -> Option<&'a Value> {
+    root.get(section)?.as_object()?.get(key)
 }
 
-fn set(doc: &mut KdlDocument, section: &str, key: &str, wanted: KdlValue) {
-    if doc.get(section).is_none() {
-        // Parsed rather than built, so that it is laid out like a hand's work.
-        let Ok(node) = KdlNode::parse(&format!("{section} {{\n}}\n")) else {
-            return;
-        };
-        doc.nodes_mut().push(node);
+fn json_set(root: &mut Map<String, Value>, section: &str, key: &str, wanted: Value) {
+    let entry = root
+        .entry(section.to_owned())
+        .or_insert_with(|| Value::Object(Map::new()));
+    if !entry.is_object() {
+        *entry = Value::Object(Map::new());
     }
-    let Some(node) = doc.get_mut(section) else {
-        return;
-    };
-    let spelled = wanted.to_string();
-    let children = node.ensure_children();
-    if let Some(entry) = children.get_mut(key).and_then(|c| c.entry_mut(0)) {
-        if *entry.value() != wanted {
-            entry.set_value(wanted);
-            // The old spelling would otherwise be written back.
-            if let Some(format) = entry.format_mut() {
-                format.value_repr = spelled;
-            }
-        }
-    } else if let Ok(child) = KdlNode::parse(&format!("    {key} {spelled}\n")) {
-        children.nodes_mut().push(child);
+    if let Some(obj) = entry.as_object_mut() {
+        obj.insert(key.to_owned(), wanted);
     }
 }
 
 impl Prefs {
     /// What `path` holds, or `None` when it is there and cannot be read.
     pub fn reload(path: &Path) -> Option<Self> {
-        read(path).ok().map(|_| Self::load(path))
+        read_json(path)
+            .ok()
+            .map(|maybe| maybe.map_or_else(Self::default, |map| Self::from_json_map(&map)))
     }
 
     /// What `path` holds over the defaults. A missing or broken file, or a
     /// value that makes no sense, leaves the default.
     pub fn load(path: &Path) -> Self {
-        let mut prefs = Self::default();
-        let Some(doc) = read(path).ok().flatten() else {
-            return prefs;
+        let Some(root) = read_json(path).ok().flatten() else {
+            return Self::default();
         };
-        let text = |section, key| value(&doc, section, key).and_then(KdlValue::as_string);
+        Self::from_json_map(&root)
+    }
+
+    pub(crate) fn from_json_map(root: &Map<String, Value>) -> Self {
+        let mut prefs = Self::default();
+        let text = |section, key| json_val(root, section, key).and_then(Value::as_str);
+        let flag = |section, key| json_val(root, section, key).and_then(Value::as_bool);
+        let u32_val = |section, key| {
+            json_val(root, section, key)
+                .and_then(Value::as_u64)
+                .and_then(|n| u32::try_from(n).ok())
+        };
+
         match text("appearance", "mode") {
             Some("dark") => prefs.variant = Variant::Dark,
             Some("light") => prefs.variant = Variant::Light,
@@ -266,10 +266,10 @@ impl Prefs {
         if let Some(accent) = text("appearance", "accent").and_then(parse_accent) {
             prefs.accent = accent;
         }
-        if let Some(on) = value(&doc, "appearance", "reduce-motion").and_then(KdlValue::as_bool) {
+        if let Some(on) = flag("appearance", "reduce_motion") {
             prefs.reduce_motion = on;
         }
-        if let Some(on) = value(&doc, "displays", "rotation-lock").and_then(KdlValue::as_bool) {
+        if let Some(on) = flag("display", "rotation_lock") {
             prefs.rotation_lock = on;
         }
         match text("bar", "mode") {
@@ -278,22 +278,21 @@ impl Prefs {
             Some("hidden") => prefs.bar_mode = BarMode::Hidden,
             _ => {}
         }
-        let delay = value(&doc, "bar", "reveal-delay")
-            .and_then(KdlValue::as_integer)
-            .and_then(|ms| u64::try_from(ms).ok())
-            .filter(|ms| *ms <= 2000);
-        if let Some(ms) = delay {
+        if let Some(ms) = json_val(root, "bar", "reveal_delay")
+            .and_then(Value::as_u64)
+            .filter(|ms| *ms <= 2000)
+        {
             prefs.reveal_delay = Duration::from_millis(ms);
         }
         for (key, held) in [
-            ("show-cpu", &mut prefs.bar_stats.cpu),
-            ("show-cpu-temperature", &mut prefs.bar_stats.cpu_temp),
-            ("show-memory", &mut prefs.bar_stats.memory),
-            ("show-gpu", &mut prefs.bar_stats.gpu),
-            ("show-network", &mut prefs.bar_stats.network),
-            ("show-disk", &mut prefs.bar_stats.disk),
+            ("show_cpu", &mut prefs.bar_stats.cpu),
+            ("show_cpu_temperature", &mut prefs.bar_stats.cpu_temp),
+            ("show_memory", &mut prefs.bar_stats.memory),
+            ("show_gpu", &mut prefs.bar_stats.gpu),
+            ("show_network", &mut prefs.bar_stats.network),
+            ("show_disk", &mut prefs.bar_stats.disk),
         ] {
-            if let Some(on) = value(&doc, "bar", key).and_then(KdlValue::as_bool) {
+            if let Some(on) = flag("bar", key) {
                 *held = on;
             }
         }
@@ -302,50 +301,46 @@ impl Prefs {
         {
             prefs.bar_layout = layout;
         }
-        if let Some(tiles) = text("quick-settings", "tiles") {
+        if let Some(tiles) = text("quick_settings", "tiles") {
             prefs.qs_tiles = crate::surfaces::panel::quick_settings::Tiles::parse(tiles);
         }
-        if let Some(on) = value(&doc, "bar", "key-hints").and_then(KdlValue::as_bool) {
+        if let Some(on) = flag("bar", "key_hints") {
             prefs.key_hints = on;
         }
-        let minutes = |key| {
-            value(&doc, "power", key)
-                .and_then(KdlValue::as_integer)
-                .and_then(|m| u32::try_from(m).ok())
-                .filter(|m| SUSPEND_CHOICES.contains(m))
-        };
-        if let Some(m) = minutes("suspend-on-battery") {
+        if let Some(m) =
+            u32_val("power", "suspend_on_battery").filter(|m| SUSPEND_CHOICES.contains(m))
+        {
             prefs.suspend.battery = m;
         }
-        if let Some(m) = minutes("suspend-plugged-in") {
+        if let Some(m) =
+            u32_val("power", "suspend_plugged_in").filter(|m| SUSPEND_CHOICES.contains(m))
+        {
             prefs.suspend.mains = m;
         }
-        let wait = |key, offered: &[u32]| {
-            value(&doc, "power", key)
-                .and_then(KdlValue::as_integer)
-                .and_then(|m| u32::try_from(m).ok())
-                .filter(|m| offered.contains(m))
-        };
-        if let Some(m) = wait("dim-after", &DIM_CHOICES) {
+        if let Some(m) = u32_val("power", "dim_after").filter(|m| DIM_CHOICES.contains(m)) {
             prefs.dim_after = m;
         }
-        if let Some(m) = wait("blank-after", &BLANK_CHOICES) {
+        if let Some(m) = u32_val("power", "blank_after").filter(|m| BLANK_CHOICES.contains(m)) {
             prefs.blank_after = m;
         }
-        if let Some(m) = wait("screen-off-locked-on-battery", &LOCKED_OFF_CHOICES) {
+        if let Some(m) = u32_val("power", "screen_off_locked_on_battery")
+            .filter(|m| LOCKED_OFF_CHOICES.contains(m))
+        {
             prefs.locked_off.battery = m;
         }
-        if let Some(m) = wait("screen-off-locked-plugged-in", &LOCKED_OFF_CHOICES) {
+        if let Some(m) = u32_val("power", "screen_off_locked_plugged_in")
+            .filter(|m| LOCKED_OFF_CHOICES.contains(m))
+        {
             prefs.locked_off.mains = m;
         }
-        match text("power", "lid-close") {
+        match text("power", "lid_close") {
             Some("suspend") => prefs.lid_suspends = true,
             Some("nothing") => prefs.lid_suspends = false,
             _ => {}
         }
         let clock = |section, key, or: u16| {
-            value(&doc, section, key)
-                .and_then(KdlValue::as_integer)
+            json_val(root, section, key)
+                .and_then(Value::as_u64)
                 .and_then(|m| u16::try_from(m).ok())
                 .filter(|m| *m < 24 * 60)
                 .unwrap_or(or)
@@ -353,51 +348,46 @@ impl Prefs {
         prefs.theme_schedule = match text("appearance", "schedule") {
             Some("sun") => Schedule::Sun,
             Some("times") => Schedule::Times {
-                from: clock("appearance", "light-at", 7 * 60),
-                to: clock("appearance", "dark-at", 19 * 60),
+                from: clock("appearance", "light_at", 7 * 60),
+                to: clock("appearance", "dark_at", 19 * 60),
             },
             _ => Schedule::Off,
         };
-        if let Some(on) = value(&doc, "display", "night-light").and_then(KdlValue::as_bool) {
+        if let Some(on) = flag("display", "night_light") {
             prefs.night_light = on;
         }
-        prefs.night_schedule = match text("display", "night-light-schedule") {
+        prefs.night_schedule = match text("display", "night_light_schedule") {
             Some("always") => Schedule::Off,
             Some("times") => Schedule::Times {
-                from: clock("display", "night-light-to", 6 * 60),
-                to: clock("display", "night-light-from", 20 * 60),
+                from: clock("display", "night_light_to", 6 * 60),
+                to: clock("display", "night_light_from", 20 * 60),
             },
             _ => Schedule::Sun,
         };
-        let number = |section, key| {
-            value(&doc, section, key)
-                .and_then(KdlValue::as_integer)
-                .and_then(|n| u32::try_from(n).ok())
-        };
-        if let Some(kelvin) = number("display", "night-light-temperature") {
+        if let Some(kelvin) = u32_val("display", "night_light_temperature") {
             prefs.night_temperature = kelvin.clamp(NIGHT_KELVIN.0, NIGHT_KELVIN.1);
         }
-        if let Some(delay) = number("privacy", "lock-delay").filter(|d| LOCK_DELAYS.contains(d)) {
+        if let Some(delay) = u32_val("lock", "lock_delay").filter(|d| LOCK_DELAYS.contains(d)) {
             prefs.lock_delay = delay;
         }
         for (key, held) in [
-            ("auto-lock", &mut prefs.auto_lock),
-            ("lock-on-suspend", &mut prefs.lock_on_suspend),
-            ("lock-notifications", &mut prefs.lock_notifications),
+            ("auto_lock", &mut prefs.auto_lock),
+            ("lock_on_suspend", &mut prefs.lock_on_suspend),
+            ("lock_notifications", &mut prefs.lock_notifications),
         ] {
-            if let Some(on) = value(&doc, "privacy", key).and_then(KdlValue::as_bool) {
+            if let Some(on) = flag("lock", key) {
                 *held = on;
             }
         }
         for (key, held) in [
-            ("empty-trash", &mut prefs.purge.trash),
-            ("delete-temp-files", &mut prefs.purge.temp),
+            ("empty_trash", &mut prefs.purge.trash),
+            ("delete_temp_files", &mut prefs.purge.temp),
         ] {
-            if let Some(on) = value(&doc, "privacy", key).and_then(KdlValue::as_bool) {
+            if let Some(on) = flag("housekeeping", key) {
                 *held = on;
             }
         }
-        if let Some(days) = number("privacy", "delete-after-days")
+        if let Some(days) = u32_val("housekeeping", "delete_after_days")
             .filter(|d| crate::housekeeping::PURGE_DAYS.contains(d))
         {
             prefs.purge.after_days = days;
@@ -405,42 +395,42 @@ impl Prefs {
         if let Some(format) = text("clock", "format") {
             prefs.twelve_hour = format == "12h";
         }
-        if let Some(on) = value(&doc, "clock", "auto-zone").and_then(KdlValue::as_bool) {
+        if let Some(on) = flag("clock", "auto_zone") {
             prefs.auto_zone = on;
         }
-        if let Some(on) = value(&doc, "sound", "over-amplify").and_then(KdlValue::as_bool) {
+        if let Some(on) = flag("sounds", "over_amplify") {
             prefs.over_amplify = on;
         }
         for (key, held) in [
             ("notifications", &mut prefs.sounds.notifications),
-            ("volume-change", &mut prefs.sounds.volume),
+            ("volume_change", &mut prefs.sounds.volume),
             ("charger", &mut prefs.sounds.charger),
-            ("low-battery", &mut prefs.sounds.low_battery),
+            ("low_battery", &mut prefs.sounds.low_battery),
         ] {
-            if let Some(on) = value(&doc, "event-sounds", key).and_then(KdlValue::as_bool) {
+            if let Some(on) = flag("sounds", key) {
                 *held = on;
             }
         }
-        if let Some(on) = value(&doc, "power", "saver-on-low-battery").and_then(KdlValue::as_bool) {
+        if let Some(on) = flag("power", "saver_on_low_battery") {
             prefs.low_battery_saver = on;
         }
         if let Some(page) = text("settings", "page").and_then(Page::from_name) {
             prefs.settings_page = page;
         }
-        let until = value(&doc, "awake", "until").and_then(KdlValue::as_integer);
+        let until = json_val(root, "awake", "until").and_then(Value::as_i64);
         prefs.keep_awake = match (text("awake", "caffeinate"), until) {
             (Some("on"), _) => Timed::On,
-            (Some("until"), Some(end)) => i64::try_from(end).map_or(Timed::Off, Timed::Until),
+            (Some("until"), Some(end)) => Timed::Until(end),
             _ => Timed::Off,
         };
-        if let Some(on) = value(&doc, "awake", "with-lid-closed").and_then(KdlValue::as_bool) {
+        if let Some(on) = flag("awake", "with_lid_closed") {
             prefs.keep_awake_lid = on;
         }
         prefs
     }
 
-    /// Each choice as the file spells it.
-    fn entries(&self) -> [(&'static str, &'static str, KdlValue); 49] {
+    /// Each choice as the JSON file spells it.
+    fn entries(&self) -> [(&'static str, &'static str, Value); 49] {
         let mode = match self.variant {
             Variant::Dark => "dark",
             Variant::Light => "light",
@@ -450,8 +440,7 @@ impl Prefs {
             BarMode::Pinned => "pinned",
             BarMode::Hidden => "hidden",
         };
-        let delay = i128::try_from(self.reveal_delay.as_millis()).unwrap_or(120);
-        let minutes = |m| KdlValue::from(i128::from(m));
+        let delay = u64::try_from(self.reveal_delay.as_millis()).unwrap_or(120);
         let (schedule, from, to) = match self.theme_schedule {
             Schedule::Off => ("off", 7 * 60, 19 * 60),
             Schedule::Sun => ("sun", 7 * 60, 19 * 60),
@@ -473,126 +462,363 @@ impl Prefs {
             "nothing"
         };
         [
-            ("appearance", "mode", mode.into()),
-            ("appearance", "accent", accent_text(self.accent).into()),
-            ("appearance", "reduce-motion", self.reduce_motion.into()),
-            ("displays", "rotation-lock", self.rotation_lock.into()),
-            ("appearance", "schedule", schedule.into()),
-            ("appearance", "light-at", minutes(u32::from(from))),
-            ("appearance", "dark-at", minutes(u32::from(to))),
-            ("bar", "mode", bar.into()),
-            ("bar", "reveal-delay", delay.into()),
-            ("bar", "key-hints", self.key_hints.into()),
-            ("bar", "layout", self.bar_layout.text().into()),
-            ("quick-settings", "tiles", self.qs_tiles.text().into()),
-            ("bar", "show-cpu", self.bar_stats.cpu.into()),
+            ("appearance", "mode", Value::from(mode)),
+            (
+                "appearance",
+                "accent",
+                Value::from(accent_text(self.accent)),
+            ),
+            (
+                "appearance",
+                "reduce_motion",
+                Value::from(self.reduce_motion),
+            ),
+            ("display", "rotation_lock", Value::from(self.rotation_lock)),
+            ("appearance", "schedule", Value::from(schedule)),
+            ("appearance", "light_at", Value::from(from)),
+            ("appearance", "dark_at", Value::from(to)),
+            ("bar", "mode", Value::from(bar)),
+            ("bar", "reveal_delay", Value::from(delay)),
+            ("bar", "key_hints", Value::from(self.key_hints)),
+            ("bar", "layout", Value::from(self.bar_layout.text())),
+            ("quick_settings", "tiles", Value::from(self.qs_tiles.text())),
+            ("bar", "show_cpu", Value::from(self.bar_stats.cpu)),
             (
                 "bar",
-                "show-cpu-temperature",
-                self.bar_stats.cpu_temp.into(),
+                "show_cpu_temperature",
+                Value::from(self.bar_stats.cpu_temp),
             ),
-            ("bar", "show-memory", self.bar_stats.memory.into()),
-            ("bar", "show-gpu", self.bar_stats.gpu.into()),
-            ("bar", "show-network", self.bar_stats.network.into()),
-            ("bar", "show-disk", self.bar_stats.disk.into()),
-            ("power", "suspend-on-battery", minutes(self.suspend.battery)),
-            ("power", "suspend-plugged-in", minutes(self.suspend.mains)),
+            ("bar", "show_memory", Value::from(self.bar_stats.memory)),
+            ("bar", "show_gpu", Value::from(self.bar_stats.gpu)),
+            ("bar", "show_network", Value::from(self.bar_stats.network)),
+            ("bar", "show_disk", Value::from(self.bar_stats.disk)),
             (
                 "power",
-                "screen-off-locked-on-battery",
-                minutes(self.locked_off.battery),
+                "suspend_on_battery",
+                Value::from(self.suspend.battery),
             ),
             (
                 "power",
-                "screen-off-locked-plugged-in",
-                minutes(self.locked_off.mains),
+                "suspend_plugged_in",
+                Value::from(self.suspend.mains),
             ),
-            ("power", "dim-after", minutes(self.dim_after)),
-            ("power", "blank-after", minutes(self.blank_after)),
-            ("power", "lid-close", lid.into()),
-            ("display", "night-light", self.night_light.into()),
-            ("display", "night-light-schedule", night.into()),
+            (
+                "power",
+                "screen_off_locked_on_battery",
+                Value::from(self.locked_off.battery),
+            ),
+            (
+                "power",
+                "screen_off_locked_plugged_in",
+                Value::from(self.locked_off.mains),
+            ),
+            ("power", "dim_after", Value::from(self.dim_after)),
+            ("power", "blank_after", Value::from(self.blank_after)),
+            ("power", "lid_close", Value::from(lid)),
+            ("display", "night_light", Value::from(self.night_light)),
+            ("display", "night_light_schedule", Value::from(night)),
+            ("display", "night_light_from", Value::from(night_from)),
+            ("display", "night_light_to", Value::from(night_to)),
             (
                 "display",
-                "night-light-from",
-                minutes(u32::from(night_from)),
+                "night_light_temperature",
+                Value::from(self.night_temperature),
             ),
-            ("display", "night-light-to", minutes(u32::from(night_to))),
+            ("lock", "auto_lock", Value::from(self.auto_lock)),
+            ("lock", "lock_delay", Value::from(self.lock_delay)),
+            ("lock", "lock_on_suspend", Value::from(self.lock_on_suspend)),
             (
-                "display",
-                "night-light-temperature",
-                minutes(self.night_temperature),
+                "lock",
+                "lock_notifications",
+                Value::from(self.lock_notifications),
             ),
-            ("privacy", "auto-lock", self.auto_lock.into()),
-            ("privacy", "lock-delay", minutes(self.lock_delay)),
-            ("privacy", "lock-on-suspend", self.lock_on_suspend.into()),
+            ("housekeeping", "empty_trash", Value::from(self.purge.trash)),
             (
-                "privacy",
-                "lock-notifications",
-                self.lock_notifications.into(),
+                "housekeeping",
+                "delete_temp_files",
+                Value::from(self.purge.temp),
             ),
-            ("privacy", "empty-trash", self.purge.trash.into()),
-            ("privacy", "delete-temp-files", self.purge.temp.into()),
             (
-                "privacy",
-                "delete-after-days",
-                minutes(self.purge.after_days),
+                "housekeeping",
+                "delete_after_days",
+                Value::from(self.purge.after_days),
             ),
             (
                 "clock",
                 "format",
-                if self.twelve_hour { "12h" } else { "24h" }.into(),
+                Value::from(if self.twelve_hour { "12h" } else { "24h" }),
             ),
-            ("clock", "auto-zone", self.auto_zone.into()),
-            ("sound", "over-amplify", self.over_amplify.into()),
-            ("settings", "page", self.settings_page.name().into()),
+            ("clock", "auto_zone", Value::from(self.auto_zone)),
+            ("sounds", "over_amplify", Value::from(self.over_amplify)),
+            ("settings", "page", Value::from(self.settings_page.name())),
             (
                 "power",
-                "saver-on-low-battery",
-                self.low_battery_saver.into(),
+                "saver_on_low_battery",
+                Value::from(self.low_battery_saver),
             ),
-            ("awake", "caffeinate", caffeinate.into()),
-            ("awake", "until", i128::from(until).into()),
-            ("awake", "with-lid-closed", self.keep_awake_lid.into()),
+            ("awake", "caffeinate", Value::from(caffeinate)),
+            ("awake", "until", Value::from(until)),
+            ("awake", "with_lid_closed", Value::from(self.keep_awake_lid)),
             (
-                "event-sounds",
+                "sounds",
                 "notifications",
-                self.sounds.notifications.into(),
+                Value::from(self.sounds.notifications),
             ),
-            ("event-sounds", "volume-change", self.sounds.volume.into()),
-            ("event-sounds", "charger", self.sounds.charger.into()),
+            ("sounds", "volume_change", Value::from(self.sounds.volume)),
+            ("sounds", "charger", Value::from(self.sounds.charger)),
             (
-                "event-sounds",
-                "low-battery",
-                self.sounds.low_battery.into(),
+                "sounds",
+                "low_battery",
+                Value::from(self.sounds.low_battery),
             ),
         ]
+    }
+
+    /// Write into `root` any keys that are not already present, used when
+    /// migrating legacy KDL settings into an existing or new `config.json`.
+    pub(crate) fn write_missing_to_map(&self, root: &mut Map<String, Value>) {
+        for (section, key, val) in self.entries() {
+            if json_val(root, section, key).is_none() {
+                json_set(root, section, key, val);
+            }
+        }
     }
 
     /// Write into `path` what differs from `held`, so that an edit made by hand
     /// to anything else survives. A file that does not parse is left alone.
     pub fn save(&self, held: &Self, path: &Path) -> io::Result<()> {
-        let mut doc = read(path)?.unwrap_or_default();
+        let mut root = read_json(path)?.unwrap_or_default();
+        if !root.contains_key("schema_version") {
+            root.insert(
+                "schema_version".to_owned(),
+                Value::from(crate::migrate::CURRENT_VERSION),
+            );
+        }
         for ((section, key, new), (_, _, old)) in self.entries().into_iter().zip(held.entries()) {
             if new != old {
-                set(&mut doc, section, key, new);
+                json_set(&mut root, section, key, new);
             }
         }
-        fs_util::atomic_write(path, &doc.to_string(), "prefs").map_err(|(_, _, err)| err)
+        let mut text = serde_json::to_string_pretty(&Value::Object(root))
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+        text.push('\n');
+        fs_util::atomic_write(path, &text, "prefs").map_err(|(_, _, err)| err)
     }
 }
 
-/// `Ok(None)` when there is no file; an error when it is not KDL.
-fn read(path: &Path) -> io::Result<Option<KdlDocument>> {
+/// `Ok(None)` when there is no file; an error when it is not valid JSON object.
+pub(crate) fn read_json(path: &Path) -> io::Result<Option<Map<String, Value>>> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(err) => return Err(err),
     };
-    text.parse::<KdlDocument>().map(Some).map_err(|err| {
-        warn!(path = %path.display(), %err, "config is not valid KDL");
-        io::Error::new(io::ErrorKind::InvalidData, "config is not valid KDL")
-    })
+    let parsed: Value = serde_json::from_str(&text).map_err(|err| {
+        warn!(path = %path.display(), %err, "config is not valid JSON");
+        io::Error::new(io::ErrorKind::InvalidData, "config is not valid JSON")
+    })?;
+    match parsed {
+        Value::Object(map) => Ok(Some(map)),
+        _ => {
+            warn!(path = %path.display(), "config JSON root is not an object");
+            Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "config JSON root is not an object",
+            ))
+        }
+    }
+}
+
+fn kdl_value<'a>(doc: &'a KdlDocument, section: &str, key: &str) -> Option<&'a KdlValue> {
+    doc.get(section)?.children()?.get(key)?.get(0)
+}
+
+/// Read a legacy `triton/config.kdl` file into [`Prefs`], for v1 migration.
+/// Returns `None` if the file does not exist or cannot be parsed as KDL.
+pub(crate) fn load_legacy_kdl(path: &Path) -> Option<Prefs> {
+    let text = fs::read_to_string(path).ok()?;
+    let doc = text.parse::<KdlDocument>().ok()?;
+    let mut prefs = Prefs::default();
+    let text = |section, key| kdl_value(&doc, section, key).and_then(KdlValue::as_string);
+    match text("appearance", "mode") {
+        Some("dark") => prefs.variant = Variant::Dark,
+        Some("light") => prefs.variant = Variant::Light,
+        _ => {}
+    }
+    if let Some(accent) = text("appearance", "accent").and_then(parse_accent) {
+        prefs.accent = accent;
+    }
+    if let Some(on) = kdl_value(&doc, "appearance", "reduce-motion").and_then(KdlValue::as_bool) {
+        prefs.reduce_motion = on;
+    }
+    if let Some(on) = kdl_value(&doc, "displays", "rotation-lock").and_then(KdlValue::as_bool) {
+        prefs.rotation_lock = on;
+    }
+    match text("bar", "mode") {
+        Some("autohide") => prefs.bar_mode = BarMode::Autohide,
+        Some("pinned") => prefs.bar_mode = BarMode::Pinned,
+        Some("hidden") => prefs.bar_mode = BarMode::Hidden,
+        _ => {}
+    }
+    let delay = kdl_value(&doc, "bar", "reveal-delay")
+        .and_then(KdlValue::as_integer)
+        .and_then(|ms| u64::try_from(ms).ok())
+        .filter(|ms| *ms <= 2000);
+    if let Some(ms) = delay {
+        prefs.reveal_delay = Duration::from_millis(ms);
+    }
+    for (key, held) in [
+        ("show-cpu", &mut prefs.bar_stats.cpu),
+        ("show-cpu-temperature", &mut prefs.bar_stats.cpu_temp),
+        ("show-memory", &mut prefs.bar_stats.memory),
+        ("show-gpu", &mut prefs.bar_stats.gpu),
+        ("show-network", &mut prefs.bar_stats.network),
+        ("show-disk", &mut prefs.bar_stats.disk),
+    ] {
+        if let Some(on) = kdl_value(&doc, "bar", key).and_then(KdlValue::as_bool) {
+            *held = on;
+        }
+    }
+    if let Some(layout) =
+        text("bar", "layout").and_then(crate::surfaces::bar_layout::BarLayout::parse)
+    {
+        prefs.bar_layout = layout;
+    }
+    if let Some(tiles) = text("quick-settings", "tiles") {
+        prefs.qs_tiles = crate::surfaces::panel::quick_settings::Tiles::parse(tiles);
+    }
+    if let Some(on) = kdl_value(&doc, "bar", "key-hints").and_then(KdlValue::as_bool) {
+        prefs.key_hints = on;
+    }
+    let minutes = |key| {
+        kdl_value(&doc, "power", key)
+            .and_then(KdlValue::as_integer)
+            .and_then(|m| u32::try_from(m).ok())
+            .filter(|m| SUSPEND_CHOICES.contains(m))
+    };
+    if let Some(m) = minutes("suspend-on-battery") {
+        prefs.suspend.battery = m;
+    }
+    if let Some(m) = minutes("suspend-plugged-in") {
+        prefs.suspend.mains = m;
+    }
+    let wait = |key, offered: &[u32]| {
+        kdl_value(&doc, "power", key)
+            .and_then(KdlValue::as_integer)
+            .and_then(|m| u32::try_from(m).ok())
+            .filter(|m| offered.contains(m))
+    };
+    if let Some(m) = wait("dim-after", &DIM_CHOICES) {
+        prefs.dim_after = m;
+    }
+    if let Some(m) = wait("blank-after", &BLANK_CHOICES) {
+        prefs.blank_after = m;
+    }
+    if let Some(m) = wait("screen-off-locked-on-battery", &LOCKED_OFF_CHOICES) {
+        prefs.locked_off.battery = m;
+    }
+    if let Some(m) = wait("screen-off-locked-plugged-in", &LOCKED_OFF_CHOICES) {
+        prefs.locked_off.mains = m;
+    }
+    match text("power", "lid-close") {
+        Some("suspend") => prefs.lid_suspends = true,
+        Some("nothing") => prefs.lid_suspends = false,
+        _ => {}
+    }
+    let clock = |section, key, or: u16| {
+        kdl_value(&doc, section, key)
+            .and_then(KdlValue::as_integer)
+            .and_then(|m| u16::try_from(m).ok())
+            .filter(|m| *m < 24 * 60)
+            .unwrap_or(or)
+    };
+    prefs.theme_schedule = match text("appearance", "schedule") {
+        Some("sun") => Schedule::Sun,
+        Some("times") => Schedule::Times {
+            from: clock("appearance", "light-at", 7 * 60),
+            to: clock("appearance", "dark-at", 19 * 60),
+        },
+        _ => Schedule::Off,
+    };
+    if let Some(on) = kdl_value(&doc, "display", "night-light").and_then(KdlValue::as_bool) {
+        prefs.night_light = on;
+    }
+    prefs.night_schedule = match text("display", "night-light-schedule") {
+        Some("always") => Schedule::Off,
+        Some("times") => Schedule::Times {
+            from: clock("display", "night-light-to", 6 * 60),
+            to: clock("display", "night-light-from", 20 * 60),
+        },
+        _ => Schedule::Sun,
+    };
+    let number = |section, key| {
+        kdl_value(&doc, section, key)
+            .and_then(KdlValue::as_integer)
+            .and_then(|n| u32::try_from(n).ok())
+    };
+    if let Some(kelvin) = number("display", "night-light-temperature") {
+        prefs.night_temperature = kelvin.clamp(NIGHT_KELVIN.0, NIGHT_KELVIN.1);
+    }
+    if let Some(delay) = number("privacy", "lock-delay").filter(|d| LOCK_DELAYS.contains(d)) {
+        prefs.lock_delay = delay;
+    }
+    for (key, held) in [
+        ("auto-lock", &mut prefs.auto_lock),
+        ("lock-on-suspend", &mut prefs.lock_on_suspend),
+        ("lock-notifications", &mut prefs.lock_notifications),
+    ] {
+        if let Some(on) = kdl_value(&doc, "privacy", key).and_then(KdlValue::as_bool) {
+            *held = on;
+        }
+    }
+    for (key, held) in [
+        ("empty-trash", &mut prefs.purge.trash),
+        ("delete-temp-files", &mut prefs.purge.temp),
+    ] {
+        if let Some(on) = kdl_value(&doc, "privacy", key).and_then(KdlValue::as_bool) {
+            *held = on;
+        }
+    }
+    if let Some(days) = number("privacy", "delete-after-days")
+        .filter(|d| crate::housekeeping::PURGE_DAYS.contains(d))
+    {
+        prefs.purge.after_days = days;
+    }
+    if let Some(format) = text("clock", "format") {
+        prefs.twelve_hour = format == "12h";
+    }
+    if let Some(on) = kdl_value(&doc, "clock", "auto-zone").and_then(KdlValue::as_bool) {
+        prefs.auto_zone = on;
+    }
+    if let Some(on) = kdl_value(&doc, "sound", "over-amplify").and_then(KdlValue::as_bool) {
+        prefs.over_amplify = on;
+    }
+    for (key, held) in [
+        ("notifications", &mut prefs.sounds.notifications),
+        ("volume-change", &mut prefs.sounds.volume),
+        ("charger", &mut prefs.sounds.charger),
+        ("low-battery", &mut prefs.sounds.low_battery),
+    ] {
+        if let Some(on) = kdl_value(&doc, "event-sounds", key).and_then(KdlValue::as_bool) {
+            *held = on;
+        }
+    }
+    if let Some(on) = kdl_value(&doc, "power", "saver-on-low-battery").and_then(KdlValue::as_bool) {
+        prefs.low_battery_saver = on;
+    }
+    if let Some(page) = text("settings", "page").and_then(Page::from_name) {
+        prefs.settings_page = page;
+    }
+    let until = kdl_value(&doc, "awake", "until").and_then(KdlValue::as_integer);
+    prefs.keep_awake = match (text("awake", "caffeinate"), until) {
+        (Some("on"), _) => Timed::On,
+        (Some("until"), Some(end)) => i64::try_from(end).map_or(Timed::Off, Timed::Until),
+        _ => Timed::Off,
+    };
+    if let Some(on) = kdl_value(&doc, "awake", "with-lid-closed").and_then(KdlValue::as_bool) {
+        prefs.keep_awake_lid = on;
+    }
+    Some(prefs)
 }
 
 #[cfg(test)]
@@ -602,7 +828,7 @@ mod tests {
     #[test]
     fn saved_choices_come_back() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("triton/config.kdl");
+        let path = dir.path().join("triton/config.json");
         assert_eq!(Prefs::load(&path), Prefs::default());
         let prefs = Prefs {
             suspend: SuspendAfter {
@@ -678,25 +904,40 @@ mod tests {
     #[test]
     fn what_the_shell_does_not_know_is_kept() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("config.kdl");
-        let written =
-            "// mine\nappearance {\n    mode \"light\" // bright\n    font \"Inter\"\n}\nextra 1\n";
+        let path = dir.path().join("config.json");
+        let written = r#"{
+  "appearance": {
+    "mode": "light",
+    "font": "Inter"
+  },
+  "extra": 1
+}
+"#;
         fs::write(&path, written).expect("write");
         let mut prefs = Prefs::load(&path);
         assert_eq!(prefs.variant, Variant::Light);
         // A hand edit made while the shell runs, then a choice in Settings.
-        fs::write(
-            &path,
-            written.replace("extra 1", "bar {\n    mode \"pinned\"\n}\nextra 1"),
-        )
-        .expect("edit");
+        let edited_on_disk = r#"{
+  "appearance": {
+    "mode": "light",
+    "font": "Inter"
+  },
+  "bar": {
+    "mode": "pinned"
+  },
+  "extra": 1
+}
+"#;
+        fs::write(&path, edited_on_disk).expect("edit");
         let held = prefs;
         prefs.variant = Variant::Dark;
         prefs.save(&held, &path).expect("save");
         let kept = fs::read_to_string(&path).expect("read");
-        for part in ["// mine", "// bright", "font \"Inter\"", "extra 1"] {
-            assert!(kept.contains(part), "{part} lost:\n{kept}");
-        }
+        let parsed: Value = serde_json::from_str(&kept).expect("json");
+        assert_eq!(parsed["appearance"]["font"], "Inter");
+        assert_eq!(parsed["extra"], 1);
+        assert_eq!(parsed["appearance"]["mode"], "dark");
+        assert_eq!(parsed["bar"]["mode"], "pinned");
         let edited = Prefs {
             bar_mode: BarMode::Pinned,
             ..prefs
@@ -714,10 +955,142 @@ mod tests {
     #[test]
     fn a_broken_file_is_not_overwritten() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("config.kdl");
-        fs::write(&path, "appearance {{{").expect("write");
+        let path = dir.path().join("config.json");
+        fs::write(&path, "{\"appearance\": {").expect("write");
         assert_eq!(Prefs::load(&path), Prefs::default());
         assert!(Prefs::default().save(&held_light(), &path).is_err());
-        assert_eq!(fs::read_to_string(&path).expect("read"), "appearance {{{");
+        assert_eq!(
+            fs::read_to_string(&path).expect("read"),
+            "{\"appearance\": {"
+        );
+    }
+
+    #[test]
+    fn legacy_kdl_round_trips_all_fields() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let kdl_path = dir.path().join("config.kdl");
+        let kdl = r##"
+appearance {
+    mode "light"
+    accent "#C0552A"
+    reduce-motion #true
+    schedule "times"
+    light-at 360
+    dark-at 1200
+}
+displays {
+    rotation-lock #true
+}
+bar {
+    mode "pinned"
+    reveal-delay 250
+    key-hints #false
+    layout "clock | status | workspaces"
+    show-cpu #false
+    show-cpu-temperature #true
+    show-memory #true
+    show-gpu #true
+    show-network #true
+    show-disk #false
+}
+quick-settings {
+    tiles "processor dark-mode"
+}
+power {
+    suspend-on-battery 30
+    suspend-plugged-in 60
+    screen-off-locked-on-battery 10
+    screen-off-locked-plugged-in 0
+    dim-after 2
+    blank-after 10
+    lid-close "nothing"
+    saver-on-low-battery #false
+}
+display {
+    night-light #true
+    night-light-schedule "times"
+    night-light-from 1300
+    night-light-to 300
+    night-light-temperature 3500
+}
+privacy {
+    auto-lock #false
+    lock-delay 60
+    lock-on-suspend #false
+    lock-notifications #false
+    empty-trash #true
+    delete-temp-files #true
+    delete-after-days 7
+}
+clock {
+    format "12h"
+    auto-zone #true
+}
+sound {
+    over-amplify #true
+}
+event-sounds {
+    notifications #false
+    volume-change #false
+    charger #false
+    low-battery #false
+}
+settings {
+    page "sound"
+}
+awake {
+    caffeinate "until"
+    until 1796100000
+    with-lid-closed #true
+}
+"##;
+        fs::write(&kdl_path, kdl).expect("write");
+        let loaded = load_legacy_kdl(&kdl_path).expect("parse kdl");
+        assert_eq!(loaded.variant, Variant::Light);
+        assert_eq!(loaded.accent, Accent::Seed(0xC0552A));
+        assert!(loaded.reduce_motion);
+        assert!(loaded.rotation_lock);
+        assert_eq!(loaded.bar_mode, BarMode::Pinned);
+        assert_eq!(loaded.reveal_delay, Duration::from_millis(250));
+        assert!(!loaded.key_hints);
+        assert!(!loaded.bar_stats.cpu);
+        assert!(loaded.bar_stats.cpu_temp);
+        assert_eq!(
+            loaded.suspend,
+            SuspendAfter {
+                battery: 30,
+                mains: 60
+            }
+        );
+        assert_eq!(
+            loaded.locked_off,
+            SuspendAfter {
+                battery: 10,
+                mains: 0
+            }
+        );
+        assert_eq!(loaded.dim_after, 2);
+        assert_eq!(loaded.blank_after, 10);
+        assert!(!loaded.lid_suspends);
+        assert!(!loaded.low_battery_saver);
+        assert!(loaded.night_light);
+        assert_eq!(loaded.night_temperature, 3500);
+        assert!(!loaded.auto_lock);
+        assert_eq!(loaded.lock_delay, 60);
+        assert!(!loaded.lock_on_suspend);
+        assert!(!loaded.lock_notifications);
+        assert!(loaded.purge.trash);
+        assert!(loaded.purge.temp);
+        assert_eq!(loaded.purge.after_days, 7);
+        assert!(loaded.twelve_hour);
+        assert!(loaded.auto_zone);
+        assert!(loaded.over_amplify);
+        assert!(!loaded.sounds.notifications);
+        assert!(!loaded.sounds.volume);
+        assert!(!loaded.sounds.charger);
+        assert!(!loaded.sounds.low_battery);
+        assert_eq!(loaded.settings_page, Page::Sound);
+        assert_eq!(loaded.keep_awake, Timed::Until(1_796_100_000));
+        assert!(loaded.keep_awake_lid);
     }
 }

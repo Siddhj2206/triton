@@ -662,7 +662,7 @@ pub fn run(fake_auth: bool) -> Result<(), LockError> {
         .zip(std::env::current_exe().ok());
     let reader = events.clone();
     let prefs = triton_services::xdg::config_home()
-        .map(|dir| Prefs::load(&dir.join("triton/config.kdl")))
+        .map(|dir| Prefs::load(&dir.join("triton/config.json")))
         .unwrap_or_default();
     let mut clock = Clock::system();
     clock.twelve_hour = prefs.twelve_hour;

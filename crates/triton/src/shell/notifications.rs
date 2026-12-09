@@ -195,16 +195,13 @@ impl TritonShell {
 
     /// Write down the choices for each application.
     pub(super) fn save_notice_apps(&mut self) {
-        let Some((file, text)) = self.state.notice_apps.to_save() else {
+        let Some((file, _)) = self.state.notice_apps.to_save() else {
             return;
         };
-        let to = file.clone();
-        let work = move || {
-            fs_util::atomic_write(&to, &text, "notices")
-                .map_err(|(op, _, err)| format!("{op}: {err}"))
-        };
+        let apps = self.state.notice_apps.clone();
+        let work = move || apps.save().map_err(|err| err.to_string());
         self.write(
-            Target::Other,
+            Target::Prefs,
             file,
             "Could not save the notification choice",
             work,

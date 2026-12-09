@@ -255,7 +255,7 @@ pub fn run(args: &HeadlessArgs) -> Result<HeadlessReport, HeadlessError> {
         let mut app = TritonShell::new(BackendMode::Fake);
         app.set_bar_clock(Clock::fixed(SNAPSHOT_UNIX_SECS, 0, 0, session.now()));
         worst_case::apply(app.state_mut(), args.data, session.now());
-        app.state_mut().niri_binds = crate::niri::shortcuts::Config::base();
+        app.state_mut().triton_binds = crate::niri::binds::default_binds();
 
         let settle_until = session.now() + Duration::from_millis(args.settle_ms);
         let mut cmds = setup_events(&mut app, args, variant, &surfaces, session.now());

@@ -252,6 +252,7 @@ fn dialog(
             body: Some(request.message.clone()),
             content: field.into_iter().chain(info).collect(),
             actions: std::iter::once(cancel).chain(confirm).collect(),
+            ..DialogCard::default()
         },
     )
 }

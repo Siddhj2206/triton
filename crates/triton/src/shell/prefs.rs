@@ -38,9 +38,7 @@ impl TritonShell {
     }
 
     fn load_notice_apps(&mut self, prefs_file: &Path) {
-        if let Some(dir) = prefs_file.parent() {
-            self.state.notice_apps = NoticeApps::load(dir.join("notifications.kdl"));
-        }
+        self.state.notice_apps = NoticeApps::load(prefs_file.to_path_buf());
     }
 
     /// One of the shell's own files was written: take up what it now says,
@@ -61,7 +59,7 @@ impl TritonShell {
         self.load_notice_apps(&file);
         let Some(prefs) = Prefs::reload(&file) else {
             self.files.prefs = Some((file, held));
-            return self.system_note("config.kdl has a mistake; nothing was changed", now);
+            return self.system_note("config.json has a mistake; nothing was changed", now);
         };
         let mut cmds = redraw();
         if prefs != held {
@@ -200,7 +198,7 @@ mod tests {
         let mut shell = TritonShell::new(BackendMode::Fake);
         let mut held = shell.state.prefs;
         held.key_hints = !held.key_hints;
-        shell.files.prefs = Some((dir.path().join("triton/config.kdl"), held));
+        shell.files.prefs = Some((dir.path().join("triton/config.json"), held));
         let now = Instant::now();
         for _ in 0..2 {
             shell.remember_prefs();
@@ -212,22 +210,23 @@ mod tests {
     #[test]
     fn a_hand_edit_is_taken_up_and_a_broken_one_is_not() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let file = dir.path().join("config.kdl");
+        let file = dir.path().join("config.json");
         let mut shell = TritonShell::new(BackendMode::Fake);
         shell.set_prefs_file(file.clone());
         let now = Instant::now();
         assert!(shell.state.prefs.key_hints);
 
-        std::fs::write(&file, "bar {\n    key-hints #false\n}\n").expect("write");
+        let edited = "{\n  \"bar\": {\n    \"key_hints\": false\n  }\n}\n";
+        std::fs::write(&file, edited).expect("write");
         let _ = shell.reload_prefs(now);
         assert!(!shell.state.prefs.key_hints);
         assert_eq!(
             std::fs::read_to_string(&file).expect("read"),
-            "bar {\n    key-hints #false\n}\n",
+            edited,
             "nothing is written back"
         );
 
-        std::fs::write(&file, "bar {{{").expect("write");
+        std::fs::write(&file, "{\"bar\": {").expect("write");
         let _ = shell.reload_prefs(now);
         assert!(!shell.state.prefs.key_hints);
         assert_eq!(shell.state().inbox.toasts().count(), 1);

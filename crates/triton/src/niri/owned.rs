@@ -1,34 +1,34 @@
-//! The niri files Triton owns, and the one write to the user's `config.kdl`.
+//! The 4 niri files Triton owns under `<niri config dir>/triton/`, and the
+//! include lines in `config.kdl`.
 //!
-//! Triton configures niri exclusively through generated files it owns under
-//! `<niri config dir>/triton/`: `index.kdl` (the entry point the user's
-//! `config.kdl` includes), `binds.kdl`, `colors.kdl`, `layer-rules.kdl`, `window-rules.kdl`, `layout.kdl` and others.
-//! The user's hand-written `config.kdl` is touched once at most — `install`
-//! appends `include optional=true "triton/index.kdl"` and puts
-//! [`DEFAULTS_LINE`] at the top — and every later mutation only regenerates
-//! owned files, which niri watches and live-reloads.
+//! - `triton/theme.kdl`: auto-regenerated on theme/bar changes (colors, layer
+//!   rules, `recent-windows { off; }`).
+//! - `triton/binds.kdl`: seeded once if missing, then edited directly in place
+//!   by Settings.
+//! - `triton/window-rules.kdl`: seeded once if missing, then edited directly in
+//!   place by Settings.
+//! - `triton/settings.kdl`: written by Settings (`layout`, `input`, `cursor`,
+//!   `output`).
 //!
-//! Generated files are deterministic renders written atomically (temp file in
-//! the same directory, `fsync`, `rename`), so no validate/swap/rollback
-//! transaction is needed; `niri validate -c` is the dev-time oracle.
-//!
-//! Every function takes an explicit target directory so tests and the isolated
-//! nested session run against scratch roots and never touch the host's
-//! `~/.config/niri`.
+//! Every file write is atomic (temp file in the same directory, `fsync`,
+//! `rename`), and user-editable / Settings files are validated with
+//! `niri validate -c` before replacing the target.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use kdl::KdlDocument;
 use thiserror::Error;
 use triton_design::color::{Scheme, Variant};
 
-use super::binds::render_binds_with;
+use super::binds::{default_binds, render_binds};
 use super::files;
 use super::input::Input;
 use super::layout::Layout;
 use super::outputs;
-use super::rules::{render_colors, render_layer_rules, render_window_rules};
-use super::shortcuts::{Changes, Config};
+use super::rules::render_theme;
+use super::shortcuts::{Bind, parse_binds};
+use super::window_rules::{WindowRule, default_window_rules, render_rules};
 use crate::displays::Display;
 use crate::state::BarMode;
 use crate::util::fs_util;
@@ -36,27 +36,34 @@ use crate::util::fs_util;
 /// Directory inside the niri config dir that Triton owns outright.
 pub const OWNED_DIR: &str = "triton";
 
-/// The line Triton appends to the user's `config.kdl`: its settings come last
+/// The 4 include lines Triton appends to `config.kdl` so its files load last
 /// and win.
 ///
 /// `optional=true` requires niri 26.04+; the include survives a missing
 /// `triton/` directory so a broken generation can never wedge the session.
-pub const INCLUDE_LINE: &str = "include optional=true \"triton/index.kdl\"";
-
-/// The line Triton puts at the top of the user's `config.kdl`: its default
-/// window rules come first, so the user's own rules win over them.
-pub const DEFAULTS_LINE: &str = "include optional=true \"triton/window-rules.kdl\"";
-
-/// Triton's defaults for niri (input, layout, window management keys), written
-/// to `triton/base.kdl` at every start so they follow Triton's updates. Only a
-/// `config.kdl` that Triton started includes it, first, so the user's own
-/// settings win.
-pub const BASE: &str = include_str!("../../../../dist/niri/base.kdl");
+pub const INCLUDE_LINES: [(&str, &str); 4] = [
+    (
+        "triton/theme.kdl",
+        "include optional=true \"triton/theme.kdl\"",
+    ),
+    (
+        "triton/binds.kdl",
+        "include optional=true \"triton/binds.kdl\"",
+    ),
+    (
+        "triton/window-rules.kdl",
+        "include optional=true \"triton/window-rules.kdl\"",
+    ),
+    (
+        "triton/settings.kdl",
+        "include optional=true \"triton/settings.kdl\"",
+    ),
+];
 
 pub(crate) const GENERATED_HEADER: &str =
     "// Written by triton. Changes here are overwritten; use the settings app.\n";
 
-/// Errors produced while writing owned files or installing the include line.
+/// Errors produced while writing owned files or installing include lines.
 #[derive(Debug, Error)]
 pub enum NiriConfigError {
     /// A filesystem operation failed; `path` is the file or directory involved.
@@ -83,65 +90,47 @@ impl NiriConfigError {
 
 /// Resolve the niri config directory: `$XDG_CONFIG_HOME/niri`, falling back to
 /// `~/.config/niri`. `None` when neither variable is set.
-///
-/// Callers that need an explicit dir (tests, the nested dev session) should
-/// pass their own path to the writers instead of calling this.
 pub fn niri_config_dir() -> Option<PathBuf> {
     triton_services::xdg::config_home().map(|dir| dir.join("niri"))
 }
 
-/// Render `triton/index.kdl`: the entry point included by `config.kdl`.
-///
-/// Nested includes resolve relative to `index.kdl`'s own directory and are
-/// `optional` so one bad file can never block the rest.
-pub fn render_index() -> String {
-    format!(
-        "{GENERATED_HEADER}\
-include optional=true \"layer-rules.kdl\"\n\
-include optional=true \"layout.kdl\"\n\
-include optional=true \"binds.kdl\"\n\
-include optional=true \"colors.kdl\"\n\
-include optional=true \"outputs.kdl\"\n\
-include optional=true \"input.kdl\"\n\
-include optional=true \"cursor.kdl\"\n"
-    )
+/// Read the binds in `triton/binds.kdl`. Returns empty if missing or unreadable.
+pub fn read_binds(config_dir: &Path) -> Vec<Bind> {
+    let path = config_dir.join(OWNED_DIR).join("binds.kdl");
+    let Ok(text) = fs::read_to_string(&path) else {
+        return Vec::new();
+    };
+    parse_binds(&text).unwrap_or_else(|err| {
+        tracing::warn!(%err, path = %path.display(), "unreadable binds.kdl");
+        Vec::new()
+    })
 }
 
-/// Where the user's shortcut changes are kept. niri does not read it.
-const CHANGES_FILE: &str = "shortcuts.kdl";
-
-/// The user's shortcut changes: `shortcuts.kdl`, or, before that file
-/// existed, the lines `binds.kdl` marked as theirs. A `shortcuts.kdl` that
-/// does not parse is set aside as `shortcuts.kdl.unreadable`, so the next
-/// change does not write over it.
-pub fn read_changes(config_dir: &Path) -> Changes {
-    let owned = config_dir.join(OWNED_DIR);
-    let path = owned.join(CHANGES_FILE);
-    match fs::read_to_string(&path) {
-        Ok(file) => Changes::parse(&file).unwrap_or_else(|err| {
-            tracing::warn!(%err, path = %path.display(), "unreadable shortcuts; set aside");
-            let aside = owned.join(format!("{CHANGES_FILE}.unreadable"));
-            if !aside.exists() {
-                let _ = fs::rename(&path, aside);
-            }
-            Changes::default()
-        }),
-        Err(_) => fs::read_to_string(owned.join("binds.kdl"))
-            .map_or_else(|_| Changes::default(), |file| Changes::parse_legacy(&file)),
-    }
-}
-
-/// Keep these shortcut changes, if niri accepts the file they make: the
-/// changes are saved first, then `binds.kdl` is written from them.
-pub fn write_binds(config_dir: &Path, changes: &Changes) -> Result<(), NiriConfigError> {
+/// Write `triton/binds.kdl` from `binds`, validated with `niri validate`.
+pub fn write_binds(config_dir: &Path, binds: &[Bind]) -> Result<(), NiriConfigError> {
     let owned = ensure_owned_dir(config_dir)?;
-    let binds = render_binds_with(changes, &Config::read(config_dir));
-    let path = owned.join("binds.kdl");
-    if !unchanged(&path, &binds) {
-        check(&path, &binds)?;
-    }
-    atomic_write(&owned.join(CHANGES_FILE), &changes.render())?;
-    atomic_write(&path, &binds)
+    let contents = render_binds(binds);
+    write_checked(&owned.join("binds.kdl"), &contents)
+}
+
+/// Write `triton/window-rules.kdl` from `rules`, validated with `niri validate`.
+pub fn write_window_rules(config_dir: &Path, rules: &[WindowRule]) -> Result<(), NiriConfigError> {
+    let owned = ensure_owned_dir(config_dir)?;
+    let contents = render_rules(rules);
+    write_checked(&owned.join("window-rules.kdl"), &contents)
+}
+
+/// Regenerate `triton/theme.kdl` (colors, layer rules, `recent-windows { off; }`).
+pub fn write_theme(
+    config_dir: &Path,
+    scheme: &Scheme,
+    variant: Variant,
+    bar_mode: BarMode,
+) -> Result<PathBuf, NiriConfigError> {
+    let owned = ensure_owned_dir(config_dir)?;
+    let path = owned.join("theme.kdl");
+    atomic_write(&path, &render_theme(scheme, variant, bar_mode))?;
+    Ok(path)
 }
 
 /// Replace `path` only with something niri accepts: a file it refuses would
@@ -167,9 +156,9 @@ fn check(path: &Path, contents: &str) -> Result<(), NiriConfigError> {
     }
 }
 
-/// Atomically write all five owned files under `<config_dir>/triton/`.
-///
-/// Returns the owned directory. Creates `config_dir` (and parents) if missing.
+/// Ensure all 4 owned files exist under `<config_dir>/triton/`:
+/// `theme.kdl` is always regenerated; `binds.kdl`, `window-rules.kdl`, and
+/// `settings.kdl` are seeded only if missing.
 pub fn write_owned_files(
     config_dir: &Path,
     scheme: &Scheme,
@@ -177,53 +166,32 @@ pub fn write_owned_files(
     bar_mode: BarMode,
 ) -> Result<PathBuf, NiriConfigError> {
     let owned = ensure_owned_dir(config_dir)?;
-    atomic_write(&owned.join("index.kdl"), &render_index())?;
-    atomic_write(
-        &owned.join("base.kdl"),
-        &format!("{GENERATED_HEADER}{BASE}"),
-    )?;
-    // Changes still marked in an old `binds.kdl` get their own file before
-    // it is written over without them.
-    let changes = read_changes(config_dir);
-    let kept = owned.join(CHANGES_FILE);
-    if !kept.exists() && !changes.is_empty() {
-        atomic_write(&kept, &changes.render())?;
-        tracing::info!(path = %kept.display(), "moved your shortcut changes out of binds.kdl");
+    write_theme(config_dir, scheme, variant, bar_mode)?;
+
+    let binds_path = owned.join("binds.kdl");
+    if !binds_path.exists() {
+        let binds = render_binds(&default_binds());
+        write_checked(&binds_path, &binds)?;
     }
-    let binds = render_binds_with(&changes, &Config::read(config_dir));
-    // A shortcut of the user's that niri no longer takes would take the
-    // whole config with it.
-    write_checked(&owned.join("binds.kdl"), &binds)?;
-    atomic_write(&owned.join("window-rules.kdl"), &render_window_rules())?;
-    atomic_write(&owned.join("colors.kdl"), &render_colors(scheme))?;
-    atomic_write(
-        &owned.join("layer-rules.kdl"),
-        &render_layer_rules(variant, bar_mode),
-    )?;
-    // Written when a display setup is kept; nothing to say until then.
-    let outputs = owned.join("outputs.kdl");
-    if !outputs.exists() {
-        atomic_write(&outputs, GENERATED_HEADER)?;
+
+    let rules_path = owned.join("window-rules.kdl");
+    if !rules_path.exists() {
+        let rules = render_rules(&default_window_rules());
+        write_checked(&rules_path, &rules)?;
     }
-    let cursor = owned.join("cursor.kdl");
-    if !cursor.exists() {
-        atomic_write(&cursor, GENERATED_HEADER)?;
+
+    let settings_path = owned.join("settings.kdl");
+    if !settings_path.exists() {
+        atomic_write(&settings_path, GENERATED_HEADER)?;
     }
-    // As is this, with the first input setting changed.
-    for later in ["input.kdl", "layout.kdl"] {
-        let path = owned.join(later);
-        if !path.exists() {
-            atomic_write(&path, GENERATED_HEADER)?;
-        }
-    }
+
     Ok(owned)
 }
 
 /// The cursor theme and size niri is told, or its defaults.
 pub fn read_cursor(config_dir: &Path) -> (String, u8) {
     let mut cursor = ("default".to_owned(), 24);
-    // The file Triton writes comes last, wherever it is included.
-    let ours = config_dir.join(OWNED_DIR).join("cursor.kdl");
+    let ours = config_dir.join(OWNED_DIR).join("settings.kdl");
     let mut take = |node: &kdl::KdlNode| {
         if node.name().value() != "cursor" {
             return;
@@ -245,72 +213,100 @@ pub fn read_cursor(config_dir: &Path) -> (String, u8) {
         }
     });
     let text = fs::read_to_string(&ours).unwrap_or_default();
-    if let Ok(doc) = kdl::KdlDocument::parse_v1(&text) {
+    if let Ok(doc) = KdlDocument::parse_v1(&text) {
         doc.nodes().iter().for_each(take);
     }
     cursor
 }
 
-fn render_cursor(theme: &str, size: u8) -> String {
+fn render_cursor_section(theme: &str, size: u8) -> String {
     let theme = files::quoted(theme);
-    format!("{GENERATED_HEADER}cursor {{\n    xcursor-theme {theme}\n    xcursor-size {size}\n}}\n")
+    format!("cursor {{\n    xcursor-theme {theme}\n    xcursor-size {size}\n}}\n")
 }
 
-/// Keep this cursor, if niri accepts the file.
+/// Update `triton/settings.kdl` replacing nodes in `replace_nodes` with `replacement`.
+fn update_settings_section(
+    config_dir: &Path,
+    replace_nodes: &[&str],
+    replacement: &str,
+) -> Result<(), NiriConfigError> {
+    let owned = ensure_owned_dir(config_dir)?;
+    let path = owned.join("settings.kdl");
+    let existing = fs::read_to_string(&path).unwrap_or_default();
+    let mut out = String::from(GENERATED_HEADER);
+    if let Ok(doc) = KdlDocument::parse_v1(&existing) {
+        for node in doc.nodes() {
+            if !replace_nodes.contains(&node.name().value()) {
+                out.push_str(&files::node_block(node, 0));
+            }
+        }
+    }
+    out.push_str(replacement);
+    write_checked(&path, &out)
+}
+
+/// Keep this cursor in `triton/settings.kdl`, if niri accepts the file.
 pub fn write_cursor(config_dir: &Path, theme: &str, size: u8) -> Result<(), NiriConfigError> {
-    let owned = ensure_owned_dir(config_dir)?;
-    write_checked(&owned.join("cursor.kdl"), &render_cursor(theme, size))
+    update_settings_section(config_dir, &["cursor"], &render_cursor_section(theme, size))
 }
 
-/// Keep these input settings, if niri accepts them.
+/// Keep these input settings in `triton/settings.kdl`, if niri accepts them.
 pub fn write_input(config_dir: &Path, input: &Input) -> Result<(), NiriConfigError> {
-    let owned = ensure_owned_dir(config_dir)?;
-    write_checked(&owned.join("input.kdl"), &input.render(GENERATED_HEADER))
+    update_settings_section(config_dir, &["input"], &input.render(""))
 }
 
+/// Keep these layout settings in `triton/settings.kdl`, if niri accepts them.
 pub fn write_layout(config_dir: &Path, layout: &Layout) -> Result<(), NiriConfigError> {
-    let owned = ensure_owned_dir(config_dir)?;
-    write_checked(&owned.join("layout.kdl"), &layout.render(GENERATED_HEADER))
+    update_settings_section(config_dir, &["layout", "window-rule"], &layout.render(""))
 }
 
-/// Keep this display setup: rewrite `triton/outputs.kdl`, with the screens
-/// that are away left as they were.
+/// Keep this display setup in `triton/settings.kdl`, with disconnected screens
+/// left as they were.
 pub fn write_outputs(config_dir: &Path, displays: &[Display]) -> Result<(), NiriConfigError> {
     let owned = ensure_owned_dir(config_dir)?;
-    let path = owned.join("outputs.kdl");
-    let before = fs::read_to_string(&path).unwrap_or_default();
-    let after = outputs::render(GENERATED_HEADER, displays, &before);
-    write_checked(&path, &after)
+    let path = owned.join("settings.kdl");
+    let existing = fs::read_to_string(&path).unwrap_or_default();
+    let mut kept_outputs = String::new();
+    let mut other = String::from(GENERATED_HEADER);
+    if let Ok(doc) = KdlDocument::parse_v1(&existing) {
+        for node in doc.nodes() {
+            if node.name().value() == "output" {
+                kept_outputs.push_str(&files::node_block(node, 0));
+            } else {
+                other.push_str(&files::node_block(node, 0));
+            }
+        }
+    }
+    other.push_str(&outputs::render("", displays, &kept_outputs));
+    write_checked(&path, &other)
 }
 
-/// Regenerate only `triton/colors.kdl` — the live-theming seam used when a new
-/// [`Scheme`] is extracted from the wallpaper.
-pub fn write_colors(config_dir: &Path, scheme: &Scheme) -> Result<PathBuf, NiriConfigError> {
-    let owned = ensure_owned_dir(config_dir)?;
-    let path = owned.join("colors.kdl");
-    atomic_write(&path, &render_colors(scheme))?;
-    Ok(path)
-}
-
-/// Regenerate only `triton/layer-rules.kdl` — e.g. when the bar mode changes
-/// between Mica (`Pinned`) and Glass (`Autohide`) materials.
-pub fn write_layer_rules(
+/// Write all sections of `triton/settings.kdl` at once, validated with `niri validate`.
+pub fn write_settings(
     config_dir: &Path,
-    variant: Variant,
-    bar_mode: BarMode,
-) -> Result<PathBuf, NiriConfigError> {
+    layout: &Layout,
+    input: &Input,
+    cursor: Option<(&str, u8)>,
+    outputs_kdl: &str,
+) -> Result<(), NiriConfigError> {
     let owned = ensure_owned_dir(config_dir)?;
-    let path = owned.join("layer-rules.kdl");
-    atomic_write(&path, &render_layer_rules(variant, bar_mode))?;
-    Ok(path)
+    let path = owned.join("settings.kdl");
+    let mut out = String::from(GENERATED_HEADER);
+    out.push_str(&layout.render(""));
+    out.push_str(&input.render(""));
+    if let Some((theme, size)) = cursor {
+        out.push_str(&render_cursor_section(theme, size));
+    }
+    out.push_str(outputs_kdl);
+    write_checked(&path, &out)
 }
 
-/// One-time startup install: write all owned files and append
-/// [`INCLUDE_LINE`] to `config.kdl` at most once.
+/// One-time startup install: write all owned files and append missing
+/// [`INCLUDE_LINES`] to `config.kdl`.
 ///
-/// Idempotent: if any line already references `triton/index.kdl` — including a
-/// commented-out one the user disabled on purpose — nothing is appended and
-/// every other byte of the user's file is preserved verbatim.
+/// Idempotent: if any line already references a file — including a
+/// commented-out one the user disabled on purpose — that line is not appended
+/// and every other byte of the user's file is preserved verbatim.
 pub fn install(
     config_dir: &Path,
     scheme: &Scheme,
@@ -318,7 +314,7 @@ pub fn install(
     bar_mode: BarMode,
 ) -> Result<(), NiriConfigError> {
     write_owned_files(config_dir, scheme, variant, bar_mode)?;
-    ensure_include_line(&config_dir.join("config.kdl"))
+    ensure_include_lines(&config_dir.join("config.kdl"))
 }
 
 /// Create `<config_dir>/triton/` (and parents) if missing.
@@ -328,15 +324,30 @@ fn ensure_owned_dir(config_dir: &Path) -> Result<PathBuf, NiriConfigError> {
     Ok(owned)
 }
 
-/// Append [`INCLUDE_LINE`] to `config.kdl` unless a line already references
-/// `triton/index.kdl`, and put [`DEFAULTS_LINE`] at the top unless a line
-/// references `triton/window-rules.kdl` or the user commented Triton out.
-/// Rewrites atomically so a crash can never leave a half-appended line; all
-/// other bytes are preserved verbatim.
-fn ensure_include_line(config_path: &Path) -> Result<(), NiriConfigError> {
+/// Strip `/* ... */` block comments so they don't count as include lines.
+fn strip_block_comments(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    let mut depth = 0usize;
+    while let Some(c) = chars.next() {
+        if c == '/' && chars.peek() == Some(&'*') {
+            chars.next();
+            depth += 1;
+        } else if c == '*' && chars.peek() == Some(&'/') && depth > 0 {
+            chars.next();
+            depth -= 1;
+        } else if depth == 0 {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Append any missing [`INCLUDE_LINES`] to `config.kdl`. Respects commented-out
+/// `// include ... "triton/..."` disables.
+pub fn ensure_include_lines(config_path: &Path) -> Result<(), NiriConfigError> {
     let existing = match fs::read_to_string(config_path) {
         Ok(contents) => contents,
-        // A file holding only the include would replace niri's own defaults.
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
             tracing::warn!(path = %config_path.display(), "no niri config to include from");
             return Ok(());
@@ -350,33 +361,30 @@ fn ensure_include_line(config_path: &Path) -> Result<(), NiriConfigError> {
         }
     };
 
-    // Any mention of our index on an include-ish line counts — plain
-    // `include "triton/index.kdl"`, our `optional=true` spelling, or a line
-    // the user commented out to disable Triton on purpose.
+    let uncommented_blocks = strip_block_comments(&existing);
     let mentions = |file: &str| {
-        existing
+        uncommented_blocks
             .lines()
-            .filter(|line| line.contains("include") && line.contains(file))
-            .map(|line| !line.trim_start().starts_with("//"))
-            .reduce(|a, b| a || b)
+            .any(|line| line.contains("include") && line.contains(file))
     };
-    let index = mentions("triton/index.kdl");
-    let wants_defaults = index != Some(false) && mentions("triton/window-rules.kdl").is_none();
-    if index.is_some() && !wants_defaults {
+
+    let missing: Vec<&str> = INCLUDE_LINES
+        .iter()
+        .filter(|(file, _)| !mentions(file))
+        .map(|(_, line)| *line)
+        .collect();
+
+    if missing.is_empty() {
         return Ok(());
     }
 
-    let mut updated = String::with_capacity(existing.len() + 96);
-    if wants_defaults {
-        updated.push_str(DEFAULTS_LINE);
+    let mut updated = String::with_capacity(existing.len() + 256);
+    updated.push_str(&existing);
+    if !updated.is_empty() && !updated.ends_with('\n') {
         updated.push('\n');
     }
-    updated.push_str(&existing);
-    if index.is_none() {
-        if !updated.ends_with('\n') {
-            updated.push('\n');
-        }
-        updated.push_str(INCLUDE_LINE);
+    for line in missing {
+        updated.push_str(line);
         updated.push('\n');
     }
     atomic_write(config_path, &updated)
@@ -412,7 +420,7 @@ pub fn niri_refuses(path: &Path) -> Option<String> {
 }
 
 /// What niri's error output says last, which is the most exact, and in
-/// which file: `unexpected node `x` in input.kdl`.
+/// which file: `unexpected node `x` in settings.kdl`.
 fn reason(said: &str) -> String {
     let mut found = None;
     let mut lines = said.lines().peekable();
@@ -438,16 +446,13 @@ fn reason(said: &str) -> String {
     })
 }
 
-/// Whether `path` already holds `contents`: writing it again would only make
-/// niri load its config again.
-/// Whether `path` already holds `contents`, so niri need not check them.
+/// Whether `path` already holds `contents`.
 fn unchanged(path: &Path, contents: &str) -> bool {
     fs::read(path).is_ok_and(|held| held == contents.as_bytes())
 }
 
 /// Write `contents` to `path` atomically: temp file in the same directory,
-/// `fsync`, rename. niri watches the directory so the rename is the reload
-/// trigger — a half-written file is never observed.
+/// `fsync`, rename.
 fn atomic_write(path: &Path, contents: &str) -> Result<(), NiriConfigError> {
     fs_util::atomic_write(path, contents, "triton.kdl")
         .map_err(|(op, path, source)| NiriConfigError::Io { op, path, source })
@@ -461,15 +466,18 @@ mod tests {
     fn niris_complaint_is_put_in_a_line() {
         let said = "Error:   × error loading config\n  ├─▶ error parsing\n\n\
                     Error:   × unexpected node `bogus-thing`\n   \
-                    ╭─[/home/u/.config/niri/triton/input.kdl:1:1]\n 1 │ input {\n";
-        assert_eq!(reason(said), "unexpected node `bogus-thing` in input.kdl");
+                    ╭─[/home/u/.config/niri/triton/settings.kdl:1:1]\n 1 │ input {\n";
+        assert_eq!(
+            reason(said),
+            "unexpected node `bogus-thing` in settings.kdl"
+        );
         assert_eq!(reason("\nsomething broke\n"), "something broke");
     }
 
     #[test]
     fn a_file_that_already_says_it_is_not_written_again() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("index.kdl");
+        let path = dir.path().join("theme.kdl");
         atomic_write(&path, "a").expect("write");
         let at = fs::metadata(&path)
             .and_then(|m| m.modified())

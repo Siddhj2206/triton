@@ -108,6 +108,8 @@ pub struct DialogCard<M> {
     /// A line under the title, such as whose password is asked for.
     pub subtitle: Option<String>,
     pub body: Option<String>,
+    /// Optional custom width in logical px (defaults to `metric::dialog::WIDTH`).
+    pub width: Option<f32>,
     /// What the dialog asks for, under the body: a field, a code, a note.
     pub content: Vec<Element<M>>,
     /// Right-aligned action row (typically [`crate::button`] elements).
@@ -122,6 +124,7 @@ impl<M> Default for DialogCard<M> {
             title: String::new(),
             subtitle: None,
             body: None,
+            width: None,
             content: Vec::new(),
             actions: Vec::new(),
         }
@@ -193,7 +196,7 @@ pub fn dialog_card<M: 'static>(theme: &Theme, spec: DialogCard<M>) -> Element<M>
     });
     panel(Material::Thick, RADII.xl, theme)
         .id(spec.key)
-        .w(metric::dialog::WIDTH)
+        .w(spec.width.unwrap_or(metric::dialog::WIDTH))
         .p(Edges::all(metric::dialog::PAD))
         .gap(metric::dialog::GAP)
         .input_opaque()
@@ -201,6 +204,98 @@ pub fn dialog_card<M: 'static>(theme: &Theme, spec: DialogCard<M>) -> Element<M>
         .child_opt(body)
         .children(spec.content)
         .child_opt(actions)
+}
+
+/// Full-surface modal [`scrim`] with a centered dialog on top.
+///
+/// Clicking the scrim outside the dialog fires `on_dismiss` when provided;
+/// the dialog card itself is `input_opaque` so clicks inside it never dismiss.
+pub fn modal_overlay<M: 'static>(
+    scrim_key: NodeKey,
+    on_dismiss: Option<ClickHandler<M>>,
+    dialog: Element<M>,
+) -> Element<M> {
+    let mut backdrop = scrim()
+        .id(scrim_key)
+        .absolute()
+        .inset_all(0.0)
+        .items_center()
+        .justify_center()
+        .child(dialog);
+    if let Some(dismiss) = on_dismiss {
+        backdrop = backdrop.on_click(dismiss);
+    }
+    backdrop
+}
+
+/// Content and behavior of a reusable [`confirm_dialog`].
+#[derive(Debug)]
+pub struct ConfirmDialog<M> {
+    pub key: NodeKey,
+    pub icon: Option<Icon>,
+    pub title: String,
+    pub body: String,
+    pub cancel_label: String,
+    pub confirm_label: String,
+    /// Uses [`crate::ButtonTone::Destructive`] when `true`, [`crate::ButtonTone::Filled`] otherwise.
+    pub destructive: bool,
+    pub on_cancel: ClickHandler<M>,
+    /// Optional scrim-click dismiss handler (usually the same message as `on_cancel`).
+    pub on_dismiss: Option<ClickHandler<M>>,
+    pub on_confirm: ClickHandler<M>,
+}
+
+/// A modal confirmation dialog over a [`scrim`]: cancel button (tonal) +
+/// confirm button (destructive or filled), with optional scrim-click dismiss.
+pub fn confirm_dialog<M: 'static>(
+    theme: &Theme,
+    interaction: &InteractionState,
+    anim: &mut Animator,
+    spec: ConfirmDialog<M>,
+) -> Element<M> {
+    crate::require_key(spec.key, "confirm_dialog");
+    let actions = vec![
+        crate::button(
+            theme,
+            interaction,
+            anim,
+            crate::Button {
+                key: spec.key.child("cancel"),
+                label: spec.cancel_label,
+                tone: crate::ButtonTone::Tonal,
+                on_click: Some(spec.on_cancel),
+                ..crate::Button::default()
+            },
+        ),
+        crate::button(
+            theme,
+            interaction,
+            anim,
+            crate::Button {
+                key: spec.key.child("confirm"),
+                label: spec.confirm_label,
+                tone: if spec.destructive {
+                    crate::ButtonTone::Destructive
+                } else {
+                    crate::ButtonTone::Filled
+                },
+                on_click: Some(spec.on_confirm),
+                ..crate::Button::default()
+            },
+        ),
+    ];
+    let card = dialog_card(
+        theme,
+        DialogCard {
+            key: spec.key,
+            icon: spec.icon,
+            title: spec.title,
+            body: Some(spec.body),
+            actions,
+            ..DialogCard::default()
+        },
+    );
+    modal_overlay(spec.key.child("scrim"), spec.on_dismiss, card)
 }
 
 // ── Dividers ─────────────────────────────────────────────────────────────────

@@ -1,4 +1,4 @@
-//! Integration tests for `triton::niri::owned`, the owned niri config writer.
+//! Integration tests for `triton::niri::owned`, the 4-file owned niri config writer.
 //! Every test targets an ephemeral `TempDir`; nothing here may
 //! touch the host's `~/.config/niri`.
 
@@ -7,9 +7,9 @@ use std::io::ErrorKind;
 use std::path::Path;
 use std::process::Command;
 
+use triton::niri::owned::{self, INCLUDE_LINES};
+use triton::niri::{binds, rules, window_rules};
 use triton::state::BarMode;
-use triton::{niri::binds, niri::rules};
-use triton::{niri::owned, niri::owned::DEFAULTS_LINE, niri::owned::INCLUDE_LINE};
 use triton_design::color::{Scheme, Variant};
 
 fn owned_dir(config_dir: &Path) -> std::path::PathBuf {
@@ -26,11 +26,9 @@ fn layer_rule_block<'a>(doc: &'a str, namespace: &str) -> &'a str {
     let start = doc
         .find(&needle)
         .unwrap_or_else(|| panic!("no layer-rule for {namespace}"));
-    // Walk backwards to the enclosing `layer-rule` opener.
     let rule_start = doc[..start]
         .rfind("layer-rule")
         .expect("layer-rule opener before match");
-    // The block ends at the first `\n}\n` after the match.
     let rest = &doc[rule_start..];
     let end = rest.find("\n}\n").map(|i| i + "\n}\n".len());
     match end {
@@ -40,7 +38,7 @@ fn layer_rule_block<'a>(doc: &'a str, namespace: &str) -> &'a str {
 }
 
 #[test]
-fn install_writes_all_owned_files_and_appends_include_line() {
+fn install_writes_all_four_owned_files_and_appends_include_lines() {
     let tmp = tempfile::tempdir().expect("temp dir");
     let config_dir = tmp.path().join("niri");
     fs::create_dir_all(&config_dir).unwrap();
@@ -49,13 +47,7 @@ fn install_writes_all_owned_files_and_appends_include_line() {
     owned::install(&config_dir, &Scheme::DARK, Variant::Dark, BarMode::Autohide).expect("install");
 
     let owned = owned_dir(&config_dir);
-    for name in [
-        "index.kdl",
-        "binds.kdl",
-        "colors.kdl",
-        "layer-rules.kdl",
-        "window-rules.kdl",
-    ] {
+    for name in ["theme.kdl", "binds.kdl", "window-rules.kdl", "settings.kdl"] {
         assert!(
             owned.join(name).is_file(),
             "expected owned file {name} under {}",
@@ -68,19 +60,13 @@ fn install_writes_all_owned_files_and_appends_include_line() {
     }
 
     let config = read(&config_dir.join("config.kdl"));
-    assert_eq!(
-        config.matches(INCLUDE_LINE).count(),
-        1,
-        "config.kdl contains exactly one triton include line:\n{config}"
-    );
-    assert!(
-        config.trim_end().ends_with(INCLUDE_LINE),
-        "include line is appended at the end:\n{config}"
-    );
-    assert!(
-        config.starts_with(&format!("{DEFAULTS_LINE}\n")),
-        "default window rules come first, before the user's:\n{config}"
-    );
+    for (_, line) in INCLUDE_LINES {
+        assert_eq!(
+            config.matches(line).count(),
+            1,
+            "config.kdl contains exactly one `{line}`:\n{config}"
+        );
+    }
 }
 
 #[test]
@@ -98,7 +84,7 @@ input {
     }
 }
 
-/* block comment mentioning triton/index.kdl must not count */
+/* block comment mentioning triton/theme.kdl must not count */
 ";
     fs::write(config_dir.join("config.kdl"), user_config).unwrap();
 
@@ -109,37 +95,36 @@ input {
 
     let config = read(&config_dir.join("config.kdl"));
     assert!(
-        config.starts_with(&format!("{DEFAULTS_LINE}\n{user_config}")),
+        config.starts_with(user_config),
         "user content preserved verbatim:\n{config}"
     );
-    assert_eq!(config.matches(DEFAULTS_LINE).count(), 1);
     assert_eq!(
-        config.matches("triton/index.kdl").count(),
+        config.matches("triton/theme.kdl").count(),
         2, // one in the block comment above, one appended line
         "exactly one active include line appended:\n{config}"
     );
-    assert_eq!(config.matches(INCLUDE_LINE).count(), 1);
+    for (_, line) in INCLUDE_LINES {
+        assert_eq!(config.matches(line).count(), 1);
+    }
 }
 
 #[test]
-fn install_skips_append_when_user_already_includes_index() {
+fn install_skips_append_when_user_already_includes_files() {
     let tmp = tempfile::tempdir().expect("temp dir");
     let config_dir = tmp.path().join("niri");
     fs::create_dir_all(&config_dir).unwrap();
 
-    // A user who already includes our index (any spelling) must not get a
-    // second line — `install` appends at most once, ever.
-    let config_before = "// my config\ninclude \"triton/index.kdl\"\n";
+    let config_before = "// my config\n\
+        include \"triton/theme.kdl\"\n\
+        include \"triton/binds.kdl\"\n\
+        include \"triton/window-rules.kdl\"\n\
+        include \"triton/settings.kdl\"\n";
     fs::write(config_dir.join("config.kdl"), config_before).unwrap();
 
     owned::install(&config_dir, &Scheme::DARK, Variant::Dark, BarMode::Autohide).expect("install");
 
     let config = read(&config_dir.join("config.kdl"));
-    assert_eq!(
-        config.matches("triton/index.kdl").count(),
-        1,
-        "no duplicate include:\n{config}"
-    );
+    assert_eq!(config, config_before, "no duplicate includes:\n{config}");
 }
 
 #[test]
@@ -148,9 +133,12 @@ fn install_respects_commented_out_include() {
     let config_dir = tmp.path().join("niri");
     fs::create_dir_all(&config_dir).unwrap();
 
-    // A user who disabled Triton by commenting the include line keeps it
-    // disabled; `install` does not fight them by appending another line.
-    let config_before = "// include optional=true \"triton/index.kdl\" (disabled for now)\n";
+    let config_before = "\
+// include optional=true \"triton/theme.kdl\" (disabled for now)
+// include optional=true \"triton/binds.kdl\"
+// include optional=true \"triton/window-rules.kdl\"
+// include optional=true \"triton/settings.kdl\"
+";
     fs::write(config_dir.join("config.kdl"), config_before).unwrap();
 
     owned::install(&config_dir, &Scheme::DARK, Variant::Dark, BarMode::Autohide).expect("install");
@@ -158,7 +146,7 @@ fn install_respects_commented_out_include() {
     let config = read(&config_dir.join("config.kdl"));
     assert_eq!(
         config, config_before,
-        "commented include line left untouched"
+        "commented include lines left untouched"
     );
 }
 
@@ -177,37 +165,20 @@ fn install_appends_include_on_fresh_line_without_trailing_newline() {
 
     let config = read(&config_dir.join("config.kdl"));
     assert!(
-        config.contains(&format!("\n{INCLUDE_LINE}\n")),
+        config.contains(&format!("\n{}\n", INCLUDE_LINES[0].1)),
         "include line starts on its own line:\n{config}"
     );
 }
 
 #[test]
-fn index_includes_every_owned_file() {
-    let index = owned::render_index();
-    assert!(
-        !index.contains("window-rules.kdl"),
-        "the default window rules come before the user's, not after:\n{index}"
-    );
-    for name in ["layer-rules.kdl", "binds.kdl", "colors.kdl"] {
-        assert!(
-            index.contains(&format!("\"{name}\"")),
-            "index.kdl includes {name}:\n{index}"
-        );
-    }
-}
-
-#[test]
-fn binds_cover_resolved_board_shortcuts() {
-    let binds = binds::render_binds();
-    // Super+B toggles the bar through `triton msg`.
-    assert!(binds.contains("Super+B"));
+fn binds_cover_dux_shell_shortcuts() {
+    let binds = binds::render_binds(&binds::default_binds());
+    assert!(binds.contains("Mod+B"));
     assert!(binds.contains("spawn \"triton\" \"msg\" \"bar\" \"toggle\""));
-    // Resolved board conflicts: Super+V clipboard, Super+Shift+V floating.
-    assert!(binds.contains("Super+V"));
-    assert!(binds.contains("Super+Shift+V"));
-    assert!(binds.contains("toggle-window-floating"));
-    assert!(binds.contains("Super+Alt+L allow-when-locked=true"));
+    assert!(binds.contains("Mod+V"));
+    assert!(binds.contains("Mod+Shift+V"));
+    assert!(binds.contains("switch-focus-between-floating-and-tiling"));
+    assert!(binds.contains("Mod+Alt+L allow-when-locked=true"));
     assert!(binds.contains(
         "XF86AudioRaiseVolume allow-when-locked=true { spawn \"triton\" \"msg\" \"volume\" \"up\"; }"
     ));
@@ -228,7 +199,6 @@ fn layer_rules_never_emit_rule_side_blur() {
 
 #[test]
 fn layer_rules_leave_shape_and_shadow_to_the_surface() {
-    // niri would draw them around the whole surface, not what is painted on it.
     for mode in [BarMode::Autohide, BarMode::Pinned] {
         let rendered = rules::render_layer_rules(Variant::Dark, mode);
         assert!(!rendered.contains("shadow"), "{rendered}");
@@ -238,25 +208,22 @@ fn layer_rules_leave_shape_and_shadow_to_the_surface() {
 
 #[test]
 fn settings_floats_at_its_own_size() {
-    let rules = rules::render_window_rules();
+    let rules = window_rules::render_rules(&window_rules::default_window_rules());
     assert!(
         rules.contains(r#"app-id="^org\\.triton\\.Settings$""#),
         "{rules}"
     );
     assert!(rules.contains("open-floating true"), "{rules}");
     assert!(rules.contains("blur true"), "{rules}");
-    // The user's rules shape it, as they do any app.
     assert!(!rules.contains("geometry-corner-radius"), "{rules}");
 }
 
 #[test]
 fn layer_rules_xray_follows_material_spec() {
-    // Autohide bar = Glass islands → xray false. OSD = Glass → xray false.
     let autohide = rules::render_layer_rules(Variant::Dark, BarMode::Autohide);
     assert!(layer_rule_block(&autohide, "triton-bar").contains("xray false"));
     assert!(layer_rule_block(&autohide, "triton-osd").contains("xray false"));
 
-    // Pinned bar = Mica strip → xray true. OSD stays Glass → xray false.
     let pinned = rules::render_layer_rules(Variant::Dark, BarMode::Pinned);
     assert!(layer_rule_block(&pinned, "triton-bar").contains("xray true"));
     assert!(layer_rule_block(&pinned, "triton-osd").contains("xray false"));
@@ -276,55 +243,43 @@ fn layer_rules_match_shell_surface_namespaces() {
 #[test]
 fn colors_kdl_renders_reference_scheme_roles() {
     let rendered = rules::render_colors(&Scheme::DARK);
-    // triton-design dark scheme literals (RGBA hex): primary, outline, error, surface.
     for hex in ["#b0c6ffff", "#8e9099ff", "#ffb4abff", "#111318ff"] {
-        assert!(
-            rendered.contains(hex),
-            "colors.kdl contains {hex}:\n{rendered}"
-        );
+        assert!(rendered.contains(hex), "colors contain {hex}:\n{rendered}");
     }
 }
 
 #[test]
-fn write_colors_updates_only_colors_kdl() {
+fn write_theme_updates_only_theme_kdl() {
     let tmp = tempfile::tempdir().expect("temp dir");
     let config_dir = tmp.path().join("niri");
 
-    let path = owned::write_colors(&config_dir, &Scheme::LIGHT).expect("write_colors");
-    assert_eq!(path, owned_dir(&config_dir).join("colors.kdl"));
+    let path = owned::write_theme(&config_dir, &Scheme::LIGHT, Variant::Dark, BarMode::Pinned)
+        .expect("write_theme");
+    assert_eq!(path, owned_dir(&config_dir).join("theme.kdl"));
 
     let rendered = read(&path);
-    // Light scheme primary #2F5AC0 → RGBA hex.
     assert!(
         rendered.contains("#2f5ac0ff"),
-        "light primary in colors.kdl:\n{rendered}"
+        "light primary in theme.kdl:\n{rendered}"
     );
-    // No other owned files are created by write_colors.
-    assert!(!owned_dir(&config_dir).join("index.kdl").exists());
-}
-
-#[test]
-fn write_layer_rules_updates_only_layer_rules_kdl() {
-    let tmp = tempfile::tempdir().expect("temp dir");
-    let config_dir = tmp.path().join("niri");
-
-    let path = owned::write_layer_rules(&config_dir, Variant::Dark, BarMode::Pinned)
-        .expect("write_layer_rules");
-    assert_eq!(path, owned_dir(&config_dir).join("layer-rules.kdl"));
-    assert!(read(&path).contains("xray true"));
+    assert!(rendered.contains("xray true"));
+    assert!(rendered.contains("recent-windows"));
+    assert!(!owned_dir(&config_dir).join("binds.kdl").exists());
 }
 
 #[test]
 fn renders_are_deterministic() {
-    assert_eq!(owned::render_index(), owned::render_index());
-    assert_eq!(binds::render_binds(), binds::render_binds());
     assert_eq!(
-        rules::render_colors(&Scheme::DARK),
-        rules::render_colors(&Scheme::DARK)
+        binds::render_binds(&binds::default_binds()),
+        binds::render_binds(&binds::default_binds())
     );
     assert_eq!(
-        rules::render_layer_rules(Variant::Dark, BarMode::Autohide),
-        rules::render_layer_rules(Variant::Dark, BarMode::Autohide)
+        rules::render_theme(&Scheme::DARK, Variant::Dark, BarMode::Autohide),
+        rules::render_theme(&Scheme::DARK, Variant::Dark, BarMode::Autohide)
+    );
+    assert_eq!(
+        window_rules::render_rules(&window_rules::default_window_rules()),
+        window_rules::render_rules(&window_rules::default_window_rules())
     );
 }
 
@@ -361,9 +316,6 @@ fn niri_validate_accepts_the_generated_config() {
     run_niri_validate(&config);
 }
 
-/// Runs read-only `niri validate -c` when niri is installed; skips silently
-/// otherwise. Exposed per acceptance criteria: the generated config must be a
-/// valid niri configuration.
 #[expect(
     clippy::disallowed_methods,
     reason = "read-only `niri validate` is the spec'd config oracle; tests only"
@@ -390,14 +342,14 @@ fn run_niri_validate(config: &Path) {
 }
 
 #[test]
-fn shortcut_changes_marked_in_an_old_binds_file_move_to_their_own() {
+fn write_owned_files_does_not_overwrite_existing_binds_or_window_rules() {
     let dir = tempfile::tempdir().expect("tempdir");
     let owned = owned_dir(dir.path());
     fs::create_dir_all(&owned).expect("owned dir");
-    let old = "// Written by triton.\nbinds {\n    Super+A { spawn \"triton\" \"msg\" \"panel\" \"quick-settings\"; }\n    \
-               Mod+T hotkey-overlay-title=\"Terminal\" { spawn \"foot\"; } // yours\n    \
-               // removed Super+X\n}\n";
-    fs::write(owned.join("binds.kdl"), old).expect("old binds");
+    let custom_binds = "binds {\n    Mod+G { spawn \"gimp\"; }\n}\n";
+    let custom_rules = "window-rule {\n    match app-id=\"^firefox$\"\n}\n";
+    fs::write(owned.join("binds.kdl"), custom_binds).expect("write binds");
+    fs::write(owned.join("window-rules.kdl"), custom_rules).expect("write rules");
 
     owned::write_owned_files(
         dir.path(),
@@ -407,52 +359,6 @@ fn shortcut_changes_marked_in_an_old_binds_file_move_to_their_own() {
     )
     .expect("written");
 
-    let kept = read(&owned.join("shortcuts.kdl"));
-    assert!(
-        kept.contains("Mod+T hotkey-overlay-title=\"Terminal\" { spawn \"foot\"; }"),
-        "{kept}"
-    );
-    assert!(kept.contains("removed \"Super+X\""), "{kept}");
-    let binds = read(&owned.join("binds.kdl"));
-    assert!(
-        binds.contains("    Mod+T hotkey-overlay-title=\"Terminal\" { spawn \"foot\"; }\n"),
-        "{binds}"
-    );
-    assert!(
-        !binds.contains("// yours") && !binds.contains("// removed"),
-        "{binds}"
-    );
-    assert!(
-        !binds.contains("Super+X {"),
-        "taken away stays away: {binds}"
-    );
-
-    // From now on the changes are read from their own file, and survive the
-    // next write unchanged.
-    let changes = owned::read_changes(dir.path());
-    assert_eq!(changes.removed, ["Super+X"]);
-    assert_eq!(changes.yours.len(), 1);
-    owned::write_owned_files(
-        dir.path(),
-        &Scheme::reference(Variant::Dark),
-        Variant::Dark,
-        BarMode::Autohide,
-    )
-    .expect("written again");
-    assert_eq!(read(&owned.join("shortcuts.kdl")), kept);
-    assert_eq!(owned::read_changes(dir.path()), changes);
-}
-
-#[test]
-fn an_unreadable_shortcuts_file_is_set_aside_not_written_over() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let owned = owned_dir(dir.path());
-    fs::create_dir_all(&owned).expect("owned dir");
-    fs::write(
-        owned.join("shortcuts.kdl"),
-        "yours {\n    Mod+T { spawn \"foot\";\n",
-    )
-    .expect("broken");
-    assert!(owned::read_changes(dir.path()).is_empty());
-    assert!(read(&owned.join("shortcuts.kdl.unreadable")).contains("Mod+T"));
+    assert_eq!(read(&owned.join("binds.kdl")), custom_binds);
+    assert_eq!(read(&owned.join("window-rules.kdl")), custom_rules);
 }

@@ -233,9 +233,9 @@ fn new_keys_are_recorded_with_niri_held_off() {
     };
     let cmds = rig.shell.on_chord(id, &chord, rig.session.now());
     assert!(cmds.contains(&AppCommand::RecordShortcut(None)));
-    let yours = &rig.shell.state().bind_changes.yours;
-    assert_eq!(yours.len(), 1);
-    assert_eq!(yours[0].key, "Super+P");
+    let binds = &rig.shell.state().triton_binds;
+    assert!(binds.iter().any(|b| b.key == "Mod+P"));
+    assert!(!binds.iter().any(|b| b.key == "Mod+X"));
 }
 
 #[test]

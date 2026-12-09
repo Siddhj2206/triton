@@ -1,13 +1,14 @@
 //! Everything that talks to niri.
 //!
 //! - [`ipc`]: the socket: the event stream in, actions out.
-//! - [`owned`]: the files Triton owns under `<niri config>/triton/`, the
-//!   include in `config.kdl` and the writes that check with `niri validate`.
+//! - [`owned`]: the 4 files Triton owns under `<niri config>/triton/`
+//!   (`theme.kdl`, `binds.kdl`, `window-rules.kdl`, `settings.kdl`), the
+//!   includes in `config.kdl`, and the writes that check with `niri validate`.
 //! - [`files`]: reading the user's config as niri does, includes and all.
-//! - [`input`], [`layout`], [`shortcuts`]: what the user's files and Triton's
-//!   own say about input, windows and keys.
-//! - [`binds`], [`rules`], [`outputs`]: the owned files rendered from the
-//!   shipped shortcuts, the shell's look and the screens.
+//! - [`input`], [`layout`], [`shortcuts`], [`window_rules`]: what the user's
+//!   files and Triton's own say about input, layout, keys, and window rules.
+//! - [`binds`], [`rules`], [`outputs`]: default binds, theme rendering, and
+//!   output blocks.
 
 pub mod binds;
 pub(crate) mod files;
@@ -18,6 +19,7 @@ pub(crate) mod outputs;
 pub mod owned;
 pub mod rules;
 pub mod shortcuts;
+pub mod window_rules;
 
 use std::path::Path;
 
@@ -28,9 +30,12 @@ pub struct NiriFiles {
     pub input: input::Input,
     /// The system's keyboard layout, for when niri names none.
     pub system_layout: crate::keyboard::System,
+    /// External binds before/after `triton/binds.kdl`.
     pub binds: shortcuts::Config,
-    pub changes: shortcuts::Changes,
+    /// Direct binds stored in `triton/binds.kdl`.
+    pub triton_binds: Vec<shortcuts::Bind>,
     pub layout: layout::Layout,
+    pub window_rules: window_rules::WindowRulesConfig,
     /// The cursor theme and size.
     pub cursor: (String, u8),
 }
@@ -42,8 +47,9 @@ impl NiriFiles {
             input: input::Input::read(dir),
             system_layout: crate::keyboard::System::read(),
             binds: shortcuts::Config::read(dir),
-            changes: owned::read_changes(dir),
+            triton_binds: owned::read_binds(dir),
             layout: layout::Layout::read(dir),
+            window_rules: window_rules::WindowRulesConfig::read(dir),
             cursor: owned::read_cursor(dir),
         }
     }

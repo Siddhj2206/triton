@@ -63,7 +63,7 @@ pub(super) fn body(settings: &State, state: &ShellState, ctx: &mut ViewContext<'
     facts.extend([
         ("Triton", env!("CARGO_PKG_VERSION").to_owned()),
         ("Compositor", "niri".to_owned()),
-        ("Settings file", "~/.config/triton/config.kdl".to_owned()),
+        ("Settings file", "~/.config/triton/config.json".to_owned()),
     ]);
     let rows = facts
         .into_iter()

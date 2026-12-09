@@ -19,7 +19,6 @@ use triton_kit::{
 
 use super::{Card, Effect, Placement};
 use crate::keys::KeyPress;
-use crate::niri::binds::shipped_binds;
 use crate::niri::shortcuts::{Category, key_labels};
 use crate::settings::Page;
 use crate::shell::ShellMessage;
@@ -54,9 +53,7 @@ pub(crate) struct Line {
 
 /// Every shortcut, a line for each thing done, by group in Settings' order.
 pub(crate) fn lines(state: &ShellState) -> Vec<(Category, Vec<Line>)> {
-    let (entries, _) = state
-        .niri_binds
-        .listing(&shipped_binds(), &state.bind_changes);
+    let entries = state.niri_binds.listing(&state.triton_binds);
     let mut groups: Vec<(Category, Vec<Line>)> =
         Category::ALL.iter().map(|&c| (c, Vec::new())).collect();
     for entry in entries {
@@ -529,7 +526,7 @@ mod tests {
 
     fn shipped() -> ShellState {
         let mut state = ShellState::fake_dev();
-        state.niri_binds = crate::niri::shortcuts::Config::base();
+        state.triton_binds = crate::niri::binds::default_binds();
         state
     }
 
@@ -591,7 +588,7 @@ mod tests {
             .flat_map(|(_, l)| l)
             .map(|l| l.name)
             .collect();
-        assert!(hits.iter().any(|n| n == "Lock"), "{hits:?}");
+        assert!(hits.iter().any(|n| n == "Lock Screen"), "{hits:?}");
         assert!(!hits.iter().any(|n| n == "Launcher"), "{hits:?}");
         assert!(view.back().is_some());
         assert!(view.query.value.is_empty());
