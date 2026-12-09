@@ -744,7 +744,7 @@ impl TritonShell {
             )
             .filter(|_| !watching)
         });
-        cmds.extend(news.map_or_else(Vec::new, |p| self.announce(p)));
+        cmds.extend(news.map_or_else(Vec::new, |p| self.show_osd(p, None)));
         cmds.extend(self.watch_battery());
 
         let only_monitor = !other_changed
@@ -763,18 +763,6 @@ impl TritonShell {
             cmds.extend(redraw());
         }
         cmds
-    }
-
-    /// Unmuting the microphone only takes its warning down.
-    fn announce(&mut self, payload: OsdPayload) -> Commands {
-        if payload == (OsdPayload::Mic { muted: false }) {
-            return if self.osd_shows(|p| matches!(p, OsdPayload::Mic { muted: true })) {
-                self.hide_osd()
-            } else {
-                Vec::new()
-            };
-        }
-        self.show_osd(payload, None)
     }
 
     fn osd_shows(&self, kind: impl Fn(&OsdPayload) -> bool) -> bool {

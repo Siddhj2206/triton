@@ -108,9 +108,8 @@ fn all_six_payloads_render_a_glass_pill_that_only_the_warning_makes_clickable() 
     for (payload, expected_in_tree) in payloads {
         let mut shell = fake_shell();
         let mut session = HeadlessSession::<ShellMessage>::new((420.0, 224.0), 1.0);
-        // A muted microphone stays up; the battery warning waits longer.
+        // The battery warning waits longer than the usual OSD hold.
         let expected = match &payload {
-            OsdPayload::Mic { muted: true } => AppCommand::CancelTimer(TimerTag::OsdHide),
             OsdPayload::LowBattery { .. } => AppCommand::ScheduleTimer {
                 tag: TimerTag::OsdHide,
                 delay: Duration::from_secs(6),
