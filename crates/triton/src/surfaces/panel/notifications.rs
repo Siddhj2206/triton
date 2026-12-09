@@ -457,7 +457,8 @@ fn group(
         let key = NodeKey::named(&format!("notes-menu-row-{app}"));
         column = column.child(stacked(menu, key, width, &mut y, gap, ctx));
     }
-    for entry in visible {
+    let last = visible.len().saturating_sub(1);
+    for (index, entry) in visible.iter().enumerate() {
         let place = Place {
             width,
             row: true,
@@ -465,28 +466,25 @@ fn group(
         };
         let key = card::card_key(entry.note.id);
         let note = card::card(entry, place, state, ctx);
-        column = column.child(stacked(note, key, width, &mut y, gap, ctx));
+        let item = if folded && index == last {
+            let peek = box_()
+                .w(width - 2.0 * m::PEEK_INSET)
+                .h(m::PEEK)
+                .rounded(triton_engine::Corners::each(
+                    0.0,
+                    0.0,
+                    metric::toast::ROW_RADIUS,
+                    metric::toast::ROW_RADIUS,
+                ))
+                .bg(state.theme.veil())
+                .opacity(0.7);
+            col().items_center().child(note).child(peek)
+        } else {
+            note
+        };
+        column = column.child(stacked(item, key, width, &mut y, gap, ctx));
     }
-    if folded {
-        let peek = box_()
-            .w(width - 2.0 * m::PEEK_INSET)
-            .h(m::PEEK)
-            .rounded(triton_engine::Corners::each(
-                0.0,
-                0.0,
-                metric::toast::ROW_RADIUS,
-                metric::toast::ROW_RADIUS,
-            ))
-            .bg(state.theme.veil())
-            .opacity(0.7);
-        // Pulled up against the card it peeks out from under.
-        column = column.child(
-            row()
-                .justify_center()
-                .m(Edges::new(-metric::toast::GAP_STACK, 0.0, 0.0, 0.0))
-                .child(peek),
-        );
-    } else if rest > 0 {
+    if !folded && rest > 0 {
         column = column.child(row().child(text_button(
             &format!("notes-more-{app}"),
             format!("Show {rest} more"),

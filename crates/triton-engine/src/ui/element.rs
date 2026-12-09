@@ -568,6 +568,11 @@ impl<M> Element<M> {
         self
     }
 
+    /// Position absolutely filling the direct parent (`absolute().inset_all(0.0)`).
+    pub fn overlay(self) -> Self {
+        self.absolute().inset_all(0.0)
+    }
+
     // ── visual styling ───────────────────────────────────────────────────────
 
     pub fn bg(mut self, color: impl Into<Rgba>) -> Self {

@@ -217,8 +217,7 @@ pub fn modal_overlay<M: 'static>(
 ) -> Element<M> {
     let mut backdrop = scrim()
         .id(scrim_key)
-        .absolute()
-        .inset_all(0.0)
+        .overlay()
         .items_center()
         .justify_center()
         .child(dialog);

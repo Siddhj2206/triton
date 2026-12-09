@@ -246,14 +246,11 @@ fn countdown(
             &state.theme,
             ctx.anim,
         ))
-        .child(
-            row()
-                .absolute()
-                .inset_all(0.0)
-                .items_center()
-                .justify_center()
-                .child(text(left.to_string(), TypeStyle::BODY_S, ink)),
-        )
+        .child(row().overlay().items_center().justify_center().child(text(
+            left.to_string(),
+            TypeStyle::BODY_S,
+            ink,
+        )))
 }
 
 /// The content itself, on a veil.
