@@ -174,7 +174,6 @@ impl OsdPayload {
     /// How long this stays up; `None` until something dismisses it.
     pub fn hold(&self) -> Option<Duration> {
         match self {
-            Self::Mic { muted: true } => None,
             Self::LowBattery { percent, .. } if *percent <= EMPTY_BATTERY => None,
             Self::LowBattery { .. } => Some(OSD_ACTION_HOLD),
             _ => Some(OSD_HOLD_DURATION),
@@ -686,7 +685,10 @@ mod tests {
 
     #[test]
     fn only_warnings_outstay_the_usual_hold() {
-        assert_eq!(OsdPayload::Mic { muted: true }.hold(), None);
+        assert_eq!(
+            OsdPayload::Mic { muted: true }.hold(),
+            Some(OSD_HOLD_DURATION)
+        );
         let battery = |percent| OsdPayload::LowBattery {
             percent,
             minutes: None,
