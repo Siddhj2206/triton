@@ -117,6 +117,7 @@ impl TritonShell {
         // A list left open stays behind with its page.
         open.list = None;
         open.window_rules.close_modal();
+        open.shortcuts.leave_subpage();
         open.query = triton_kit::TextInputState::new("");
         // Scanning and discovery run only while their page is up.
         let wanted = match page {
@@ -383,6 +384,12 @@ impl TritonShell {
         if open.page == Page::Windows && open.window_rules.has_modal() {
             if press.key == triton_engine::Key::Escape {
                 open.window_rules.close_modal();
+            }
+            return Vec::new();
+        }
+        if open.page == Page::Shortcuts && open.shortcuts.in_subpage_or_modal() {
+            if press.key == triton_engine::Key::Escape {
+                open.shortcuts.step_back();
             }
             return Vec::new();
         }

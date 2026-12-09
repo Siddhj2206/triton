@@ -56,7 +56,11 @@ pub enum ShortcutMsg {
     AllowWhenLocked(bool),
     Repeat(Option<bool>),
     Cooldown(Option<u32>),
-    /// Close the Add / Edit modal without saving.
+    /// Expand or collapse the inline action picker on the edit sub-page.
+    ToggleActionPicker,
+    /// Expand or collapse the "More options" disclosure section.
+    ToggleMoreOptions,
+    /// Close the Add / Edit sub-page without saving.
     CancelForm,
     /// Save the Add / Edit modal into `triton_binds`.
     Save,
@@ -129,9 +133,21 @@ pub struct Form {
     /// Last auto-filled label, so picking a different catalog action updates it
     /// unless the user edited the label manually.
     auto_name: Option<String>,
+    /// Whether the inline action picker is expanded.
+    pub action_open: bool,
+    /// Whether the "More options" disclosure section is expanded.
+    pub options_open: bool,
 }
 
 impl Form {
+    /// Start a blank form for adding a brand-new shortcut (action picker open).
+    pub fn new_empty() -> Self {
+        Self {
+            action_open: true,
+            ..Self::default()
+        }
+    }
+
     /// Build a form pre-populated from an existing [`Bind`].
     pub fn from_bind(bind: &Bind) -> Self {
         let (kind, command) = classify_action(&bind.action);
@@ -139,6 +155,8 @@ impl Form {
             Some(Some(title)) => title.clone(),
             _ => String::new(),
         };
+        let has_opts =
+            bind.allow_when_locked || bind.repeat.is_some() || bind.cooldown_ms.is_some();
         Self {
             editing_key: Some(bind.key.clone()),
             key: Some(bind.key.clone()),
@@ -152,6 +170,8 @@ impl Form {
             allow_inhibiting: bind.allow_inhibiting,
             extra_options: bind.extra_options.clone(),
             auto_name: None,
+            action_open: false,
+            options_open: has_opts,
         }
     }
 
@@ -172,6 +192,8 @@ impl Form {
             allow_inhibiting: None,
             extra_options: String::new(),
             auto_name: (!label.is_empty()).then(|| label.to_owned()),
+            action_open: false,
+            options_open: false,
         }
     }
 
@@ -270,6 +292,29 @@ fn field_key(press: &KeyPress, field: &mut TextInputState) {
 }
 
 impl Draft {
+    /// Whether a sub-page (category or shortcut editor) or confirmation modal is open.
+    pub fn in_subpage_or_modal(&self) -> bool {
+        self.confirm_reset_all || self.form.is_some() || self.category.is_some()
+    }
+
+    /// Step back one level (confirmation -> list, editor -> category/list, category -> list).
+    pub fn step_back(&mut self) {
+        if self.confirm_reset_all {
+            self.confirm_reset_all = false;
+        } else if self.form.is_some() {
+            self.done();
+        } else if self.category.is_some() {
+            self.category = None;
+        }
+    }
+
+    /// Close all sub-pages and modals (called when switching Settings pages).
+    pub fn leave_subpage(&mut self) {
+        self.done();
+        self.confirm_reset_all = false;
+        self.category = None;
+    }
+
     /// Whether the currently recorded key conflicts with an immutable external bind.
     pub fn has_fixed_conflict(&self) -> bool {
         self.taken.as_ref().is_some_and(|t| t.fixed.is_some())
@@ -316,7 +361,7 @@ impl Draft {
                 self.category = cat;
             }
             ShortcutMsg::Add => {
-                self.form = Some(Form::default());
+                self.form = Some(Form::new_empty());
                 self.recording = None;
                 self.taken = None;
                 self.confirm_reset_all = false;
@@ -359,6 +404,7 @@ impl Draft {
                         form.name = TextInputState::new(&label);
                         form.auto_name = Some(label);
                     }
+                    form.action_open = false;
                 }
             }
             ShortcutMsg::AllowWhenLocked(allow) => {
@@ -374,6 +420,16 @@ impl Draft {
             ShortcutMsg::Cooldown(ms) => {
                 if let Some(form) = &mut self.form {
                     form.cooldown_ms = ms;
+                }
+            }
+            ShortcutMsg::ToggleActionPicker => {
+                if let Some(form) = &mut self.form {
+                    form.action_open = !form.action_open;
+                }
+            }
+            ShortcutMsg::ToggleMoreOptions => {
+                if let Some(form) = &mut self.form {
+                    form.options_open = !form.options_open;
                 }
             }
             ShortcutMsg::CancelForm => {
@@ -424,6 +480,14 @@ impl Draft {
             }
             ShortcutMsg::Remove(key) => {
                 remove_bind(&mut next, &key);
+                if self
+                    .form
+                    .as_ref()
+                    .and_then(|f| f.editing_key.as_deref())
+                    .is_some_and(|k| key_id(k) == key_id(&key))
+                {
+                    self.done();
+                }
             }
             ShortcutMsg::Reset(key) => {
                 if let Some(def) = default_binds().into_iter().find(|b| b.at(&key)) {

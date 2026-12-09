@@ -1,4 +1,5 @@
-//! The Windows page: niri's layout and window rules.
+//! The Windows page: niri's layout and window rules, with a grounded drill-in
+//! editor sub-page and confirmation dialog only for destructive Reset Defaults.
 
 pub(crate) mod draft;
 
@@ -10,7 +11,10 @@ use crate::niri::layout::{Center, Column, Layout, Values};
 use crate::niri::window_rules::{
     ExternalRule, Opens, RuleWidth, Scope, WindowRule, default_window_rules,
 };
-use crate::settings::blocks::{Elements, Setting, choice, flip, group, send};
+use crate::settings::blocks::{
+    Elements, Setting, chevron, choice, disclosure_chevron, flip, group, send,
+    subpage_header as sub_head,
+};
 use crate::settings::{SettingsMsg, State};
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
@@ -19,18 +23,15 @@ use draft::{
     DEFAULT_FIXED_HEIGHT, DEFAULT_FIXED_WIDTH, DEFAULT_OPACITY, DEFAULT_RADIUS, RuleEditor,
     RuleField, WindowRuleMsg, WindowRulesModal,
 };
-use triton_design::icon::Icon;
-use triton_design::shape::RADII;
+use triton_design::icon::{Icon, IconStyle};
+use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
-use triton_engine::{Edges, Element, InputEvent, NodeKey, Rgba, ViewContext, col, row, text};
+use triton_engine::{Element, InputEvent, NodeKey, Rgba, ViewContext, col, icon, text};
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, Chip, ChipKind, ConfirmDialog, DialogCard, DividerStyle,
-    IconButton, ListFill, Orientation, PillStatus, ScrollAreaOptions, ScrollExtent, SearchField,
-    SearchMode, SectionStyle, SegmentedItem, SegmentedStyle, SliderOptions, TagSize, TextInput,
-    button, chip, chip_strip, confirm_dialog, dialog_card, divider, icon_button, list_group,
-    modal_overlay, scroll_area, search_field, section, section_header, segmented, slider, switch,
-    tag, text_input,
+    Button, ButtonSize, ButtonTone, ConfirmDialog, ListFill, SearchField, SearchMode,
+    SegmentedItem, SegmentedStyle, SliderOptions, TextInput, button, confirm_dialog, list_group,
+    list_row, list_row_text, search_field, segmented, slider, switch, text_input,
 };
 use triton_services::apps::{App, find_by_app_id};
 
@@ -44,16 +45,131 @@ type Outline = (
     fn(&mut Values, u16),
 );
 
-const MODAL_WIDTH: f32 = 540.0;
 const FIXED_WIDTH_MIN: u16 = 200;
 const FIXED_WIDTH_MAX: u16 = 2400;
 const FIXED_HEIGHT_MIN: u16 = 200;
 const FIXED_HEIGHT_MAX: u16 = 1600;
-const HEIGHT_PRESETS: [u16; 4] = [480, 640, 800, 1000];
-const MAX_APP_CHIPS: usize = 8;
+const MAX_APP_MATCHES: usize = 8;
 
 fn rule_msg(msg: WindowRuleMsg) -> impl Fn() -> ShellMessage + 'static {
     send(SettingsMsg::WindowRule(msg))
+}
+
+fn rule_btn(
+    key: &str,
+    label: &str,
+    tone: ButtonTone,
+    disabled: bool,
+    on: WindowRuleMsg,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Message {
+    button(
+        &state.theme,
+        ctx.interaction,
+        ctx.anim,
+        Button {
+            key: NodeKey::named(key),
+            label: label.to_owned(),
+            tone,
+            size: ButtonSize::S,
+            disabled,
+            on_click: Some(ClickHandler::new(rule_msg(on))),
+            ..Button::default()
+        },
+    )
+}
+
+fn rule_switch(
+    key: &str,
+    on: bool,
+    on_toggle: WindowRuleMsg,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Message {
+    switch(
+        NodeKey::named(key),
+        on,
+        false,
+        &state.theme,
+        ctx.interaction,
+        ctx.anim,
+        rule_msg(on_toggle),
+    )
+}
+
+fn field_input(
+    key: &str,
+    field: RuleField,
+    placeholder: &str,
+    value: &triton_kit::TextInputState,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Message {
+    text_input(
+        &state.theme,
+        ctx.interaction,
+        ctx.text,
+        value,
+        TextInput {
+            key: NodeKey::named(key),
+            placeholder: placeholder.to_owned(),
+            lead_icon: None,
+            radius: RADII.sm,
+            error: None,
+            on_event: Some(Box::new(move |event: &InputEvent| {
+                let press = KeyPress::from_event(event)?;
+                Some(ShellMessage::Settings(SettingsMsg::WindowRule(
+                    WindowRuleMsg::Typed(field, press),
+                )))
+            })),
+        },
+    )
+}
+
+// ── Sub-page header & scroll key ─────────────────────────────────────────────
+
+pub(super) fn subpage_header(
+    settings: &State,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Option<Message> {
+    let WindowRulesModal::Editor(editor) = settings.window_rules.modal.as_ref()? else {
+        return None;
+    };
+    let title = if editor.target.is_some() {
+        "Edit window rule"
+    } else {
+        "Add window rule"
+    };
+    let save = rule_btn(
+        "settings-rule-save",
+        "Save",
+        ButtonTone::Filled,
+        !editor.can_save(),
+        WindowRuleMsg::Save,
+        state,
+        ctx,
+    );
+    Some(sub_head(
+        "settings-rule-back",
+        title,
+        SettingsMsg::WindowRule(WindowRuleMsg::Dismiss),
+        Some(save),
+        state,
+        ctx,
+    ))
+}
+
+pub(super) fn scroll_suffix(settings: &State) -> &'static str {
+    if matches!(
+        settings.window_rules.modal,
+        Some(WindowRulesModal::Editor(_))
+    ) {
+        "-rule-edit"
+    } else {
+        ""
+    }
 }
 
 // ── Layout ───────────────────────────────────────────────────────────────────
@@ -107,11 +223,15 @@ fn app_name(apps: &[App], app_id: &str) -> String {
 }
 
 pub(super) fn body(
-    _settings: &State,
+    settings: &State,
     state: &ShellState,
     width: f32,
     ctx: &mut ViewContext<'_>,
 ) -> Elements {
+    if let Some(WindowRulesModal::Editor(editor)) = &settings.window_rules.modal {
+        return rule_editor_body(editor, width, state, ctx);
+    }
+
     let layout = &state.window_layout;
     let now = layout.effective();
     let mut page = Elements::new();
@@ -219,272 +339,132 @@ fn rule_title_text(rule: &WindowRule, state: &ShellState) -> String {
     if rule.title.is_empty() {
         base
     } else {
-        format!("{base} · \"{}\"", rule.title)
+        format!("{base} · “{}”", rule.title)
     }
 }
 
-fn width_tag_label(width: RuleWidth) -> String {
-    match width {
-        RuleWidth::Proportion(Column::Third) => "Width ⅓".to_owned(),
-        RuleWidth::Proportion(Column::Half) => "Width ½".to_owned(),
-        RuleWidth::Proportion(Column::TwoThirds) => "Width ⅔".to_owned(),
-        RuleWidth::Proportion(Column::Full) => "Width Full".to_owned(),
-        RuleWidth::Proportion(Column::Window) => "Width Auto".to_owned(),
-        RuleWidth::Fixed(px) => format!("Width {px}px"),
+fn rule_summary(rule: &WindowRule) -> String {
+    let mut parts = Vec::new();
+    match rule.scope {
+        Scope::All => {}
+        Scope::Tiled => parts.push("Tiled only".to_owned()),
+        Scope::Floating => parts.push("Floating only".to_owned()),
     }
-}
-
-fn rule_tags(rule: &WindowRule) -> Vec<(String, PillStatus)> {
-    let mut tags = Vec::new();
     match rule.opens {
         Opens::AsUsual => {}
-        Opens::Floating => tags.push(("Floating".to_owned(), PillStatus::Primary)),
-        Opens::Maximized => tags.push(("Maximized".to_owned(), PillStatus::Primary)),
-        Opens::Fullscreen => tags.push(("Fullscreen".to_owned(), PillStatus::Primary)),
+        Opens::Floating => parts.push("Floating".to_owned()),
+        Opens::Maximized => parts.push("Maximized".to_owned()),
+        Opens::Fullscreen => parts.push("Fullscreen".to_owned()),
     }
     if let Some(width) = rule.column_width {
-        tags.push((width_tag_label(width), PillStatus::Neutral));
+        let label = match width {
+            RuleWidth::Proportion(Column::Third) => "⅓ width".to_owned(),
+            RuleWidth::Proportion(Column::Half) => "½ width".to_owned(),
+            RuleWidth::Proportion(Column::TwoThirds) => "⅔ width".to_owned(),
+            RuleWidth::Proportion(Column::Full) => "Full width".to_owned(),
+            RuleWidth::Proportion(Column::Window) => "Auto width".to_owned(),
+            RuleWidth::Fixed(px) => format!("{px} px wide"),
+        };
+        parts.push(label);
     }
     if let Some(height) = rule.window_height {
-        tags.push((format!("Height {height}px"), PillStatus::Neutral));
+        parts.push(format!("{height} px tall"));
     }
     if let Some(radius) = rule.radius {
-        tags.push((format!("Radius {radius}px"), PillStatus::Neutral));
+        parts.push(format!("{radius} px radius"));
     }
     if let Some(percent) = rule.opacity {
-        tags.push((format!("Opacity {percent}%"), PillStatus::Neutral));
+        parts.push(format!("{percent}% opacity"));
     }
     if rule.blur {
-        tags.push(("Blur".to_owned(), PillStatus::Neutral));
+        parts.push("Blur".to_owned());
     }
     if rule.hidden {
-        tags.push(("Hidden from share".to_owned(), PillStatus::Attention));
+        parts.push("Hidden from share".to_owned());
     }
-    match rule.open_focused {
-        Some(false) => tags.push(("Unfocused".to_owned(), PillStatus::Neutral)),
-        Some(true) => tags.push(("Focused".to_owned(), PillStatus::Neutral)),
-        None => {}
+    if rule.open_focused == Some(false) {
+        parts.push("Unfocused".to_owned());
     }
-    if tags.is_empty()
+    if parts.is_empty()
         && let Some(draw_bg) = rule.draw_border_with_background
     {
-        let label = if draw_bg {
-            "Border with background"
-        } else {
-            "No border background"
-        };
-        tags.push((label.to_owned(), PillStatus::Neutral));
+        parts.push(
+            if draw_bg {
+                "Border with background"
+            } else {
+                "No border background"
+            }
+            .to_owned(),
+        );
     }
-    tags
+    parts.join(" · ")
 }
 
-fn rule_card_row(
-    index: usize,
-    rule: &WindowRule,
-    state: &ShellState,
-    ctx: &mut ViewContext<'_>,
-) -> Message {
-    let theme = &state.theme;
+fn rule_list_row(index: usize, rule: &WindowRule, state: &ShellState) -> Message {
     let title = rule_title_text(rule, state);
-    let scope_badge = match rule.scope {
-        Scope::All => None,
-        Scope::Tiled => Some("Tiled"),
-        Scope::Floating => Some("Floating"),
-    };
-
-    let mut heading = row().w_full().gap(m::HEADING_GAP).items_center().child(
-        text(
-            title,
-            TypeStyle::LABEL_L,
-            Rgba::from_color(theme.scheme.on_surface),
-        )
-        .min_w(0.0)
-        .truncate(),
+    let summary = rule_summary(rule);
+    let mut row = Setting::new(title).control(chevron(state)).on_click(
+        NodeKey::named(&format!("settings-rule-row-{index}")),
+        SettingsMsg::WindowRule(WindowRuleMsg::OpenEdit(index)),
     );
-    if let Some(badge) = scope_badge {
-        heading = heading.child(tag(badge, None, PillStatus::Neutral, TagSize::S, theme));
+    if !summary.is_empty() {
+        row = row.subtitle(summary);
     }
-
-    let summary_tags = rule_tags(rule);
-    let tags_strip = (!summary_tags.is_empty()).then(|| {
-        chip_strip(
-            summary_tags
-                .into_iter()
-                .map(|(label, tone)| tag(&label, None, tone, TagSize::S, theme)),
-        )
-    });
-
-    let left = col()
-        .flex_1()
-        .min_w(0.0)
-        .gap(m::HEADING_GAP)
-        .child(heading)
-        .child_opt(tags_strip);
-
-    let edit = icon_button(
-        theme,
-        ctx.interaction,
-        ctx.anim,
-        IconButton {
-            key: NodeKey::named(&format!("settings-rule-edit-{index}")),
-            icon: Icon::Edit,
-            toggled: false,
-            tone: ButtonTone::Text,
-            size: ButtonSize::S,
-            disabled: false,
-            on_click: Some(ClickHandler::new(rule_msg(WindowRuleMsg::OpenEdit(index)))),
-        },
-    );
-    let delete = icon_button(
-        theme,
-        ctx.interaction,
-        ctx.anim,
-        IconButton {
-            key: NodeKey::named(&format!("settings-rule-delete-{index}")),
-            icon: Icon::Delete,
-            toggled: false,
-            tone: ButtonTone::Destructive,
-            size: ButtonSize::S,
-            disabled: false,
-            on_click: Some(ClickHandler::new(rule_msg(WindowRuleMsg::Delete(index)))),
-        },
-    );
-
-    row()
-        .w_full()
-        .min_h(m::ROW_HEIGHT)
-        .px(m::ROW_PAD)
-        .py(m::ROW_GAP)
-        .gap(m::ROW_GAP)
-        .items_center()
-        .child(left)
-        .child(
-            row()
-                .gap(m::HEADING_GAP)
-                .items_center()
-                .child(edit)
-                .child(delete),
-        )
+    row.build(state)
 }
 
 fn external_rule_row(ext: &ExternalRule, state: &ShellState) -> Message {
-    let theme = &state.theme;
     let title = rule_title_text(&ext.rule, state);
-    let scope_badge = match ext.rule.scope {
-        Scope::All => None,
-        Scope::Tiled => Some("Tiled"),
-        Scope::Floating => Some("Floating"),
+    let summary = rule_summary(&ext.rule);
+    let sub = if summary.is_empty() {
+        ext.file.clone()
+    } else {
+        format!("{summary} · {}", ext.file)
     };
-    let mut heading = row().w_full().gap(m::HEADING_GAP).items_center().child(
-        text(
-            title,
-            TypeStyle::LABEL_L,
-            Rgba::from_color(theme.scheme.on_surface),
-        )
-        .min_w(0.0)
-        .truncate(),
-    );
-    if let Some(badge) = scope_badge {
-        heading = heading.child(tag(badge, None, PillStatus::Neutral, TagSize::S, theme));
-    }
-    let summary_tags = rule_tags(&ext.rule);
-    let tags_strip = (!summary_tags.is_empty()).then(|| {
-        chip_strip(
-            summary_tags
-                .into_iter()
-                .map(|(label, tone)| tag(&label, None, tone, TagSize::S, theme)),
-        )
-    });
-    let left = col()
-        .flex_1()
-        .min_w(0.0)
-        .gap(m::HEADING_GAP)
-        .child(heading)
-        .child_opt(tags_strip);
-
-    let source = text(
-        ext.file.clone(),
-        TypeStyle::BODY_S,
-        Rgba::from_color(theme.scheme.on_surface_variant),
-    );
-    row()
-        .w_full()
-        .min_h(m::ROW_HEIGHT)
-        .px(m::ROW_PAD)
-        .py(m::ROW_GAP)
-        .gap(m::ROW_GAP)
-        .items_center()
-        .child(left)
-        .child(source)
+    Setting::new(title).subtitle(sub).build(state)
 }
 
 fn window_rules_section(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
-    let theme = &state.theme;
     let rules = &state.window_rules.rules;
     let mut out = Elements::new();
 
-    // Header + toolbar row ("Window rules" + Reset defaults + Add window rule).
-    let mut actions = row().gap(m::HEADING_GAP).items_center();
-    if *rules != default_window_rules() {
-        actions = actions.child(button(
-            theme,
-            ctx.interaction,
-            ctx.anim,
-            Button {
-                key: NodeKey::named("settings-rules-reset"),
-                label: "Reset defaults".to_owned(),
-                lead_icon: Some(Icon::RestartAlt),
-                tone: ButtonTone::Tonal,
-                size: ButtonSize::S,
-                on_click: Some(ClickHandler::new(rule_msg(WindowRuleMsg::RequestReset))),
-                ..Button::default()
-            },
-        ));
-    }
-    actions = actions.child(button(
-        theme,
-        ctx.interaction,
-        ctx.anim,
-        Button {
-            key: NodeKey::named("settings-rules-add"),
-            label: "Add window rule".to_owned(),
-            lead_icon: Some(Icon::Add),
-            tone: ButtonTone::Filled,
-            size: ButtonSize::S,
-            on_click: Some(ClickHandler::new(rule_msg(WindowRuleMsg::OpenAdd))),
-            ..Button::default()
-        },
-    ));
+    let mut rows: Vec<Message> = rules
+        .iter()
+        .enumerate()
+        .map(|(index, rule)| rule_list_row(index, rule, state))
+        .collect();
 
-    let header = row()
-        .w_full()
-        .items_center()
-        .justify_between()
-        .gap(m::ROW_GAP)
-        .child(section_header("Window rules", SectionStyle::Group, theme))
-        .child(actions);
-
-    let rows: Vec<Message> = if rules.is_empty() {
-        vec![
-            Setting::new("No window rules yet")
-                .subtitle("Add a rule to customize how specific windows open or look.")
-                .build(state),
-        ]
-    } else {
-        rules
-            .iter()
-            .enumerate()
-            .map(|(index, rule)| rule_card_row(index, rule, state, ctx))
-            .collect()
-    };
-
-    out.push(
-        col()
-            .w_full()
-            .gap(m::HEADING_GAP)
-            .child(header)
-            .child(list_group(ListFill::Container, theme, rows)),
+    rows.push(
+        Setting::new("Add window rule")
+            .glyph(Icon::Add)
+            .subtitle("Customize how specific windows open or look")
+            .control(chevron(state))
+            .on_click(
+                NodeKey::named("settings-rules-add"),
+                SettingsMsg::WindowRule(WindowRuleMsg::OpenAdd),
+            )
+            .build(state),
     );
+
+    if *rules != default_window_rules() {
+        rows.push(
+            Setting::new("Reset default rules")
+                .glyph(Icon::RestartAlt)
+                .subtitle("Restore Triton's default window rules")
+                .control(rule_btn(
+                    "settings-rules-reset",
+                    "Reset…",
+                    ButtonTone::Tonal,
+                    false,
+                    WindowRuleMsg::RequestReset,
+                    state,
+                    ctx,
+                ))
+                .build(state),
+        );
+    }
+
+    out.push(group("Window rules", rows, state));
 
     if !state.window_rules.external.is_empty() {
         let ext_rows = state
@@ -492,399 +472,26 @@ fn window_rules_section(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elemen
             .external
             .iter()
             .map(|ext| external_rule_row(ext, state));
-        out.push(section(
-            "From your niri config",
-            SectionStyle::Group,
-            list_group(ListFill::Container, theme, ext_rows),
-            theme,
-        ));
+        out.push(group("From your niri config", ext_rows, state));
     }
 
     out
 }
 
-// ── Modal overlay ────────────────────────────────────────────────────────────
+// ── Grounded Add / Edit sub-page ─────────────────────────────────────────────
 
-pub(super) fn modal(
-    settings: &State,
-    state: &ShellState,
-    width: f32,
-    height: f32,
-    ctx: &mut ViewContext<'_>,
-) -> Option<Message> {
-    match settings.window_rules.modal.as_ref()? {
-        WindowRulesModal::ConfirmReset => Some(reset_confirm_modal(state, ctx)),
-        WindowRulesModal::Editor(editor) => {
-            Some(rule_editor_modal(editor, state, width, height, ctx))
-        }
-    }
-}
-
-fn reset_confirm_modal(state: &ShellState, ctx: &mut ViewContext<'_>) -> Message {
-    confirm_dialog(
-        &state.theme,
-        ctx.interaction,
-        ctx.anim,
-        ConfirmDialog {
-            key: NodeKey::named("settings-rules-reset-confirm"),
-            icon: Some(Icon::RestartAlt),
-            title: "Reset window rules?".to_owned(),
-            body: "This restores Triton's default window rules and removes your custom rules."
-                .to_owned(),
-            cancel_label: "Cancel".to_owned(),
-            confirm_label: "Reset".to_owned(),
-            destructive: true,
-            on_cancel: ClickHandler::new(rule_msg(WindowRuleMsg::Dismiss)),
-            on_dismiss: Some(ClickHandler::new(rule_msg(WindowRuleMsg::Dismiss))),
-            on_confirm: ClickHandler::new(rule_msg(WindowRuleMsg::ConfirmReset)),
-        },
-    )
-}
-
-fn modal_label(title: &str, subtitle: Option<&str>, state: &ShellState) -> Message {
-    let s = &state.theme.scheme;
-    col()
-        .w_full()
-        .gap(2.0)
-        .child(text(
-            title.to_owned(),
-            TypeStyle::LABEL_L,
-            Rgba::from_color(s.on_surface),
-        ))
-        .child_opt(subtitle.map(|sub| {
-            text(
-                sub.to_owned(),
-                TypeStyle::BODY_S,
-                Rgba::from_color(s.on_surface_variant),
-            )
-            .text_wrap()
-        }))
-}
-
-fn modal_part_heading(title: &str, state: &ShellState) -> Message {
-    text(
-        title.to_owned(),
-        TypeStyle::LABEL_L,
-        Rgba::from_color(state.theme.scheme.primary),
-    )
-}
-
-fn modal_switch_row(
-    key: &str,
-    title: &str,
-    subtitle: Option<&str>,
-    on: bool,
-    on_toggle: WindowRuleMsg,
-    state: &ShellState,
-    ctx: &mut ViewContext<'_>,
-) -> Message {
-    let toggle = switch(
-        NodeKey::named(key),
-        on,
-        false,
-        &state.theme,
-        ctx.interaction,
-        ctx.anim,
-        rule_msg(on_toggle),
-    );
-    row()
-        .w_full()
-        .items_center()
-        .justify_between()
-        .gap(m::ROW_GAP)
-        .child(
-            col()
-                .flex_1()
-                .min_w(0.0)
-                .child(modal_label(title, subtitle, state)),
-        )
-        .child(toggle)
-}
-
-fn modal_text_field(
-    key: &str,
-    field: RuleField,
-    placeholder: &str,
-    value: &triton_kit::TextInputState,
-    state: &ShellState,
-    ctx: &mut ViewContext<'_>,
-) -> Message {
-    text_input(
-        &state.theme,
-        ctx.interaction,
-        ctx.text,
-        value,
-        TextInput {
-            key: NodeKey::named(key),
-            placeholder: placeholder.to_owned(),
-            lead_icon: None,
-            radius: RADII.md,
-            error: None,
-            on_event: Some(Box::new(move |event: &InputEvent| {
-                let press = KeyPress::from_event(event)?;
-                Some(ShellMessage::Settings(SettingsMsg::WindowRule(
-                    WindowRuleMsg::Typed(field, press),
-                )))
-            })),
-        },
-    )
-}
-
-fn rule_editor_modal(
-    editor: &RuleEditor,
-    state: &ShellState,
-    width: f32,
-    height: f32,
-    ctx: &mut ViewContext<'_>,
-) -> Message {
+fn app_picker_panel(editor: &RuleEditor, state: &ShellState, ctx: &mut ViewContext<'_>) -> Message {
     let theme = &state.theme;
-    let card_width = (width - 32.0).clamp(320.0, MODAL_WIDTH);
-    let inner_width = (card_width - 48.0).max(240.0);
-    // Keep the scrollable body bounded so the dialog always fits comfortably inside the window.
-    let max_body_height = (height - 200.0).clamp(220.0, (height - 64.0).max(320.0));
+    let query = editor.app_filter.value.trim();
 
-    let mut sections: Vec<Message> = Vec::new();
-
-    // ── Part 1: Match ("Which windows?") ─────────────────────────────────────
-    sections.push(modal_part_heading("Which windows?", state));
-    sections.extend(match_part(editor, state, ctx));
-
-    sections.push(divider(
-        Orientation::Horizontal,
-        DividerStyle::OnGlass,
-        theme,
-    ));
-
-    // ── Part 2: Changes ("What to change?") ──────────────────────────────────
-    sections.push(modal_part_heading("What to change?", state));
-    sections.extend(changes_part(editor, inner_width, state, ctx));
-
-    let body = scroll_area(
-        NodeKey::named("settings-rule-modal-scroll"),
-        ScrollExtent::AtMost(max_body_height),
-        ScrollAreaOptions {
-            gap: m::ROW_GAP,
-            padding: Edges::new(2.0, 4.0, 2.0, 0.0),
-            ..ScrollAreaOptions::default()
-        },
-        theme,
-        ctx.interaction,
-        ctx.anim,
-        sections,
-    );
-
-    let title = if editor.target.is_some() {
-        "Edit window rule"
-    } else {
-        "Add window rule"
-    };
-    let can_save = editor.can_save();
-    let actions = vec![
-        button(
-            theme,
-            ctx.interaction,
-            ctx.anim,
-            Button {
-                key: NodeKey::named("settings-rule-modal-cancel"),
-                label: "Cancel".to_owned(),
-                tone: ButtonTone::Tonal,
-                on_click: Some(ClickHandler::new(rule_msg(WindowRuleMsg::Dismiss))),
-                ..Button::default()
-            },
-        ),
-        button(
-            theme,
-            ctx.interaction,
-            ctx.anim,
-            Button {
-                key: NodeKey::named("settings-rule-modal-save"),
-                label: "Save".to_owned(),
-                tone: ButtonTone::Filled,
-                disabled: !can_save,
-                on_click: Some(ClickHandler::new(rule_msg(WindowRuleMsg::Save))),
-                ..Button::default()
-            },
-        ),
-    ];
-
-    let card = dialog_card(
-        theme,
-        DialogCard {
-            key: NodeKey::named("settings-rule-modal"),
-            icon: Some(Icon::WebAsset),
-            title: title.to_owned(),
-            subtitle: Some("Choose which windows match, then pick what to override.".to_owned()),
-            width: Some(card_width),
-            content: vec![body],
-            actions,
-            ..DialogCard::default()
-        },
-    );
-
-    modal_overlay(
-        NodeKey::named("settings-rule-modal-scrim"),
-        Some(ClickHandler::new(rule_msg(WindowRuleMsg::Dismiss))),
-        card,
-    )
-}
-
-fn match_part(editor: &RuleEditor, state: &ShellState, ctx: &mut ViewContext<'_>) -> Vec<Message> {
-    let theme = &state.theme;
-    let mut parts = Vec::new();
-
-    // Quick-pick currently open windows, deduplicated by (app_id, title).
-    let mut seen = BTreeSet::new();
-    let mut open_windows: Vec<(String, String)> = Vec::new();
-    for win in &state.windows {
-        let Some(app_id) = win.app_id.as_deref().filter(|id| !id.is_empty()) else {
-            continue;
-        };
-        let key = (app_id.to_owned(), win.title.clone());
-        if seen.insert(key.clone()) {
-            open_windows.push(key);
-        }
-    }
-
-    if !open_windows.is_empty() {
-        let chips = open_windows
-            .into_iter()
-            .enumerate()
-            .map(|(i, (app_id, title))| {
-                let name = app_name(&state.apps, &app_id);
-                let label = if title.is_empty() || title.eq_ignore_ascii_case(&name) {
-                    name
-                } else {
-                    let short_title: String = title.chars().take(24).collect();
-                    if title.chars().count() > 24 {
-                        format!("{name} · {short_title}…")
-                    } else {
-                        format!("{name} · {title}")
-                    }
-                };
-                let selected = !editor.regex
-                    && editor.app_id.value == app_id
-                    && (editor.title.value.is_empty() || editor.title.value == title);
-                chip(
-                    theme,
-                    Chip {
-                        key: NodeKey::named(&format!("rule-pick-win-{i}")),
-                        label,
-                        icon: Some(Icon::WebAsset),
-                        kind: ChipKind::Filter,
-                        selected,
-                        on_click: Some(ClickHandler::new(rule_msg(WindowRuleMsg::PickWindow {
-                            app_id,
-                            title,
-                        }))),
-                        on_dismiss: None,
-                    },
-                )
-            });
-        parts.push(
-            col()
-                .w_full()
-                .gap(m::HEADING_GAP)
-                .child(modal_label("Open windows", None, state))
-                .child(chip_strip(chips)),
-        );
-    }
-
-    if let Some(picked_title) = &editor.picked_title
-        && editor.title.value != *picked_title
-    {
-        let short: String = picked_title.chars().take(36).collect();
-        let label = if picked_title.chars().count() > 36 {
-            format!("Also match title \"{short}…\"")
-        } else {
-            format!("Also match title \"{picked_title}\"")
-        };
-        parts.push(chip_strip([chip(
-            theme,
-            Chip {
-                key: NodeKey::named("rule-apply-picked-title"),
-                label,
-                icon: Some(Icon::Add),
-                kind: ChipKind::Tag,
-                selected: false,
-                on_click: Some(ClickHandler::new(rule_msg(WindowRuleMsg::ApplyPickedTitle))),
-                on_dismiss: None,
-            },
-        )]));
-    }
-
-    // Installed apps quick filter + "All windows" chip.
-    let filter_query = editor.app_filter.value.trim();
-    let mut app_chips = Vec::new();
-    app_chips.push(chip(
-        theme,
-        Chip {
-            key: NodeKey::named("rule-pick-all-windows"),
-            label: "All windows".to_owned(),
-            icon: None,
-            kind: ChipKind::Filter,
-            selected: editor.app_id.value.trim().is_empty(),
-            on_click: Some(ClickHandler::new(rule_msg(WindowRuleMsg::PickApp(
-                String::new(),
-            )))),
-            on_dismiss: None,
-        },
-    ));
-
-    let matching_apps: Vec<&App> = if filter_query.is_empty() {
-        state.apps.iter().take(MAX_APP_CHIPS).collect()
-    } else {
-        let mut scored: Vec<(i32, &App)> = state
-            .apps
-            .iter()
-            .filter_map(|app| {
-                let score = fuzzy::score(filter_query, &app.name, &app.id).or_else(|| {
-                    app.wm_class
-                        .as_deref()
-                        .and_then(|c| fuzzy::score(filter_query, c, ""))
-                })?;
-                Some((score, app))
-            })
-            .collect();
-        scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.name.cmp(&b.1.name)));
-        scored
-            .into_iter()
-            .take(MAX_APP_CHIPS)
-            .map(|(_, a)| a)
-            .collect()
-    };
-
-    for (i, app) in matching_apps.into_iter().enumerate() {
-        let target_id = app
-            .wm_class
-            .as_deref()
-            .filter(|s| !s.is_empty())
-            .unwrap_or(&app.id)
-            .to_owned();
-        let selected = !editor.regex && editor.app_id.value == target_id;
-        app_chips.push(chip(
-            theme,
-            Chip {
-                key: NodeKey::named(&format!("rule-pick-app-{i}")),
-                label: app.name.clone(),
-                icon: None,
-                kind: ChipKind::Filter,
-                selected,
-                on_click: Some(ClickHandler::new(rule_msg(WindowRuleMsg::PickApp(
-                    target_id,
-                )))),
-                on_dismiss: None,
-            },
-        ));
-    }
-
-    let app_search = search_field(
+    let search = search_field(
         theme,
         ctx.interaction,
         ctx.text,
         &editor.app_filter,
         SearchField {
             key: NodeKey::named("rule-app-filter"),
-            placeholder: "Filter installed apps".to_owned(),
+            placeholder: "Search apps or pick an open window".to_owned(),
             mode: SearchMode::Search,
             keycap_hint: None,
             on_clear: Some(ClickHandler::new(rule_msg(WindowRuleMsg::ClearAppFilter))),
@@ -897,107 +504,279 @@ fn match_part(editor: &RuleEditor, state: &ShellState, ctx: &mut ViewContext<'_>
         },
     );
 
-    parts.push(
-        col()
-            .w_full()
-            .gap(m::HEADING_GAP)
-            .child(modal_label("Installed apps", None, state))
-            .child(app_search)
-            .child(chip_strip(app_chips)),
-    );
+    let mut rows: Vec<Message> = Vec::new();
 
-    // App ID & Title text inputs + Regex toggle.
-    let app_id_hint = if editor.regex {
-        "App ID regex, e.g. ^(firefox|zen)$"
+    if query.is_empty() {
+        let all_selected = editor.app_id.value.trim().is_empty();
+        rows.push(list_row(
+            NodeKey::named("rule-pick-all-windows"),
+            ListFill::Raised,
+            all_selected,
+            theme,
+            Some(ClickHandler::new(rule_msg(WindowRuleMsg::PickApp(
+                String::new(),
+            )))),
+            [list_row_text(
+                "All windows",
+                Some("Match every window"),
+                all_selected,
+                theme,
+            )],
+        ));
+
+        // Open windows (deduplicated).
+        let mut seen = BTreeSet::new();
+        for (i, win) in state.windows.iter().enumerate() {
+            let Some(app_id) = win.app_id.as_deref().filter(|id| !id.is_empty()) else {
+                continue;
+            };
+            let key = (app_id.to_owned(), win.title.clone());
+            if !seen.insert(key) {
+                continue;
+            }
+            let name = app_name(&state.apps, app_id);
+            let sub = if win.title.is_empty() || win.title.eq_ignore_ascii_case(&name) {
+                "Open window".to_owned()
+            } else {
+                format!("Open · {}", win.title)
+            };
+            let selected = !editor.regex && editor.app_id.value == app_id;
+            rows.push(list_row(
+                NodeKey::named(&format!("rule-pick-win-{i}")),
+                ListFill::Raised,
+                selected,
+                theme,
+                Some(ClickHandler::new(rule_msg(WindowRuleMsg::PickWindow {
+                    app_id: app_id.to_owned(),
+                    title: win.title.clone(),
+                }))),
+                [
+                    icon(
+                        Icon::WebAsset,
+                        IconStyle::Outlined,
+                        SIZE.icon_s,
+                        Rgba::from_color(theme.scheme.on_surface_variant),
+                    ),
+                    list_row_text(&name, Some(&sub), selected, theme),
+                ],
+            ));
+        }
+    }
+
+    let matching_apps: Vec<&App> = if query.is_empty() {
+        state.apps.iter().take(MAX_APP_MATCHES).collect()
     } else {
-        "App ID (blank matches all windows)"
+        let mut scored: Vec<(i32, &App)> = state
+            .apps
+            .iter()
+            .filter_map(|app| {
+                let score = fuzzy::score(query, &app.name, &app.id).or_else(|| {
+                    app.wm_class
+                        .as_deref()
+                        .and_then(|c| fuzzy::score(query, c, ""))
+                })?;
+                Some((score, app))
+            })
+            .collect();
+        scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.name.cmp(&b.1.name)));
+        scored
+            .into_iter()
+            .take(MAX_APP_MATCHES)
+            .map(|(_, a)| a)
+            .collect()
     };
+
+    for (i, app) in matching_apps.into_iter().enumerate() {
+        let target_id = app
+            .wm_class
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&app.id)
+            .to_owned();
+        let selected = !editor.regex && editor.app_id.value == target_id;
+        rows.push(list_row(
+            NodeKey::named(&format!("rule-pick-app-{i}")),
+            ListFill::Raised,
+            selected,
+            theme,
+            Some(ClickHandler::new(rule_msg(WindowRuleMsg::PickApp(
+                target_id,
+            )))),
+            [list_row_text(&app.name, None, selected, theme)],
+        ));
+    }
+
+    let list = if rows.is_empty() {
+        text(
+            "No matching apps",
+            TypeStyle::BODY_S,
+            theme.scheme.on_surface_variant,
+        )
+    } else {
+        list_group(ListFill::Raised, theme, rows)
+    };
+
+    col().w_full().gap(m::HEADING_GAP).child(search).child(list)
+}
+
+fn rule_editor_body(
+    editor: &RuleEditor,
+    width: f32,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Elements {
+    let theme = &state.theme;
+    let rule = &editor.rule;
+    let slider_width = (width - 2.0 * m::ROW_PAD).max(180.0);
+    let mut sections = Elements::new();
+
+    // ── Group 1: Window (Match) ──────────────────────────────────────────────
+    let current_app = if editor.app_id.value.trim().is_empty() {
+        "All windows".to_owned()
+    } else {
+        app_name(&state.apps, editor.app_id.value.trim())
+    };
+    let mut app_row = Setting::new("Application")
+        .subtitle(current_app)
+        .control(rule_btn(
+            "rule-app-picker-toggle",
+            if editor.picker_open { "Done" } else { "Choose" },
+            ButtonTone::Tonal,
+            false,
+            WindowRuleMsg::TogglePicker,
+            state,
+            ctx,
+        ));
+    if editor.picker_open {
+        app_row = app_row.below(app_picker_panel(editor, state, ctx));
+    }
+
+    let mut match_rows = vec![app_row.build(state)];
+
+    if let Some(picked_title) = &editor.picked_title
+        && editor.title.value != *picked_title
+    {
+        match_rows.push(
+            Setting::new("Also match window title")
+                .subtitle(format!("“{picked_title}”"))
+                .control(rule_btn(
+                    "rule-apply-picked-title",
+                    "Apply",
+                    ButtonTone::Tonal,
+                    false,
+                    WindowRuleMsg::ApplyPickedTitle,
+                    state,
+                    ctx,
+                ))
+                .build(state),
+        );
+    }
+
     let title_hint = if editor.regex {
-        "Title regex (optional), e.g. Picture-in-Picture.*"
+        "Title regex, e.g. Picture-in-Picture.*"
     } else {
-        "Window title (optional)"
+        "Optional, e.g. Picture-in-Picture"
     };
-    parts.push(
-        col()
-            .w_full()
-            .gap(m::HEADING_GAP)
-            .child(modal_label("App ID", None, state))
-            .child(modal_text_field(
-                "rule-field-app-id",
-                RuleField::AppId,
-                app_id_hint,
-                &editor.app_id,
-                state,
-                ctx,
-            )),
-    );
-    parts.push(
-        col()
-            .w_full()
-            .gap(m::HEADING_GAP)
-            .child(modal_label("Title (optional)", None, state))
-            .child(modal_text_field(
+    match_rows.push(
+        Setting::new("Window title")
+            .below(field_input(
                 "rule-field-title",
                 RuleField::Title,
                 title_hint,
                 &editor.title,
                 state,
                 ctx,
-            )),
-    );
-    parts.push(modal_switch_row(
-        "rule-field-regex",
-        "Use regular expressions",
-        Some("Off matches exact text automatically"),
-        editor.regex,
-        WindowRuleMsg::SetRegex(!editor.regex),
-        state,
-        ctx,
-    ));
-
-    // Window state segmented control: Any / Tiled / Floating.
-    let scopes = [
-        ("Any", Scope::All),
-        ("Tiled", Scope::Tiled),
-        ("Floating", Scope::Floating),
-    ];
-    let scope_idx = scopes.iter().position(|(_, s)| *s == editor.rule.scope);
-    let scope_control = segmented(
-        NodeKey::named("rule-field-scope"),
-        SegmentedStyle::Standard,
-        scope_idx,
-        theme,
-        scopes
-            .into_iter()
-            .map(|(label, scope)| SegmentedItem {
-                icon: None,
-                label: Some(label.to_owned()),
-                on_click: Some(ClickHandler::new(rule_msg(WindowRuleMsg::SetScope(scope)))),
-            })
-            .collect(),
-    );
-    parts.push(
-        col()
-            .w_full()
-            .gap(m::HEADING_GAP)
-            .child(modal_label("Window state", None, state))
-            .child(scope_control),
+            ))
+            .build(state),
     );
 
-    parts
-}
+    let adv_summary = {
+        let mut parts = Vec::new();
+        if editor.regex {
+            parts.push("Regex");
+        }
+        match rule.scope {
+            Scope::All => {}
+            Scope::Tiled => parts.push("Tiled only"),
+            Scope::Floating => parts.push("Floating only"),
+        }
+        (!parts.is_empty()).then(|| parts.join(" · "))
+    };
+    let mut adv_header = Setting::new("Advanced matching")
+        .control(disclosure_chevron(editor.advanced_open, state))
+        .on_click(
+            NodeKey::named("rule-advanced-toggle"),
+            SettingsMsg::WindowRule(WindowRuleMsg::ToggleAdvanced),
+        );
+    if !editor.advanced_open
+        && let Some(sub) = adv_summary
+    {
+        adv_header = adv_header.subtitle(sub);
+    }
+    match_rows.push(adv_header.build(state));
 
-fn changes_part(
-    editor: &RuleEditor,
-    slider_width: f32,
-    state: &ShellState,
-    ctx: &mut ViewContext<'_>,
-) -> Vec<Message> {
-    let theme = &state.theme;
-    let rule = &editor.rule;
-    let mut parts = Vec::new();
+    if editor.advanced_open {
+        let app_id_hint = if editor.regex {
+            "App ID regex, e.g. ^(firefox|zen)$"
+        } else {
+            "App ID (blank matches all windows)"
+        };
+        match_rows.push(
+            Setting::new("App ID")
+                .below(field_input(
+                    "rule-field-app-id",
+                    RuleField::AppId,
+                    app_id_hint,
+                    &editor.app_id,
+                    state,
+                    ctx,
+                ))
+                .build(state),
+        );
+        match_rows.push(
+            Setting::new("Use regular expressions")
+                .subtitle("Off matches exact text automatically")
+                .control(rule_switch(
+                    "rule-field-regex",
+                    editor.regex,
+                    WindowRuleMsg::SetRegex(!editor.regex),
+                    state,
+                    ctx,
+                ))
+                .build(state),
+        );
+        let scopes = [
+            ("Any", Scope::All),
+            ("Tiled", Scope::Tiled),
+            ("Floating", Scope::Floating),
+        ];
+        let scope_idx = scopes.iter().position(|(_, s)| *s == rule.scope);
+        let scope_control = segmented(
+            NodeKey::named("rule-field-scope"),
+            SegmentedStyle::Standard,
+            scope_idx,
+            theme,
+            scopes
+                .into_iter()
+                .map(|(label, scope)| SegmentedItem {
+                    icon: None,
+                    label: Some(label.to_owned()),
+                    on_click: Some(ClickHandler::new(rule_msg(WindowRuleMsg::SetScope(scope)))),
+                })
+                .collect(),
+        );
+        match_rows.push(
+            Setting::new("Window state")
+                .below(scope_control)
+                .build(state),
+        );
+    }
 
-    // Open mode: Normal / Floating / Maximized / Fullscreen.
+    sections.push(group("Window", match_rows, state));
+
+    // ── Group 2: Behavior ────────────────────────────────────────────────────
+    let mut behavior_rows = Vec::new();
+
     let opens = [
         ("Normal", Opens::AsUsual),
         ("Floating", Opens::Floating),
@@ -1019,15 +798,8 @@ fn changes_part(
             })
             .collect(),
     );
-    parts.push(
-        col()
-            .w_full()
-            .gap(m::HEADING_GAP)
-            .child(modal_label("Open mode", None, state))
-            .child(opens_control),
-    );
+    behavior_rows.push(Setting::new("Open as").below(opens_control).build(state));
 
-    // Width: Default / ⅓ / ½ / ⅔ / Full / Fixed px.
     let current_fixed = match rule.column_width {
         Some(RuleWidth::Fixed(px)) => px,
         _ => DEFAULT_FIXED_WIDTH,
@@ -1038,7 +810,7 @@ fn changes_part(
         ("½", Some(RuleWidth::Proportion(Column::Half))),
         ("⅔", Some(RuleWidth::Proportion(Column::TwoThirds))),
         ("Full", Some(RuleWidth::Proportion(Column::Full))),
-        ("Fixed px", Some(RuleWidth::Fixed(current_fixed))),
+        ("Fixed", Some(RuleWidth::Fixed(current_fixed))),
     ];
     let width_idx = match rule.column_width {
         None => Some(0),
@@ -1063,11 +835,12 @@ fn changes_part(
             })
             .collect(),
     );
-    let mut width_block = col()
-        .w_full()
-        .gap(m::HEADING_GAP)
-        .child(modal_label("Width", None, state))
-        .child(width_control);
+    behavior_rows.push(
+        Setting::new("Column width")
+            .below(width_control)
+            .build(state),
+    );
+
     if let Some(RuleWidth::Fixed(px)) = rule.column_width {
         let span = f32::from(FIXED_WIDTH_MAX - FIXED_WIDTH_MIN);
         let frac = f32::from(px.clamp(FIXED_WIDTH_MIN, FIXED_WIDTH_MAX) - FIXED_WIDTH_MIN) / span;
@@ -1087,19 +860,18 @@ fn changes_part(
                 ))))
             },
         );
-        width_block = width_block
-            .child(modal_label("Fixed width", Some(&format!("{px} px")), state))
-            .child(width_slider);
+        behavior_rows.push(
+            Setting::new("Fixed width")
+                .subtitle(format!("{px} px"))
+                .below(width_slider)
+                .build(state),
+        );
     }
-    parts.push(width_block);
 
-    // Height: only shown for floating rules or when already set.
     if editor.shows_height() {
         let has_height = rule.window_height.is_some();
-        let mut height_block = col().w_full().gap(m::HEADING_GAP).child(modal_switch_row(
+        let mut row = Setting::new("Custom height").control(rule_switch(
             "rule-field-height-toggle",
-            "Custom height",
-            rule.window_height.map(|px| format!("{px} px")).as_deref(),
             has_height,
             WindowRuleMsg::SetHeight((!has_height).then_some(DEFAULT_FIXED_HEIGHT)),
             state,
@@ -1125,33 +897,33 @@ fn changes_part(
                     ))))
                 },
             );
-            let presets = chip_strip(HEIGHT_PRESETS.into_iter().map(|preset| {
-                chip(
-                    theme,
-                    Chip {
-                        key: NodeKey::named(&format!("rule-height-preset-{preset}")),
-                        label: format!("{preset} px"),
-                        icon: None,
-                        kind: ChipKind::Tag,
-                        selected: px == preset,
-                        on_click: Some(ClickHandler::new(rule_msg(WindowRuleMsg::SetHeight(
-                            Some(preset),
-                        )))),
-                        on_dismiss: None,
-                    },
-                )
-            }));
-            height_block = height_block.child(height_slider).child(presets);
+            row = row.subtitle(format!("{px} px")).below(height_slider);
         }
-        parts.push(height_block);
+        behavior_rows.push(row.build(state));
     }
 
-    // Corner radius: toggle + slider 0..=32 px.
+    let unfocused = rule.open_focused == Some(false);
+    behavior_rows.push(
+        Setting::new("Open unfocused")
+            .subtitle("Don't steal focus when new windows appear")
+            .control(rule_switch(
+                "rule-field-unfocused",
+                unfocused,
+                WindowRuleMsg::SetOpenUnfocused(!unfocused),
+                state,
+                ctx,
+            ))
+            .build(state),
+    );
+
+    sections.push(group("Behavior", behavior_rows, state));
+
+    // ── Group 3: Appearance & privacy ────────────────────────────────────────
+    let mut look_rows = Vec::new();
+
     let has_radius = rule.radius.is_some();
-    let mut radius_block = col().w_full().gap(m::HEADING_GAP).child(modal_switch_row(
+    let mut radius_row = Setting::new("Corner radius").control(rule_switch(
         "rule-field-radius-toggle",
-        "Own corner radius",
-        rule.radius.map(|r| format!("{r} px")).as_deref(),
         has_radius,
         WindowRuleMsg::SetRadius((!has_radius).then_some(DEFAULT_RADIUS)),
         state,
@@ -1173,16 +945,15 @@ fn changes_part(
                 ))))
             },
         );
-        radius_block = radius_block.child(radius_slider);
+        radius_row = radius_row
+            .subtitle(format!("{radius} px"))
+            .below(radius_slider);
     }
-    parts.push(radius_block);
+    look_rows.push(radius_row.build(state));
 
-    // Opacity: toggle + slider 20..=100%.
     let has_opacity = rule.opacity.is_some();
-    let mut opacity_block = col().w_full().gap(m::HEADING_GAP).child(modal_switch_row(
+    let mut opacity_row = Setting::new("Opacity").control(rule_switch(
         "rule-field-opacity-toggle",
-        "Custom opacity",
-        rule.opacity.map(|p| format!("{p}%")).as_deref(),
         has_opacity,
         WindowRuleMsg::SetOpacity((!has_opacity).then_some(DEFAULT_OPACITY)),
         state,
@@ -1205,39 +976,92 @@ fn changes_part(
                 ))))
             },
         );
-        opacity_block = opacity_block.child(opacity_slider);
+        opacity_row = opacity_row
+            .subtitle(format!("{percent}%"))
+            .below(opacity_slider);
     }
-    parts.push(opacity_block);
+    look_rows.push(opacity_row.build(state));
 
-    // Switches: Blur behind, Hide from screen sharing, Open unfocused.
-    parts.push(modal_switch_row(
-        "rule-field-blur",
-        "Blur behind",
-        None,
-        rule.blur,
-        WindowRuleMsg::SetBlur(!rule.blur),
-        state,
-        ctx,
-    ));
-    parts.push(modal_switch_row(
-        "rule-field-hidden",
-        "Hide from screen sharing",
-        Some("Redacts this window in recordings and screen shares"),
-        rule.hidden,
-        WindowRuleMsg::SetHidden(!rule.hidden),
-        state,
-        ctx,
-    ));
-    let unfocused = rule.open_focused == Some(false);
-    parts.push(modal_switch_row(
-        "rule-field-unfocused",
-        "Open unfocused",
-        Some("Don't steal focus when new windows appear"),
-        unfocused,
-        WindowRuleMsg::SetOpenUnfocused(!unfocused),
-        state,
-        ctx,
-    ));
+    look_rows.push(
+        Setting::new("Blur behind")
+            .control(rule_switch(
+                "rule-field-blur",
+                rule.blur,
+                WindowRuleMsg::SetBlur(!rule.blur),
+                state,
+                ctx,
+            ))
+            .build(state),
+    );
+    look_rows.push(
+        Setting::new("Hide from screen sharing")
+            .subtitle("Redacts this window in recordings and screen shares")
+            .control(rule_switch(
+                "rule-field-hidden",
+                rule.hidden,
+                WindowRuleMsg::SetHidden(!rule.hidden),
+                state,
+                ctx,
+            ))
+            .build(state),
+    );
 
-    parts
+    sections.push(group("Appearance & privacy", look_rows, state));
+
+    // ── Bottom destructive group (editing only, away from list rows) ─────────
+    if let Some(index) = editor.target {
+        sections.push(group(
+            "",
+            [Setting::new("Delete rule")
+                .glyph(Icon::Delete)
+                .control(rule_btn(
+                    "settings-rule-delete",
+                    "Delete",
+                    ButtonTone::Destructive,
+                    false,
+                    WindowRuleMsg::Delete(index),
+                    state,
+                    ctx,
+                ))
+                .build(state)],
+            state,
+        ));
+    }
+
+    sections
+}
+
+// ── Destructive confirmation modal (Reset Defaults only) ─────────────────────
+
+pub(super) fn modal(
+    settings: &State,
+    state: &ShellState,
+    _width: f32,
+    _height: f32,
+    ctx: &mut ViewContext<'_>,
+) -> Option<Message> {
+    if !matches!(
+        settings.window_rules.modal,
+        Some(WindowRulesModal::ConfirmReset)
+    ) {
+        return None;
+    }
+    Some(confirm_dialog(
+        &state.theme,
+        ctx.interaction,
+        ctx.anim,
+        ConfirmDialog {
+            key: NodeKey::named("settings-rules-reset-confirm"),
+            icon: Some(Icon::RestartAlt),
+            title: "Reset window rules?".to_owned(),
+            body: "This restores Triton's default window rules and removes your custom rules."
+                .to_owned(),
+            cancel_label: "Cancel".to_owned(),
+            confirm_label: "Reset".to_owned(),
+            destructive: true,
+            on_cancel: ClickHandler::new(rule_msg(WindowRuleMsg::Dismiss)),
+            on_dismiss: Some(ClickHandler::new(rule_msg(WindowRuleMsg::Dismiss))),
+            on_confirm: ClickHandler::new(rule_msg(WindowRuleMsg::ConfirmReset)),
+        },
+    ))
 }

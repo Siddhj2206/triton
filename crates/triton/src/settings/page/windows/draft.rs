@@ -69,6 +69,10 @@ pub enum WindowRuleMsg {
     SetHidden(bool),
     /// Toggle opening unfocused (`true` => `Some(false)`, `false` => `None`).
     SetOpenUnfocused(bool),
+    /// Expand or collapse the inline application picker.
+    TogglePicker,
+    /// Expand or collapse advanced matching options (App ID, regex, window state).
+    ToggleAdvanced,
 }
 
 /// Whether `rule` actually changes at least one window property.
@@ -101,6 +105,10 @@ pub struct RuleEditor {
     pub regex: bool,
     /// Title of the open window the user just quick-picked, if non-empty.
     pub picked_title: Option<String>,
+    /// Whether the inline application picker is expanded.
+    pub picker_open: bool,
+    /// Whether advanced matching (App ID, regex, window state) is expanded.
+    pub advanced_open: bool,
 }
 
 impl RuleEditor {
@@ -114,19 +122,24 @@ impl RuleEditor {
             title: TextInputState::new(""),
             regex: false,
             picked_title: None,
+            picker_open: true,
+            advanced_open: false,
         }
     }
 
     /// Start an editor prefilled from `rules[index]`.
     pub fn editing(index: usize, rule: &WindowRule) -> Self {
+        let regex = rule.app_id_regex || rule.title_regex;
         Self {
             target: Some(index),
             rule: rule.clone(),
             app_filter: TextInputState::new(""),
             app_id: TextInputState::new(&rule.app_id),
             title: TextInputState::new(&rule.title),
-            regex: rule.app_id_regex || rule.title_regex,
+            regex,
             picked_title: None,
+            picker_open: false,
+            advanced_open: regex || rule.scope != Scope::All,
         }
     }
 
@@ -272,6 +285,7 @@ impl WindowRulesDraft {
                     editor.app_id = TextInputState::new(app_id);
                     editor.regex = false;
                     editor.picked_title = (!title.trim().is_empty()).then_some(title);
+                    editor.picker_open = false;
                 }
                 None
             }
@@ -288,6 +302,7 @@ impl WindowRulesDraft {
                 if let Some(WindowRulesModal::Editor(editor)) = &mut self.modal {
                     editor.app_id = TextInputState::new(&app_id);
                     editor.regex = false;
+                    editor.picker_open = false;
                     if app_id.is_empty() {
                         editor.title = TextInputState::new("");
                         editor.picked_title = None;
@@ -352,6 +367,18 @@ impl WindowRulesDraft {
             WindowRuleMsg::SetOpenUnfocused(on) => {
                 if let Some(WindowRulesModal::Editor(editor)) = &mut self.modal {
                     editor.rule.open_focused = on.then_some(false);
+                }
+                None
+            }
+            WindowRuleMsg::TogglePicker => {
+                if let Some(WindowRulesModal::Editor(editor)) = &mut self.modal {
+                    editor.picker_open = !editor.picker_open;
+                }
+                None
+            }
+            WindowRuleMsg::ToggleAdvanced => {
+                if let Some(WindowRulesModal::Editor(editor)) = &mut self.modal {
+                    editor.advanced_open = !editor.advanced_open;
                 }
                 None
             }

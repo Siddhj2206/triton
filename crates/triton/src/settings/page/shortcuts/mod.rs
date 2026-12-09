@@ -1,4 +1,5 @@
-//! Drawing the Shortcuts page and its Add / Edit & Reset All modals.
+//! The Shortcuts page: GNOME-inspired category drill-in, live search, and
+//! grounded sub-page editor. Only destructive Reset All uses a confirmation modal.
 
 pub(crate) mod draft;
 
@@ -8,24 +9,25 @@ use crate::metric::settings as m;
 use crate::niri::binds::default_binds;
 use crate::niri::shortcuts::{
     ActionGroup, ActionSpec, Category, NIRI_ACTIONS, Origin, TRITON_ACTIONS, grouped_listing,
-    key_id, key_labels,
+    key_labels,
 };
-use crate::settings::blocks::{Elements, Setting, group, placeholder, send, toggle};
+use crate::settings::blocks::{
+    Elements, Setting, chevron, disclosure_chevron, group, placeholder, send,
+    subpage_header as sub_head, toggle,
+};
 use crate::settings::{Field, SettingsMsg, ShortcutMsg, State, Target};
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
 use crate::util::fuzzy;
-use triton_design::icon::{Icon, IconStyle};
-use triton_design::shape::SIZE;
+use triton_design::icon::Icon;
+use triton_design::shape::RADII;
 use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
-use triton_engine::{Edges, Element, InputEvent, NodeKey, Rgba, ViewContext, col, icon, row, text};
+use triton_engine::{Element, InputEvent, NodeKey, ViewContext, col, row, text};
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, Chip, ChipKind, ConfirmDialog, DialogCard, IconButton,
-    KeycapStyle, ListFill, ScrollAreaOptions, ScrollExtent, SearchField, SearchMode, SegmentedItem,
-    SegmentedStyle, TextInput, TextInputState, button, chip, chip_strip, confirm_dialog,
-    dialog_card, icon_button, keycap, list_group, list_row, list_row_text, modal_overlay,
-    scroll_area, search_field, segmented, text_input,
+    Button, ButtonSize, ButtonTone, ConfirmDialog, KeycapStyle, ListFill, SearchField, SearchMode,
+    SegmentedItem, SegmentedStyle, TextInput, TextInputState, button, confirm_dialog, keycap,
+    list_group, list_row, list_row_text, search_field, segmented, text_input,
 };
 
 type Message = Element<ShellMessage>;
@@ -41,26 +43,31 @@ const CATEGORY_ORDER: [Category; 8] = [
     Category::System,
 ];
 
+/// Matches shown under the inline action search field (matches Keyboard → Add layout).
+const ACTION_MATCHES: usize = 8;
+
+const fn category_icon(category: Category) -> Icon {
+    match category {
+        Category::Shell => Icon::Toolbar,
+        Category::Commands => Icon::Terminal,
+        Category::Windows => Icon::SelectWindow,
+        Category::Workspaces => Icon::GridView,
+        Category::Monitors => Icon::Monitor,
+        Category::Screenshots => Icon::ScreenshotRegion,
+        Category::Hardware => Icon::VolumeUp,
+        Category::System => Icon::PowerSettingsNew,
+    }
+}
+
 fn msg(msg: ShortcutMsg) -> impl Fn() -> ShellMessage + 'static {
     send(SettingsMsg::Shortcut(msg))
 }
 
-fn action(
-    key: &str,
-    label: &str,
-    tone: ButtonTone,
-    on: ShortcutMsg,
-    state: &ShellState,
-    ctx: &mut ViewContext<'_>,
-) -> Message {
-    action_full(key, label, None, tone, false, on, state, ctx)
-}
-
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     reason = "button helper forwards spec fields cleanly"
 )]
-fn action_full(
+fn action_btn(
     key: &str,
     label: &str,
     lead_icon: Option<Icon>,
@@ -87,16 +94,11 @@ fn action_full(
     )
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "local page widget helper taking theme/view context positionally"
-)]
 fn search_box(
     key: &str,
     which: Field,
     value: &TextInputState,
     hint: &str,
-    mode: SearchMode,
     clear: Option<ShortcutMsg>,
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
@@ -109,7 +111,7 @@ fn search_box(
         SearchField {
             key: NodeKey::named(key),
             placeholder: hint.to_owned(),
-            mode,
+            mode: SearchMode::Search,
             keycap_hint: None,
             on_clear: clear.map(|c| ClickHandler::new(msg(c))),
             on_event: Some(Box::new(move |event: &InputEvent| {
@@ -121,7 +123,7 @@ fn search_box(
     )
 }
 
-fn modal_input(
+fn field_input(
     key: &str,
     which: Field,
     value: &TextInputState,
@@ -139,7 +141,7 @@ fn modal_input(
             key: NodeKey::named(key),
             placeholder: hint.to_owned(),
             lead_icon,
-            radius: 12.0,
+            radius: RADII.sm,
             error: None,
             on_event: Some(Box::new(move |event: &InputEvent| {
                 let press = KeyPress::from_event(event)?;
@@ -169,44 +171,12 @@ fn note(words: String, state: &ShellState) -> Message {
     )
 }
 
-fn field_label(label: &str, state: &ShellState) -> Message {
-    text(
-        label.to_owned(),
-        TypeStyle::LABEL_M,
-        state.theme.scheme.on_surface_variant,
-    )
-}
-
-fn small_icon_btn(
-    key: &str,
-    glyph: Icon,
-    tone: ButtonTone,
-    on: ShortcutMsg,
-    state: &ShellState,
-    ctx: &mut ViewContext<'_>,
-) -> Message {
-    icon_button(
-        &state.theme,
-        ctx.interaction,
-        ctx.anim,
-        IconButton {
-            key: NodeKey::named(key),
-            icon: glyph,
-            toggled: false,
-            tone,
-            size: ButtonSize::S,
-            disabled: false,
-            on_click: Some(ClickHandler::new(msg(on))),
-        },
-    )
-}
-
 fn group_subtitle(action_group: &ActionGroup) -> Option<String> {
     let mut notes: Vec<String> = Vec::new();
     for entry in &action_group.entries {
         if let Origin::File(file) = &entry.from {
             let label = if entry.fixed {
-                format!("{file} (read-only)")
+                format!("{file} · Read-only")
             } else {
                 file.clone()
             };
@@ -216,65 +186,6 @@ fn group_subtitle(action_group: &ActionGroup) -> Option<String> {
         }
     }
     (!notes.is_empty()).then(|| notes.join(", "))
-}
-
-fn action_group_row(
-    action_group: &ActionGroup,
-    state: &ShellState,
-    ctx: &mut ViewContext<'_>,
-) -> Message {
-    let mut keys_col = col().gap(4.0).items_end();
-    for entry in &action_group.entries {
-        let id = key_id(&entry.bind.key);
-        let mut line = row()
-            .items_center()
-            .gap(4.0)
-            .child(keycaps(&entry.bind.key, state));
-        if !entry.fixed {
-            line = line
-                .child(small_icon_btn(
-                    &format!("settings-shortcut-edit-{id}"),
-                    Icon::Edit,
-                    ButtonTone::Text,
-                    ShortcutMsg::Edit(entry.bind.key.clone()),
-                    state,
-                    ctx,
-                ))
-                .child(small_icon_btn(
-                    &format!("settings-shortcut-delete-{id}"),
-                    Icon::Delete,
-                    ButtonTone::Text,
-                    ShortcutMsg::Remove(entry.bind.key.clone()),
-                    state,
-                    ctx,
-                ));
-        }
-        keys_col = keys_col.child(line);
-    }
-
-    let add_btn = small_icon_btn(
-        &format!("settings-shortcut-add-{}", action_group.action),
-        Icon::Add,
-        ButtonTone::Text,
-        ShortcutMsg::AddForAction {
-            name: action_group.name.clone(),
-            action: action_group.action.clone(),
-        },
-        state,
-        ctx,
-    );
-
-    let control = row()
-        .items_center()
-        .gap(m::HEADING_GAP)
-        .child(keys_col)
-        .child(add_btn);
-
-    let mut setting = Setting::new(&action_group.name).control(control);
-    if let Some(sub) = group_subtitle(action_group) {
-        setting = setting.subtitle(sub);
-    }
-    setting.build(state)
 }
 
 fn matches_group(group: &ActionGroup, filter: &str) -> bool {
@@ -293,54 +204,135 @@ fn matches_group(group: &ActionGroup, filter: &str) -> bool {
     fuzzy::score(filter, &group.name, &extra).is_some()
 }
 
-fn category_chips(active: Option<Category>, state: &ShellState) -> Message {
-    let mut chips = Vec::with_capacity(CATEGORY_ORDER.len() + 1);
-    chips.push(chip(
-        &state.theme,
-        Chip {
-            key: NodeKey::named("settings-shortcut-cat-all"),
-            label: "All".to_owned(),
-            kind: ChipKind::Filter,
-            selected: active.is_none(),
-            on_click: Some(ClickHandler::new(msg(ShortcutMsg::Category(None)))),
-            ..Chip::default()
-        },
-    ));
-    for (idx, cat) in CATEGORY_ORDER.into_iter().enumerate() {
-        chips.push(chip(
-            &state.theme,
-            Chip {
-                key: NodeKey::named(&format!("settings-shortcut-cat-{idx}")),
-                label: cat.title().to_owned(),
-                kind: ChipKind::Filter,
-                selected: active == Some(cat),
-                on_click: Some(ClickHandler::new(msg(ShortcutMsg::Category(Some(cat))))),
-                ..Chip::default()
-            },
+/// Clean clickable row for an action: name on the left, keycaps + chevron on the right.
+fn action_group_row(action_group: &ActionGroup, state: &ShellState) -> Message {
+    let editable_key = action_group
+        .entries
+        .iter()
+        .find(|e| !e.fixed)
+        .map(|e| e.bind.key.clone());
+
+    let mut keys_col = col().gap(4.0).items_end();
+    for entry in &action_group.entries {
+        keys_col = keys_col.child(keycaps(&entry.bind.key, state));
+    }
+
+    let mut control = row().items_center().gap(m::HEADING_GAP).child(keys_col);
+    if editable_key.is_some() {
+        control = control.child(chevron(state));
+    }
+
+    let mut setting = Setting::new(&action_group.name).control(control);
+    if let Some(sub) = group_subtitle(action_group) {
+        setting = setting.subtitle(sub);
+    }
+    if let Some(key) = editable_key {
+        setting = setting.on_click(
+            NodeKey::named(&format!("settings-shortcut-row-{}", action_group.action)),
+            SettingsMsg::Shortcut(ShortcutMsg::Edit(key)),
+        );
+    }
+    setting.build(state)
+}
+
+// ── Sub-page header & scroll key ─────────────────────────────────────────────
+
+pub(super) fn subpage_header(
+    settings: &State,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Option<Message> {
+    let draft = &settings.shortcuts;
+    if let Some(form) = &draft.form {
+        let title = if form.editing_key.is_some() {
+            "Edit shortcut"
+        } else {
+            "Add shortcut"
+        };
+        let save = action_btn(
+            "settings-shortcut-save",
+            "Save",
+            None,
+            ButtonTone::Filled,
+            !draft.can_save(),
+            ShortcutMsg::Save,
+            state,
+            ctx,
+        );
+        return Some(sub_head(
+            "settings-shortcut-back",
+            title,
+            SettingsMsg::Shortcut(ShortcutMsg::CancelForm),
+            Some(save),
+            state,
+            ctx,
         ));
     }
-    chip_strip(chips)
+    if let Some(cat) = draft.category {
+        let add = action_btn(
+            "settings-shortcut-cat-add",
+            "Add",
+            Some(Icon::Add),
+            ButtonTone::Tonal,
+            false,
+            ShortcutMsg::Add,
+            state,
+            ctx,
+        );
+        return Some(sub_head(
+            "settings-shortcut-cat-back",
+            cat.title(),
+            SettingsMsg::Shortcut(ShortcutMsg::Category(None)),
+            Some(add),
+            state,
+            ctx,
+        ));
+    }
+    None
 }
+
+pub(super) fn scroll_suffix(settings: &State) -> &'static str {
+    let draft = &settings.shortcuts;
+    if draft.form.is_some() {
+        "-edit"
+    } else if draft.category.is_some() {
+        "-cat"
+    } else {
+        ""
+    }
+}
+
+// ── Page body ────────────────────────────────────────────────────────────────
 
 pub(super) fn body(
     settings: &State,
     state: &ShellState,
-    width: f32,
+    _width: f32,
     ctx: &mut ViewContext<'_>,
 ) -> Elements {
     let draft = &settings.shortcuts;
+    if let Some(form) = &draft.form {
+        return editor_body(settings, form, state, ctx);
+    }
+    if let Some(category) = draft.category {
+        return category_body(settings, category, state, ctx);
+    }
+    overview_body(settings, state, ctx)
+}
+
+fn overview_body(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
+    let draft = &settings.shortcuts;
     let filter = draft.filter.value.trim();
 
-    let hints = toggle(
-        "settings-key-hints",
-        state.prefs.key_hints,
-        send(SettingsMsg::KeyHints(!state.prefs.key_hints)),
-        state,
-        ctx,
-    );
     let hints = Setting::new("Show key hints")
         .subtitle("What the keys do, under the launcher, switcher and the like")
-        .control(hints)
+        .control(toggle(
+            "settings-key-hints",
+            state.prefs.key_hints,
+            send(SettingsMsg::KeyHints(!state.prefs.key_hints)),
+            state,
+            ctx,
+        ))
         .build(state);
 
     let search = search_box(
@@ -348,44 +340,14 @@ pub(super) fn body(
         Field::Filter,
         &draft.filter,
         "Search shortcuts",
-        SearchMode::Search,
         Some(ShortcutMsg::ClearFilter),
         state,
         ctx,
     );
-    let mut top = row()
-        .w(width)
-        .gap(m::ROW_GAP)
-        .items_center()
-        .child(row().flex_1().min_w(0.0).child(search))
-        .child(action_full(
-            "settings-shortcut-add",
-            "Add shortcut",
-            Some(Icon::Add),
-            ButtonTone::Filled,
-            false,
-            ShortcutMsg::Add,
-            state,
-            ctx,
-        ));
-    if state.triton_binds != default_binds() {
-        top = top.child(action(
-            "settings-shortcut-reset-all",
-            "Reset all",
-            ButtonTone::Tonal,
-            ShortcutMsg::RequestResetAll,
-            state,
-            ctx,
-        ));
-    }
 
-    let mut groups = vec![
-        group("", [hints], state),
-        top,
-        category_chips(draft.category, state),
-    ];
+    let mut sections = vec![group("", [hints], state), search];
     if !state.niri_binds.unread.is_empty() {
-        groups.push(note(
+        sections.push(note(
             format!(
                 "Could not read shortcuts from {}",
                 state.niri_binds.unread.join(", ")
@@ -394,159 +356,174 @@ pub(super) fn body(
         ));
     }
 
-    let order = |c: Category| CATEGORY_ORDER.iter().position(|&a| a == c);
     let all_groups = grouped_listing(&state.niri_binds, &state.triton_binds);
-    let mut shown: Vec<(Option<usize>, &ActionGroup)> = all_groups
-        .iter()
-        .filter(|g| {
-            draft.category.is_none_or(|wanted| g.category == wanted) && matches_group(g, filter)
-        })
-        .map(|g| (order(g.category), g))
-        .collect();
-    shown.sort_by(|a, b| (a.0, &a.1.name).cmp(&(b.0, &b.1.name)));
 
-    let found = !shown.is_empty();
-    for here in shown.chunk_by(|a, b| a.0 == b.0) {
-        let Some(category) = here[0].0.map(|i| CATEGORY_ORDER[i]) else {
-            continue;
-        };
-        let rows: Vec<Message> = here
+    if !filter.is_empty() {
+        let order = |c: Category| CATEGORY_ORDER.iter().position(|&a| a == c);
+        let mut shown: Vec<(Option<usize>, &ActionGroup)> = all_groups
             .iter()
-            .map(|(_, g)| action_group_row(g, state, ctx))
+            .filter(|g| matches_group(g, filter))
+            .map(|g| (order(g.category), g))
             .collect();
-        groups.push(group(category.title(), rows, state));
-    }
+        shown.sort_by(|a, b| (a.0, &a.1.name).cmp(&(b.0, &b.1.name)));
 
-    if !found {
-        groups.extend(placeholder(Icon::Keyboard, "No shortcuts match", state));
-    }
-    groups
-}
-
-// ── Modals ───────────────────────────────────────────────────────────────────
-
-fn key_capture_section(
-    settings: &State,
-    form: &Form,
-    state: &ShellState,
-    ctx: &mut ViewContext<'_>,
-) -> Message {
-    let draft = &settings.shortcuts;
-    let scheme = &state.theme.scheme;
-    let recording = draft.recording == Some(Target::Form);
-
-    let key_display = if recording {
-        text(
-            "Press keys... Esc cancels",
-            TypeStyle::BODY_M,
-            scheme.primary,
-        )
-    } else if let Some(key) = &form.key {
-        keycaps(key, state)
-    } else {
-        text(
-            "No shortcut set",
-            TypeStyle::BODY_M,
-            scheme.on_surface_variant,
-        )
-    };
-
-    let record_btn = if recording {
-        action(
-            "settings-modal-record-cancel",
-            "Cancel",
-            ButtonTone::Tonal,
-            ShortcutMsg::StopRecording,
-            state,
-            ctx,
-        )
-    } else {
-        action(
-            "settings-modal-record",
-            if form.key.is_some() {
-                "Change keys"
-            } else {
-                "Record keys"
-            },
-            ButtonTone::Tonal,
-            ShortcutMsg::Record,
-            state,
-            ctx,
-        )
-    };
-
-    let capture_bar = row()
-        .w_full()
-        .min_h(m::ROW_HEIGHT)
-        .px(m::ROW_PAD)
-        .py(m::HEADING_GAP)
-        .gap(m::ROW_GAP)
-        .items_center()
-        .rounded(triton_design::shape::RADII.sm)
-        .bg(Rgba::from_color(scheme.surface_container_high))
-        .child(row().flex_1().min_w(0.0).items_center().child(key_display))
-        .child(record_btn);
-
-    let conflict_banner = draft.taken.as_ref().map(|taken| {
-        let keys = key_labels(&taken.keys).join(" + ");
-        let (bg, fg, message) = match &taken.fixed {
-            Some(file) => (
-                Rgba::from_color(scheme.error_container),
-                Rgba::from_color(scheme.on_error_container),
-                format!(
-                    "{keys} is bound to “{}” in {file}, which overrides Triton's config. Edit that file to change it.",
-                    taken.by
-                ),
-            ),
-            None => (
-                Rgba::from_color(scheme.tertiary_container),
-                Rgba::from_color(scheme.on_tertiary_container),
-                format!("{keys} is already bound to “{}”.", taken.by),
-            ),
-        };
-        let mut banner = row()
-            .w_full()
-            .p(Edges::all(10.0))
-            .gap(m::HEADING_GAP)
-            .items_center()
-            .rounded(triton_design::shape::RADII.sm)
-            .bg(bg)
-            .child(icon(Icon::Warning, IconStyle::Outlined, SIZE.icon_s, fg).flex_shrink(0.0))
-            .child(
-                row()
-                    .flex_1()
-                    .min_w(0.0)
-                    .child(text(message, TypeStyle::BODY_S, fg).text_wrap()),
-            );
-        if taken.fixed.is_none() {
-            banner = banner.child(action(
-                "settings-modal-conflict-replace",
-                "Replace",
-                ButtonTone::Filled,
-                ShortcutMsg::Replace,
-                state,
-                ctx,
-            ));
+        if shown.is_empty() {
+            sections.extend(placeholder(Icon::Keyboard, "No shortcuts match", state));
+        } else {
+            for here in shown.chunk_by(|a, b| a.0 == b.0) {
+                let Some(cat) = here[0].0.map(|i| CATEGORY_ORDER[i]) else {
+                    continue;
+                };
+                let rows: Vec<Message> = here
+                    .iter()
+                    .map(|(_, g)| action_group_row(g, state))
+                    .collect();
+                sections.push(group(cat.title(), rows, state));
+            }
         }
-        banner
-    });
+        return sections;
+    }
 
-    col()
-        .w_full()
-        .gap(m::HEADING_GAP)
-        .child(field_label("Shortcut key", state))
-        .child(capture_bar)
-        .child_opt(conflict_banner)
+    // GNOME-style category list: calm, scannable, click any category to drill in.
+    let mut cat_rows = Vec::new();
+    for cat in CATEGORY_ORDER {
+        let count = all_groups.iter().filter(|g| g.category == cat).count();
+        if count == 0 {
+            continue;
+        }
+        let subtitle = if count == 1 {
+            "1 shortcut".to_owned()
+        } else {
+            format!("{count} shortcuts")
+        };
+        cat_rows.push(
+            Setting::new(cat.title())
+                .glyph(category_icon(cat))
+                .subtitle(subtitle)
+                .control(chevron(state))
+                .on_click(
+                    NodeKey::named(&format!("settings-shortcut-cat-{}", cat.title())),
+                    SettingsMsg::Shortcut(ShortcutMsg::Category(Some(cat))),
+                )
+                .build(state),
+        );
+    }
+    if !cat_rows.is_empty() {
+        sections.push(group("", cat_rows, state));
+    }
+
+    // Add & Reset tucked calmly at the bottom.
+    let mut footer_rows = vec![
+        Setting::new("Add shortcut")
+            .glyph(Icon::Add)
+            .subtitle("Bind a key to a Triton action, niri action, or command")
+            .control(chevron(state))
+            .on_click(
+                NodeKey::named("settings-shortcut-add"),
+                SettingsMsg::Shortcut(ShortcutMsg::Add),
+            )
+            .build(state),
+    ];
+    if state.triton_binds != default_binds() {
+        footer_rows.push(
+            Setting::new("Reset all shortcuts")
+                .glyph(Icon::RestartAlt)
+                .subtitle("Restore Triton's default keybindings")
+                .control(action_btn(
+                    "settings-shortcut-reset-all",
+                    "Reset all…",
+                    None,
+                    ButtonTone::Tonal,
+                    false,
+                    ShortcutMsg::RequestResetAll,
+                    state,
+                    ctx,
+                ))
+                .build(state),
+        );
+    }
+    sections.push(group("", footer_rows, state));
+    sections
 }
 
-fn action_catalog_list(
-    key: &str,
-    specs: &[ActionSpec],
-    form: &Form,
-    max_height: f32,
+fn category_body(
+    settings: &State,
+    category: Category,
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
-) -> Message {
+) -> Elements {
+    let draft = &settings.shortcuts;
+    let filter = draft.filter.value.trim();
+
+    let search = search_box(
+        "settings-shortcut-filter",
+        Field::Filter,
+        &draft.filter,
+        &format!("Search {}", category.title().to_lowercase()),
+        Some(ShortcutMsg::ClearFilter),
+        state,
+        ctx,
+    );
+
+    let all_groups = grouped_listing(&state.niri_binds, &state.triton_binds);
+    let mut shown: Vec<&ActionGroup> = all_groups
+        .iter()
+        .filter(|g| g.category == category && matches_group(g, filter))
+        .collect();
+    shown.sort_by(|a, b| a.name.cmp(&b.name));
+
+    let mut sections = vec![search];
+    if shown.is_empty() {
+        sections.extend(placeholder(Icon::Keyboard, "No shortcuts match", state));
+    } else {
+        let rows: Vec<Message> = shown.iter().map(|g| action_group_row(g, state)).collect();
+        sections.push(group("", rows, state));
+    }
+    sections
+}
+
+// ── Grounded Add / Edit sub-page ─────────────────────────────────────────────
+
+fn resolved_action_summary(form: &Form) -> String {
+    let raw = form.command.value.trim();
+    if raw.is_empty() {
+        return "Choose an action".to_owned();
+    }
+    if form.kind == ActionKind::Triton
+        && let Some(spec) = TRITON_ACTIONS
+            .iter()
+            .find(|s| form.action_matches(s.action_kdl))
+    {
+        return spec.label.to_owned();
+    }
+    if form.kind == ActionKind::Niri
+        && let Some(spec) = NIRI_ACTIONS
+            .iter()
+            .find(|s| form.action_matches(s.action_kdl))
+    {
+        return spec.label.to_owned();
+    }
+    raw.to_owned()
+}
+
+fn options_summary(form: &Form) -> Option<String> {
+    let mut parts = Vec::new();
+    if !form.name.value.trim().is_empty() {
+        parts.push("Custom label".to_owned());
+    }
+    if form.allow_when_locked {
+        parts.push("Allowed when locked".to_owned());
+    }
+    if let Some(rep) = form.repeat {
+        parts.push(if rep { "Repeats" } else { "No repeat" }.to_owned());
+    }
+    if let Some(ms) = form.cooldown_ms {
+        parts.push(format!("{ms} ms cooldown"));
+    }
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
+fn action_picker_list(specs: &[ActionSpec], form: &Form, state: &ShellState) -> Message {
     let query = form.action_filter.value.trim();
     let theme = &state.theme;
     let rows: Vec<Message> = specs
@@ -554,6 +531,7 @@ fn action_catalog_list(
         .filter(|spec| {
             query.is_empty() || fuzzy::score(query, spec.label, spec.action_kdl).is_some()
         })
+        .take(ACTION_MATCHES)
         .map(|spec| {
             let selected = form.action_matches(spec.action_kdl);
             let label = spec.label.to_owned();
@@ -578,312 +556,390 @@ fn action_catalog_list(
         .collect();
 
     if rows.is_empty() {
-        return note("No matching actions".to_owned(), state);
+        return text(
+            "No matching actions",
+            TypeStyle::BODY_S,
+            theme.scheme.on_surface_variant,
+        );
     }
-
-    scroll_area(
-        NodeKey::named(key),
-        ScrollExtent::AtMost(max_height),
-        ScrollAreaOptions::default(),
-        theme,
-        ctx.interaction,
-        ctx.anim,
-        [list_group(ListFill::Raised, theme, rows)],
-    )
+    list_group(ListFill::Raised, theme, rows)
 }
 
-fn action_section(form: &Form, state: &ShellState, ctx: &mut ViewContext<'_>) -> Message {
-    let kinds = [
-        (ActionKind::Triton, "Triton"),
-        (ActionKind::Niri, "Niri"),
-        (ActionKind::Command, "Command"),
-    ];
-    let selected = kinds.iter().position(|(k, _)| *k == form.kind);
-    let picker = segmented(
-        NodeKey::named("settings-modal-action-kind"),
-        SegmentedStyle::Veil,
-        selected,
-        &state.theme,
-        kinds
-            .into_iter()
-            .map(|(kind, label)| SegmentedItem {
-                icon: None,
-                label: Some(label.to_owned()),
-                on_click: Some(ClickHandler::new(msg(ShortcutMsg::Kind(kind)))),
-            })
-            .collect(),
-    );
-
-    let mut section = col()
-        .w_full()
-        .gap(m::HEADING_GAP)
-        .child(field_label("Action", state))
-        .child(picker);
-
-    match form.kind {
-        ActionKind::Triton => {
-            section = section
-                .child(search_box(
-                    "settings-modal-triton-filter",
-                    Field::ActionFilter,
-                    &form.action_filter,
-                    "Filter Triton actions",
-                    SearchMode::Search,
-                    Some(ShortcutMsg::ClearActionFilter),
-                    state,
-                    ctx,
-                ))
-                .child(action_catalog_list(
-                    "settings-modal-triton-list",
-                    TRITON_ACTIONS,
-                    form,
-                    180.0,
-                    state,
-                    ctx,
-                ));
-        }
-        ActionKind::Niri => {
-            section = section
-                .child(search_box(
-                    "settings-modal-niri-filter",
-                    Field::ActionFilter,
-                    &form.action_filter,
-                    "Filter niri actions",
-                    SearchMode::Search,
-                    Some(ShortcutMsg::ClearActionFilter),
-                    state,
-                    ctx,
-                ))
-                .child(action_catalog_list(
-                    "settings-modal-niri-list",
-                    NIRI_ACTIONS,
-                    form,
-                    150.0,
-                    state,
-                    ctx,
-                ))
-                .child(modal_input(
-                    "settings-modal-niri-custom",
-                    Field::Command,
-                    &form.command,
-                    "Custom niri action, e.g. close-window",
-                    None,
-                    state,
-                    ctx,
-                ));
-        }
-        ActionKind::Command => {
-            section = section.child(modal_input(
-                "settings-modal-command",
-                Field::Command,
-                &form.command,
-                "Command, e.g. foot or firefox",
-                Some(Icon::Terminal),
-                state,
-                ctx,
-            ));
-        }
-    }
-    section
-}
-
-fn options_section(form: &Form, state: &ShellState, ctx: &mut ViewContext<'_>) -> Message {
-    let locked_row = Setting::new("Allow when locked")
-        .subtitle("Run even while the lock screen is active")
-        .control(toggle(
-            "settings-modal-allow-locked",
-            form.allow_when_locked,
-            msg(ShortcutMsg::AllowWhenLocked(!form.allow_when_locked)),
-            state,
-            ctx,
-        ))
-        .build(state);
-
-    let repeat_opts = [(None, "Default"), (Some(true), "On"), (Some(false), "Off")];
-    let repeat_sel = repeat_opts.iter().position(|(v, _)| *v == form.repeat);
-    let repeat_control = segmented(
-        NodeKey::named("settings-modal-repeat"),
-        SegmentedStyle::Veil,
-        repeat_sel,
-        &state.theme,
-        repeat_opts
-            .into_iter()
-            .map(|(val, label)| SegmentedItem {
-                icon: None,
-                label: Some(label.to_owned()),
-                on_click: Some(ClickHandler::new(msg(ShortcutMsg::Repeat(val)))),
-            })
-            .collect(),
-    );
-    let repeat_row = Setting::new("Repeat while held")
-        .below(repeat_control)
-        .build(state);
-
-    let cooldown_opts = [(None, "None"), (Some(150), "150 ms"), (Some(300), "300 ms")];
-    let cooldown_sel = cooldown_opts
-        .iter()
-        .position(|(v, _)| *v == form.cooldown_ms);
-    let cooldown_control = segmented(
-        NodeKey::named("settings-modal-cooldown"),
-        SegmentedStyle::Veil,
-        cooldown_sel,
-        &state.theme,
-        cooldown_opts
-            .into_iter()
-            .map(|(val, label)| SegmentedItem {
-                icon: None,
-                label: Some(label.to_owned()),
-                on_click: Some(ClickHandler::new(msg(ShortcutMsg::Cooldown(val)))),
-            })
-            .collect(),
-    );
-    let cooldown_row = Setting::new("Cooldown")
-        .below(cooldown_control)
-        .build(state);
-
-    col()
-        .w_full()
-        .gap(m::HEADING_GAP)
-        .child(field_label("Options", state))
-        .child(list_group(
-            ListFill::Raised,
-            &state.theme,
-            [locked_row, repeat_row, cooldown_row],
-        ))
-}
-
-fn editor_modal(
+fn editor_body(
     settings: &State,
     form: &Form,
     state: &ShellState,
-    width: f32,
-    height: f32,
     ctx: &mut ViewContext<'_>,
-) -> Message {
+) -> Elements {
     let draft = &settings.shortcuts;
-    let dialog_w = 540.0_f32.min((width - 32.0).max(320.0));
-    let max_dialog_h = (height - 64.0).max(320.0);
-    let scroll_max_h = (max_dialog_h - 156.0).max(160.0);
+    let scheme = &state.theme.scheme;
+    let recording = draft.recording == Some(Target::Form);
+    let mut sections = Elements::new();
 
-    let label_section = col()
-        .w_full()
-        .gap(m::HEADING_GAP)
-        .child(field_label("Label (optional)", state))
-        .child(modal_input(
-            "settings-modal-label",
-            Field::Name,
-            &form.name,
-            "Shown in the shortcut overlay",
-            None,
-            state,
-            ctx,
-        ));
-
-    let key_section = key_capture_section(settings, form, state, ctx);
-    let actions_section = action_section(form, state, ctx);
-    let opts_section = options_section(form, state, ctx);
-
-    let body = scroll_area(
-        NodeKey::named("settings-shortcut-modal-scroll"),
-        ScrollExtent::AtMost(scroll_max_h),
-        ScrollAreaOptions {
-            gap: m::GAP,
-            ..ScrollAreaOptions::default()
-        },
-        &state.theme,
-        ctx.interaction,
-        ctx.anim,
-        [key_section, actions_section, label_section, opts_section],
-    );
-
-    let mut actions = Vec::new();
-    if let Some(orig_key) = form.resettable_default_key() {
-        actions.push(action(
-            "settings-modal-reset-default",
-            "Reset to default",
-            ButtonTone::Tonal,
-            ShortcutMsg::Reset(orig_key),
-            state,
-            ctx,
-        ));
-    }
-    actions.push(action(
-        "settings-modal-cancel",
-        "Cancel",
-        ButtonTone::Tonal,
-        ShortcutMsg::CancelForm,
-        state,
-        ctx,
-    ));
-    actions.push(action_full(
-        "settings-modal-save",
-        "Save",
-        None,
-        ButtonTone::Filled,
-        !draft.can_save(),
-        ShortcutMsg::Save,
-        state,
-        ctx,
-    ));
-
-    let title = if form.editing_key.is_some() {
-        "Edit shortcut"
+    // ── Group 1: Shortcut key ────────────────────────────────────────────────
+    let key_subtitle = if recording {
+        "Press the new shortcut, or Esc to cancel".to_owned()
+    } else if form.key.is_some() {
+        "Click to record a new key combination".to_owned()
     } else {
-        "Add shortcut"
+        "No keys assigned yet".to_owned()
     };
 
-    let card = dialog_card(
-        &state.theme,
-        DialogCard {
-            key: NodeKey::named("settings-shortcut-editor-dialog"),
-            icon: Some(Icon::Keyboard),
-            title: title.to_owned(),
-            width: Some(dialog_w),
-            content: vec![body],
-            actions,
-            ..DialogCard::default()
-        },
-    );
+    let record_btn = if recording {
+        action_btn(
+            "settings-shortcut-record-cancel",
+            "Cancel",
+            None,
+            ButtonTone::Tonal,
+            false,
+            ShortcutMsg::StopRecording,
+            state,
+            ctx,
+        )
+    } else {
+        action_btn(
+            "settings-shortcut-record",
+            if form.key.is_some() {
+                "Change"
+            } else {
+                "Set shortcut"
+            },
+            None,
+            ButtonTone::Tonal,
+            false,
+            ShortcutMsg::Record,
+            state,
+            ctx,
+        )
+    };
 
-    modal_overlay(
-        NodeKey::named("settings-shortcut-editor-scrim"),
-        Some(ClickHandler::new(msg(ShortcutMsg::CancelForm))),
-        card,
-    )
+    let mut key_control = row().items_center().gap(m::ROW_GAP);
+    if recording {
+        key_control = key_control.child(text("Listening…", TypeStyle::LABEL_L, scheme.primary));
+    } else if let Some(key) = &form.key {
+        key_control = key_control.child(keycaps(key, state));
+    }
+    key_control = key_control.child(record_btn);
+
+    let mut key_rows = vec![
+        Setting::new("Keys")
+            .subtitle(key_subtitle)
+            .control(key_control)
+            .on_click(
+                NodeKey::named("settings-shortcut-keys-row"),
+                SettingsMsg::Shortcut(if recording {
+                    ShortcutMsg::StopRecording
+                } else {
+                    ShortcutMsg::Record
+                }),
+            )
+            .build(state),
+    ];
+
+    if let Some(taken) = &draft.taken {
+        let keys = key_labels(&taken.keys).join(" + ");
+        let (title, sub, replace_btn) = match &taken.fixed {
+            Some(file) => (
+                format!("{keys} is already in use"),
+                format!(
+                    "Bound to “{}” in {file} (read-only). Edit that file to change it.",
+                    taken.by
+                ),
+                None,
+            ),
+            None => (
+                format!("{keys} is already bound to “{}”", taken.by),
+                "Replacing will reassign this shortcut.".to_owned(),
+                Some(action_btn(
+                    "settings-shortcut-conflict-replace",
+                    "Replace",
+                    None,
+                    ButtonTone::Filled,
+                    false,
+                    ShortcutMsg::Replace,
+                    state,
+                    ctx,
+                )),
+            ),
+        };
+        let mut conflict = Setting::new(title).glyph(Icon::Warning).subtitle(sub);
+        if let Some(btn) = replace_btn {
+            conflict = conflict.control(btn);
+        }
+        key_rows.push(conflict.build(state));
+    }
+
+    if form.editing_key.is_some()
+        && let Some(bind) = form.build_bind()
+    {
+        let action_name = bind.name();
+        let action_kdl = bind.action;
+        key_rows.push(
+            Setting::new("Add alternate shortcut")
+                .glyph(Icon::Add)
+                .subtitle("Bind another key combination to this same action")
+                .control(chevron(state))
+                .on_click(
+                    NodeKey::named("settings-shortcut-add-alt"),
+                    SettingsMsg::Shortcut(ShortcutMsg::AddForAction {
+                        name: action_name,
+                        action: action_kdl,
+                    }),
+                )
+                .build(state),
+        );
+    }
+
+    sections.push(group("Shortcut", key_rows, state));
+
+    // ── Group 2: Action ──────────────────────────────────────────────────────
+    let action_summary = resolved_action_summary(form);
+    let mut action_row = Setting::new("Action")
+        .subtitle(action_summary)
+        .control(action_btn(
+            "settings-shortcut-action-toggle",
+            if form.action_open { "Done" } else { "Change" },
+            None,
+            ButtonTone::Tonal,
+            false,
+            ShortcutMsg::ToggleActionPicker,
+            state,
+            ctx,
+        ));
+
+    if form.action_open {
+        let kinds = [
+            (ActionKind::Triton, "Triton"),
+            (ActionKind::Niri, "Niri"),
+            (ActionKind::Command, "Command"),
+        ];
+        let selected = kinds.iter().position(|(k, _)| *k == form.kind);
+        let kind_picker = segmented(
+            NodeKey::named("settings-shortcut-action-kind"),
+            SegmentedStyle::Standard,
+            selected,
+            &state.theme,
+            kinds
+                .into_iter()
+                .map(|(kind, label)| SegmentedItem {
+                    icon: None,
+                    label: Some(label.to_owned()),
+                    on_click: Some(ClickHandler::new(msg(ShortcutMsg::Kind(kind)))),
+                })
+                .collect(),
+        );
+        let mut below = col().w_full().gap(m::HEADING_GAP).child(kind_picker);
+        match form.kind {
+            ActionKind::Triton => {
+                below = below
+                    .child(search_box(
+                        "settings-shortcut-triton-filter",
+                        Field::ActionFilter,
+                        &form.action_filter,
+                        "Filter Triton actions",
+                        Some(ShortcutMsg::ClearActionFilter),
+                        state,
+                        ctx,
+                    ))
+                    .child(action_picker_list(TRITON_ACTIONS, form, state));
+            }
+            ActionKind::Niri => {
+                below = below
+                    .child(search_box(
+                        "settings-shortcut-niri-filter",
+                        Field::ActionFilter,
+                        &form.action_filter,
+                        "Filter niri actions",
+                        Some(ShortcutMsg::ClearActionFilter),
+                        state,
+                        ctx,
+                    ))
+                    .child(action_picker_list(NIRI_ACTIONS, form, state))
+                    .child(field_input(
+                        "settings-shortcut-niri-custom",
+                        Field::Command,
+                        &form.command,
+                        "Or enter a niri action, e.g. close-window",
+                        None,
+                        state,
+                        ctx,
+                    ));
+            }
+            ActionKind::Command => {
+                below = below.child(field_input(
+                    "settings-shortcut-command",
+                    Field::Command,
+                    &form.command,
+                    "Command, e.g. foot or firefox",
+                    Some(Icon::Terminal),
+                    state,
+                    ctx,
+                ));
+            }
+        }
+        action_row = action_row.below(below);
+    }
+    sections.push(group("Action", [action_row.build(state)], state));
+
+    // ── Group 3: More options (collapsed by default) ─────────────────────────
+    let mut more_header = Setting::new("More options")
+        .control(disclosure_chevron(form.options_open, state))
+        .on_click(
+            NodeKey::named("settings-shortcut-more-options"),
+            SettingsMsg::Shortcut(ShortcutMsg::ToggleMoreOptions),
+        );
+    if !form.options_open
+        && let Some(sub) = options_summary(form)
+    {
+        more_header = more_header.subtitle(sub);
+    }
+
+    let mut option_rows = vec![more_header.build(state)];
+    if form.options_open {
+        option_rows.push(
+            Setting::new("Label")
+                .subtitle("Optional name shown in the shortcut overlay")
+                .below(field_input(
+                    "settings-shortcut-label",
+                    Field::Name,
+                    &form.name,
+                    "Default action name",
+                    None,
+                    state,
+                    ctx,
+                ))
+                .build(state),
+        );
+        option_rows.push(
+            Setting::new("Allow when locked")
+                .subtitle("Run even while the lock screen is active")
+                .control(toggle(
+                    "settings-shortcut-allow-locked",
+                    form.allow_when_locked,
+                    msg(ShortcutMsg::AllowWhenLocked(!form.allow_when_locked)),
+                    state,
+                    ctx,
+                ))
+                .build(state),
+        );
+
+        let repeat_opts = [(None, "Default"), (Some(true), "On"), (Some(false), "Off")];
+        let repeat_sel = repeat_opts.iter().position(|(v, _)| *v == form.repeat);
+        let repeat_control = segmented(
+            NodeKey::named("settings-shortcut-repeat"),
+            SegmentedStyle::Standard,
+            repeat_sel,
+            &state.theme,
+            repeat_opts
+                .into_iter()
+                .map(|(val, label)| SegmentedItem {
+                    icon: None,
+                    label: Some(label.to_owned()),
+                    on_click: Some(ClickHandler::new(msg(ShortcutMsg::Repeat(val)))),
+                })
+                .collect(),
+        );
+        option_rows.push(
+            Setting::new("Repeat while held")
+                .below(repeat_control)
+                .build(state),
+        );
+
+        let cooldown_opts = [(None, "None"), (Some(150), "150 ms"), (Some(300), "300 ms")];
+        let cooldown_sel = cooldown_opts
+            .iter()
+            .position(|(v, _)| *v == form.cooldown_ms);
+        let cooldown_control = segmented(
+            NodeKey::named("settings-shortcut-cooldown"),
+            SegmentedStyle::Standard,
+            cooldown_sel,
+            &state.theme,
+            cooldown_opts
+                .into_iter()
+                .map(|(val, label)| SegmentedItem {
+                    icon: None,
+                    label: Some(label.to_owned()),
+                    on_click: Some(ClickHandler::new(msg(ShortcutMsg::Cooldown(val)))),
+                })
+                .collect(),
+        );
+        option_rows.push(
+            Setting::new("Cooldown")
+                .below(cooldown_control)
+                .build(state),
+        );
+    }
+    sections.push(group("", option_rows, state));
+
+    // ── Bottom group: Reset & Remove (away from list rows) ───────────────────
+    if let Some(orig_key) = &form.editing_key {
+        let mut bottom_rows = Vec::new();
+        if let Some(reset_key) = form.resettable_default_key() {
+            bottom_rows.push(
+                Setting::new("Reset to default")
+                    .glyph(Icon::RestartAlt)
+                    .control(action_btn(
+                        "settings-shortcut-reset-one",
+                        "Reset",
+                        None,
+                        ButtonTone::Tonal,
+                        false,
+                        ShortcutMsg::Reset(reset_key),
+                        state,
+                        ctx,
+                    ))
+                    .build(state),
+            );
+        }
+        bottom_rows.push(
+            Setting::new("Remove shortcut")
+                .glyph(Icon::Delete)
+                .control(action_btn(
+                    "settings-shortcut-remove",
+                    "Remove",
+                    None,
+                    ButtonTone::Destructive,
+                    false,
+                    ShortcutMsg::Remove(orig_key.clone()),
+                    state,
+                    ctx,
+                ))
+                .build(state),
+        );
+        sections.push(group("", bottom_rows, state));
+    }
+
+    sections
 }
 
-/// Optional full-window modal overlay for the Shortcuts page (Reset All
-/// confirmation or Add / Edit Shortcut dialog).
+// ── Destructive confirmation modal (Reset All only) ──────────────────────────
+
 pub(super) fn modal(
     settings: &State,
     state: &ShellState,
-    width: f32,
-    height: f32,
+    _width: f32,
+    _height: f32,
     ctx: &mut ViewContext<'_>,
 ) -> Option<Message> {
-    let draft = &settings.shortcuts;
-    if draft.confirm_reset_all {
-        return Some(confirm_dialog(
-            &state.theme,
-            ctx.interaction,
-            ctx.anim,
-            ConfirmDialog {
-                key: NodeKey::named("settings-shortcuts-reset-all-dialog"),
-                icon: Some(Icon::RestartAlt),
-                title: "Reset all shortcuts?".to_owned(),
-                body: "This restores Triton's default shortcuts and removes your custom bindings."
-                    .to_owned(),
-                cancel_label: "Cancel".to_owned(),
-                confirm_label: "Reset all".to_owned(),
-                destructive: true,
-                on_cancel: ClickHandler::new(msg(ShortcutMsg::CancelResetAll)),
-                on_dismiss: Some(ClickHandler::new(msg(ShortcutMsg::CancelResetAll))),
-                on_confirm: ClickHandler::new(msg(ShortcutMsg::ConfirmResetAll)),
-            },
-        ));
+    if !settings.shortcuts.confirm_reset_all {
+        return None;
     }
-    if let Some(form) = &draft.form {
-        return Some(editor_modal(settings, form, state, width, height, ctx));
-    }
-    None
+    Some(confirm_dialog(
+        &state.theme,
+        ctx.interaction,
+        ctx.anim,
+        ConfirmDialog {
+            key: NodeKey::named("settings-shortcuts-reset-all-dialog"),
+            icon: Some(Icon::RestartAlt),
+            title: "Reset all shortcuts?".to_owned(),
+            body: "This restores Triton's default shortcuts and removes your custom bindings."
+                .to_owned(),
+            cancel_label: "Cancel".to_owned(),
+            confirm_label: "Reset all".to_owned(),
+            destructive: true,
+            on_cancel: ClickHandler::new(msg(ShortcutMsg::CancelResetAll)),
+            on_dismiss: Some(ClickHandler::new(msg(ShortcutMsg::CancelResetAll))),
+            on_confirm: ClickHandler::new(msg(ShortcutMsg::ConfirmResetAll)),
+        },
+    ))
 }
