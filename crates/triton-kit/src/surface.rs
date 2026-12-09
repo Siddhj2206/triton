@@ -651,3 +651,47 @@ pub fn scroll_area<M>(
     }
     el
 }
+
+/// Tracks vertical item positions in a column of fixed `width` and `gap`,
+/// returning each item's `translate_y` offset so items spring from their
+/// previous slot instead of jumping when siblings are inserted or removed.
+pub struct ReflowStack {
+    width: f32,
+    gap: f32,
+    y: f32,
+}
+
+impl ReflowStack {
+    pub fn new(width: f32, gap: f32) -> Self {
+        Self { width, gap, y: 0.0 }
+    }
+
+    /// Measure `element`, advance the stack cursor, and return the vertical
+    /// offset (`translate_y`) from its new slot to its animated position.
+    pub fn shift<Msg>(
+        &mut self,
+        element: &Element<Msg>,
+        key: NodeKey,
+        ctx: &mut triton_engine::ViewContext<'_>,
+    ) -> f32 {
+        let (_, height) = triton_engine::measure_tree(element, (Some(self.width), None), ctx.text);
+        let y = self.y;
+        self.y += height + self.gap;
+        ctx.anim.spring_px(key.child("y"), y, Spring::SPATIAL) - y
+    }
+
+    /// Measure `element`, advance the stack cursor, and wrap it with a
+    /// vertical reflow transform.
+    pub fn place<Msg>(
+        &mut self,
+        element: Element<Msg>,
+        key: NodeKey,
+        ctx: &mut triton_engine::ViewContext<'_>,
+    ) -> Element<Msg> {
+        let translate_y = self.shift(&element, key, ctx);
+        element.transform(triton_engine::SubtreeTransform {
+            translate_y,
+            ..triton_engine::SubtreeTransform::IDENTITY
+        })
+    }
+}

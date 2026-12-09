@@ -58,7 +58,7 @@ pub use picker::{PickerRow, picker_disc, picker_row};
 pub use power_menu::{PowerCellTone, PowerItem, power_menu};
 pub use progress::{MeterMode, Progress, level_meter, wavy_progress, wavy_ring, wavy_slider};
 pub use surface::{
-    ConfirmDialog, DialogCard, DividerStyle, ListFill, Orientation, ScrollAreaOptions,
+    ConfirmDialog, DialogCard, DividerStyle, ListFill, Orientation, ReflowStack, ScrollAreaOptions,
     ScrollExtent, SectionStyle, card, confirm_dialog, dialog_card, divider, empty_state, island,
     list_group, list_row, list_row_text, loading_state, modal_overlay, panel, row_inks, scrim,
     scroll_area, section, section_header, shadow_gutter,

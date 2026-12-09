@@ -7,10 +7,7 @@ use crate::metric::notification_center as m;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
-use triton_engine::{
-    Edges, Element, Key, NodeKey, Rgba, SubtreeTransform, ViewContext, box_, col, icon,
-    measure_tree, row, text,
-};
+use triton_engine::{Edges, Element, Key, NodeKey, Rgba, ViewContext, box_, col, icon, row, text};
 use triton_kit::{
     Button, ButtonSize, ButtonTone, Chip, ChipKind, IconButton, ScrollAreaOptions, SegmentedItem,
     SegmentedStyle, button, chip, icon_button, scroll_area, segmented,
@@ -18,7 +15,6 @@ use triton_kit::{
 
 use super::{Card, Effect, Placement};
 use crate::keys::KeyPress;
-use crate::presence;
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
 use crate::surfaces::notifications::card::{self, NotifyMsg, Place, send};
@@ -229,12 +225,12 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         triton_kit::empty_state(Some(Icon::Notifications), "Nothing new", None, theme)
     } else {
         // Groups below one that grows or shrinks spring to their new place.
-        let mut y = 0.0;
+        let mut reflow = triton_kit::ReflowStack::new(inner, m::GAP);
         let mut rendered = Vec::with_capacity(groups.len());
         for (app, items) in &groups {
             let group = group(view, app, items, inner, state, ctx);
             let key = NodeKey::named(&format!("notes-group-{app}"));
-            rendered.push(stacked(group, key, inner, &mut y, m::GAP, ctx));
+            rendered.push(reflow.place(group, key, ctx));
         }
         scroll_area(
             NodeKey::named("notes-scroll"),
@@ -441,21 +437,14 @@ fn group(
     let visible = shown(view, app, items);
     let rest = items.len() - visible.len();
     let gap = metric::toast::GAP_STACK;
-    let mut y = 0.0;
+    let mut reflow = triton_kit::ReflowStack::new(width, gap);
     let header = group_header(app, items.len(), folded, state, ctx);
-    let header = stacked(
-        header,
-        NodeKey::named(&format!("notes-head-{app}")),
-        width,
-        &mut y,
-        gap,
-        ctx,
-    );
+    let header = reflow.place(header, NodeKey::named(&format!("notes-head-{app}")), ctx);
     let mut column = col().flex_shrink(0.0).gap(gap).child(header);
     if view.menu.as_deref() == Some(app) {
         let menu = app_menu(app, state);
         let key = NodeKey::named(&format!("notes-menu-row-{app}"));
-        column = column.child(stacked(menu, key, width, &mut y, gap, ctx));
+        column = column.child(reflow.place(menu, key, ctx));
     }
     let last = visible.len().saturating_sub(1);
     for (index, entry) in visible.iter().enumerate() {
@@ -482,7 +471,7 @@ fn group(
         } else {
             note
         };
-        column = column.child(stacked(item, key, width, &mut y, gap, ctx));
+        column = column.child(reflow.place(item, key, ctx));
     }
     if !folded && rest > 0 {
         column = column.child(row().child(text_button(
@@ -494,23 +483,4 @@ fn group(
         )));
     }
     column
-}
-
-/// `element`, laid out at `y` in a column of `width` with `gap` between items,
-/// drawn where it was until it springs to there; `y` moves past it.
-fn stacked(
-    element: Element<ShellMessage>,
-    key: NodeKey,
-    width: f32,
-    y: &mut f32,
-    gap: f32,
-    ctx: &mut ViewContext<'_>,
-) -> Element<ShellMessage> {
-    let (_, height) = measure_tree(&element, (Some(width), None), ctx.text);
-    let shift = presence::reflow(ctx, key.child("y"), *y);
-    *y += height + gap;
-    element.transform(SubtreeTransform {
-        translate_y: shift,
-        ..SubtreeTransform::IDENTITY
-    })
 }
