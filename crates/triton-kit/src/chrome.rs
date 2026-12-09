@@ -330,8 +330,7 @@ pub fn badged<M>(host: Element<M>, kind: Badge, theme: &Theme) -> Element<M> {
     };
     box_().child(host).child(
         box_()
-            .absolute()
-            .inset_all(0.0)
+            .overlay()
             .items_start()
             .justify_end()
             .child(badge(kind, theme).m(margin)),

@@ -167,8 +167,7 @@ fn hero(width: f32, state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<Sh
         .child(back.w(width).h(m::HERO).rounded(m::HERO_RADIUS))
         .child(
             row()
-                .absolute()
-                .inset_all(0.0)
+                .overlay()
                 .justify_end()
                 .items_end()
                 .p(Edges::all(m::ROW_PAD))

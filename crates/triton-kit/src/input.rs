@@ -1010,8 +1010,7 @@ pub fn password_field<M: 'static>(
                 .shadow(ShadowToken::FLOATING)
                 .child_opt(ring.map(|tone| {
                     box_()
-                        .absolute()
-                        .inset_all(0.0)
+                        .overlay()
                         .rounded(RADII.full)
                         .smoothing(0.0)
                         .border(metric::field::RING, Rgba::from_color(tone))

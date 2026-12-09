@@ -132,8 +132,7 @@ pub fn power_menu<M: 'static>(
 
         // Compact content: icon over caption (`.btn` column layout).
         let compact = col()
-            .absolute()
-            .inset_all(0.0)
+            .overlay()
             .items_center()
             .justify_center()
             .gap(metric::power::TEXT_GAP)
@@ -155,8 +154,7 @@ pub fn power_menu<M: 'static>(
             texts = texts.child(text(hint, TypeStyle::BODY_S, fg));
         }
         let expanded = row()
-            .absolute()
-            .inset_all(0.0)
+            .overlay()
             .items_center()
             .justify_center()
             .gap(metric::power::CONTENT_GAP)
