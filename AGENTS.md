@@ -8,7 +8,7 @@ GitHub Project and repository Issues (vision and known risks in `docs/roadmap.md
 
 - **Triton (this repo)** — graphical desktop/UI layer: shell, panel, launcher, notifications, greeter, lock screen, OOBE/installer UI, settings, and system monitor.
 - **`mercury` (`../mercury`)** — immutable bootc base OS: kernel, drivers, boot/Secure Boot, systemd services, portals, and OS plumbing.
-- **`nx` (`../nx`)** — unprivileged user package manager (`nixpkgs-unstable`).
+- **`kuiper` (`../kuiper`)** — unprivileged user package manager (`nixpkgs-unstable`, CLI shortcut `kpx`).
 
 ## Workflow & rules
 
