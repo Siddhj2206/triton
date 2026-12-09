@@ -231,38 +231,43 @@ fn power_saver_is_held_while_the_battery_is_low() {
 }
 
 #[test]
-fn the_restart_targets_open_out_and_the_menu_glides_to_make_room() {
+fn the_restart_targets_open_out_without_shifting_the_actions() {
     let mut rig = Rig::open();
-    let top = |rig: &Rig| {
-        rig.session
-            .hit_rect("power-actions")
-            .or_else(|| {
-                let key = triton_engine::NodeKey::named("power-actions");
-                let node = rig
-                    .session
-                    .frame()
-                    .nodes
-                    .iter()
-                    .find(|n| n.key == Some(key));
-                node.map(|n| n.rect)
-            })
-            .expect("the actions")
-            .y
+    let rect_of = |rig: &Rig, name: &'static str| {
+        rig.session.hit_rect(name).or_else(|| {
+            let key = triton_engine::NodeKey::named(name);
+            rig.session
+                .frame()
+                .nodes
+                .iter()
+                .find(|n| n.key == Some(key))
+                .map(|n| n.rect)
+        })
     };
     rig.session.advance(std::time::Duration::from_secs(1));
     rig.render();
-    let before = top(&rig);
+    let before = rect_of(&rig, "power-actions").expect("the actions");
+    assert!(
+        rect_of(&rig, "power-into").is_none(),
+        "targets stay hidden until Restart is focused"
+    );
     rig.press(Key::Char('4'));
-    let moving = top(&rig);
+    let moving = rect_of(&rig, "power-actions").expect("the actions");
     rig.session.advance(std::time::Duration::from_secs(1));
     rig.render();
-    let after = top(&rig);
+    let after = rect_of(&rig, "power-actions").expect("the actions");
+    let targets = rect_of(&rig, "power-into").expect("the restart targets");
     assert!(
-        after < before - 10.0,
-        "room made for the targets: {before} to {after}"
+        (moving.y - before.y).abs() < 0.5 && (after.y - before.y).abs() < 0.5,
+        "actions stay anchored: {}, {}, {}",
+        before.y,
+        moving.y,
+        after.y
     );
     assert!(
-        moving > after + 5.0,
-        "it glides: {before}, {moving}, {after}"
+        targets.y > after.y + after.h,
+        "targets open below the actions: targets {} vs actions bottom {}",
+        targets.y,
+        after.y + after.h
     );
 }
