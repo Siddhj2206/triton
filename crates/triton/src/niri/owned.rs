@@ -252,7 +252,9 @@ pub fn write_cursor(config_dir: &Path, theme: &str, size: u8) -> Result<(), Niri
 
 /// Keep these input settings in `triton/settings.kdl`, if niri accepts them.
 pub fn write_input(config_dir: &Path, input: &Input) -> Result<(), NiriConfigError> {
-    update_settings_section(config_dir, &["input"], &input.render(""))
+    // `Input::render` also emits `binds { XF86PowerOff ... }` when power-key
+    // handling is set to PowerMenu, so replace both `input` and `binds`.
+    update_settings_section(config_dir, &["input", "binds"], &input.render(""))
 }
 
 /// Keep these layout settings in `triton/settings.kdl`, if niri accepts them.
@@ -493,6 +495,29 @@ mod tests {
                 .and_then(|m| m.modified())
                 .expect("mtime"),
             at
+        );
+    }
+
+    #[test]
+    fn write_input_replaces_existing_power_key_binds_block() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let owned = dir.path().join(OWNED_DIR);
+        fs::create_dir_all(&owned).expect("dir");
+        fs::write(
+            owned.join("settings.kdl"),
+            "input {\n    disable-power-key-handling\n}\n\
+             binds {\n    XF86PowerOff { spawn \"triton\" \"msg\" \"panel\" \"power-menu\"; }\n}\n",
+        )
+        .expect("seed");
+        let mut input = Input::read(dir.path());
+        input.power_key = crate::niri::input::PowerKey::Menu;
+        write_input(dir.path(), &input).expect("first write");
+        write_input(dir.path(), &input).expect("second write");
+        let text = fs::read_to_string(owned.join("settings.kdl")).expect("read");
+        assert_eq!(
+            text.matches("binds {").count(),
+            1,
+            "no duplicate binds:\n{text}"
         );
     }
 }
