@@ -160,8 +160,9 @@ fn pane_view(
         "settings-results".to_owned()
     } else {
         let page = settings.page;
-        let heading = page::subpage_header(settings, state, ctx)
-            .unwrap_or_else(|| page_heading(page.title(), None, theme));
+        let heading = page::subpage_header(settings, state, ctx).unwrap_or_else(|| {
+            page_heading(page.title(), None, theme).p(Edges::new(0.0, m::ROW_PAD, 2.0, m::ROW_PAD))
+        });
         column = column
             .child(heading)
             .children(page::body(settings, state, width, ctx));

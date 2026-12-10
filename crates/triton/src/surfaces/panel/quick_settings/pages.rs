@@ -1052,8 +1052,8 @@ fn network_actions(
         ));
     let buttons = network_buttons(ap, theme, ctx);
     col()
-        .gap(m::GAP * 0.5)
-        .p(triton_engine::Edges::xy(m::PAD, m::GAP * 0.5))
+        .gap(8.0)
+        .p(triton_engine::Edges::xy(crate::metric::list::PAD_X, 10.0))
         .child_opt((!facts.is_empty()).then(|| {
             text(
                 facts.join(" · "),
@@ -1107,9 +1107,9 @@ fn network_buttons(
         ]
     });
     row()
+        .w_full()
         .justify_end()
-        .p(triton_engine::Edges::xy(m::GAP, m::GAP * 0.5))
-        .gap(m::GAP)
+        .gap(8.0)
         .children(saved.into_iter().flatten())
         .child_opt(
             stop.map(|label| action("qs-disconnect".to_owned(), label, QsMessage::Disconnect)),

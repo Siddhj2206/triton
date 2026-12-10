@@ -1,5 +1,7 @@
-//! Springs, not durations. Every spring is critically damped, so nothing
-//! overshoots. Reduce motion swaps them for 120 ms fades.
+//! Springs, not durations. Structural springs are critically damped (`1.0`),
+//! so everyday UI never wobbles; expressive springs (`0.82–0.85`) add subtle
+//! physical overshoot for tactile/momentum interactions (switches, gliding
+//! pills, drawers). Reduce motion swaps them for 120 ms fades.
 //!
 //! Interactive state changes are springs. [`Easing`] curves and
 //! [`Motion::Tween`] exist for clock-driven motion that has a natural length:
@@ -28,10 +30,25 @@ impl Spring {
     pub const SPATIAL_FAST: Spring = tokens::SPRING_SPATIAL_FAST;
     pub const SPATIAL: Spring = tokens::SPRING_SPATIAL_DEFAULT;
     pub const SPATIAL_SLOW: Spring = tokens::SPRING_SPATIAL_SLOW;
-    /// Color and opacity.
+    /// Tactile/momentum spatial springs with subtle overshoot: switches,
+    /// gliding active indicators, drawers, and direct gesture releases.
+    pub const SPATIAL_EXPRESSIVE_FAST: Spring = tokens::SPRING_SPATIAL_EXPRESSIVE_FAST;
+    pub const SPATIAL_EXPRESSIVE: Spring = tokens::SPRING_SPATIAL_EXPRESSIVE;
+    /// Color and opacity (always critically damped — never overshoot color).
     pub const EFFECTS_FAST: Spring = tokens::SPRING_EFFECTS_FAST;
     pub const EFFECTS: Spring = tokens::SPRING_EFFECTS_DEFAULT;
     pub const EFFECTS_SLOW: Spring = tokens::SPRING_EFFECTS_SLOW;
+
+    /// Every spatial spring in the system.
+    pub const ALL_SPATIAL: [Spring; 5] = [
+        Self::SPATIAL_FAST,
+        Self::SPATIAL,
+        Self::SPATIAL_SLOW,
+        Self::SPATIAL_EXPRESSIVE_FAST,
+        Self::SPATIAL_EXPRESSIVE,
+    ];
+    /// Every effects (color/opacity) spring in the system.
+    pub const ALL_EFFECTS: [Spring; 3] = [Self::EFFECTS_FAST, Self::EFFECTS, Self::EFFECTS_SLOW];
 
     /// Displacement from the target and velocity after `t` seconds, starting from
     /// displacement `x0` and velocity `v0`. Closed form, so it is exact for any `t`.

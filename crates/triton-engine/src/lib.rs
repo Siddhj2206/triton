@@ -44,6 +44,7 @@
 pub struct EngineGuide;
 
 pub mod anim;
+pub mod audit;
 mod damage;
 pub mod draw;
 pub mod error;

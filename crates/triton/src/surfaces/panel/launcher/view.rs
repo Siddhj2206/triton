@@ -12,8 +12,9 @@ use triton_engine::{
 };
 use triton_kit::{
     Button, ButtonSize, ButtonTone, CapPart, Chip, ChipKind, DividerStyle, KeyHint, KeycapStyle,
-    Orientation, PickerRow, ScrollAreaOptions, ScrollExtent, SearchHeader, button, chip, divider,
-    keycap, panel, picker_disc, picker_row, row_inks, scroll_area, search_header,
+    Orientation, PickerRow, ScrollAreaOptions, ScrollExtent, SearchHeader, SegmentedItem,
+    SegmentedStyle, button, chip, divider, keycap, panel, picker_disc, picker_row, row_inks,
+    scroll_area, search_header, segmented,
 };
 use triton_kit::{SectionStyle, section_header};
 
@@ -103,12 +104,24 @@ fn header(
         )
     };
     let filters: Vec<Element<ShellMessage>> = match mode {
-        Mode::Apps => Scope::ALL
-            .map(|scope| {
-                let pick = Some(send(LauncherMsg::Scope(scope)));
-                tag(scope.label(), ChipKind::Tag, view.scope == scope, pick)
-            })
-            .into(),
+        Mode::Apps => {
+            let selected = Scope::ALL.iter().position(|&s| s == view.scope);
+            let items = Scope::ALL
+                .into_iter()
+                .map(|scope| SegmentedItem {
+                    icon: None,
+                    label: Some(scope.label().to_owned()),
+                    on_click: Some(send(LauncherMsg::Scope(scope))),
+                })
+                .collect();
+            vec![box_().w(216.0).flex_shrink(0.0).child(segmented(
+                NodeKey::named("launcher-scope"),
+                SegmentedStyle::Veil,
+                selected,
+                theme,
+                items,
+            ))]
+        }
         Mode::Commands => vec![tag("Commands", ChipKind::StatusWarm, true, None)],
         Mode::Calc => Vec::new(),
     };

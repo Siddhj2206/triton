@@ -5,6 +5,7 @@ mod bar;
 mod centre;
 mod cli;
 mod clipboard;
+mod design_audit;
 mod displays;
 mod greeter;
 mod headless;
