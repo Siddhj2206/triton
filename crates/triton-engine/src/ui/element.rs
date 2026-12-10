@@ -300,6 +300,9 @@ pub struct Element<M> {
     /// no hit targets, so clicks fall through to whatever is below (OSDs,
     /// panels on their way out).
     pub input_transparent: bool,
+    /// Optional semantic role tag (e.g. `"chip-tag"`, `"button"`) recorded on
+    /// [`crate::NodeInfo::role`] for semantic audits and accessibility.
+    pub role: Option<&'static str>,
     /// Marks whether this element claims pointer input for Wayland input regions
     /// (defaults to true when it has a fill or interaction handler).
     pub captures_input: bool,
@@ -332,6 +335,7 @@ impl<M> Element<M> {
             hoverable: false,
             input_opaque: false,
             input_transparent: false,
+            role: None,
             captures_input: false,
             wave: None,
             edge_fade: None,
@@ -360,6 +364,12 @@ impl<M> Element<M> {
 
     pub fn id(mut self, key: impl Into<NodeKey>) -> Self {
         self.key = Some(key.into());
+        self
+    }
+
+    /// Tag this element with a semantic role (e.g. `"chip-tag"`, `"button"`).
+    pub fn semantic_role(mut self, role: &'static str) -> Self {
+        self.role = Some(role);
         self
     }
 

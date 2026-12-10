@@ -163,6 +163,11 @@ When adding any new setting, control, or view, use this decision table — never
   - **Direct controls**: instant pointer-down feedback (`PRESS_SCALE = 0.97`).
   - **Pointer-summoned panels/popovers**: `Motion::ENTER` (`160ms` strong ease-out), faster `Motion::EXIT` (`110ms`). Never use `Easing::EASE_IN` or `scale(0.0)`.
 - **Springs**: `Spring::SPATIAL*` and `Spring::EFFECTS*` are critically damped (`1.0`, zero overshoot) by default; `Spring::SPATIAL_EXPRESSIVE*` (`0.82–0.85`) is reserved for tactile/momentum interactions (switches, gliding active pills, drawers, flick releases) — never for color or opacity.
+- **General engine primitives** (`triton_engine::Animator`): micro-interactions are composed from three general primitives rather than widget-specific hacks:
+  - `anim.impulse(key, rest, velocity, spring)` — additive velocity impulse on any `Animatable` (`f32`, `(f32, f32)`, `SubtreeTransform`, `Corners`, `Rgba`), sampled via `anim.animate`.
+  - `anim.phase(key, active, period, settle)` — unitless `[0.0..1.0)` cyclic phase that coasts smoothly to the next cycle boundary when `active` stops instead of snapping to `0`, settling to 0fps.
+  - `anim.advance_cycle(key, settle)` — interruptible one-shot `+1.0` cycle advance.
+  - Composable `MotionExt` helpers in `triton-kit` (`.cycle_rotate(...)`, `.impulse_scale(...)`) and `segmented_animated` build on these primitives.
 - **Reduced motion**: Every spring/tween collapses to `Motion::REDUCED` (`<= 120ms` fade) or stays `INSTANT`, with zero continuous frames.
 
 ---
@@ -172,5 +177,5 @@ When adding any new setting, control, or view, use this decision table — never
 | Tier | What it checks | Cost | Location |
 | --- | --- | --- | --- |
 | **Tier 1: Static & Token** | Text (4.5:1) & non-text UI (3:1) contrast, tonal surface stepping, material depth hierarchy, optical tracking & leading, min type size, 4px grid, motion ceilings, no literal colors/radii/`EASE_IN`/`scale(0)` | **0 LLM tokens** (`mise run check`) | `crates/triton-design/tests/it/`, `crates/triton/tests/it/repo_rules.rs` |
-| **Tier 2: Dynamic Headless** | Computed `Frame` geometry & `Animator` across all Settings pages and shell surfaces: 0fps idle churn, optical rail alignment, inter-group vs. intra-group rhythm, hit-target minimums, Demo + Worst-Case non-overflow/non-NaN bounds, reduced-motion settle | **0 LLM tokens** (`mise run check`) | `crates/triton/tests/it/design_audit.rs` |
+| **Tier 2: Dynamic Headless** | Computed `BuiltFrame` geometry & `Animator` across all 24 shell surfaces (`triton --audit --all`) and all 21 Settings pages: 0fps idle churn, optical rail alignment, hit-target minimums, segmented ceilings, loose chip rows, unwrapped long text, text overlap, Demo + Worst-Case bounds, reduced-motion settle | **0 LLM tokens** (`mise run check` / `triton --audit --all`) | `crates/triton-engine/src/audit.rs`, `crates/triton/tests/it/design_audit.rs` |
 | **Tier 3: Targeted Visual** | Offscreen `--snap` of only the 1–3 surfaces actively being refined; every visual catch is promoted into Tier 1 or Tier 2 | Minimal tokens | `mise run snap -- target/snap.png --surface <role>` |

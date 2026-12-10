@@ -17,6 +17,9 @@ use crate::tokens;
 /// How large a button is while pressed: the touch is felt, not watched.
 pub const PRESS_SCALE: f32 = 0.97;
 
+/// Standard period for cyclic micro-interactions (refresh/sync turns, pulses).
+pub const CYCLE_PERIOD: Duration = Duration::from_millis(850);
+
 /// A damped spring with unit mass.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Spring {

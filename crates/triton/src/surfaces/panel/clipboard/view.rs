@@ -17,7 +17,7 @@ use triton_kit::Theme;
 use triton_kit::{
     Button, ButtonSize, ButtonTone, CapPart, IconButton, KeyHint, PickerRow, ScrollAreaOptions,
     ScrollExtent, SearchField, SearchMode, SegmentedItem, SegmentedStyle, button, icon_button,
-    panel, picker_disc, picker_row, row_inks, scroll_area, search_field, segmented, wavy_ring,
+    panel, picker_disc, picker_row, row_inks, scroll_area, search_field, wavy_ring,
 };
 use triton_services::{ClipContent, ClipEntry, SECRET_TTL};
 
@@ -72,7 +72,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
                 .flex_shrink(0.0)
                 .gap(m::GAP)
                 .child(search(view, state, ctx))
-                .child(filters(view, theme))
+                .child(filters(view, theme, ctx.anim))
                 .child(list(&found, selected, state, ctx)),
         )
         .child(right);
@@ -133,7 +133,11 @@ fn search(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Elemen
         .child(clear)
 }
 
-fn filters(view: &State, theme: &Theme) -> Element<ShellMessage> {
+fn filters(
+    view: &State,
+    theme: &Theme,
+    anim: &mut triton_engine::Animator,
+) -> Element<ShellMessage> {
     let selected = ClipFilter::ALL.iter().position(|&f| f == view.filter);
     let items = ClipFilter::ALL
         .into_iter()
@@ -143,11 +147,12 @@ fn filters(view: &State, theme: &Theme) -> Element<ShellMessage> {
             on_click: Some(send(ClipMsg::Filter(filter))),
         })
         .collect();
-    segmented(
+    triton_kit::segmented_animated(
         NodeKey::named("clipboard-filter"),
         SegmentedStyle::Veil,
         selected,
         theme,
+        anim,
         items,
     )
     .flex_shrink(0.0)

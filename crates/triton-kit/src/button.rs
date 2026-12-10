@@ -9,8 +9,7 @@ use crate::metric;
 use crate::theme::StateLayerExt;
 use triton_design::color::STATE_LAYER;
 use triton_design::icon::{Icon, IconStyle};
-use triton_design::motion::PRESS_SCALE;
-use triton_design::motion::Spring;
+use triton_design::motion::{PRESS_SCALE, Spring};
 use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE, connected_corners};
 use triton_design::typography::TypeStyle;
 use triton_engine::anim::Animator;
@@ -470,8 +469,14 @@ pub fn chip<M: 'static>(theme: &Theme, spec: Chip<M>) -> Element<M> {
         spec.icon
     };
 
+    let chip_role = match spec.kind {
+        ChipKind::Tag => "chip-tag",
+        ChipKind::Filter => "chip-filter",
+        ChipKind::StatusNeutral | ChipKind::StatusWarm | ChipKind::StatusError => "chip-status",
+    };
     let mut el = row()
         .id(spec.key)
+        .semantic_role(chip_role)
         .h(metric::chip::HEIGHT)
         .px(if spec.kind == ChipKind::Tag {
             metric::chip::TAG_PAD
@@ -737,6 +742,81 @@ pub fn segmented<M: 'static>(
             .items_center()
             .justify_center()
             .rounded(Corners(connected_corners(i, count, end)))
+            .smoothing(CORNER_SMOOTHING)
+            .bg(bg)
+            .child_opt(
+                item.icon
+                    .map(|ic| icon(ic, IconStyle::Outlined, SIZE.icon_m, fg)),
+            )
+            .child_opt(item.label.map(|l| text(l, style.font(), fg)));
+        if let Some(click) = item.on_click {
+            cell = cell
+                .state_layers(bg, fg)
+                .press_scale(PRESS_SCALE)
+                .on_click(click);
+        }
+        cell
+    });
+
+    row()
+        .id(group_key)
+        .w_full()
+        .gap(metric::segmented::GAP)
+        .children(cells)
+}
+
+/// Animated [`segmented`] connected button group: the selected cell's fill,
+/// ink, and corners morph smoothly through `anim` — unselected cells keep tight
+/// [`connected_corners`] joins while the active cell springs open into a full
+/// pill (`Spring::SPATIAL_EXPRESSIVE_FAST`). Settles to 0 fps at rest.
+pub fn segmented_animated<M: 'static>(
+    key: impl Into<NodeKey>,
+    style: SegmentedStyle,
+    selected: Option<usize>,
+    theme: &Theme,
+    anim: &mut Animator,
+    items: Vec<SegmentedItem<M>>,
+) -> Element<M> {
+    let group_key = key.into();
+    let s = &theme.scheme;
+    let count = items.len();
+    let h = style.height();
+    let end = style.end_radius();
+    let pad = if count as f32 >= metric::segmented::DENSE_FROM {
+        metric::segmented::PAD_DENSE
+    } else {
+        metric::segmented::PAD
+    };
+
+    let cells = items.into_iter().enumerate().map(|(i, item)| {
+        let cell_key = group_key.child(("seg cell", i));
+        let on = selected == Some(i);
+        let (target_bg, target_fg) = if on {
+            (Rgba::from_color(s.primary), Rgba::from_color(s.on_primary))
+        } else {
+            (style.cell_fill(theme), Rgba::from_color(s.on_surface))
+        };
+        let target_corners = if on {
+            Corners::all(h * 0.5)
+        } else {
+            Corners(connected_corners(i, count, end))
+        };
+        let bg = anim.color(cell_key.child("seg bg"), target_bg, Spring::EFFECTS);
+        let fg = anim.color(cell_key.child("seg fg"), target_fg, Spring::EFFECTS);
+        let corners = anim.corners(
+            cell_key.child("seg corner"),
+            target_corners,
+            Spring::SPATIAL_EXPRESSIVE_FAST,
+        );
+        let mut cell = row()
+            .id(cell_key)
+            .h(h)
+            .flex_1()
+            .px(pad)
+            .gap(metric::button::GAP)
+            .items_center()
+            .justify_center()
+            .rounded(corners)
             .smoothing(CORNER_SMOOTHING)
             .bg(bg)
             .child_opt(

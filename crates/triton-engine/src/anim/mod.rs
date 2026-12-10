@@ -206,6 +206,24 @@ struct Timeline {
     last_seen: u64,
 }
 
+/// Smooth continuous-or-one-shot cyclic phase (`0.0..1.0`) that coasts to the
+/// next integer cycle boundary when `active` ends, instead of snapping to 0.
+#[derive(Debug, Clone, Copy)]
+struct PhaseState {
+    /// Monotonic cycle counter (`0.0` at rest; `fract()` is the phase).
+    cycles: f32,
+    last_t: Instant,
+    active: bool,
+    settle: Option<Animated>,
+    last_seen: u64,
+}
+
+impl PhaseState {
+    fn is_active(&self, now: Instant) -> bool {
+        self.active || self.settle.as_ref().is_some_and(|a| !a.is_settled(now))
+    }
+}
+
 /// Engine-owned per-surface animation registry.
 #[derive(Debug)]
 pub struct Animator {
@@ -218,6 +236,7 @@ pub struct Animator {
     presences: HashMap<NodeKey, PresenceState>,
     shakes: HashMap<NodeKey, ShakeState>,
     timelines: HashMap<NodeKey, Timeline>,
+    phases: HashMap<NodeKey, PhaseState>,
 }
 
 impl Default for Animator {
@@ -239,6 +258,7 @@ impl Animator {
             presences: HashMap::new(),
             shakes: HashMap::new(),
             timelines: HashMap::new(),
+            phases: HashMap::new(),
         }
     }
 
@@ -259,6 +279,7 @@ impl Animator {
         self.presences.retain(|_, e| fresh(e.last_seen));
         self.shakes.retain(|_, e| fresh(e.last_seen));
         self.timelines.retain(|_, e| fresh(e.last_seen));
+        self.phases.retain(|_, e| fresh(e.last_seen));
     }
 
     /// Current frame timestamp set by [`Self::begin_frame`].
@@ -632,6 +653,169 @@ impl Animator {
         entry.offset(self.now)
     }
 
+    // ── general impulses and cyclic phases ──────────────────────────────────
+
+    /// Inject a per-channel velocity `impulse` into any [`Animatable`] track,
+    /// springing back to `rest` on `spring`.
+    ///
+    /// Sample the track with [`Self::animate`] using the same `key`, `rest`,
+    /// and `spring`. If the track is already moving, the impulse adds to its
+    /// current velocity so repeated triggers stay continuous. No-op under
+    /// `reduce_motion`.
+    pub fn impulse<T: Animatable>(
+        &mut self,
+        key: impl Into<NodeKey>,
+        rest: T,
+        velocity: T,
+        spring: Spring,
+    ) {
+        if self.reduce_motion {
+            return;
+        }
+        let key = key.into();
+        let now = self.now;
+        let generation = self.generation;
+        let tr = Transition::spring(spring);
+        let mut goal = [0.0; MAX_CHANNELS];
+        let mut vel = [0.0; MAX_CHANNELS];
+        rest.write(&mut goal);
+        velocity.write(&mut vel);
+
+        let track = self
+            .tracks
+            .entry((key, TypeId::of::<T>()))
+            .or_insert_with(|| {
+                let channels = (0..T::CHANNELS)
+                    .map(|i| Animated::new(goal[i], tr.motion, T::epsilon(i), now))
+                    .collect();
+                Track {
+                    channels,
+                    transition: tr,
+                    last_seen: generation,
+                }
+            });
+        track.last_seen = generation;
+        track.transition = tr;
+        for (i, ch) in track.channels.iter_mut().enumerate() {
+            let cur_pos = ch.value(now);
+            let cur_vel = ch.velocity(now);
+            ch.set_motion(tr.motion, now);
+            ch.set_target(goal[i], now);
+            ch.restart_from(cur_pos, cur_vel + vel[i], now);
+        }
+    }
+
+    /// Continuous cyclic phase in `0.0..1.0` while `active` is `true`, coasting
+    /// smoothly on `settle` to the next integer cycle boundary (`0.0`) when
+    /// `active` becomes `false` instead of snapping back.
+    ///
+    /// Drives any cyclic motion (rotation via `phase * TAU`, wave ripples,
+    /// breathing pulses). Settles to 0 fps when idle, and returns `0.0` under
+    /// `reduce_motion`.
+    pub fn phase(
+        &mut self,
+        key: impl Into<NodeKey>,
+        active: bool,
+        period: Duration,
+        settle: Spring,
+    ) -> f32 {
+        let key = key.into();
+        if self.reduce_motion || period.is_zero() {
+            if let Some(p) = self.phases.get_mut(&key) {
+                p.active = false;
+                p.settle = None;
+                p.cycles = 0.0;
+                p.last_seen = self.generation;
+            }
+            return 0.0;
+        }
+        let now = self.now;
+        let generation = self.generation;
+        let rate = 1.0 / period.as_secs_f32();
+        let state = self.phases.entry(key).or_insert_with(|| PhaseState {
+            cycles: 0.0,
+            last_t: now,
+            active,
+            settle: None,
+            last_seen: generation,
+        });
+        state.last_seen = generation;
+
+        if active {
+            if let Some(s) = state.settle.take() {
+                state.cycles = s.value(now);
+            }
+            let dt = now
+                .saturating_duration_since(state.last_t)
+                .as_secs_f32()
+                .min(0.1);
+            state.cycles += rate * dt;
+            state.active = true;
+            state.last_t = now;
+            return state.cycles.rem_euclid(1.0);
+        }
+
+        if state.active {
+            state.active = false;
+            let rem = state.cycles.rem_euclid(1.0);
+            if rem > 0.003 && (1.0 - rem) > 0.003 {
+                let target = state.cycles + (1.0 - rem);
+                let mut anim = Animated::new(state.cycles, Motion::Spring(settle), 0.001, now);
+                anim.set_target(target, now);
+                anim.restart_from(state.cycles, rate, now);
+                state.settle = Some(anim);
+            } else {
+                state.cycles = 0.0;
+                state.settle = None;
+            }
+        }
+
+        state.last_t = now;
+        if let Some(anim) = state.settle {
+            if anim.is_settled(now) {
+                state.cycles = 0.0;
+                state.settle = None;
+                return 0.0;
+            }
+            state.cycles = anim.value(now);
+            return state.cycles.rem_euclid(1.0);
+        }
+        0.0
+    }
+
+    /// Advance a [`Self::phase`] key by one full cycle (`+1.0`) on `settle`,
+    /// preserving any in-flight velocity so repeated triggers stay continuous.
+    /// No-op under `reduce_motion`.
+    pub fn advance_cycle(&mut self, key: impl Into<NodeKey>, settle: Spring) {
+        if self.reduce_motion {
+            return;
+        }
+        let key = key.into();
+        let now = self.now;
+        let generation = self.generation;
+        let state = self.phases.entry(key).or_insert_with(|| PhaseState {
+            cycles: 0.0,
+            last_t: now,
+            active: false,
+            settle: None,
+            last_seen: generation,
+        });
+        state.last_seen = generation;
+        state.last_t = now;
+
+        let (cur, vel) = match state.settle {
+            Some(a) => (a.value(now), a.velocity(now)),
+            None => (state.cycles, 0.0),
+        };
+        let next = cur.floor() + 1.0;
+        let target = if next - cur < 0.05 { next + 1.0 } else { next };
+        let mut anim = Animated::new(cur, Motion::Spring(settle), 0.001, now);
+        anim.set_target(target, now);
+        anim.restart_from(cur, vel, now);
+        state.cycles = cur;
+        state.settle = Some(anim);
+    }
+
     /// Whether any [`Self::presence`] seen in the last frame is still mounted:
     /// shown, or exiting and not yet settled at `0`. A surface removed with
     /// [`crate::SurfaceSpec::linger`] stays until this turns `false`.
@@ -656,6 +840,7 @@ impl Animator {
                 .any(|t| t.last_seen == self.generation && t.end.is_none_or(|end| now < end))
             || (!self.reduce_motion && self.continuous_active)
             || (!self.reduce_motion && self.shakes.values().any(|e| e.is_active(now)))
+            || (!self.reduce_motion && self.phases.values().any(|e| e.is_active(now)))
     }
 }
 
@@ -1250,5 +1435,106 @@ mod tests {
             mid > 0.2,
             "reduced motion must drop pending delay, got {mid}"
         );
+    }
+
+    #[test]
+    fn phase_coasts_to_cycle_boundary_and_settles_idle() {
+        let t0 = Instant::now();
+        let mut anim = Animator::new();
+        let period = Duration::from_millis(800);
+
+        // Idle at first sight -> 0.0 and not animating.
+        step(&mut anim, t0, false);
+        assert_eq!(anim.phase("cycle", false, period, Spring::SPATIAL), 0.0);
+        anim.end_frame();
+        assert!(!anim.is_animating());
+
+        // Advance actively for 200ms (quarter cycle = 0.25).
+        step(&mut anim, t0 + Duration::from_millis(16), false);
+        let _ = anim.phase("cycle", true, period, Spring::SPATIAL);
+        anim.end_frame();
+        assert!(anim.is_animating());
+
+        let t_mid = t0 + Duration::from_millis(216);
+        step(&mut anim, t_mid, false);
+        let mid = anim.phase("cycle", true, period, Spring::SPATIAL);
+        anim.end_frame();
+        assert!(mid > 0.1 && mid < 0.5, "expected partial cycle, got {mid}");
+
+        // Stop active phase: must NOT snap to 0; must coast forward toward 1.0.
+        let t_stop = t_mid + Duration::from_millis(16);
+        step(&mut anim, t_stop, false);
+        let coast0 = anim.phase("cycle", false, period, Spring::SPATIAL);
+        anim.end_frame();
+        assert!(
+            coast0 > 0.1,
+            "stopping active phase should not snap to 0, got {coast0}"
+        );
+        assert!(anim.is_animating());
+
+        // Eventually completes the cycle and settles at 0fps.
+        let t_done = t_stop + Duration::from_secs(3);
+        step(&mut anim, t_done, false);
+        let done = anim.phase("cycle", false, period, Spring::SPATIAL);
+        anim.end_frame();
+        assert_eq!(done, 0.0);
+        assert!(!anim.is_animating());
+    }
+
+    #[test]
+    fn generic_impulse_and_advance_cycle_settle_and_respect_reduce_motion() {
+        let t0 = Instant::now();
+        let mut anim = Animator::new();
+
+        step(&mut anim, t0, false);
+        anim.advance_cycle("cycle", Spring::SPATIAL);
+        anim.impulse("scale", 1.0_f32, 4.5_f32, Spring::SPATIAL_EXPRESSIVE_FAST);
+        anim.impulse(
+            "offset",
+            (0.0_f32, 0.0_f32),
+            (180.0_f32, 0.0_f32),
+            Spring::SPATIAL_FAST,
+        );
+        anim.end_frame();
+        assert!(anim.is_animating());
+
+        step(&mut anim, t0 + Duration::from_millis(24), false);
+        let p = anim.phase("cycle", false, Duration::from_millis(800), Spring::SPATIAL);
+        let s = anim.animate("scale", 1.0_f32, Spring::SPATIAL_EXPRESSIVE_FAST);
+        let (dx, dy) = anim.animate("offset", (0.0_f32, 0.0_f32), Spring::SPATIAL_FAST);
+        anim.end_frame();
+        assert!(p > 0.02, "expected cycle to advance, got {p}");
+        assert!(s > 1.03, "expected scalar impulse > 1.03, got {s}");
+        assert!(dx > 0.5 && dy.abs() < 0.1, "dx={dx}, dy={dy}");
+
+        // Settles cleanly at rest.
+        step(&mut anim, t0 + Duration::from_secs(3), false);
+        assert_eq!(
+            anim.phase("cycle", false, Duration::from_millis(800), Spring::SPATIAL),
+            0.0
+        );
+        assert!(
+            (anim.animate("scale", 1.0_f32, Spring::SPATIAL_EXPRESSIVE_FAST) - 1.0).abs() < 0.01
+        );
+        let (dx_done, dy_done) = anim.animate("offset", (0.0_f32, 0.0_f32), Spring::SPATIAL_FAST);
+        assert!(dx_done.abs() < 0.5 && dy_done.abs() < 0.5);
+        anim.end_frame();
+        assert!(!anim.is_animating());
+
+        // Reduced motion: impulses and cycle advances are no-ops.
+        let mut reduced = Animator::new();
+        step(&mut reduced, t0, true);
+        reduced.advance_cycle("cycle", Spring::SPATIAL);
+        reduced.impulse("scale", 1.0_f32, 4.5_f32, Spring::SPATIAL_EXPRESSIVE_FAST);
+        assert_eq!(
+            reduced.phase("cycle", true, Duration::from_millis(800), Spring::SPATIAL),
+            0.0
+        );
+        assert_eq!(
+            reduced.animate("scale", 1.0_f32, Spring::SPATIAL_EXPRESSIVE_FAST),
+            1.0
+        );
+        reduced.end_frame();
+        assert!(!reduced.is_animating());
     }
 }

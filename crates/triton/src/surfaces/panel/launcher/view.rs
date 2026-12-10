@@ -14,7 +14,7 @@ use triton_kit::{
     Button, ButtonSize, ButtonTone, CapPart, Chip, ChipKind, DividerStyle, KeyHint, KeycapStyle,
     Orientation, PickerRow, ScrollAreaOptions, ScrollExtent, SearchHeader, SegmentedItem,
     SegmentedStyle, button, chip, divider, keycap, panel, picker_disc, picker_row, row_inks,
-    scroll_area, search_header, segmented,
+    scroll_area, search_header,
 };
 use triton_kit::{SectionStyle, section_header};
 
@@ -114,13 +114,19 @@ fn header(
                     on_click: Some(send(LauncherMsg::Scope(scope))),
                 })
                 .collect();
-            vec![box_().w(216.0).flex_shrink(0.0).child(segmented(
-                NodeKey::named("launcher-scope"),
-                SegmentedStyle::Veil,
-                selected,
-                theme,
-                items,
-            ))]
+            vec![
+                box_()
+                    .w(216.0)
+                    .flex_shrink(0.0)
+                    .child(triton_kit::segmented_animated(
+                        NodeKey::named("launcher-scope"),
+                        SegmentedStyle::Veil,
+                        selected,
+                        theme,
+                        ctx.anim,
+                        items,
+                    )),
+            ]
         }
         Mode::Commands => vec![tag("Commands", ChipKind::StatusWarm, true, None)],
         Mode::Calc => Vec::new(),

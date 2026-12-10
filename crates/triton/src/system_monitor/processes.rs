@@ -416,23 +416,24 @@ fn detail(
         0 => 1,
         _ => 2,
     };
-    let priorities =
-        row()
-            .gap(m::TIGHT_GAP)
-            .items_center()
-            .children(levels.iter().enumerate().map(|(i, &(label, nice))| {
-                chip(
-                    theme,
-                    Chip {
-                        key: NodeKey::named(&format!("monitor-priority-{label}")),
-                        label: label.to_owned(),
-                        kind: ChipKind::Filter,
-                        selected: i == current,
-                        on_click: Some(ClickHandler::new(send(MonitorMsg::Priority { pid, nice }))),
-                        ..Chip::default()
-                    },
-                )
-            }));
+    let priorities = box_()
+        .w(216.0)
+        .flex_shrink(0.0)
+        .child(triton_kit::segmented_animated(
+            NodeKey::named("monitor-priority"),
+            triton_kit::SegmentedStyle::Standard,
+            Some(current),
+            theme,
+            ctx.anim,
+            levels
+                .iter()
+                .map(|&(label, nice)| triton_kit::SegmentedItem {
+                    icon: None,
+                    label: Some(label.to_owned()),
+                    on_click: Some(ClickHandler::new(send(MonitorMsg::Priority { pid, nice }))),
+                })
+                .collect(),
+        ));
     let heading = row()
         .w_full()
         .gap(m::SMALL_GAP)

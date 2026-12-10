@@ -40,7 +40,7 @@ mod window;
 
 pub use button::{
     Button, ButtonSize, ButtonTone, Chip, ChipKind, IconButton, SegmentedItem, SegmentedStyle,
-    ToggleTile, button, chip, chip_strip, icon_button, segmented, toggle_tile,
+    ToggleTile, button, chip, chip_strip, icon_button, segmented, segmented_animated, toggle_tile,
 };
 pub use chart::{area_chart, chart_card};
 pub use chrome::{
@@ -64,7 +64,7 @@ pub use surface::{
     scroll_area, section, section_header, shadow_gutter,
 };
 pub use table::{SortDir, TableColumn, TableDensity, table_header, table_row};
-pub use theme::{MaterialExt, StateLayerExt, Theme};
+pub use theme::{MaterialExt, MotionExt, StateLayerExt, Theme};
 pub use toast::{ToastCard, ToastIdentity, ToastVariant, toast_card};
 pub use window::{NavItem, WindowSidebar, nav_item, page_heading, window_sidebar};
 

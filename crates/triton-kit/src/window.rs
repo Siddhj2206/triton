@@ -88,7 +88,9 @@ pub fn nav_item<M: 'static>(theme: &Theme, spec: NavItem<M>) -> Element<M> {
         .child(line)
         .child_opt(spec.below);
     if let Some(click) = spec.on_click {
-        el = el.on_click(click);
+        el = el
+            .press_scale(triton_design::motion::PRESS_SCALE)
+            .on_click(click);
     }
     el
 }

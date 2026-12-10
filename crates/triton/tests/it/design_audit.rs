@@ -242,7 +242,7 @@ fn no_loose_horizontal_selection_chips() {
         let (id, spec) = open_panel(&mut shell, &mut session, kind);
         settle(&mut shell, &mut session, id, spec.sizing, 400);
 
-        for v in audit::check_loose_chip_rows(session.frame(), triton_kit::metric::chip::HEIGHT) {
+        for v in audit::check_loose_chip_rows(session.frame()) {
             violations.push(format!("Surface '{name}': {v}"));
         }
     }
@@ -360,5 +360,30 @@ fn worst_case_dataset_stays_within_bounds() {
                 );
             }
         }
+    }
+}
+
+/// All 24 shell surfaces (`--all`) plus Installer & OOBE must pass the full
+/// Material 3 Futura frame audit suite (bounds, hit targets, segmented groups,
+/// loose chip rows, unwrapped long text, text overlap) in Demo and Worst-Case.
+#[test]
+fn all_surfaces_pass_design_audit() {
+    for data in ["demo", "worst"] {
+        let triton::CliCommand::Headless(args) =
+            parse_args(["--audit", "--all", "--data", data]).expect("parse --audit --all")
+        else {
+            panic!("expected CliCommand::Headless");
+        };
+        let report = headless::run(&args).expect("headless --audit --all");
+        assert!(
+            report.violations.is_empty(),
+            "Design audit violations ({data} dataset):\n  - {}",
+            report
+                .violations
+                .iter()
+                .map(|(s, v)| format!("{s}: {v}"))
+                .collect::<Vec<_>>()
+                .join("\n  - ")
+        );
     }
 }

@@ -73,6 +73,11 @@ pub fn check_hit_targets<M>(frame: &BuiltFrame<M>) -> Vec<Violation> {
         {
             let long_edge = r.w.max(r.h);
             let short_edge = r.w.min(r.h);
+            // Screen-edge reveal hotzones (e.g. 1920x8 autohide strip) are
+            // monitor edges, not pointer buttons.
+            if long_edge >= 400.0 && long_edge >= 20.0 * short_edge {
+                continue;
+            }
             if long_edge < rules::MIN_HIT_LONG_EDGE || short_edge < rules::MIN_HIT_SHORT_EDGE {
                 out.push(Violation {
                     rule: "hit-target",
@@ -138,17 +143,22 @@ pub fn check_segmented_groups<M>(frame: &BuiltFrame<M>) -> Vec<Violation> {
     out
 }
 
-/// Checks for loose horizontal rows of 2+ adjacent interactive chips (at
-/// `chip_height`) that should be a connected button group (`segmented`) or
-/// dropdown instead.
-pub fn check_loose_chip_rows<M>(frame: &BuiltFrame<M>, chip_height: f32) -> Vec<Violation> {
+/// Checks for loose horizontal rows of adjacent interactive selection chips
+/// (tagged with semantic role `"chip-tag"` or `"chip-filter"`) that should be
+/// a connected button group (`segmented`) or dropdown instead.
+///
+/// - `>= 2` adjacent `"chip-tag"` chips are always flagged.
+/// - `>= 3` adjacent `"chip-filter"` chips are flagged (2 independent filter
+///   toggles like Tree + All users are allowed).
+pub fn check_loose_chip_rows<M>(frame: &BuiltFrame<M>) -> Vec<Violation> {
     let mut chips: Vec<&NodeInfo> = frame
         .nodes
         .iter()
         .filter(|n| {
             (n.flags.hoverable || n.flags.captures_input)
-                && (n.rect.h - chip_height).abs() <= 1.0
-                && n.rect.w > chip_height
+                && matches!(n.role, Some("chip-tag" | "chip-filter"))
+                && n.rect.w > 0.0
+                && n.rect.h > 0.0
         })
         .collect();
     chips.sort_by(|a, b| {
@@ -173,13 +183,16 @@ pub fn check_loose_chip_rows<M>(frame: &BuiltFrame<M>, chip_height: f32) -> Vec<
                 break;
             }
         }
-        let run_len = j - i;
-        if run_len >= 2 {
+        let run = &chips[i..j];
+        let any_tag = run.iter().any(|n| n.role == Some("chip-tag"));
+        let min_run = if any_tag { 2 } else { 3 };
+        if run.len() >= min_run {
             out.push(Violation {
                 rule: "loose-chips",
                 message: format!(
-                    "loose horizontal row of {run_len} interactive chips at y={:.1} — \
+                    "loose horizontal row of {} interactive chips at y={:.1} — \
                      use a connected button group (`segmented`, <=5) or dropdown (6+)",
+                    run.len(),
                     chips[i].rect.y
                 ),
             });
@@ -198,6 +211,9 @@ pub fn check_unwrapped_long_text<M>(frame: &BuiltFrame<M>) -> Vec<Violation> {
         let NodeKind::Text(s) = &node.kind else {
             continue;
         };
+        if node.flags.text_truncated {
+            continue;
+        }
         let char_len = s.chars().count();
         if char_len < rules::UNWRAPPED_TEXT_MIN_CHARS {
             continue;
@@ -221,4 +237,102 @@ pub fn check_unwrapped_long_text<M>(frame: &BuiltFrame<M>) -> Vec<Violation> {
         }
     }
     out
+}
+
+/// Checks that no two visible text nodes in the same clip context overlap by
+/// more than [`rules::TEXT_OVERLAP_MIN_PX`] in both X and Y.
+pub fn check_text_overlap<M>(frame: &BuiltFrame<M>) -> Vec<Violation> {
+    let visible: Vec<(&NodeInfo, &str)> = frame
+        .nodes
+        .iter()
+        .filter_map(|n| {
+            let NodeKind::Text(s) = &n.kind else {
+                return None;
+            };
+            if n.opacity <= 0.0 || s.trim().is_empty() || n.rect.w <= 0.0 || n.rect.h <= 0.0 {
+                return None;
+            }
+            if let Some(c) = n.clip {
+                let ix = (n.rect.x + n.rect.w).min(c.x + c.w) - n.rect.x.max(c.x);
+                let iy = (n.rect.y + n.rect.h).min(c.y + c.h) - n.rect.y.max(c.y);
+                if ix <= 0.0 || iy <= 0.0 {
+                    return None;
+                }
+            }
+            Some((n, s.as_str()))
+        })
+        .collect();
+
+    let mut out = Vec::new();
+    for i in 0..visible.len() {
+        let (a, sa) = visible[i];
+        for &(b, sb) in &visible[i + 1..] {
+            if a.clip != b.clip {
+                continue;
+            }
+            let ox = (a.rect.x + a.rect.w).min(b.rect.x + b.rect.w) - a.rect.x.max(b.rect.x);
+            let oy = (a.rect.y + a.rect.h).min(b.rect.y + b.rect.h) - a.rect.y.max(b.rect.y);
+            if ox >= rules::TEXT_OVERLAP_MIN_PX && oy >= rules::TEXT_OVERLAP_MIN_PX {
+                let pa: String = sa.chars().take(28).collect();
+                let pb: String = sb.chars().take(28).collect();
+                out.push(Violation {
+                    rule: "text-overlap",
+                    message: format!(
+                        "text {pa:?} ({:.1},{:.1} {:.1}x{:.1}) overlaps {pb:?} ({:.1},{:.1} {:.1}x{:.1}) by {:.1}x{:.1}px",
+                        a.rect.x, a.rect.y, a.rect.w, a.rect.h,
+                        b.rect.x, b.rect.y, b.rect.w, b.rect.h,
+                        ox, oy
+                    ),
+                });
+            }
+        }
+    }
+    out
+}
+
+/// Run the full Material 3 Futura frame audit suite on `frame`.
+pub fn check_all<M>(frame: &BuiltFrame<M>, viewport_w: f32) -> Vec<Violation> {
+    let mut out = check_bounds(frame, viewport_w);
+    out.extend(check_hit_targets(frame));
+    out.extend(check_segmented_groups(frame));
+    out.extend(check_loose_chip_rows(frame));
+    out.extend(check_unwrapped_long_text(frame));
+    out.extend(check_text_overlap(frame));
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::style::Rect;
+    use crate::ui::NodeFlags;
+
+    fn text_node(label: &str, rect: Rect) -> NodeInfo {
+        NodeInfo {
+            key: None,
+            path: Vec::new(),
+            kind: NodeKind::Text(label.to_owned()),
+            rect,
+            rotation: 0.0,
+            clip: None,
+            opacity: 1.0,
+            role: None,
+            flags: NodeFlags::default(),
+        }
+    }
+
+    #[test]
+    fn text_overlap_flags_colliding_labels_and_allows_adjacent() {
+        let frame: BuiltFrame<()> = BuiltFrame {
+            nodes: vec![
+                text_node("Title", Rect::new(10.0, 10.0, 80.0, 18.0)),
+                text_node("Colliding", Rect::new(60.0, 14.0, 80.0, 18.0)),
+                text_node("Clean", Rect::new(10.0, 40.0, 80.0, 18.0)),
+            ],
+            ..BuiltFrame::default()
+        };
+        let hits = check_text_overlap(&frame);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].rule, "text-overlap");
+    }
 }

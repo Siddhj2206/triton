@@ -22,12 +22,12 @@ use triton_kit::{Menu, MenuEntry, MenuItem, Theme, caps_lock_chip, menu};
 use crate::clock::Clock;
 use crate::presence;
 
-/// Linear entrance clock (`220 ms`) sliced per element by [`arrive`].
-const ENTER_UI: Transition = Transition::tween(Duration::from_millis(220), Easing::Linear);
+/// Linear entrance clock (`260 ms`) sliced per element by [`arrive`] and [`arrive_depth`].
+const ENTER_UI: Transition = Transition::tween(Duration::from_millis(260), Easing::Linear);
 
-/// Linear exit clock (`140 ms`) when unlocking/signing in so the UI fades away
+/// Linear exit clock (`160 ms`) when unlocking/signing in so the UI lifts away
 /// cleanly down to the steady dimmed wallpaper before the compositor hands off.
-const EXIT_UI: Transition = Transition::tween(Duration::from_millis(140), Easing::Linear);
+const EXIT_UI: Transition = Transition::tween(Duration::from_millis(160), Easing::Linear);
 
 /// Unified UI presence clock (`0.0..=1.0`) for lock and greeter chrome over
 /// the steady dimmed wallpaper.
@@ -36,22 +36,36 @@ pub(crate) fn ui_presence(ctx: &mut ViewContext<'_>, key: &'static str, shown: b
 }
 
 /// One part's calm entrance/exit: opacity plus a subtle vertical settle
-/// (`offset` px) over its own slice (`from..to`) of the `clock`. Deliberately
-/// avoids scaling text/glyphs so the glyph atlas never thrashes mid-motion.
+/// (`offset` px) over its own slice (`from..to`) of the `clock`.
 pub(crate) fn arrive<M>(
     part: Element<M>,
     clock: f32,
     (from, to): (f32, f32),
     offset: f32,
 ) -> Element<M> {
+    arrive_depth(part, clock, (from, to), offset, 1.0)
+}
+
+/// Staged depth entrance/exit: opacity, vertical settle (`offset` px), and a
+/// subtle depth scale from `from_scale` to `1.0` (e.g. `0.96 → 1.0` for hero
+/// containers/vector chrome).
+pub(crate) fn arrive_depth<M>(
+    part: Element<M>,
+    clock: f32,
+    (from, to): (f32, f32),
+    offset: f32,
+    from_scale: f32,
+) -> Element<M> {
     let t = ((clock - from) / (to - from)).clamp(0.0, 1.0);
     let eased = Easing::OUT_STRONG.eval(t);
     if eased >= 1.0 {
         return part;
     }
+    let scale = from_scale + (1.0 - from_scale) * eased;
     part.transform(
         SubtreeTransform::IDENTITY
             .translated(0.0, offset * (1.0 - eased))
+            .scaled(scale)
             .with_opacity(eased),
     )
 }
@@ -164,8 +178,8 @@ pub(crate) fn time<M: 'static>(
         FontSpec::ui(m::DATE).weight(Weight::Medium),
         INK,
     );
-    let date = arrive(date, enter, (0.0, 0.72), 8.0);
-    let face = arrive(clock(time, now, s), enter, (0.0, 0.78), 10.0);
+    let date = arrive(date, enter, (0.0, 0.68), -8.0);
+    let face = arrive_depth(clock(time, now, s), enter, (0.0, 0.74), -10.0, 0.96);
     root.child(at(date, m::SIDE, m::DATE_TOP)).child(at(
         face,
         m::SIDE,

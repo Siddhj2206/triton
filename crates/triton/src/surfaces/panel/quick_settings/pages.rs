@@ -66,14 +66,18 @@ pub(crate) fn wifi_content(
     let theme = &state.theme;
     let mut trailing = Vec::new();
     if net.wifi_enabled {
-        trailing.push(icon_action(
-            "qs-wifi-scan",
-            Icon::Sync,
-            net.scanning,
-            QsMessage::Scan,
-            theme,
-            ctx,
-        ));
+        use triton_kit::MotionExt as _;
+        trailing.push(
+            icon_action(
+                "qs-wifi-scan",
+                Icon::Sync,
+                net.scanning,
+                QsMessage::Scan,
+                theme,
+                ctx,
+            )
+            .cycle_rotate("qs-wifi-scan-phase", net.scanning, ctx.anim),
+        );
     }
     trailing.push(switch(
         NodeKey::named("qs-wifi-switch"),
@@ -586,11 +590,12 @@ pub(super) fn caffeinate(state: &ShellState, ctx: &mut ViewContext<'_>) -> Eleme
             on_click: Some(ClickHandler::new(message(QsMessage::KeepAwakeFor(minutes)))),
         })
         .collect();
-    let presets = segmented(
+    let presets = triton_kit::segmented_animated(
         NodeKey::named("qs-awake-for"),
         SegmentedStyle::Veil,
         running.and_then(|r| AWAKE_FOR.iter().position(|&(m, _)| m == r)),
         theme,
+        ctx.anim,
         items,
     );
     let lid = vec![entry(

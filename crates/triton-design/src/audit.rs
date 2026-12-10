@@ -54,3 +54,7 @@ pub const UNWRAPPED_TEXT_MIN_CHARS: usize = 90;
 pub const SINGLE_LINE_MAX_HEIGHT: f32 = 24.0;
 pub const TALL_CONTAINER_MIN_HEIGHT: f32 = 120.0;
 pub const TALL_CONTAINER_MIN_WIDTH: f32 = 180.0;
+
+/// Minimum X and Y intersection (in logical px) before two visible text nodes
+/// in the same clip context are flagged as overlapping.
+pub const TEXT_OVERLAP_MIN_PX: f32 = 4.0;
