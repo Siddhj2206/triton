@@ -106,7 +106,7 @@ fn who(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Part {
     if let Some(person) = app.people.get(app.selected) {
         return text(
             person.shown_name().to_owned(),
-            FontSpec::ui(g::NAME).weight(Weight::Medium),
+            FontSpec::from(TypeStyle::SESSION_NAME),
             INK,
         )
         .max_w(m::PILL)

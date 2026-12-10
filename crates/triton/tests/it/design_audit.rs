@@ -1,8 +1,9 @@
-//! Tier 2 dynamic headless design-system audit runner (Material 3 Futura).
+//! Universal headless runtime physics checks (see `docs/hig/audit.md`).
 //!
-//! Mounts real Triton surfaces in [`HeadlessSession`] and delegates generic
-//! frame checks to [`triton_engine::audit`] (thresholds from
-//! [`triton_design::audit`]). Zero Wayland, zero PNG decoding, zero LLM tokens.
+//! Mounts real Triton surfaces in [`HeadlessSession`] and verifies the four
+//! universal runtime laws: finite/non-overflowing bounds, pointer ergonomics,
+//! no overlapping visible text, and zero idle-frame churn. Zero Wayland, zero
+//! PNG decoding, zero LLM tokens.
 
 use std::fs;
 use std::time::Duration;
@@ -14,7 +15,7 @@ use triton::{
     BackendMode, IpcCommand, ShellEvent, ShellMessage, SurfaceId, TritonShell, headless, parse_args,
 };
 use triton_engine::audit;
-use triton_engine::{HeadlessSession, NodeKind, ShellApp, SurfaceSize, SurfaceSpec};
+use triton_engine::{HeadlessSession, ShellApp, SurfaceSize, SurfaceSpec};
 
 fn find_surface(shell: &TritonShell, role: SurfaceRole) -> (SurfaceId, SurfaceSpec) {
     shell
@@ -77,8 +78,7 @@ fn settle(
     session.render_surface(shell, id, sizing);
 }
 
-/// Domain 8 ("Calm at rest"): after springs settle, stationary surfaces must
-/// consume zero continuous frames (`is_animating() == false`).
+/// Calm at rest: after springs settle, stationary surfaces consume zero frames.
 #[test]
 fn stationary_surfaces_do_not_churn_frames_at_rest() {
     // 1. OSD with a settled determinate volume bar (60%)
@@ -115,7 +115,7 @@ fn stationary_surfaces_do_not_churn_frames_at_rest() {
         );
     }
 
-    // 3. Launcher (keyboard-summoned: must be instant and calm at rest)
+    // 3. Launcher (keyboard-summoned: instant and calm at rest)
     {
         let mut shell = TritonShell::new(BackendMode::Fake);
         let mut session = HeadlessSession::new((1920.0, 1080.0), 1.0);
@@ -128,8 +128,7 @@ fn stationary_surfaces_do_not_churn_frames_at_rest() {
     }
 }
 
-/// Domain 8 ("Reduced motion"): with `reduce_motion = true`, surfaces settle
-/// quickly and never keep requesting frames.
+/// Reduced motion: with `reduce_motion = true`, surfaces settle quickly with zero churn.
 #[test]
 fn reduced_motion_surfaces_settle_with_zero_churn() {
     let mut shell = TritonShell::new(BackendMode::Fake);
@@ -154,11 +153,10 @@ fn reduced_motion_surfaces_settle_with_zero_churn() {
     );
 }
 
-/// Domains 1, 2, 7 & 8 across EVERY Settings page (`Page::ALL`):
-/// bounds/overflow, hit-target ergonomics, segmented-group ceilings, optical
-/// rail alignment, and zero idle-frame churn.
+/// Every Settings page (`Page::ALL`) passes the universal runtime laws:
+/// bounds/overflow, hit-target ergonomics, text overlap, and zero idle churn.
 #[test]
-fn all_settings_pages_pass_layout_rail_ergonomics_and_idle_audit() {
+fn all_settings_pages_pass_runtime_laws() {
     let (vw, vh) = (960u32, 720u32);
     let mut shell = TritonShell::new(BackendMode::Fake);
     let mut session = HeadlessSession::new((vw as f32, vh as f32), 1.0);
@@ -180,133 +178,19 @@ fn all_settings_pages_pass_layout_rail_ergonomics_and_idle_audit() {
             page.name()
         );
 
-        let frame = session.frame();
-        for v in audit::check_bounds(frame, vw as f32)
-            .into_iter()
-            .chain(audit::check_hit_targets(frame))
-            .chain(audit::check_segmented_groups(frame))
-        {
+        for v in audit::check_all(session.frame(), vw as f32) {
             violations.push(format!("Settings '{}': {v}", page.name()));
         }
-
-        if let Some(heading) = frame
-            .nodes
-            .iter()
-            .find(|n| matches!(&n.kind, NodeKind::Text(t) if t == page.title()) && n.rect.x > 200.0)
-            && let Some(card_row) = frame.nodes.iter().find(|n| {
-                matches!(n.kind, NodeKind::Container)
-                    && n.rect.x > 200.0
-                    && n.rect.y > heading.rect.y
-                    && n.rect.w > 400.0
-                    && n.rect.h >= 40.0
-                    && n.rect.h <= 120.0
-            })
-        {
-            let inset = heading.rect.x - card_row.rect.x;
-            if (inset - triton_kit::metric::list::PAD_X).abs() > 1.0 {
-                violations.push(format!(
-                    "Settings '{}': [optical-rail] heading (x={:.1}) should align to card rail \
-                     (card.x={:.1} + PAD_X={:.1}), got inset {:.1}px",
-                    page.name(),
-                    heading.rect.x,
-                    card_row.rect.x,
-                    triton_kit::metric::list::PAD_X,
-                    inset
-                ));
-            }
-        }
     }
 
     assert!(
         violations.is_empty(),
-        "Settings design audit violations:\n  - {}",
+        "Settings runtime law violations:\n  - {}",
         violations.join("\n  - ")
     );
 }
 
-/// Domain 7 ("No loose horizontal selection chips"): core panels must use
-/// connected button groups (`segmented`) instead of loose horizontal chip rows.
-#[test]
-fn no_loose_horizontal_selection_chips() {
-    let panels = [
-        ("launcher", PanelKind::Launcher),
-        ("clipboard", PanelKind::Clipboard),
-        ("notifications", PanelKind::Notifications),
-        ("quick-settings", PanelKind::QuickSettings),
-    ];
-
-    let mut violations = Vec::new();
-    for (name, kind) in panels {
-        let mut shell = TritonShell::new(BackendMode::Fake);
-        let mut session = HeadlessSession::new((1920.0, 1080.0), 1.0);
-        let (id, spec) = open_panel(&mut shell, &mut session, kind);
-        settle(&mut shell, &mut session, id, spec.sizing, 400);
-
-        for v in audit::check_loose_chip_rows(session.frame()) {
-            violations.push(format!("Surface '{name}': {v}"));
-        }
-    }
-
-    assert!(
-        violations.is_empty(),
-        "Loose horizontal selection chips detected:\n  - {}",
-        violations.join("\n  - ")
-    );
-}
-
-/// Domain 1 & 6 ("Long text in tall containers wraps instead of clipping"):
-/// exercises Clipboard's text preview stage and verifies `check_unwrapped_long_text`.
-#[test]
-fn long_text_in_tall_containers_wraps_instead_of_clipping() {
-    let mut shell = TritonShell::new(BackendMode::Fake);
-    let mut session = HeadlessSession::new((1920.0, 1080.0), 1.0);
-    shell
-        .state_mut()
-        .system
-        .clipboard
-        .get_or_insert_with(Vec::new)
-        .insert(
-            0,
-            triton_services::ClipEntry {
-                id: 9999,
-                content: triton_services::ClipContent::Text(
-                    "Let's try to take Apple's Human Interface Guidelines and Google Material 3 \
-                     Expressive and codify them into static and dynamic checks."
-                        .into(),
-                ),
-                pinned: false,
-                sensitive: false,
-                copied_at: std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(2_000_000_000),
-            },
-        );
-    let (id, spec) = open_panel(&mut shell, &mut session, PanelKind::Clipboard);
-    settle(&mut shell, &mut session, id, spec.sizing, 400);
-
-    let frame = session.frame();
-    let saw_preview = frame.nodes.iter().any(|n| {
-        matches!(&n.kind, NodeKind::Text(s) if s.chars().count() >= triton_design::audit::UNWRAPPED_TEXT_MIN_CHARS)
-            && n.clip.is_some_and(|c| c.h >= triton_design::audit::TALL_CONTAINER_MIN_HEIGHT)
-    });
-    assert!(
-        saw_preview,
-        "audit test did not locate the Clipboard text preview node inside a tall stage"
-    );
-
-    let violations = audit::check_unwrapped_long_text(frame);
-    assert!(
-        violations.is_empty(),
-        "Unwrapped long text in tall containers:\n  - {}",
-        violations
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join("\n  - ")
-    );
-}
-
-/// Domain 1 ("Worst-case resilience"): rendering core surfaces with worst-case
-/// long labels and counts must produce valid, non-degenerate layout trees with
-/// no unclipped horizontal overflow.
+/// Worst-case dataset stays within bounds and produces no degenerate rects.
 #[test]
 fn worst_case_dataset_stays_within_bounds() {
     let dir = TempDir::new().expect("temp dir");
@@ -363,9 +247,8 @@ fn worst_case_dataset_stays_within_bounds() {
     }
 }
 
-/// All 24 shell surfaces (`--all`) plus Installer & OOBE must pass the full
-/// Material 3 Futura frame audit suite (bounds, hit targets, segmented groups,
-/// loose chip rows, unwrapped long text, text overlap) in Demo and Worst-Case.
+/// All shell surfaces (`--all`) pass the universal frame physics laws in both
+/// Demo and Worst-Case datasets.
 #[test]
 fn all_surfaces_pass_design_audit() {
     for data in ["demo", "worst"] {
@@ -377,7 +260,7 @@ fn all_surfaces_pass_design_audit() {
         let report = headless::run(&args).expect("headless --audit --all");
         assert!(
             report.violations.is_empty(),
-            "Design audit violations ({data} dataset):\n  - {}",
+            "Runtime law violations ({data} dataset):\n  - {}",
             report
                 .violations
                 .iter()

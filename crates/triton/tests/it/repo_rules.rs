@@ -1,5 +1,9 @@
-//! The repo's structural rules, checked instead of written down. Each failure
-//! message says the rule and why it exists, so it is the documentation.
+//! The repo's structural and token-boundary laws, checked instead of written
+//! down. Each failure message says the rule and why it exists, so it is the
+//! documentation.
+//!
+//! New checks must pass the 4-gate admission rule in `docs/hig/audit.md`
+//! (law not taste, API/clippy first, widget-agnostic, low-exception cap).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -381,6 +385,26 @@ fn surfaces_take_design_values_from_tokens() {
                 "{krate}/src/{rel}: `scale(0.0)` makes elements pop out of nothing; start from \
                  `>= 0.95` with opacity instead"
             );
+            if krate == "triton" {
+                let raw_font = ["FontSpec::ui(", "FontSpec::display(", "FontSpec::mono("]
+                    .iter()
+                    .any(|f| text.contains(f));
+                assert!(
+                    !raw_font,
+                    "{krate}/src/{rel}: raw `FontSpec::ui/display/mono(...)`; use \
+                     `FontSpec::from(TypeStyle::...)` so optical tracking and leading stay coherent"
+                );
+                assert!(
+                    !text.contains(".blur_behind()"),
+                    "{krate}/src/{rel}: raw `.blur_behind()`; use `MaterialExt::material(...)` or \
+                     a kit `panel`/`island`/`dialog_card` so material hierarchy stays consistent"
+                );
+                assert!(
+                    !text.contains("Spring::new(") && !text.contains("Easing::CubicBezier("),
+                    "{krate}/src/{rel}: custom `Spring::new` or `Easing::CubicBezier`; use \
+                     `triton_design::motion` tokens so motion stays cohesive across surfaces"
+                );
+            }
         }
     }
 }

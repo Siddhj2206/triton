@@ -839,12 +839,3 @@ pub fn segmented_animated<M: 'static>(
         .gap(metric::segmented::GAP)
         .children(cells)
 }
-
-/// Wrapping horizontal strip of [`chip`] elements with consistent spacing.
-pub fn chip_strip<M: 'static>(chips: impl IntoIterator<Item = Element<M>>) -> Element<M> {
-    row()
-        .w_full()
-        .wrap()
-        .gap(metric::button::GAP)
-        .children(chips)
-}

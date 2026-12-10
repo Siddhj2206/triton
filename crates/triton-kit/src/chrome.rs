@@ -1,7 +1,6 @@
-//! Bar chrome and identity pieces: the spring-morphing workspace [`pill`],
-//! [`status_pill`] / [`overflow_pill`] bar chrome, the `.t-ic` [`icon_disc`],
-//! the Wave [`wave_avatar`], notification [`badge`]s, [`keycap`]s, and the
-//! [`hint_strip`] of key hints.
+//! Bar chrome and identity pieces: [`status_pill`] / [`overflow_pill`] bar
+//! chrome, the `.t-ic` [`icon_disc`], the Wave [`wave_avatar`], notification
+//! [`badge`]s, [`keycap`]s, and the [`hint_strip`] of key hints.
 
 use crate::MaterialExt;
 use crate::Theme;
@@ -17,74 +16,6 @@ use triton_engine::anim::Animator;
 use triton_engine::image::{ImageId, ImageStyle};
 use triton_engine::style::{Edges, FontSpec, Rgba};
 use triton_engine::ui::{ClickHandler, Element, NodeKey, box_, col, icon, image, row, text};
-
-// ── Workspace pill ───────────────────────────────────────────────────────────
-
-/// `.ws` workspace pill: a bare number that stretches into a filled pill when
-/// active. The width rides a `SPATIAL_FAST` channel keyed by `key` inside
-/// `anim`, while the transparent → `primary` color swap runs on
-/// non-overshooting `EFFECTS_FAST` channels (spatial springs may overshoot;
-/// colors must not).
-///
-/// The label is the Jost `WORKSPACE` numeral role.
-pub fn workspace_pill<M: 'static>(
-    key: impl Into<NodeKey>,
-    label: impl Into<String>,
-    active: bool,
-    theme: &Theme,
-    anim: &mut Animator,
-    on_click: impl Fn() -> M + 'static,
-) -> Element<M> {
-    let key = key.into();
-    let m = anim.spring(
-        key.child("pill morph"),
-        f32::from(u8::from(active)),
-        Spring::SPATIAL_FAST,
-    );
-    let h = metric::bar::WORKSPACE;
-    let w = h + (metric::bar::WORKSPACE_ACTIVE - h) * m;
-    let (bg_t, fg_t) = if active {
-        (
-            Rgba::from_color(theme.scheme.primary),
-            Rgba::from_color(theme.scheme.on_primary),
-        )
-    } else {
-        (
-            // A bare number: transparent, in the hue it hovers towards.
-            Rgba::from_color(theme.scheme.on_surface_variant).with_alpha(0.0),
-            Rgba::from_color(theme.scheme.on_surface_variant),
-        )
-    };
-    let bg = anim.color(key.child("pill bg"), bg_t, Spring::EFFECTS_FAST);
-    let fg = anim.color(key.child("pill fg"), fg_t, Spring::EFFECTS_FAST);
-
-    let label = label.into();
-    // A number fits the pill; a name widens it to its text, up to a limit
-    // past which it ends in an ellipsis.
-    let named = label.chars().count() > 2;
-    let pill = box_().id(key).h(h);
-    let pill = if named {
-        pill.min_w(w)
-            .max_w(metric::bar::WORKSPACE_NAME_MAX)
-            .px(metric::bar::STATUS_PAD)
-            .flex_shrink(0.0)
-    } else {
-        pill.w(w)
-    };
-    let label = text(label, TypeStyle::WORKSPACE, fg);
-    pill.items_center()
-        .justify_center()
-        .pill(h)
-        .bg(bg)
-        .state_layers(bg, fg)
-        .press_scale(PRESS_SCALE)
-        .on_click(on_click)
-        .child(if named {
-            label.min_w(0.0).truncate()
-        } else {
-            label
-        })
-}
 
 // ── Status pill ──────────────────────────────────────────────────────────────
 

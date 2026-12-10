@@ -1,8 +1,13 @@
-//! Reusable Material 3 Futura frame-geometry audit checkers.
+//! Universal runtime frame-geometry physics checks.
 //!
-//! Operates directly on a laid-out [`BuiltFrame`] using the single-source
-//! thresholds from [`triton_design::audit`]. Shared by widget tests
-//! (`triton-kit`) and shell-wide surface audits (`triton`).
+//! Operates directly on a laid-out [`BuiltFrame`] using the thresholds from
+//! [`triton_design::audit`]. Shared by widget tests (`triton-kit`) and
+//! shell-wide surface audits (`triton`).
+//!
+//! This module intentionally stays small and widget-agnostic: only universal
+//! geometry/ergonomics laws belong here (bounds/overflow, hit targets, text
+//! overlap). Visual taste and component composition belong in `docs/hig/` and
+//! `mise run design-report` — never sniff widget keys or magic rects here.
 
 #![forbid(unsafe_code)]
 
@@ -12,7 +17,7 @@ use triton_design::audit as rules;
 
 use crate::ui::{BuiltFrame, NodeInfo, NodeKind};
 
-/// A single design-system violation found in a laid-out [`BuiltFrame`].
+/// A single runtime physics violation found in a laid-out [`BuiltFrame`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Violation {
     /// Short machine-friendly rule name (e.g. `"bounds"`, `"hit-target"`).
@@ -97,148 +102,6 @@ pub fn check_hit_targets<M>(frame: &BuiltFrame<M>) -> Vec<Violation> {
     out
 }
 
-/// Checks that every connected button group (`segmented`) has at most
-/// `MAX_SEGMENTED_OPTIONS` cells and each cell is at least `MIN_SEGMENT_WIDTH`
-/// wide.
-pub fn check_segmented_groups<M>(frame: &BuiltFrame<M>) -> Vec<Violation> {
-    let mut out = Vec::new();
-    for node in &frame.nodes {
-        let Some(group_key) = node.key else {
-            continue;
-        };
-        let first = group_key.child(("seg cell", 0usize));
-        if !frame.nodes.iter().any(|c| c.key == Some(first)) {
-            continue;
-        }
-        let mut count = 0usize;
-        while let Some(cell) = frame
-            .nodes
-            .iter()
-            .find(|c| c.key == Some(group_key.child(("seg cell", count))))
-        {
-            if cell.rect.w > 0.0 && cell.rect.w < rules::MIN_SEGMENT_WIDTH {
-                out.push(Violation {
-                    rule: "segmented-width",
-                    message: format!(
-                        "cramped segmented cell ({:.1}px < {:.0}px) in {group_key:?}",
-                        cell.rect.w,
-                        rules::MIN_SEGMENT_WIDTH
-                    ),
-                });
-            }
-            count += 1;
-        }
-        if count > rules::MAX_SEGMENTED_OPTIONS {
-            out.push(Violation {
-                rule: "segmented-count",
-                message: format!(
-                    "{count}-segment connected button group ({group_key:?}) exceeds max {}; \
-                     use a dropdown or stepped slider for {}+ options",
-                    rules::MAX_SEGMENTED_OPTIONS,
-                    rules::MAX_SEGMENTED_OPTIONS + 1
-                ),
-            });
-        }
-    }
-    out
-}
-
-/// Checks for loose horizontal rows of adjacent interactive selection chips
-/// (tagged with semantic role `"chip-tag"` or `"chip-filter"`) that should be
-/// a connected button group (`segmented`) or dropdown instead.
-///
-/// - `>= 2` adjacent `"chip-tag"` chips are always flagged.
-/// - `>= 3` adjacent `"chip-filter"` chips are flagged (2 independent filter
-///   toggles like Tree + All users are allowed).
-pub fn check_loose_chip_rows<M>(frame: &BuiltFrame<M>) -> Vec<Violation> {
-    let mut chips: Vec<&NodeInfo> = frame
-        .nodes
-        .iter()
-        .filter(|n| {
-            (n.flags.hoverable || n.flags.captures_input)
-                && matches!(n.role, Some("chip-tag" | "chip-filter"))
-                && n.rect.w > 0.0
-                && n.rect.h > 0.0
-        })
-        .collect();
-    chips.sort_by(|a, b| {
-        a.rect
-            .y
-            .total_cmp(&b.rect.y)
-            .then_with(|| a.rect.x.total_cmp(&b.rect.x))
-    });
-
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < chips.len() {
-        let mut j = i + 1;
-        while j < chips.len() {
-            let prev = chips[j - 1];
-            let curr = chips[j];
-            let same_row = (curr.rect.y - prev.rect.y).abs() <= 2.0;
-            let gap = curr.rect.x - (prev.rect.x + prev.rect.w);
-            if same_row && (-1.0..=rules::CHIP_RUN_MAX_GAP).contains(&gap) {
-                j += 1;
-            } else {
-                break;
-            }
-        }
-        let run = &chips[i..j];
-        let any_tag = run.iter().any(|n| n.role == Some("chip-tag"));
-        let min_run = if any_tag { 2 } else { 3 };
-        if run.len() >= min_run {
-            out.push(Violation {
-                rule: "loose-chips",
-                message: format!(
-                    "loose horizontal row of {} interactive chips at y={:.1} — \
-                     use a connected button group (`segmented`, <=5) or dropdown (6+)",
-                    run.len(),
-                    chips[i].rect.y
-                ),
-            });
-        }
-        i = j;
-    }
-    out
-}
-
-/// Checks for long text (`>= UNWRAPPED_TEXT_MIN_CHARS`) rendered on a single
-/// line inside a tall clipped container (e.g. a preview stage or card body
-/// missing `.text_wrap()`).
-pub fn check_unwrapped_long_text<M>(frame: &BuiltFrame<M>) -> Vec<Violation> {
-    let mut out = Vec::new();
-    for node in &frame.nodes {
-        let NodeKind::Text(s) = &node.kind else {
-            continue;
-        };
-        if node.flags.text_truncated {
-            continue;
-        }
-        let char_len = s.chars().count();
-        if char_len < rules::UNWRAPPED_TEXT_MIN_CHARS {
-            continue;
-        }
-        let Some(clip) = node.clip else {
-            continue;
-        };
-        let tall_container =
-            clip.h >= rules::TALL_CONTAINER_MIN_HEIGHT && clip.w >= rules::TALL_CONTAINER_MIN_WIDTH;
-        let single_line = node.rect.h > 0.0 && node.rect.h <= rules::SINGLE_LINE_MAX_HEIGHT;
-        if tall_container && single_line {
-            let preview: String = s.chars().take(48).collect();
-            out.push(Violation {
-                rule: "text-wrap",
-                message: format!(
-                    "long text ({char_len} chars, {preview:?}…) is single-line ({:.1}x{:.1}) \
-                     inside a tall container ({:.1}x{:.1}) — missing `.text_wrap()`",
-                    node.rect.w, node.rect.h, clip.w, clip.h
-                ),
-            });
-        }
-    }
-    out
-}
-
 /// Checks that no two visible text nodes in the same clip context overlap by
 /// more than [`rules::TEXT_OVERLAP_MIN_PX`] in both X and Y.
 pub fn check_text_overlap<M>(frame: &BuiltFrame<M>) -> Vec<Violation> {
@@ -290,13 +153,10 @@ pub fn check_text_overlap<M>(frame: &BuiltFrame<M>) -> Vec<Violation> {
     out
 }
 
-/// Run the full Material 3 Futura frame audit suite on `frame`.
+/// Run the universal frame physics checks on `frame`.
 pub fn check_all<M>(frame: &BuiltFrame<M>, viewport_w: f32) -> Vec<Violation> {
     let mut out = check_bounds(frame, viewport_w);
     out.extend(check_hit_targets(frame));
-    out.extend(check_segmented_groups(frame));
-    out.extend(check_loose_chip_rows(frame));
-    out.extend(check_unwrapped_long_text(frame));
     out.extend(check_text_overlap(frame));
     out
 }

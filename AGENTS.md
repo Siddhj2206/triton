@@ -25,3 +25,11 @@ GitHub Project and repository Issues (vision and known risks in `docs/roadmap.md
 - `triton init` and `dist/install.sh` must keep working on mutable and
   image-based distros: no -devel packages, nothing that assumes a writable
   `/usr`, and never replace a file the user or an image wrote.
+
+## Design system (HIG)
+
+Read only the relevant doc in `docs/hig/` when working on UI:
+- `docs/hig/foundations.md` — tokens, materials, typography, motion, Calm vs. Expressive dial.
+- `docs/hig/patterns.md` — user-intent → `triton-kit` decision tables and known kit/engine gaps.
+- `docs/hig/layers.md` — what belongs in `triton-design`, `triton-engine`, `triton-kit`, or surfaces (Rule of 2 & workaround smell test).
+- `docs/hig/audit.md` — pre-flight check, retroactive 3-bucket audit (`mise run design-report` + `--snap`), and the 4-gate rule for automated checks.

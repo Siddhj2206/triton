@@ -175,7 +175,7 @@ pub(crate) fn time<M: 'static>(
 ) -> Element<M> {
     let date = text(
         time.format_short_date(now),
-        FontSpec::ui(m::DATE).weight(Weight::Medium),
+        FontSpec::from(TypeStyle::SESSION_DATE),
         INK,
     );
     let date = arrive(date, enter, (0.0, 0.68), -8.0);

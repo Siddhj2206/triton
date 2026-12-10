@@ -1,8 +1,10 @@
-//! Material 3 Futura audit thresholds and policy constants.
+//! Triton HIG audit thresholds and physics constants.
 //!
-//! Single source of truth consumed by Tier 1 token tests (`triton-design`) and
-//! Tier 2 frame analyzers (`triton-engine::audit`, `triton` surface audits).
-//! Zero runtime dependencies.
+//! Single source of truth consumed by token-law tests (`triton-design`) and
+//! universal frame checks (`triton-engine::audit`). Zero runtime dependencies.
+//!
+//! Keep this file limited to universal accessibility and physics laws (see the
+//! 4-gate admission rule in `docs/hig/audit.md`).
 
 use std::time::Duration;
 
@@ -36,24 +38,9 @@ pub const PRESS_SCALE_MAX: f32 = 0.98;
 pub const SPATIAL_DAMPING_MIN: f32 = 0.78;
 pub const SPATIAL_DAMPING_MAX: f32 = 1.0;
 
-/// Connected button group (`segmented`) selection ceilings.
-pub const MAX_SEGMENTED_OPTIONS: usize = 5;
-pub const MIN_SEGMENT_WIDTH: f32 = 44.0;
-
 /// Minimum pointer hit-target edges for interactive controls.
 pub const MIN_HIT_LONG_EDGE: f32 = SIZE.hit_min;
 pub const MIN_HIT_SHORT_EDGE: f32 = SIZE.switch.1;
-
-/// Horizontal gap ceiling when detecting loose horizontal rows of selection
-/// chips that should be a connected button group.
-pub const CHIP_RUN_MAX_GAP: f32 = 16.0;
-
-/// Thresholds for detecting unwrapped long text inside a tall clipped container
-/// (e.g. a preview stage or card body missing `.text_wrap()`).
-pub const UNWRAPPED_TEXT_MIN_CHARS: usize = 90;
-pub const SINGLE_LINE_MAX_HEIGHT: f32 = 24.0;
-pub const TALL_CONTAINER_MIN_HEIGHT: f32 = 120.0;
-pub const TALL_CONTAINER_MIN_WIDTH: f32 = 180.0;
 
 /// Minimum X and Y intersection (in logical px) before two visible text nodes
 /// in the same clip context are flagged as overlapping.

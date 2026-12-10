@@ -23,16 +23,13 @@ use triton_kit::metric;
 use triton_kit::{
     Badge, CapPart, KeyHint, KeycapStyle, MeterMode, PillStatus, Progress, TagSize, badge, badged,
     hint_strip, keycap, level_meter, overflow_pill, status_pill, tag, wave_avatar,
-    wave_avatar_image, wavy_progress, wavy_ring, workspace_pill,
+    wave_avatar_image, wavy_progress, wavy_ring,
 };
 
 const EPS: f32 = 1e-3;
-const WS: f32 = metric::bar::WORKSPACE;
-const WS_ACTIVE: f32 = metric::bar::WORKSPACE_ACTIVE;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Msg {
-    Select,
     Open,
 }
 
@@ -91,152 +88,6 @@ fn fill_quad(dl: &DrawList) -> QuadInstance {
 }
 
 // ── pill (workspace dot-to-pill morph) ───────────────────────────────────────
-
-#[test]
-fn pill_spring_morphs_to_active_and_dispatches_click() {
-    let mut text = TextEngine::new();
-    let mut dl = DrawList::default();
-    let mut anim = Animator::new();
-    let mut interaction = InteractionState::default();
-    let theme = Theme::dark();
-    let t0 = Instant::now();
-
-    for scale in [1.0_f32, 1.75] {
-        // Idle pill: a bare number; its fill is see-through.
-        anim.begin_frame(t0, false);
-        let frame = paint(
-            workspace_pill("ws", "1", false, &theme, &mut anim, || Msg::Select),
-            (200.0, 80.0),
-            scale,
-            &interaction,
-            &mut text,
-            &mut dl,
-        );
-        // Nothing is painted behind the number until hover.
-        assert!(
-            quads(&dl).iter().all(|q| q.fill[3] < EPS),
-            "idle pill painted a fill {scale}x"
-        );
-
-        // Click dispatches the message.
-        let cx = WS * 0.5;
-        frame.dispatch_event(
-            &InputEvent::PointerDown {
-                x: cx,
-                y: WS * 0.5,
-                button: 272,
-            },
-            &mut interaction,
-        );
-        let (msgs, _) = frame.dispatch_event(
-            &InputEvent::PointerUp {
-                x: cx,
-                y: WS * 0.5,
-                button: 272,
-            },
-            &mut interaction,
-        );
-        assert_eq!(msgs, vec![Msg::Select]);
-
-        // Activate → width and radius spring, fill → primary.
-        let t_act = t0 + Duration::from_millis(100);
-        anim.begin_frame(t_act, false);
-        let act_frame = paint(
-            workspace_pill("ws", "1", true, &theme, &mut anim, || Msg::Select),
-            (200.0, 80.0),
-            scale,
-            &interaction,
-            &mut text,
-            &mut dl,
-        );
-        let w0 = act_frame.hits.last().expect("pill hit").rect.w;
-        assert!((w0 - WS).abs() < EPS, "retarget frame still at start: {w0}");
-
-        anim.begin_frame(t_act + Duration::from_millis(80), false);
-        paint(
-            workspace_pill("ws", "1", true, &theme, &mut anim, || Msg::Select),
-            (200.0, 80.0),
-            scale,
-            &interaction,
-            &mut text,
-            &mut dl,
-        );
-        let w_mid = fill_quad(&dl).dst[2];
-        assert!(
-            w_mid > WS * scale && w_mid < WS_ACTIVE * scale,
-            "mid-morph width {w_mid} at {scale}x"
-        );
-
-        anim.begin_frame(t_act + Duration::from_secs(2), false);
-        paint(
-            workspace_pill("ws", "1", true, &theme, &mut anim, || Msg::Select),
-            (200.0, 80.0),
-            scale,
-            &interaction,
-            &mut text,
-            &mut dl,
-        );
-        let q = fill_quad(&dl);
-        assert!(
-            (q.dst[2] - WS_ACTIVE * scale).abs() < 0.5,
-            "settled active width"
-        );
-        assert!(
-            (q.radii[0] - WS * 0.5 * scale).abs() < 0.5,
-            "settled full pill"
-        );
-        assert!(
-            fill_is(&q, Rgba::from_color(theme.scheme.primary).to_array()),
-            "active primary fill: {:?}",
-            q.fill
-        );
-    }
-}
-
-#[test]
-fn pill_reduce_motion_fades_to_active() {
-    let mut text = TextEngine::new();
-    let mut dl = DrawList::default();
-    let mut anim = Animator::new();
-    let theme = Theme::dark();
-    let t0 = Instant::now();
-
-    anim.begin_frame(t0, true);
-    let idle_frame = paint(
-        workspace_pill::<Msg>("ws", "1", false, &theme, &mut anim, || Msg::Select),
-        (200.0, 80.0),
-        1.0,
-        &InteractionState::default(),
-        &mut text,
-        &mut dl,
-    );
-    assert!(quads(&dl).is_empty(), "idle pill emits no quad");
-    assert!((idle_frame.hits.last().expect("pill hit").rect.w - WS).abs() < EPS);
-
-    anim.begin_frame(t0 + Duration::from_millis(100), true);
-    paint(
-        workspace_pill::<Msg>("ws", "1", true, &theme, &mut anim, || Msg::Select),
-        (200.0, 80.0),
-        1.0,
-        &InteractionState::default(),
-        &mut text,
-        &mut dl,
-    );
-    // 120ms fade: after another 200ms the morph is complete.
-    anim.begin_frame(t0 + Duration::from_millis(400), true);
-    paint(
-        workspace_pill::<Msg>("ws", "1", true, &theme, &mut anim, || Msg::Select),
-        (200.0, 80.0),
-        1.0,
-        &InteractionState::default(),
-        &mut text,
-        &mut dl,
-    );
-    assert!(
-        (fill_quad(&dl).dst[2] - WS_ACTIVE).abs() < EPS,
-        "reduce_motion fade reaches the active width"
-    );
-}
 
 // ── status_pill ──────────────────────────────────────────────────────────────
 
