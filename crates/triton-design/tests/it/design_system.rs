@@ -1,7 +1,7 @@
-//! Tier 1 static design-system invariants for Material 3 Futura.
+//! Static token laws for Material 3 Futura.
 //!
-//! Every rule from `docs/design-system.md` that can be checked directly on
-//! tokens lives here, reading its numeric thresholds from `triton_design::audit`.
+//! Every rule from `docs/hig/foundations.md` that is a pure math/accessibility
+//! law on tokens lives here, reading thresholds from `triton_design::audit`.
 
 use triton_design::audit as rules;
 use triton_design::color::{Scheme, Variant, contrast};

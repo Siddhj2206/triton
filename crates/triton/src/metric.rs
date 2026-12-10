@@ -83,7 +83,6 @@ pub mod greeter {
     pub const CHOICE_PAD: f32 = 10.0;
     pub const GAP: f32 = 8.0;
     pub const MENU: f32 = 220.0;
-    pub const NAME: f32 = 22.0;
     pub const WHO: f32 = 40.0;
     pub const WHO_GAP: f32 = 8.0;
 }
@@ -104,7 +103,6 @@ pub mod launcher {
 pub mod lock {
     pub const COUNT: f32 = 18.0;
     pub const COUNT_PAD: f32 = 5.0;
-    pub const DATE: f32 = 20.0;
     pub const DATE_TOP: f32 = 44.0;
     pub const DIGIT: f32 = 230.0;
     pub const DIGIT_COLUMN: f32 = 89.7;

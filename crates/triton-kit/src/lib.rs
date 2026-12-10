@@ -11,7 +11,7 @@
 //! - [`input`]: [`TextInputState`] + [`text_input`], [`search_field`]
 //!   (mode-aware Wave disc), and [`password_field`] (masked dots, reveal
 //!   toggle, submit disc, Caps Lock chip, [`trigger_password_shake`]).
-//! - [`chrome`]: [`workspace_pill`], [`status_pill`], [`overflow_pill`],
+//! - [`chrome`]: [`status_pill`], [`overflow_pill`],
 //!   [`wave_avatar`], [`badge`], [`keycap`], [`hint_strip`].
 //! - [`progress`]: [`wavy_progress`], [`wavy_slider`], [`wavy_ring`], [`level_meter`].
 //! - [`overlay`]: the concentric [`menu`].
@@ -40,12 +40,12 @@ mod window;
 
 pub use button::{
     Button, ButtonSize, ButtonTone, Chip, ChipKind, IconButton, SegmentedItem, SegmentedStyle,
-    ToggleTile, button, chip, chip_strip, icon_button, segmented, segmented_animated, toggle_tile,
+    ToggleTile, button, chip, icon_button, segmented, segmented_animated, toggle_tile,
 };
 pub use chart::{area_chart, chart_card};
 pub use chrome::{
     Badge, CapPart, KeyHint, KeycapStyle, PillStatus, TagSize, badge, badged, hint_strip, keycap,
-    overflow_pill, status_pill, tag, wave_avatar, wave_avatar_image, workspace_pill,
+    overflow_pill, status_pill, tag, wave_avatar, wave_avatar_image,
 };
 pub use control::{SliderMode, SliderOptions, SliderSurface, slider, switch};
 pub use input::{

@@ -81,6 +81,10 @@ cargo run -q -p triton -- msg --socket "$SOCKET"
 description = "Headless offscreen PNG snapshot of triton surfaces (e.g. `mise run snap -- target/snap --all`)"
 run = "cargo run -q -p triton -- --snap"
 
+[tasks.design-report]
+description = "Non-blocking design smell report (layer leaks, low-usage kit exports, token exceptions)"
+run = "python3 dev/design-report.py"
+
 [tasks.install]
 description = "Release build, install under /usr/local (sudo), then `triton init` for you"
 run = """

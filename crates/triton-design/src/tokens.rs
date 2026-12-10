@@ -249,6 +249,22 @@ pub(crate) const TYPE_NUMERAL: TypeStyle = TypeStyle {
     tracking: -0.01,
     uppercase: false,
 };
+pub(crate) const TYPE_SESSION_DATE: TypeStyle = TypeStyle {
+    size: 20.0,
+    line_height: 24.0,
+    weight: Weight::Medium,
+    family: Family::Ui,
+    tracking: -0.01,
+    uppercase: false,
+};
+pub(crate) const TYPE_SESSION_NAME: TypeStyle = TypeStyle {
+    size: 22.0,
+    line_height: 26.0,
+    weight: Weight::Medium,
+    family: Family::Ui,
+    tracking: -0.015,
+    uppercase: false,
+};
 pub(crate) const TYPE_TEMPERATURE: TypeStyle = TypeStyle {
     size: 56.0,
     line_height: 56.0,
@@ -298,6 +314,8 @@ pub(crate) const TYPE_ALL: &[TypeStyle] = &[
     TYPE_LABEL_XS,
     TYPE_MONO,
     TYPE_NUMERAL,
+    TYPE_SESSION_DATE,
+    TYPE_SESSION_NAME,
     TYPE_TEMPERATURE,
     TYPE_TITLE_L,
     TYPE_TITLE_M,

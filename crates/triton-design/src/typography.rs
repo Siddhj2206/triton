@@ -85,6 +85,9 @@ impl TypeStyle {
     /// Jost numerals: workspace labels, OSD value.
     pub const WORKSPACE: TypeStyle = tokens::TYPE_WORKSPACE;
     pub const NUMERAL: TypeStyle = tokens::TYPE_NUMERAL;
+    /// Lock and greeter screen date and user name.
+    pub const SESSION_DATE: TypeStyle = tokens::TYPE_SESSION_DATE;
+    pub const SESSION_NAME: TypeStyle = tokens::TYPE_SESSION_NAME;
     /// The weather view's temperature now.
     pub const TEMPERATURE: TypeStyle = tokens::TYPE_TEMPERATURE;
 
