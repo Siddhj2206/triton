@@ -150,7 +150,7 @@ pub(crate) const TYPE_CAPTION: TypeStyle = TypeStyle {
     line_height: 15.0,
     weight: Weight::Semibold,
     family: Family::Ui,
-    tracking: 0.0,
+    tracking: 0.015,
     uppercase: false,
 };
 pub(crate) const TYPE_CLOCK: TypeStyle = TypeStyle {
@@ -174,7 +174,7 @@ pub(crate) const TYPE_DISPLAY: TypeStyle = TypeStyle {
     line_height: 44.0,
     weight: Weight::Semibold,
     family: Family::Display,
-    tracking: 0.0,
+    tracking: -0.025,
     uppercase: false,
 };
 pub(crate) const TYPE_HEADLINE_L: TypeStyle = TypeStyle {
@@ -182,7 +182,7 @@ pub(crate) const TYPE_HEADLINE_L: TypeStyle = TypeStyle {
     line_height: 32.0,
     weight: Weight::Semibold,
     family: Family::Display,
-    tracking: 0.0,
+    tracking: -0.02,
     uppercase: false,
 };
 pub(crate) const TYPE_HEADLINE_M: TypeStyle = TypeStyle {
@@ -190,7 +190,7 @@ pub(crate) const TYPE_HEADLINE_M: TypeStyle = TypeStyle {
     line_height: 26.0,
     weight: Weight::Semibold,
     family: Family::Display,
-    tracking: 0.0,
+    tracking: -0.015,
     uppercase: false,
 };
 pub(crate) const TYPE_KEYCAP: TypeStyle = TypeStyle {
@@ -198,7 +198,7 @@ pub(crate) const TYPE_KEYCAP: TypeStyle = TypeStyle {
     line_height: 15.0,
     weight: Weight::Semibold,
     family: Family::Mono,
-    tracking: 0.0,
+    tracking: 0.01,
     uppercase: false,
 };
 pub(crate) const TYPE_LABEL_L: TypeStyle = TypeStyle {
@@ -246,7 +246,7 @@ pub(crate) const TYPE_NUMERAL: TypeStyle = TypeStyle {
     line_height: 22.0,
     weight: Weight::Semibold,
     family: Family::Display,
-    tracking: 0.0,
+    tracking: -0.01,
     uppercase: false,
 };
 pub(crate) const TYPE_TEMPERATURE: TypeStyle = TypeStyle {
@@ -254,7 +254,7 @@ pub(crate) const TYPE_TEMPERATURE: TypeStyle = TypeStyle {
     line_height: 56.0,
     weight: Weight::Semibold,
     family: Family::Display,
-    tracking: 0.0,
+    tracking: -0.03,
     uppercase: false,
 };
 pub(crate) const TYPE_TITLE_L: TypeStyle = TypeStyle {
@@ -408,6 +408,17 @@ pub(crate) const SPRING_SPATIAL_DEFAULT: Spring = Spring {
 pub(crate) const SPRING_SPATIAL_SLOW: Spring = Spring {
     stiffness: 900.0,
     damping_ratio: 1.0,
+};
+/// Tactile/momentum spring with subtle overshoot (M3 Expressive + Apple flick):
+/// for switches, gliding active pills, drawers, and direct gesture releases.
+/// Never for color/opacity or plain panel fades.
+pub(crate) const SPRING_SPATIAL_EXPRESSIVE_FAST: Spring = Spring {
+    stiffness: 2200.0,
+    damping_ratio: 0.85,
+};
+pub(crate) const SPRING_SPATIAL_EXPRESSIVE: Spring = Spring {
+    stiffness: 1400.0,
+    damping_ratio: 0.82,
 };
 pub(crate) const SPRING_EFFECTS_FAST: Spring = Spring {
     stiffness: 3800.0,

@@ -295,19 +295,23 @@ fn wifi_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
             SectionStyle::Group,
             &app.theme,
         ))
-        .child(icon_button(
-            &app.theme,
-            ctx.interaction,
-            ctx.anim,
-            IconButton {
-                key: NodeKey::named("oobe-wifi-scan"),
-                icon: Icon::Sync,
-                tone: ButtonTone::Neutral,
-                size: ButtonSize::S,
-                on_click: Some(ClickHandler::new(|| OobeMsg::ScanWifi)),
-                ..IconButton::default()
-            },
-        ));
+        .child({
+            use triton_kit::MotionExt as _;
+            icon_button(
+                &app.theme,
+                ctx.interaction,
+                ctx.anim,
+                IconButton {
+                    key: NodeKey::named("oobe-wifi-scan"),
+                    icon: Icon::Sync,
+                    tone: ButtonTone::Neutral,
+                    size: ButtonSize::S,
+                    on_click: Some(ClickHandler::new(|| OobeMsg::ScanWifi)),
+                    ..IconButton::default()
+                },
+            )
+            .cycle_rotate("oobe-wifi-scan-phase", app.network.scanning, ctx.anim)
+        });
     body = body.child(header);
 
     if app.network.access_points.is_empty() {

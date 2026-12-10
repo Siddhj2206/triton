@@ -239,20 +239,24 @@ fn disk_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
         .items_center()
         .justify_between()
         .child(section_header("Drives", SectionStyle::Group, &app.theme))
-        .child(icon_button(
-            &app.theme,
-            ctx.interaction,
-            ctx.anim,
-            IconButton {
-                key: NodeKey::named("installer-refresh-disks"),
-                icon: Icon::Sync,
-                tone: ButtonTone::Neutral,
-                size: ButtonSize::S,
-                disabled: app.loading_disks,
-                on_click: Some(ClickHandler::new(|| InstallerMsg::RefreshDisks)),
-                ..IconButton::default()
-            },
-        ));
+        .child({
+            use triton_kit::MotionExt as _;
+            icon_button(
+                &app.theme,
+                ctx.interaction,
+                ctx.anim,
+                IconButton {
+                    key: NodeKey::named("installer-refresh-disks"),
+                    icon: Icon::Sync,
+                    tone: ButtonTone::Neutral,
+                    size: ButtonSize::S,
+                    disabled: app.loading_disks,
+                    on_click: Some(ClickHandler::new(|| InstallerMsg::RefreshDisks)),
+                    ..IconButton::default()
+                },
+            )
+            .cycle_rotate("installer-disks-phase", app.loading_disks, ctx.anim)
+        });
 
     let mut host_body = col().w_full().gap(6.0).child(text_input(
         &app.theme,

@@ -212,7 +212,13 @@ fn the_windows_filter_switches_and_closes() {
     ));
 
     let mut rig = Rig::open();
-    rig.tap("launcher-scope-Windows");
+    let windows_key = triton_engine::NodeKey::named("launcher-scope").child(("seg cell", 2usize));
+    let msgs = rig
+        .session
+        .tap_node(windows_key)
+        .expect("launcher Windows segment hit");
+    rig.deliver(msgs);
+    rig.render();
     rig.press(Key::Tab, None);
     rig.press(Key::Right, None);
     rig.press(Key::Enter, None);

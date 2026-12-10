@@ -66,14 +66,18 @@ pub(crate) fn wifi_content(
     let theme = &state.theme;
     let mut trailing = Vec::new();
     if net.wifi_enabled {
-        trailing.push(icon_action(
-            "qs-wifi-scan",
-            Icon::Sync,
-            net.scanning,
-            QsMessage::Scan,
-            theme,
-            ctx,
-        ));
+        use triton_kit::MotionExt as _;
+        trailing.push(
+            icon_action(
+                "qs-wifi-scan",
+                Icon::Sync,
+                net.scanning,
+                QsMessage::Scan,
+                theme,
+                ctx,
+            )
+            .cycle_rotate("qs-wifi-scan-phase", net.scanning, ctx.anim),
+        );
     }
     trailing.push(switch(
         NodeKey::named("qs-wifi-switch"),
@@ -586,11 +590,12 @@ pub(super) fn caffeinate(state: &ShellState, ctx: &mut ViewContext<'_>) -> Eleme
             on_click: Some(ClickHandler::new(message(QsMessage::KeepAwakeFor(minutes)))),
         })
         .collect();
-    let presets = segmented(
+    let presets = triton_kit::segmented_animated(
         NodeKey::named("qs-awake-for"),
         SegmentedStyle::Veil,
         running.and_then(|r| AWAKE_FOR.iter().position(|&(m, _)| m == r)),
         theme,
+        ctx.anim,
         items,
     );
     let lid = vec![entry(
@@ -1052,8 +1057,8 @@ fn network_actions(
         ));
     let buttons = network_buttons(ap, theme, ctx);
     col()
-        .gap(m::GAP * 0.5)
-        .p(triton_engine::Edges::xy(m::PAD, m::GAP * 0.5))
+        .gap(8.0)
+        .p(triton_engine::Edges::xy(crate::metric::list::PAD_X, 10.0))
         .child_opt((!facts.is_empty()).then(|| {
             text(
                 facts.join(" · "),
@@ -1107,9 +1112,9 @@ fn network_buttons(
         ]
     });
     row()
+        .w_full()
         .justify_end()
-        .p(triton_engine::Edges::xy(m::GAP, m::GAP * 0.5))
-        .gap(m::GAP)
+        .gap(8.0)
         .children(saved.into_iter().flatten())
         .child_opt(
             stop.map(|label| action("qs-disconnect".to_owned(), label, QsMessage::Disconnect)),

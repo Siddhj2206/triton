@@ -124,6 +124,15 @@ fn run_headless(args: &HeadlessArgs) -> Result<()> {
             report.marks.len()
         );
     }
+    if args.audit {
+        for (surface, violation) in &report.violations {
+            eprintln!("audit {surface}: {violation}");
+        }
+        if !report.violations.is_empty() {
+            anyhow::bail!("{} design audit violation(s)", report.violations.len());
+        }
+        eprintln!("audit passed with 0 violations");
+    }
     Ok(())
 }
 

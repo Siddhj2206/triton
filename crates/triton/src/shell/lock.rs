@@ -22,13 +22,16 @@ use crate::timer::TimerTag;
 use crate::util::fs_util;
 use crate::{ShellMessage, SurfaceId};
 
-/// Smooth dissolve into the dimmed lock wallpaper before `triton lock` takes over.
+/// Smooth depth-pull dissolve into the dimmed lock wallpaper before `triton lock` takes over.
 const LOCK_BRIDGE_IN: Transition =
-    Transition::tween(Duration::from_millis(140), Easing::OUT_STRONG);
+    Transition::tween(Duration::from_millis(180), Easing::OUT_STRONG);
 
-/// Smooth dissolve out of the dimmed lock wallpaper back to the live desktop on unlock.
+/// Smooth depth-release dissolve out of the dimmed lock wallpaper back to the live desktop on unlock.
 const LOCK_BRIDGE_OUT: Transition =
-    Transition::tween(Duration::from_millis(220), Easing::OUT_STRONG);
+    Transition::tween(Duration::from_millis(240), Easing::OUT_STRONG);
+
+/// Subtle wallpaper depth scale at the open-desktop edge of the lock bridge.
+const LOCK_BRIDGE_DEPTH_SCALE: f32 = 1.04;
 
 type Commands = Vec<AppCommand<SurfaceId, TimerTag>>;
 
@@ -103,9 +106,21 @@ impl TritonShell {
         )
         .clamp(0.0, 1.0);
         let (width, height) = (ctx.logical_size.0 as f32, ctx.logical_size.1 as f32);
+        let depth_scale = if ctx.anim.reduce_motion() {
+            1.0
+        } else {
+            1.0 + (LOCK_BRIDGE_DEPTH_SCALE - 1.0) * (1.0 - opacity)
+        };
         let bridge = box_().id(NodeKey::named("lock-veil")).size(width, height);
         let bridge = if let Some((wallpaper_id, _)) = self.wallpapers.shown(output) {
-            backdrop::dimmed_image(bridge, wallpaper_id, lock_metric::DIM, width, height)
+            backdrop::dimmed_image_scaled(
+                bridge,
+                wallpaper_id,
+                lock_metric::DIM,
+                width,
+                height,
+                depth_scale,
+            )
         } else {
             bridge.bg(Rgba::from_color(self.state.dark_theme().scheme.surface))
         };

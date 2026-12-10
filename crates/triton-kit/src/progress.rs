@@ -138,17 +138,27 @@ fn phase(anim: &Animator) -> f32 {
     }
 }
 
-/// Spring the wave up or down and keep frames coming while it stands.
-fn amplitude(key: NodeKey, waving: bool, anim: &mut Animator) -> f32 {
+/// Spring the wave amplitude up or down. Does not request continuous frames on
+/// its own: determinate bars and paused sliders hold a sculptural static wave
+/// at rest (0fps), and only active playback or indeterminate loading drives a
+/// continuous clock.
+fn amplitude(key: NodeKey, visible: bool, anim: &mut Animator) -> f32 {
     let share = anim.spring(
         key.child("amplitude"),
-        if waving { 1.0 } else { 0.0 },
+        if visible { 1.0 } else { 0.0 },
         Spring::EFFECTS,
     );
-    if share > 0.01 && !anim.reduce_motion() {
-        anim.request_continuous_frame();
-    }
     LINEAR_AMPLITUDE * share.clamp(0.0, 1.0)
+}
+
+/// Phase tied to a normalized `0.0..=1.0` value so the wave ripples smoothly
+/// while the value changes and rests cleanly at 0fps once settled.
+fn value_phase(value: f32, anim: &Animator) -> f32 {
+    if anim.reduce_motion() {
+        0.0
+    } else {
+        value * TAU * 2.0
+    }
 }
 
 /// Material 3's wavy linear progress: the done part is a travelling wave in
@@ -180,7 +190,7 @@ pub fn wavy_progress<M>(
             let waving = target > 0.1 && target < 0.95;
             let amp = amplitude(key, waving, anim);
             let head = width * p;
-            let angle = phase(anim);
+            let angle = value_phase(p, anim);
             let root = line
                 .root()
                 .child_opt(line.wave(0.0, head, amp, LINEAR_WAVELENGTH, angle));
@@ -221,8 +231,12 @@ pub fn wavy_progress<M>(
 }
 
 /// The wavy slider, for a position that can be dragged: the wave, a gap, an
-/// upright handle, a gap and the flat track. `waving` is false while nothing
-/// moves (paused, or held), and the wave lies down.
+/// upright handle, a gap and the flat track.
+///
+/// Material 3 Futura wave rule: the wave stays as a sculptural static wave at
+/// rest (0fps) when `waving` is false (paused or held) and ripples with `value`
+/// while scrubbed; when `waving` is true (actively playing media), it travels
+/// smoothly along the track.
 pub fn wavy_slider<M>(
     key: impl Into<NodeKey>,
     width: f32,
@@ -235,12 +249,19 @@ pub fn wavy_slider<M>(
     let key = key.into();
     let tall = stroke * 4.0;
     let line = Line::new(width, stroke, tall, theme);
-    let amp = amplitude(key, waving, anim);
+    let clamped = value.clamp(0.0, 1.0);
+    let amp = amplitude(key, clamped > 0.02, anim);
+    let angle = if waving && !anim.reduce_motion() {
+        anim.request_continuous_frame();
+        phase(anim)
+    } else {
+        value_phase(clamped, anim)
+    };
     let handle = stroke;
-    let x = (width * value.clamp(0.0, 1.0) - handle * 0.5).clamp(0.0, (width - handle).max(0.0));
-    let root =
-        line.root()
-            .child_opt(line.wave(0.0, x - TRACK_GAP, amp, LINEAR_WAVELENGTH, phase(anim)));
+    let x = (width * clamped - handle * 0.5).clamp(0.0, (width - handle).max(0.0));
+    let root = line
+        .root()
+        .child_opt(line.wave(0.0, x - TRACK_GAP, amp, LINEAR_WAVELENGTH, angle));
     line.rest(x + handle + TRACK_GAP, root).child(
         box_()
             .size(handle, tall)

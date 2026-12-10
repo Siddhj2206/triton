@@ -66,6 +66,9 @@ pub struct HeadlessArgs {
     /// Replay a timestamped input-event script.
     #[arg(long, group = "target", conflicts_with_all = ["real_services", "socket"])]
     pub script: Option<PathBuf>,
+    /// Run the Material 3 Futura headless frame audit on rendered surfaces.
+    #[arg(long, group = "target", conflicts_with_all = ["real_services", "socket"])]
+    pub audit: bool,
     /// Surface to render; repeatable [default: bar].
     #[arg(long = "surface", value_parser = cli::surface_role, requires = "target")]
     pub surfaces: Vec<SurfaceRole>,
@@ -120,7 +123,7 @@ pub struct HeadlessArgs {
 impl HeadlessArgs {
     /// Whether anything asks for a headless run.
     pub fn has_target(&self) -> bool {
-        self.snap.is_some() || self.tree.is_some() || self.script.is_some()
+        self.snap.is_some() || self.tree.is_some() || self.script.is_some() || self.audit
     }
 }
 
@@ -139,6 +142,7 @@ impl Default for HeadlessArgs {
             snap: None,
             tree: None,
             script: None,
+            audit: false,
             surfaces: Vec::new(),
             all: false,
             variants: Vec::new(),
@@ -212,6 +216,16 @@ pub struct HeadlessReport {
     pub events_dispatched: usize,
     /// Named script marks (`name` → virtual seconds from script start).
     pub marks: HashMap<String, f64>,
+    /// Design-system audit violations collected when `--audit` is enabled.
+    pub violations: Vec<(String, triton_engine::audit::Violation)>,
+}
+
+fn audit_surface<M>(stem: &str, session: &HeadlessSession<M>, report: &mut HeadlessReport) {
+    let frame = session.frame();
+    let content_w = frame.content_size.0;
+    for v in triton_engine::audit::check_all(frame, content_w) {
+        report.violations.push((stem.to_owned(), v));
+    }
 }
 
 /// Run the headless dev loop: build a fake-backend [`TritonShell`], apply the
@@ -348,6 +362,9 @@ pub fn run(args: &HeadlessArgs) -> Result<HeadlessReport, HeadlessError> {
             if let (Some(base), Some(json)) = (&args.tree, tree) {
                 write_tree(base, &target, &json, &mut report)?;
             }
+            if args.audit {
+                audit_surface(&stem, &session, &mut report);
+            }
         }
     }
 
@@ -472,6 +489,9 @@ fn snap_lock(
     if let Some(base) = &args.tree {
         write_tree(base, target, &session.tree_json(), report)?;
     }
+    if args.audit {
+        audit_surface(&stem, &session, report);
+    }
     Ok(())
 }
 
@@ -521,6 +541,9 @@ fn snap_greeter(
     if let Some(base) = &args.tree {
         write_tree(base, target, &session.tree_json(), report)?;
     }
+    if args.audit {
+        audit_surface(&stem, &session, report);
+    }
     Ok(())
 }
 
@@ -568,6 +591,9 @@ fn snap_installer(
     if let Some(base) = &args.tree {
         write_tree(base, &target, &session.tree_json(), report)?;
     }
+    if args.audit {
+        audit_surface(&stem, &session, report);
+    }
     Ok(())
 }
 
@@ -610,6 +636,9 @@ fn snap_oobe(
     }
     if let Some(base) = &args.tree {
         write_tree(base, &target, &session.tree_json(), report)?;
+    }
+    if args.audit {
+        audit_surface(&stem, &session, report);
     }
     Ok(())
 }

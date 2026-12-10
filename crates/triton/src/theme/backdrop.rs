@@ -14,7 +14,8 @@ use ::image::ImageEncoder as _;
 use tracing::warn;
 use triton_design::color::{Color, Variant};
 use triton_engine::{
-    Element, Gradient, ImageData, ImageFit, ImageId, ImageStore, ImageStyle, Rgba, box_, image,
+    Element, Gradient, ImageData, ImageFit, ImageId, ImageStore, ImageStyle, Rgba,
+    SubtreeTransform, box_, image,
 };
 use triton_kit::Theme;
 
@@ -73,22 +74,37 @@ impl Backdrop {
         width: f32,
         height: f32,
     ) -> Element<M> {
+        self.dimmed_scaled(root, dim, width, height, 1.0)
+    }
+
+    /// Like [`Self::dimmed`], scaling the wallpaper about the viewport centre
+    /// inside a clipped container for staged lock/unlock depth transitions.
+    pub(crate) fn dimmed_scaled<M>(
+        &self,
+        root: Element<M>,
+        dim: f32,
+        width: f32,
+        height: f32,
+        scale: f32,
+    ) -> Element<M> {
         let Self::Ready(id) = *self else {
             return root;
         };
-        dimmed_image(root, id, dim, width, height)
+        dimmed_image_scaled(root, id, dim, width, height, scale)
     }
 }
 
-/// Lay `id` over `root` with the exact lock/greeter dim and edge vignettes so
-/// the shell's pre-lock bridge and the lock/greeter surfaces match pixel for
+/// Lay `id` over `root` with the exact lock/greeter dim, edge vignettes, and
+/// an explicit wallpaper depth `scale` (`1.0` at rest) clipped to `(width, height)`,
+/// so the shell's pre-lock bridge and the lock/greeter surfaces match pixel for
 /// pixel.
-pub(crate) fn dimmed_image<M>(
+pub(crate) fn dimmed_image_scaled<M>(
     root: Element<M>,
     id: ImageId,
     dim: f32,
     width: f32,
     height: f32,
+    scale: f32,
 ) -> Element<M> {
     let style = ImageStyle {
         fit: ImageFit::Cover,
@@ -101,15 +117,14 @@ pub(crate) fn dimmed_image<M>(
             .stop(end, NIGHT.with_alpha(0.0))
             .stop(1.0, NIGHT.with_alpha(0.0))
     };
-    root.child(
-        image(id, style)
-            .absolute()
-            .inset_xy(0.0, 0.0)
-            .size(width, height),
-    )
-    .child(layer().bg(Rgba::new(0.0, 0.0, 0.0, dim)))
-    .child(layer().bg_gradient(fade(0.0, 0.3, 0.35)))
-    .child(layer().bg_gradient(fade(std::f32::consts::FRAC_PI_2, 0.25, 0.12)))
+    let mut pic = image(id, style).size(width, height);
+    if (scale - 1.0).abs() > 1e-4 {
+        pic = pic.transform(SubtreeTransform::scaling(scale));
+    }
+    root.child(layer().clip().child(pic))
+        .child(layer().bg(Rgba::new(0.0, 0.0, 0.0, dim)))
+        .child(layer().bg_gradient(fade(0.0, 0.3, 0.35)))
+        .child(layer().bg_gradient(fade(std::f32::consts::FRAC_PI_2, 0.25, 0.12)))
 }
 
 /// Read the picture at `path` and take dark colours from it. Blocking.

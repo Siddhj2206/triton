@@ -158,6 +158,7 @@ pub struct NodeFlags {
     pub blur: bool,
     pub captures_input: bool,
     pub has_shadow: bool,
+    pub text_truncated: bool,
 }
 
 /// Semantic snapshot of one laid-out element, recorded during [`super::LayoutTree::layout_and_paint`].
@@ -175,6 +176,8 @@ pub struct NodeInfo {
     pub kind: NodeKind,
     /// Compounded [`crate::SubtreeTransform`] opacity (`0.0..=1.0`).
     pub opacity: f32,
+    /// Optional widget-supplied semantic role (e.g. `"chip-tag"`, `"button"`).
+    pub role: Option<&'static str>,
     pub flags: NodeFlags,
 }
 

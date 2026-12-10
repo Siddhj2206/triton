@@ -371,6 +371,16 @@ fn surfaces_take_design_values_from_tokens() {
                 "{krate}/src/{rel}: `.rounded(<number>)`; radii are tokens (`triton_design` \
                  shape) so every surface rounds alike"
             );
+            assert!(
+                !text.contains("Easing::EASE_IN"),
+                "{krate}/src/{rel}: `Easing::EASE_IN` starts slow and feels sluggish in UI; \
+                 use `Easing::OUT_STRONG`, `Easing::STANDARD`, or a spring"
+            );
+            assert!(
+                !text.contains("scale(0.0"),
+                "{krate}/src/{rel}: `scale(0.0)` makes elements pop out of nothing; start from \
+                 `>= 0.95` with opacity instead"
+            );
         }
     }
 }

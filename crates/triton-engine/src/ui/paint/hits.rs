@@ -88,6 +88,10 @@ pub(super) fn record_node<M>(
         ElementContent::Polyline { .. } => NodeKind::Polyline,
         ElementContent::Path(_) => NodeKind::Path,
     };
+    let effective_opacity = match &elem.content {
+        ElementContent::Text { color, .. } => at.tf.opacity * color.a,
+        _ => at.tf.opacity,
+    };
     frame.nodes.push(NodeInfo {
         key: elem.key,
         path: pc.key_path.clone(),
@@ -95,7 +99,8 @@ pub(super) fn record_node<M>(
         rotation: at.tf.rotate,
         clip: at.clip,
         kind: node_kind,
-        opacity: at.tf.opacity,
+        opacity: effective_opacity,
+        role: elem.role,
         flags: NodeFlags {
             scrollable: elem.scrollable,
             scrollable_x: elem.scrollable_x,
@@ -105,6 +110,13 @@ pub(super) fn record_node<M>(
             blur: elem.visual.blur,
             captures_input: elem.captures_input,
             has_shadow: elem.visual.shadow.is_some(),
+            text_truncated: matches!(
+                elem.content,
+                ElementContent::Text {
+                    overflow: crate::TextOverflow::Ellipsis,
+                    ..
+                }
+            ),
         },
     });
 }

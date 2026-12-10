@@ -356,18 +356,27 @@ pub(super) fn screen(app: &LockApp, ctx: &mut ViewContext<'_>) -> Part {
     if app.power_open {
         root = root.on_click(|| LockMsg::ClosePower);
     }
-    root = app.backdrop.dimmed(root, m::DIM, width, height);
+    let backdrop_scale = if app.unlocked && !ctx.anim.reduce_motion() {
+        1.0 + 0.025 * (1.0 - ui)
+    } else {
+        1.0
+    };
+    root = app
+        .backdrop
+        .dimmed_scaled(root, m::DIM, width, height, backdrop_scale);
     root = face::time(root, &app.clock, ctx.now, s, height, ui);
 
     // The pill sits at the very middle; the face stands to its left.
     let (x, y) = face::pill_at(width, height);
-    let avatar = face::arrive(
+    let depth_scale = if ctx.anim.reduce_motion() { 1.0 } else { 0.96 };
+    let avatar = face::arrive_depth(
         wave_avatar(app.user.initials(), m::FACE, &app.theme),
         ui,
-        (0.06, 0.84),
-        10.0,
+        (0.08, 0.82),
+        12.0,
+        depth_scale,
     );
-    let field = face::arrive(pill(app, ctx), ui, (0.08, 0.86), 10.0);
+    let field = face::arrive_depth(pill(app, ctx), ui, (0.10, 0.84), 12.0, depth_scale);
     let (says, tone, weight) = words(app);
     let line = face::arrive(
         face::line(says, tone, weight, ctx.interaction.caps_lock(), &app.theme),

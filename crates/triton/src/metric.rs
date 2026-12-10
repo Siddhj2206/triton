@@ -132,7 +132,7 @@ pub mod lock {
     pub const POWER: f32 = 44.0;
     pub const POWER_OPEN: f32 = 14.0;
     pub const SIDE: f32 = 48.0;
-    pub const STATUS_BUTTON: f32 = 24.0;
+    pub const STATUS_BUTTON: f32 = 28.0;
     pub const STATUS_GAP: f32 = 14.0;
     pub const STATUS_HEIGHT: f32 = 32.0;
     pub const STATUS_ITEM_GAP: f32 = 6.0;

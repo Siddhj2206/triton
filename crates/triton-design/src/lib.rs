@@ -13,6 +13,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod audit;
 pub mod color;
 pub mod fonts;
 pub mod icon;
