@@ -18,8 +18,8 @@ use super::{InstallerApp, InstallerMsg, Step, confirm_key, hostname_key, passphr
 use crate::keys::KeyPress;
 use crate::session::face::rgba;
 use crate::session::setup::{
-    self, BannerTone, PartitionSlice, RAIL_WIDTH, SHEET_WIDTH, STAGE_PAD_X, SetupPower, SetupShell,
-    SliceTone, StepRailItem, format_bytes, info_banner, partition_bar, strength_meter, summary_row,
+    self, BannerTone, PartitionSlice, RAIL_WIDTH, SHEET_WIDTH, STAGE_PAD_X, SetupShell, SliceTone,
+    StepRailItem, format_bytes, info_banner, partition_bar, strength_meter, summary_row,
 };
 
 type Part = Element<InstallerMsg>;
@@ -89,9 +89,8 @@ pub(super) fn screen(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
 
     let (footer_left, footer_right) = footer_buttons(app, ctx);
 
-    setup::setup_screen(
+    setup::setup_window(
         &app.theme,
-        &app.backdrop,
         ctx,
         SetupShell {
             root_key: "triton-installer",
@@ -102,13 +101,6 @@ pub(super) fn screen(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
             title: &title,
             subtitle,
             error: app.error.as_deref(),
-            power: Some(SetupPower {
-                open: app.power_open,
-                on_toggle: InstallerMsg::PowerMenu,
-                on_close: InstallerMsg::CloseMenus,
-                on_restart: InstallerMsg::Restart,
-                on_shutdown: InstallerMsg::ShutDown,
-            }),
             on_key: Box::new(InstallerMsg::Key),
             body,
             footer_left,
@@ -770,7 +762,19 @@ fn complete_step(
 fn footer_buttons(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> (Vec<Part>, Vec<Part>) {
     match &app.step {
         Step::Disk => (
-            Vec::new(),
+            vec![button(
+                &app.theme,
+                ctx.interaction,
+                ctx.anim,
+                Button {
+                    key: NodeKey::named("installer-try"),
+                    label: format!("Try {}", app.os_name),
+                    tone: ButtonTone::Text,
+                    size: ButtonSize::M,
+                    on_click: Some(ClickHandler::new(|| InstallerMsg::Close)),
+                    ..Button::default()
+                },
+            )],
             vec![button(
                 &app.theme,
                 ctx.interaction,
