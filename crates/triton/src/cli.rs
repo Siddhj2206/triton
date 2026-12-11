@@ -51,7 +51,7 @@ enum Sub {
     FingerWait { service: String },
     /// The login screen greetd runs.
     Greeter(GreeterOptions),
-    /// Mercury's fullscreen Live ISO installer.
+    /// Mercury's Live ISO installer window.
     Installer(InstallerOptions),
     /// Mercury's fullscreen First-Boot OOBE.
     Oobe(OobeOptions),

@@ -142,7 +142,6 @@ pub(super) fn screen(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
             title: &title,
             subtitle,
             error: app.error.as_deref(),
-            power: None,
             on_key: Box::new(OobeMsg::Key),
             body,
             footer_left,

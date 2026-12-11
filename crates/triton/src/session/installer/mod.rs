@@ -1,6 +1,7 @@
-//! `triton installer`: Mercury's fullscreen Live ISO installer.
+//! `triton installer`: Mercury's Live ISO installer window.
 //!
-//! Drives `/usr/libexec/mercury/mercury-install --json` through
+//! Runs as a normal xdg-shell desktop window inside the live Mercury session
+//! and drives `/usr/libexec/mercury/mercury-install --json` through
 //! `triton_services::mercury`. Supports `--mock` to exercise the complete
 //! 3-step flow locally without touching real disks.
 
@@ -12,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use thiserror::Error;
 use triton_engine::{
-    AppCommand, Element, EngineError, EventSender, ImageStore, Key, NodeKey, OutputInfo, ShellApp,
-    SurfaceSpec, ViewContext, event_channel, run_with_events,
+    AppCommand, Element, EngineError, EventSender, Key, NodeKey, ShellApp, SurfaceSpec,
+    ViewContext, WindowSpec, event_channel, run_with_events,
 };
 use triton_kit::{TextInputState, Theme};
 use triton_services::Secret;
@@ -23,9 +24,11 @@ use triton_services::mercury::{
 
 use crate::keys::KeyPress;
 use crate::session::setup::{self, PowerAction};
-use crate::theme::backdrop::Backdrop;
 
-const NAMESPACE: &str = "triton-installer";
+/// Desktop-file id of the installer window, for window rules and launcher matching.
+pub const APP_ID: &str = "org.triton.Installer";
+pub(crate) const WINDOW_SIZE: (u32, u32) = (1040, 680);
+const MIN_WINDOW_SIZE: (u32, u32) = (720, 520);
 const MIN_PASSPHRASE_LEN: usize = 4;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, clap::Args)]
@@ -74,10 +77,8 @@ pub enum InstallerMsg {
     Back,
     Next,
     StartInstall,
-    PowerMenu,
-    CloseMenus,
+    Close,
     Restart,
-    ShutDown,
 }
 
 #[derive(Debug)]
@@ -114,11 +115,7 @@ pub struct InstallerApp {
     pub(super) installing: bool,
     mock_queue: VecDeque<InstallEvent>,
     pub(super) error: Option<String>,
-    pub(super) power_open: bool,
-    outputs: Vec<(u32, String)>,
-    next_output: u32,
     pub(super) theme: Theme,
-    pub(super) backdrop: Backdrop,
     load_disks: DiskLoader,
     run_install: InstallRunner,
 }
@@ -148,7 +145,7 @@ pub(super) fn confirm_key() -> NodeKey {
 
 impl InstallerApp {
     pub fn new(mock: bool, load_disks: DiskLoader, run_install: InstallRunner) -> Self {
-        let (theme, backdrop) = setup::load_theme_and_backdrop();
+        let theme = setup::load_theme();
         Self {
             mock,
             os_name: setup::os_name(mock),
@@ -169,11 +166,7 @@ impl InstallerApp {
             installing: false,
             mock_queue: VecDeque::new(),
             error: None,
-            power_open: false,
-            outputs: Vec::new(),
-            next_output: 0,
             theme,
-            backdrop,
             load_disks,
             run_install,
         }
@@ -271,10 +264,7 @@ impl InstallerApp {
             }),
             _ => None,
         };
-        match (self.outputs.first(), target) {
-            (Some(&(id, _)), Some(key)) => vec![AppCommand::Focus(id, key)],
-            _ => Vec::new(),
-        }
+        target.map_or_else(Vec::new, |key| vec![AppCommand::Focus(0, key)])
     }
 
     fn begin_install(&mut self) -> Commands {
@@ -408,7 +398,17 @@ impl ShellApp for InstallerApp {
     type Timer = MockTick;
 
     fn surfaces(&self) -> Vec<(u32, SurfaceSpec)> {
-        setup::surface_specs(NAMESPACE, &self.outputs)
+        vec![(
+            0,
+            SurfaceSpec::window(
+                WindowSpec {
+                    title: format!("Install {}", self.os_name),
+                    app_id: APP_ID.to_owned(),
+                    min_size: Some(MIN_WINDOW_SIZE),
+                },
+                WINDOW_SIZE,
+            ),
+        )]
     }
 
     fn view(&self, _id: u32, ctx: &mut ViewContext<'_>) -> Element<InstallerMsg> {
@@ -421,9 +421,7 @@ impl ShellApp for InstallerApp {
         match msg {
             InstallerMsg::Key(press) => {
                 if press.key == Key::Escape {
-                    if self.power_open {
-                        self.power_open = false;
-                    } else if matches!(self.step, Step::Encryption) {
+                    if matches!(self.step, Step::Encryption) {
                         self.step = Step::Disk;
                         self.error = None;
                         refocus = true;
@@ -529,22 +527,13 @@ impl ShellApp for InstallerApp {
                     extra = self.begin_install();
                 }
             }
-            InstallerMsg::PowerMenu => {
-                self.power_open = !self.power_open;
-            }
-            InstallerMsg::CloseMenus => {
-                self.power_open = false;
-            }
-            InstallerMsg::Restart => {
-                self.power_open = false;
-                setup::run_power_action(PowerAction::Restart, self.mock);
-                if self.mock {
+            InstallerMsg::Close => {
+                if !self.installing {
                     return vec![AppCommand::Quit];
                 }
             }
-            InstallerMsg::ShutDown => {
-                self.power_open = false;
-                setup::run_power_action(PowerAction::ShutDown, self.mock);
+            InstallerMsg::Restart => {
+                setup::run_power_action(PowerAction::Restart, self.mock);
                 if self.mock {
                     return vec![AppCommand::Quit];
                 }
@@ -566,21 +555,15 @@ impl ShellApp for InstallerApp {
 
     fn on_start(&mut self, _now: Instant) -> Commands {
         (self.load_disks)();
-        Vec::new()
+        self.focus_cmd()
     }
 
-    fn on_outputs_changed(&mut self, outputs: &[OutputInfo], _now: Instant) -> Commands {
-        self.outputs
-            .retain(|(_, name)| outputs.iter().any(|o| o.name == *name));
-        for output in outputs {
-            if self.outputs.iter().all(|(_, name)| *name != output.name) {
-                self.outputs.push((self.next_output, output.name.clone()));
-                self.next_output += 1;
-            }
+    fn on_close_requested(&mut self, _id: u32, _now: Instant) -> Commands {
+        if self.installing {
+            Vec::new()
+        } else {
+            vec![AppCommand::Quit]
         }
-        let mut cmds = self.focus_cmd();
-        cmds.push(AppCommand::RedrawAll);
-        cmds
     }
 
     fn on_timer(&mut self, _: MockTick, now: Instant) -> Commands {
@@ -595,10 +578,6 @@ impl ShellApp for InstallerApp {
             });
         }
         cmds
-    }
-
-    fn sync_images(&mut self, images: &mut ImageStore) {
-        self.backdrop.sync(images);
     }
 }
 
@@ -629,7 +608,7 @@ fn spawn_install_runner(tx: EventSender<InstallerEvent>) -> InstallRunner {
     })
 }
 
-/// Launch the fullscreen Live ISO installer.
+/// Launch the Live ISO installer window.
 pub fn run(options: &InstallerOptions) -> Result<(), InstallerError> {
     let (tx, rx) = event_channel::<InstallerEvent>();
     let loader = spawn_disk_loader(options.mock, tx.clone());
@@ -705,6 +684,25 @@ mod tests {
                 encrypted: true,
                 wifi_profiles_copied: 1,
             }
+        );
+    }
+
+    #[test]
+    fn closes_when_idle_and_blocks_close_while_installing() {
+        let mut app = InstallerApp::sample();
+        let now = Instant::now();
+        assert_eq!(app.surfaces().len(), 1);
+        assert!(app.on_close_requested(0, now).contains(&AppCommand::Quit));
+        assert!(
+            app.update(0, InstallerMsg::Close, now)
+                .contains(&AppCommand::Quit)
+        );
+
+        app.installing = true;
+        assert!(app.on_close_requested(0, now).is_empty());
+        assert!(
+            !app.update(0, InstallerMsg::Close, now)
+                .contains(&AppCommand::Quit)
         );
     }
 }

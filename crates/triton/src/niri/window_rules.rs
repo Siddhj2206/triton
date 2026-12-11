@@ -87,7 +87,8 @@ pub struct WindowRulesConfig {
     pub external: Vec<ExternalRule>,
 }
 
-/// Triton's 3 default window rules: global blur + Settings floating + System Monitor floating.
+/// Triton's default window rules: global blur + floating rules for Settings,
+/// System Monitor, and the Live ISO Installer.
 pub fn default_window_rules() -> Vec<WindowRule> {
     vec![
         WindowRule {
@@ -109,6 +110,15 @@ pub fn default_window_rules() -> Vec<WindowRule> {
                 crate::metric::system_monitor::WIDTH as u16,
             )),
             window_height: Some(crate::metric::system_monitor::HEIGHT as u16),
+            ..WindowRule::default()
+        },
+        WindowRule {
+            app_id: crate::session::installer::APP_ID.to_owned(),
+            opens: Opens::Floating,
+            column_width: Some(RuleWidth::Fixed(
+                crate::session::installer::WINDOW_SIZE.0 as u16,
+            )),
+            window_height: Some(crate::session::installer::WINDOW_SIZE.1 as u16),
             ..WindowRule::default()
         },
     ]
@@ -368,7 +378,7 @@ mod tests {
     #[test]
     fn default_rules_round_trip() {
         let defaults = default_window_rules();
-        assert_eq!(defaults.len(), 3);
+        assert_eq!(defaults.len(), 4);
         let rendered = render_rules(&defaults);
         let doc = KdlDocument::parse_v1(&rendered).expect("parses");
         let parsed: Vec<WindowRule> = doc.nodes().iter().filter_map(parse_rule_node).collect();

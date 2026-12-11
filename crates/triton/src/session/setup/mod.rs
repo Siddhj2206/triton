@@ -51,14 +51,12 @@ pub enum BannerTone {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PowerAction {
     Restart,
-    ShutDown,
 }
 
 impl PowerAction {
     pub fn verb(self) -> &'static str {
         match self {
             Self::Restart => "reboot",
-            Self::ShutDown => "poweroff",
         }
     }
 }
@@ -137,6 +135,18 @@ pub fn surface_specs(namespace: &str, outputs: &[(u32, String)]) -> Vec<(u32, Su
         .collect()
 }
 
+/// Load the kept greeter theme when available, falling back to Triton's
+/// default dark theme, without decoding a wallpaper texture.
+pub(crate) fn load_theme() -> Theme {
+    let dir = Path::new(backdrop::GREETER_DIR);
+    if let Some(kept_theme) = backdrop::kept_theme(dir) {
+        return kept_theme;
+    }
+    backdrop::kept_wallpaper(dir, None)
+        .map(|kept| backdrop::theme_from(kept.image.seed))
+        .unwrap_or_default()
+}
+
 /// Load the kept greeter theme and backdrop when available, falling back to
 /// Triton's default dark theme.
 pub(crate) fn load_theme_and_backdrop() -> (Theme, Backdrop) {
@@ -165,16 +175,6 @@ pub struct StepRailItem<M> {
     pub on_click: Option<ClickHandler<M>>,
 }
 
-/// Optional power button configuration rendered on the backdrop corner for
-/// environments that allow reboot/power-off (such as the live ISO installer).
-pub struct SetupPower<M> {
-    pub open: bool,
-    pub on_toggle: M,
-    pub on_close: M,
-    pub on_restart: M,
-    pub on_shutdown: M,
-}
-
 /// What a setup screen renders inside the shared two-pane Triton window chrome.
 pub struct SetupShell<'a, M> {
     pub root_key: &'static str,
@@ -185,44 +185,24 @@ pub struct SetupShell<'a, M> {
     pub title: &'a str,
     pub subtitle: &'a str,
     pub error: Option<&'a str>,
-    pub power: Option<SetupPower<M>>,
     pub on_key: Box<dyn Fn(KeyPress) -> M>,
     pub body: Element<M>,
     pub footer_left: Vec<Element<M>>,
     pub footer_right: Vec<Element<M>>,
 }
 
-/// Render the fullscreen dimmed backdrop with Triton's two-pane Material 3
-/// setup sheet: `surface_container_low` step rail on the left, `surface`
-/// content stage with `page_heading`, `scroll_area`, and action bar on the right.
-pub(crate) fn setup_screen<M: Clone + 'static>(
+/// Build the shared two-pane Material 3 setup content: `surface_container_low`
+/// step rail on the left, `surface` content stage with `page_heading`,
+/// `scroll_area`, and action bar on the right.
+fn setup_pane<M: Clone + 'static>(
     theme: &Theme,
-    backdrop: &Backdrop,
     ctx: &mut ViewContext<'_>,
     shell: SetupShell<'_, M>,
+    width: f32,
+    height: f32,
 ) -> Element<M> {
     let s = &theme.scheme;
-    let (width, height) = (ctx.logical_size.0 as f32, ctx.logical_size.1 as f32);
-    let enter = face::ui_presence(ctx, shell.root_key, true);
-    let on_key = shell.on_key;
-
-    let mut root = box_()
-        .id(NodeKey::named(shell.root_key))
-        .size(width, height)
-        .bg(rgba(s.surface))
-        .on_surface_key(move |event| KeyPress::from_event(event).map(&on_key));
-
-    if let Some(power) = &shell.power
-        && power.open
-    {
-        let on_close = power.on_close.clone();
-        root = root.on_click(move || on_close.clone());
-    }
-
-    root = backdrop.dimmed(root, 0.50, width, height);
-
-    let sheet_w = SHEET_WIDTH.min((width - 64.0).max(680.0));
-    let sheet_h = SHEET_HEIGHT.min((height - 64.0).max(480.0));
+    let root_key = shell.root_key;
 
     // Left rail: quiet typographic header matching Triton Settings' calm tone,
     // followed by the Setup section header and `nav_item` step list.
@@ -289,7 +269,7 @@ pub(crate) fn setup_screen<M: Clone + 'static>(
     }));
 
     let nav_list = scroll_area(
-        NodeKey::named(shell.root_key).child("rail-scroll"),
+        NodeKey::named(root_key).child("rail-scroll"),
         ScrollExtent::Fill,
         ScrollAreaOptions {
             gap: 4.0,
@@ -326,7 +306,7 @@ pub(crate) fn setup_screen<M: Clone + 'static>(
     stage_items.push(shell.body);
 
     let body_scroll = scroll_area(
-        NodeKey::named(shell.root_key).child("body-scroll"),
+        NodeKey::named(root_key).child("body-scroll"),
         ScrollExtent::Fill,
         ScrollAreaOptions {
             gap: 16.0,
@@ -369,12 +349,61 @@ pub(crate) fn setup_screen<M: Clone + 'static>(
             .child(footer);
     }
 
+    row().size(width, height).child(rail).child(stage)
+}
+
+/// Render the two-pane Material 3 setup UI filling an xdg-shell window (used
+/// by `triton installer` inside the live desktop session).
+pub(crate) fn setup_window<M: Clone + 'static>(
+    theme: &Theme,
+    ctx: &mut ViewContext<'_>,
+    mut shell: SetupShell<'_, M>,
+) -> Element<M> {
+    let s = &theme.scheme;
+    let (width, height) = (ctx.logical_size.0 as f32, ctx.logical_size.1 as f32);
+    let root_key = shell.root_key;
+    let on_key = std::mem::replace(&mut shell.on_key, Box::new(|_| unreachable!()));
+    let pane = setup_pane(theme, ctx, shell, width, height);
+
+    box_()
+        .id(NodeKey::named(root_key))
+        .size(width, height)
+        .bg(rgba(s.surface))
+        .on_surface_key(move |event| KeyPress::from_event(event).map(&on_key))
+        .child(pane)
+}
+
+/// Render the fullscreen dimmed backdrop with Triton's two-pane Material 3
+/// setup sheet (used by standalone fullscreen `triton oobe`).
+pub(crate) fn setup_screen<M: Clone + 'static>(
+    theme: &Theme,
+    backdrop: &Backdrop,
+    ctx: &mut ViewContext<'_>,
+    mut shell: SetupShell<'_, M>,
+) -> Element<M> {
+    let s = &theme.scheme;
+    let (width, height) = (ctx.logical_size.0 as f32, ctx.logical_size.1 as f32);
+    let root_key = shell.root_key;
+    let enter = face::ui_presence(ctx, root_key, true);
+    let sheet_w = SHEET_WIDTH.min((width - 64.0).max(680.0));
+    let sheet_h = SHEET_HEIGHT.min((height - 64.0).max(480.0));
+    let on_key = std::mem::replace(&mut shell.on_key, Box::new(|_| unreachable!()));
+    let pane = setup_pane(theme, ctx, shell, sheet_w, sheet_h);
+
+    let root = box_()
+        .id(NodeKey::named(root_key))
+        .size(width, height)
+        .bg(rgba(s.surface))
+        .on_surface_key(move |event| KeyPress::from_event(event).map(&on_key));
+
+    let root = backdrop.dimmed(root, 0.50, width, height);
+
     let sheet = panel(Material::Solid, RADII.xl, theme)
         .size(sheet_w, sheet_h)
         .clip()
         .shadow(ShadowToken::FLOATING)
         .border(1.0, rgba(s.outline_variant).with_alpha(0.42))
-        .child(row().size(sheet_w, sheet_h).child(rail).child(stage));
+        .child(pane);
 
     let centered = box_()
         .size(width, height)
@@ -382,26 +411,7 @@ pub(crate) fn setup_screen<M: Clone + 'static>(
         .justify_center()
         .child(face::arrive(sheet, enter, (0.04, 0.88), 14.0));
 
-    let root = root.child(centered);
-    if let Some(power) = shell.power {
-        face::power(
-            root,
-            theme,
-            face::Power {
-                key: "setup-power",
-                open: power.open,
-                toggle: power.on_toggle,
-                choices: vec![
-                    (Icon::RestartAlt, "Restart", power.on_restart),
-                    (Icon::PowerSettingsNew, "Shut down", power.on_shutdown),
-                ],
-            },
-            height,
-            enter,
-        )
-    } else {
-        root
-    }
+    root.child(centered)
 }
 
 /// One candidate row inside an expanded [`searchable_picker`].
