@@ -2,8 +2,8 @@
 //!
 //! [`Animator`] drives any [`Animatable`] value (scalars, colors, corner radii,
 //! rects, points, transforms, or your own types) with springs or eased tweens,
-//! plus enter/exit [`Presence`], [`Keyframes`] sequences, looping clocks and
-//! damped shakes. Entries not touched for more than 2 frames are pruned, so
+//! plus enter/exit [`Presence`], [`Keyframes`] sequences and looping clocks.
+//! Entries not touched for more than 2 frames are pruned, so
 //! unmounted elements never leak.
 //!
 //! Time is always passed explicitly via [`Animator::begin_frame`], keeping
@@ -39,7 +39,6 @@ mod value;
 
 use std::any::TypeId;
 use std::collections::HashMap;
-use std::f32::consts::TAU;
 use std::time::{Duration, Instant};
 
 use triton_design::motion::{Easing, Motion, Spring};
@@ -48,15 +47,13 @@ pub use animated::Animated;
 pub use keyframes::{Direction, Keyframes, Repeat};
 pub use value::{Animatable, MAX_CHANNELS};
 
+#[cfg(test)]
 use crate::style::{Corners, Rect, Rgba};
 use crate::ui::NodeKey;
 
 const DEFAULT_SCALAR_EPSILON: f32 = 0.01;
 const PIXEL_EPSILON: f32 = 0.5;
 const PRESENCE_EPSILON: f32 = 0.005;
-const SHAKE_DURATION: Duration = Duration::from_millis(300);
-const SHAKE_CYCLES: f32 = 3.0;
-const SHAKE_DECAY: f32 = 12.0;
 const PRUNE_AFTER_FRAMES: u64 = 2;
 
 /// How a value travels to a new target: a [`Motion`] (spring, tween or fade)
@@ -155,45 +152,55 @@ struct Track {
     last_seen: u64,
 }
 
+/// A presence channel for state machines that also run between frames.
+/// The frame registry uses the same channel for keyed subtrees.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PresenceTrack(Animated);
+
+impl PresenceTrack {
+    pub fn new(visible: bool, motion: Motion, now: Instant) -> Self {
+        Self(Animated::new(
+            f32::from(visible),
+            motion,
+            PRESENCE_EPSILON,
+            now,
+        ))
+    }
+    pub fn snap(&mut self, visible: bool, now: Instant) {
+        self.0.snap(f32::from(visible), now);
+    }
+    pub fn set_visible(&mut self, visible: bool, now: Instant) {
+        self.set_delayed(visible, now, Duration::ZERO);
+    }
+    fn set_delayed(&mut self, visible: bool, now: Instant, delay: Duration) {
+        if self.0.target() != f32::from(visible) {
+            self.0.set_target_delayed(f32::from(visible), now, delay);
+        }
+    }
+    pub fn set_motion(&mut self, motion: Motion, now: Instant) {
+        if self.0.motion() != motion {
+            self.0.set_motion(motion, now);
+        }
+    }
+    pub fn is_settled(&self, now: Instant) -> bool {
+        self.0.is_settled(now)
+    }
+    pub fn sample(&self, now: Instant) -> Presence {
+        let value = self.0.value(now);
+        let progress = value.clamp(0., 1.);
+        let mounted = self.0.target() > 0. || progress > PRESENCE_EPSILON || !self.is_settled(now);
+        Presence {
+            value,
+            progress,
+            mounted,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 struct PresenceState {
-    anim: Animated,
-    visible: bool,
-    transition: Transition,
+    anim: PresenceTrack,
     last_seen: u64,
-}
-
-impl PresenceState {
-    fn is_mounted(&self, now: Instant) -> bool {
-        self.visible
-            || self.anim.value(now).clamp(0.0, 1.0) > PRESENCE_EPSILON
-            || !self.anim.is_settled(now)
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-struct ShakeState {
-    start: Instant,
-    amplitude_px: f32,
-    last_seen: u64,
-}
-
-impl ShakeState {
-    fn offset(&self, now: Instant) -> f32 {
-        let elapsed = now.saturating_duration_since(self.start);
-        if elapsed >= SHAKE_DURATION {
-            return 0.0;
-        }
-        let t = elapsed.as_secs_f32();
-        let dur = SHAKE_DURATION.as_secs_f32();
-        let decay = (-SHAKE_DECAY * t).exp();
-        let wave = (TAU * SHAKE_CYCLES * (t / dur)).sin();
-        self.amplitude_px * decay * wave
-    }
-
-    fn is_active(&self, now: Instant) -> bool {
-        now.saturating_duration_since(self.start) < SHAKE_DURATION && self.amplitude_px.abs() > 0.01
-    }
 }
 
 /// Start time and restart trigger of a keyframe sequence or looping clock.
@@ -234,7 +241,6 @@ pub struct Animator {
     generation: u64,
     tracks: HashMap<(NodeKey, TypeId), Track>,
     presences: HashMap<NodeKey, PresenceState>,
-    shakes: HashMap<NodeKey, ShakeState>,
     timelines: HashMap<NodeKey, Timeline>,
     phases: HashMap<NodeKey, PhaseState>,
 }
@@ -256,7 +262,6 @@ impl Animator {
             generation: 0,
             tracks: HashMap::new(),
             presences: HashMap::new(),
-            shakes: HashMap::new(),
             timelines: HashMap::new(),
             phases: HashMap::new(),
         }
@@ -277,7 +282,6 @@ impl Animator {
         let fresh = |last_seen: u64| generation.wrapping_sub(last_seen) <= PRUNE_AFTER_FRAMES;
         self.tracks.retain(|_, e| fresh(e.last_seen));
         self.presences.retain(|_, e| fresh(e.last_seen));
-        self.shakes.retain(|_, e| fresh(e.last_seen));
         self.timelines.retain(|_, e| fresh(e.last_seen));
         self.phases.retain(|_, e| fresh(e.last_seen));
     }
@@ -358,23 +362,6 @@ impl Animator {
         value
     }
 
-    /// Current per-channel velocity of `key` (units per second), if tracked.
-    pub fn velocity<T: Animatable>(&self, key: impl Into<NodeKey>) -> Option<T> {
-        let track = self.tracks.get(&(key.into(), TypeId::of::<T>()))?;
-        let mut ch = [0.0; MAX_CHANNELS];
-        for (i, a) in track.channels.iter().enumerate() {
-            ch[i] = a.velocity(self.now);
-        }
-        Some(T::read(&ch[..T::CHANNELS]))
-    }
-
-    /// Whether `key` is still moving this frame.
-    pub fn is_moving<T: Animatable>(&self, key: impl Into<NodeKey>) -> bool {
-        self.tracks
-            .get(&(key.into(), TypeId::of::<T>()))
-            .is_some_and(|t| t.channels.iter().any(|c| !c.is_settled(self.now)))
-    }
-
     fn drive<T: Animatable>(
         &mut self,
         key: NodeKey,
@@ -449,17 +436,6 @@ impl Animator {
         self.drive(key.into(), None, target, spring.into(), Some(PIXEL_EPSILON))
     }
 
-    /// Animate a scalar value with an explicit settle `epsilon`.
-    pub fn spring_with_epsilon(
-        &mut self,
-        key: impl Into<NodeKey>,
-        target: f32,
-        spring: Spring,
-        epsilon: f32,
-    ) -> f32 {
-        self.drive(key.into(), None, target, spring.into(), Some(epsilon))
-    }
-
     /// Seed or retarget a scalar spring from `initial_value` with an explicit
     /// `velocity` (units per second), e.g. on a pointer fling release.
     pub fn spring_with_velocity(
@@ -489,22 +465,7 @@ impl Animator {
         initial_value
     }
 
-    /// Animate an [`Rgba`] color across all 4 channels (epsilon `0.002`).
-    pub fn color(&mut self, key: impl Into<NodeKey>, target: Rgba, spring: Spring) -> Rgba {
-        self.animate(key, target, spring)
-    }
-
-    /// Animate per-corner radii [`Corners`] across all 4 corners (epsilon `0.25`).
-    pub fn corners(&mut self, key: impl Into<NodeKey>, target: Corners, spring: Spring) -> Corners {
-        self.animate(key, target, spring)
-    }
-
-    /// Animate a layout [`Rect`] (`x`, `y`, `w`, `h`) with pixel epsilon (`0.5`).
-    pub fn layout_rect(&mut self, key: impl Into<NodeKey>, target: Rect, spring: Spring) -> Rect {
-        self.animate(key, target, spring)
-    }
-
-    // ── presence, keyframes, clocks, shakes ─────────────────────────────────
+    // ── presence, keyframes, clocks ─────────────────────────────────
 
     /// Track mount/unmount presence with distinct `enter` and `exit` transitions.
     ///
@@ -524,57 +485,20 @@ impl Animator {
         let tr = if visible { enter.into() } else { exit.into() }.resolve(self.reduce_motion);
         let now = self.now;
         let generation = self.generation;
-        let target = if visible { 1.0 } else { 0.0 };
-
-        let entry = self.presences.entry(key).or_insert_with(|| {
-            let mut anim = Animated::new(0.0, tr.motion, PRESENCE_EPSILON, now);
-            if visible {
-                anim.set_target_delayed(1.0, now, tr.delay);
-            }
-            PresenceState {
-                anim,
-                visible,
-                transition: tr,
-                last_seen: generation,
-            }
+        let entry = self.presences.entry(key).or_insert_with(|| PresenceState {
+            anim: PresenceTrack::new(false, tr.motion, now),
+            last_seen: generation,
         });
         entry.last_seen = generation;
-        if entry.transition.motion != tr.motion {
-            entry.anim.set_motion(tr.motion, now);
-        }
+        entry.anim.set_motion(tr.motion, now);
         if self.reduce_motion {
-            entry.anim.clear_delay(now);
+            entry.anim.0.clear_delay(now);
         }
-        entry.transition = tr;
-        if entry.visible != visible {
-            entry.visible = visible;
-            entry.anim.set_target_delayed(target, now, tr.delay);
-        }
-
-        let value = entry.anim.value(now);
-        let progress = value.clamp(0.0, 1.0);
-        let mounted = entry.is_mounted(now);
-        Presence {
-            mounted,
-            progress,
-            value,
-        }
+        entry.anim.set_delayed(visible, now, tr.delay);
+        entry.anim.sample(now)
     }
 
-    /// Play `keyframes` under `key`, starting the first time `key` is seen.
-    ///
-    /// Infinite sequences keep requesting frames; finite ones stop once done
-    /// and then hold their final value. Under reduced motion the end value (or
-    /// the first value of a looping sequence) is shown with no motion.
-    pub fn keyframes<T: Animatable>(
-        &mut self,
-        key: impl Into<NodeKey>,
-        keyframes: &Keyframes<T>,
-    ) -> T {
-        self.keyframes_with_trigger(key, keyframes, 0)
-    }
-
-    /// Like [`Self::keyframes`], but restarts from the beginning whenever
+    /// Play keyframes, restarting from the beginning whenever
     /// `trigger` changes (e.g. pass a counter bumped on every notification).
     pub fn keyframes_with_trigger<T: Animatable>(
         &mut self,
@@ -589,19 +513,6 @@ impl Animator {
         let tl = self.touch_timeline(key.into(), trigger, keyframes.total());
         let elapsed = self.now.saturating_duration_since(tl.start);
         keyframes.sample(elapsed)
-    }
-
-    /// A looping phase in `0.0..1.0` that completes every `period`, starting
-    /// the first time `key` is seen. Drives spinners, shimmer and wave phases.
-    /// Returns `0.0` (and requests no frames) under reduced motion.
-    pub fn clock(&mut self, key: impl Into<NodeKey>, period: Duration) -> f32 {
-        if self.reduce_motion || period.is_zero() {
-            self.touch_timeline(key.into(), 0, Some(Duration::ZERO));
-            return 0.0;
-        }
-        let tl = self.touch_timeline(key.into(), 0, None);
-        let t = self.now.saturating_duration_since(tl.start).as_secs_f32();
-        (t / period.as_secs_f32()).fract()
     }
 
     fn touch_timeline(&mut self, key: NodeKey, trigger: u64, total: Option<Duration>) -> Timeline {
@@ -622,88 +533,7 @@ impl Animator {
         *tl
     }
 
-    /// Trigger a damped ~300 ms horizontal shake animation on `key`.
-    ///
-    /// Has no effect when `reduce_motion` is enabled.
-    pub fn trigger_shake(&mut self, key: impl Into<NodeKey>, amplitude_px: f32) {
-        if self.reduce_motion {
-            return;
-        }
-        self.shakes.insert(
-            key.into(),
-            ShakeState {
-                start: self.now,
-                amplitude_px,
-                last_seen: self.generation,
-            },
-        );
-    }
-
-    /// Sample the current horizontal shake offset in logical pixels for `key`.
-    ///
-    /// Returns `0.0` when idle, settled, or when `reduce_motion` is enabled.
-    pub fn shake_offset(&mut self, key: impl Into<NodeKey>) -> f32 {
-        if self.reduce_motion {
-            return 0.0;
-        }
-        let Some(entry) = self.shakes.get_mut(&key.into()) else {
-            return 0.0;
-        };
-        entry.last_seen = self.generation;
-        entry.offset(self.now)
-    }
-
     // ── general impulses and cyclic phases ──────────────────────────────────
-
-    /// Inject a per-channel velocity `impulse` into any [`Animatable`] track,
-    /// springing back to `rest` on `spring`.
-    ///
-    /// Sample the track with [`Self::animate`] using the same `key`, `rest`,
-    /// and `spring`. If the track is already moving, the impulse adds to its
-    /// current velocity so repeated triggers stay continuous. No-op under
-    /// `reduce_motion`.
-    pub fn impulse<T: Animatable>(
-        &mut self,
-        key: impl Into<NodeKey>,
-        rest: T,
-        velocity: T,
-        spring: Spring,
-    ) {
-        if self.reduce_motion {
-            return;
-        }
-        let key = key.into();
-        let now = self.now;
-        let generation = self.generation;
-        let tr = Transition::spring(spring);
-        let mut goal = [0.0; MAX_CHANNELS];
-        let mut vel = [0.0; MAX_CHANNELS];
-        rest.write(&mut goal);
-        velocity.write(&mut vel);
-
-        let track = self
-            .tracks
-            .entry((key, TypeId::of::<T>()))
-            .or_insert_with(|| {
-                let channels = (0..T::CHANNELS)
-                    .map(|i| Animated::new(goal[i], tr.motion, T::epsilon(i), now))
-                    .collect();
-                Track {
-                    channels,
-                    transition: tr,
-                    last_seen: generation,
-                }
-            });
-        track.last_seen = generation;
-        track.transition = tr;
-        for (i, ch) in track.channels.iter_mut().enumerate() {
-            let cur_pos = ch.value(now);
-            let cur_vel = ch.velocity(now);
-            ch.set_motion(tr.motion, now);
-            ch.set_target(goal[i], now);
-            ch.restart_from(cur_pos, cur_vel + vel[i], now);
-        }
-    }
 
     /// Continuous cyclic phase in `0.0..1.0` while `active` is `true`, coasting
     /// smoothly on `settle` to the next integer cycle boundary (`0.0`) when
@@ -783,37 +613,8 @@ impl Animator {
         0.0
     }
 
-    /// Advance a [`Self::phase`] key by one full cycle (`+1.0`) on `settle`,
-    /// preserving any in-flight velocity so repeated triggers stay continuous.
-    /// No-op under `reduce_motion`.
-    pub fn advance_cycle(&mut self, key: impl Into<NodeKey>, settle: Spring) {
-        if self.reduce_motion {
-            return;
-        }
-        let key = key.into();
-        let now = self.now;
-        let generation = self.generation;
-        let state = self.phases.entry(key).or_insert_with(|| PhaseState {
-            cycles: 0.0,
-            last_t: now,
-            active: false,
-            settle: None,
-            last_seen: generation,
-        });
-        state.last_seen = generation;
-        state.last_t = now;
-
-        let (cur, vel) = match state.settle {
-            Some(a) => (a.value(now), a.velocity(now)),
-            None => (state.cycles, 0.0),
-        };
-        let next = cur.floor() + 1.0;
-        let target = if next - cur < 0.05 { next + 1.0 } else { next };
-        let mut anim = Animated::new(cur, Motion::Spring(settle), 0.001, now);
-        anim.set_target(target, now);
-        anim.restart_from(cur, vel, now);
-        state.cycles = cur;
-        state.settle = Some(anim);
+    pub fn has_track<T: Animatable>(&self, key: impl Into<NodeKey>) -> bool {
+        self.tracks.contains_key(&(key.into(), TypeId::of::<T>()))
     }
 
     /// Whether any [`Self::presence`] seen in the last frame is still mounted:
@@ -823,10 +624,10 @@ impl Animator {
         let now = self.now;
         self.presences
             .values()
-            .any(|p| p.last_seen == self.generation && p.is_mounted(now))
+            .any(|p| p.last_seen == self.generation && p.anim.sample(now).mounted)
     }
 
-    /// Return `true` if any value, presence, keyframe sequence, clock, shake
+    /// Return `true` if any value, presence, keyframe sequence, clock
     /// or continuous-frame request is still active at `self.now`.
     pub fn is_animating(&self) -> bool {
         let now = self.now;
@@ -839,7 +640,6 @@ impl Animator {
                 .values()
                 .any(|t| t.last_seen == self.generation && t.end.is_none_or(|end| now < end))
             || (!self.reduce_motion && self.continuous_active)
-            || (!self.reduce_motion && self.shakes.values().any(|e| e.is_active(now)))
             || (!self.reduce_motion && self.phases.values().any(|e| e.is_active(now)))
     }
 }
@@ -930,28 +730,28 @@ mod tests {
     fn color_and_corners_interpolate_and_settle() {
         let t0 = Instant::now();
         let mut anim = Animator::new();
-        let c_start = Rgba::new(0.1, 0.2, 0.3, 1.0);
-        let c_end = Rgba::new(0.9, 0.8, 0.7, 0.5);
+        let c_start = Rgba::from_rgba(0.1, 0.2, 0.3, 1.0);
+        let c_end = Rgba::from_rgba(0.9, 0.8, 0.7, 0.5);
         let r_start = Corners::all(8.0);
         let r_end = Corners::each(28.0, 28.0, 12.0, 12.0);
 
         step(&mut anim, t0, false);
-        assert_eq!(anim.color("bg", c_start, Spring::EFFECTS), c_start);
-        assert_eq!(anim.corners("rad", r_start, Spring::SPATIAL), r_start);
+        assert_eq!(anim.animate("bg", c_start, Spring::EFFECTS), c_start);
+        assert_eq!(anim.animate("rad", r_start, Spring::SPATIAL), r_start);
         anim.end_frame();
         assert!(!anim.is_animating());
 
         let t1 = t0 + Duration::from_millis(16);
         step(&mut anim, t1, false);
-        let _ = anim.color("bg", c_end, Spring::EFFECTS);
-        let _ = anim.corners("rad", r_end, Spring::SPATIAL);
+        let _ = anim.animate("bg", c_end, Spring::EFFECTS);
+        let _ = anim.animate("rad", r_end, Spring::SPATIAL);
         anim.end_frame();
         assert!(anim.is_animating());
 
         let t_mid = t1 + Duration::from_millis(60);
         step(&mut anim, t_mid, false);
-        let c_mid = anim.color("bg", c_end, Spring::EFFECTS);
-        let r_mid = anim.corners("rad", r_end, Spring::SPATIAL);
+        let c_mid = anim.animate("bg", c_end, Spring::EFFECTS);
+        let r_mid = anim.animate("rad", r_end, Spring::SPATIAL);
         anim.end_frame();
         assert!(c_mid.r > 0.2 && c_mid.r < 0.85, "c_mid.r={}", c_mid.r);
         assert!(
@@ -962,8 +762,8 @@ mod tests {
 
         let t_done = t_mid + Duration::from_secs(3);
         step(&mut anim, t_done, false);
-        let c_done = anim.color("bg", c_end, Spring::EFFECTS);
-        let r_done = anim.corners("rad", r_end, Spring::SPATIAL);
+        let c_done = anim.animate("bg", c_end, Spring::EFFECTS);
+        let r_done = anim.animate("rad", r_end, Spring::SPATIAL);
         anim.end_frame();
         assert!((c_done.r - c_end.r).abs() < 0.01);
         assert!((c_done.a - c_end.a).abs() < 0.01);
@@ -980,19 +780,19 @@ mod tests {
         let b = Rect::new(50.0, 20.0, 200.0, 80.0);
 
         step(&mut anim, t0, false);
-        assert_eq!(anim.layout_rect("card", a, Spring::SPATIAL), a);
+        assert_eq!(anim.animate("card", a, Spring::SPATIAL), a);
         anim.end_frame();
         assert!(!anim.is_animating());
 
         let t1 = t0 + Duration::from_millis(16);
         step(&mut anim, t1, false);
-        let _ = anim.layout_rect("card", b, Spring::SPATIAL);
+        let _ = anim.animate("card", b, Spring::SPATIAL);
         anim.end_frame();
         assert!(anim.is_animating());
 
         let t_done = t1 + Duration::from_secs(3);
         step(&mut anim, t_done, false);
-        let done = anim.layout_rect("card", b, Spring::SPATIAL);
+        let done = anim.animate("card", b, Spring::SPATIAL);
         anim.end_frame();
         assert!((done.x - b.x).abs() < 0.5);
         assert!((done.w - b.w).abs() < 0.5);
@@ -1081,53 +881,6 @@ mod tests {
         assert!(!p_gone.mounted);
         assert!(p_gone.progress <= PRESENCE_EPSILON);
         assert!(!anim.is_animating());
-    }
-
-    #[test]
-    fn shake_oscillates_decays_and_respects_reduce_motion() {
-        let t0 = Instant::now();
-        let mut anim = Animator::new();
-
-        step(&mut anim, t0, false);
-        anim.trigger_shake("pw", 12.0);
-        assert!(anim.is_animating());
-        anim.end_frame();
-
-        // Quarter-cycle (~25ms) should produce positive offset; ~75ms negative.
-        let t_pos = t0 + Duration::from_millis(25);
-        step(&mut anim, t_pos, false);
-        let off_pos = anim.shake_offset("pw");
-        anim.end_frame();
-        assert!(
-            off_pos > 1.0,
-            "expected positive shake offset, got {off_pos}"
-        );
-        assert!(anim.is_animating());
-
-        let t_neg = t0 + Duration::from_millis(75);
-        step(&mut anim, t_neg, false);
-        let off_neg = anim.shake_offset("pw");
-        anim.end_frame();
-        assert!(
-            off_neg < -0.5,
-            "expected negative shake offset, got {off_neg}"
-        );
-
-        // After 300ms it decays to 0.0 and stops animating.
-        let t_done = t0 + Duration::from_millis(310);
-        step(&mut anim, t_done, false);
-        let off_done = anim.shake_offset("pw");
-        anim.end_frame();
-        assert!((off_done - 0.0).abs() < 1e-6);
-        assert!(!anim.is_animating());
-
-        // Under reduce_motion, shake is disabled.
-        let t_rm = t_done + Duration::from_millis(16);
-        step(&mut anim, t_rm, true);
-        anim.trigger_shake("pw2", 12.0);
-        assert!((anim.shake_offset("pw2") - 0.0).abs() < 1e-6);
-        assert!(!anim.is_animating());
-        anim.end_frame();
     }
 
     #[test]
@@ -1310,14 +1063,14 @@ mod tests {
             .repeat(Repeat::Times(2));
         let mut anim = Animator::new();
         step(&mut anim, t0, false);
-        assert_eq!(anim.keyframes("blink", &kf), 0.0);
+        assert_eq!(anim.keyframes_with_trigger("blink", &kf, 0), 0.0);
         anim.end_frame();
         step(&mut anim, t0 + Duration::from_millis(150), false);
-        assert!((anim.keyframes("blink", &kf) - 10.0).abs() < 1e-3);
+        assert!((anim.keyframes_with_trigger("blink", &kf, 0) - 10.0).abs() < 1e-3);
         assert!(anim.is_animating());
         anim.end_frame();
         step(&mut anim, t0 + Duration::from_millis(250), false);
-        assert_eq!(anim.keyframes("blink", &kf), 0.0);
+        assert_eq!(anim.keyframes_with_trigger("blink", &kf, 0), 0.0);
         assert!(!anim.is_animating());
         anim.end_frame();
 
@@ -1338,28 +1091,9 @@ mod tests {
 
         let mut reduced = Animator::new();
         step(&mut reduced, t0, true);
-        assert_eq!(reduced.keyframes("blink", &kf), 0.0);
-        assert_eq!(reduced.clock("spin", Duration::from_secs(1)), 0.0);
-        assert!(!reduced.is_animating());
-    }
+        assert_eq!(reduced.keyframes_with_trigger("blink", &kf, 0), 0.0);
 
-    #[test]
-    fn clock_loops_and_keeps_frames_coming() {
-        let t0 = Instant::now();
-        let mut anim = Animator::new();
-        step(&mut anim, t0, false);
-        assert_eq!(anim.clock("spin", Duration::from_millis(800)), 0.0);
-        assert!(anim.is_animating());
-        anim.end_frame();
-        step(&mut anim, t0 + Duration::from_millis(1000), false);
-        assert!((anim.clock("spin", Duration::from_millis(800)) - 0.25).abs() < 1e-4);
-        anim.end_frame();
-        // Untouched clocks stop requesting frames once pruned.
-        for i in 0..4 {
-            step(&mut anim, t0 + Duration::from_millis(1100 + i * 16), false);
-            anim.end_frame();
-        }
-        assert!(!anim.is_animating());
+        assert!(!reduced.is_animating());
     }
 
     #[test]
@@ -1479,62 +1213,5 @@ mod tests {
         anim.end_frame();
         assert_eq!(done, 0.0);
         assert!(!anim.is_animating());
-    }
-
-    #[test]
-    fn generic_impulse_and_advance_cycle_settle_and_respect_reduce_motion() {
-        let t0 = Instant::now();
-        let mut anim = Animator::new();
-
-        step(&mut anim, t0, false);
-        anim.advance_cycle("cycle", Spring::SPATIAL);
-        anim.impulse("scale", 1.0_f32, 4.5_f32, Spring::SPATIAL_EXPRESSIVE_FAST);
-        anim.impulse(
-            "offset",
-            (0.0_f32, 0.0_f32),
-            (180.0_f32, 0.0_f32),
-            Spring::SPATIAL_FAST,
-        );
-        anim.end_frame();
-        assert!(anim.is_animating());
-
-        step(&mut anim, t0 + Duration::from_millis(24), false);
-        let p = anim.phase("cycle", false, Duration::from_millis(800), Spring::SPATIAL);
-        let s = anim.animate("scale", 1.0_f32, Spring::SPATIAL_EXPRESSIVE_FAST);
-        let (dx, dy) = anim.animate("offset", (0.0_f32, 0.0_f32), Spring::SPATIAL_FAST);
-        anim.end_frame();
-        assert!(p > 0.02, "expected cycle to advance, got {p}");
-        assert!(s > 1.03, "expected scalar impulse > 1.03, got {s}");
-        assert!(dx > 0.5 && dy.abs() < 0.1, "dx={dx}, dy={dy}");
-
-        // Settles cleanly at rest.
-        step(&mut anim, t0 + Duration::from_secs(3), false);
-        assert_eq!(
-            anim.phase("cycle", false, Duration::from_millis(800), Spring::SPATIAL),
-            0.0
-        );
-        assert!(
-            (anim.animate("scale", 1.0_f32, Spring::SPATIAL_EXPRESSIVE_FAST) - 1.0).abs() < 0.01
-        );
-        let (dx_done, dy_done) = anim.animate("offset", (0.0_f32, 0.0_f32), Spring::SPATIAL_FAST);
-        assert!(dx_done.abs() < 0.5 && dy_done.abs() < 0.5);
-        anim.end_frame();
-        assert!(!anim.is_animating());
-
-        // Reduced motion: impulses and cycle advances are no-ops.
-        let mut reduced = Animator::new();
-        step(&mut reduced, t0, true);
-        reduced.advance_cycle("cycle", Spring::SPATIAL);
-        reduced.impulse("scale", 1.0_f32, 4.5_f32, Spring::SPATIAL_EXPRESSIVE_FAST);
-        assert_eq!(
-            reduced.phase("cycle", true, Duration::from_millis(800), Spring::SPATIAL),
-            0.0
-        );
-        assert_eq!(
-            reduced.animate("scale", 1.0_f32, Spring::SPATIAL_EXPRESSIVE_FAST),
-            1.0
-        );
-        reduced.end_frame();
-        assert!(!reduced.is_animating());
     }
 }

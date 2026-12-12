@@ -21,8 +21,7 @@ use triton_services::{LinkState, MediaAction, SessionAction};
 use super::{LockApp, LockMsg, field_key};
 use crate::keyboard::Rules;
 use crate::keys::KeyPress;
-use crate::session::face::{self, HAIRLINE, INK, at, rgba};
-use crate::session::signin;
+use crate::session::face::{self, HAIRLINE, INK, at};
 use crate::surfaces::bar::{battery_icon, volume_icon};
 use crate::surfaces::panel::quick_settings::signal_icon;
 
@@ -47,7 +46,7 @@ fn words(app: &LockApp) -> (String, Rgba, Weight) {
         };
         return (
             format!("Not recognised. {next}"),
-            rgba(s.tertiary),
+            s.tertiary,
             Weight::Semibold,
         );
     }
@@ -58,7 +57,7 @@ fn words(app: &LockApp) -> (String, Rgba, Weight) {
             (_, true) => format!("{error}. Try again"),
             _ => error.clone(),
         };
-        return (next, rgba(s.error), Weight::Semibold);
+        return (next, s.error, Weight::Semibold);
     }
     let hint = if app.has_reader() {
         "Type your password or touch the sensor"
@@ -70,17 +69,7 @@ fn words(app: &LockApp) -> (String, Rgba, Weight) {
 
 /// A round thing to click, `size` across, holding `glyph`.
 fn round(key: &str, size: f32, glyph: Part, msg: LockMsg, hover: Rgba) -> Part {
-    box_()
-        .id(NodeKey::named(key))
-        .size(size, size)
-        .items_center()
-        .justify_center()
-        .rounded(size / 2.0)
-        .smoothing(0.0)
-        .hover_bg(hover)
-        .child(glyph)
-        .press_scale(triton_design::motion::PRESS_SCALE)
-        .on_click(move || msg.clone())
+    face::backdrop_button(box_().w(size).child(glyph), key, size, hover, msg)
 }
 
 /// The password in one Glass pill: what reads the finger or locks, the
@@ -108,13 +97,12 @@ fn pill(app: &LockApp, ctx: &mut ViewContext<'_>) -> Part {
     } else {
         &app.input
     };
-    let field = password_field(
+    password_field(
         &app.theme,
-        ctx.interaction,
-        ctx.anim,
-        ctx.text,
+        ctx.widgets(),
         state,
         PasswordField {
+            shake_trigger: app.failures.into(),
             key: field_key(),
             style: PasswordStyle::Pill { width: m::PILL },
             status,
@@ -130,8 +118,7 @@ fn pill(app: &LockApp, ctx: &mut ViewContext<'_>) -> Part {
             })),
             ..PasswordField::default()
         },
-    );
-    signin::shaken(field, app.failures, ctx)
+    )
 }
 
 /// Which applications have something waiting; never what it says.
@@ -158,10 +145,10 @@ fn waiting(app: &LockApp) -> Option<Part> {
                 Icon::Notifications,
                 IconStyle::Filled,
                 SIZE.icon_m,
-                rgba(s.on_surface_variant),
+                s.on_surface_variant,
             ))
             .child(
-                text(name.clone(), TypeStyle::LABEL_M, rgba(s.on_surface))
+                text(name.clone(), TypeStyle::LABEL_M, s.on_surface)
                     .max_w(m::NOTE_MAX)
                     .truncate(),
             );
@@ -176,11 +163,7 @@ fn waiting(app: &LockApp) -> Option<Part> {
                     .rounded(m::COUNT / 2.0)
                     .smoothing(0.0)
                     .bg(theme.veil_hi())
-                    .child(text(
-                        count.to_string(),
-                        TypeStyle::CAPTION,
-                        rgba(s.on_surface),
-                    )),
+                    .child(text(count.to_string(), TypeStyle::CAPTION, s.on_surface)),
             );
         }
         pill = pill.child(one);
@@ -189,7 +172,7 @@ fn waiting(app: &LockApp) -> Option<Part> {
         pill = pill.child(text(
             format!("+{}", app.notes.len() - 3),
             TypeStyle::LABEL_M,
-            rgba(s.on_surface_variant),
+            s.on_surface_variant,
         ));
     }
     Some(pill)
@@ -221,7 +204,7 @@ fn player(app: &LockApp) -> Option<Part> {
     } else {
         Icon::PlayArrow
     };
-    let dark = rgba(app.theme.scheme.surface);
+    let dark = app.theme.scheme.surface;
     let middle = round(
         "lock-play",
         m::STATUS_BUTTON,
@@ -292,9 +275,9 @@ fn battery(app: &LockApp) -> Option<Part> {
     let (which, tone) = if battery.charging {
         (Icon::BatteryChargingFull, INK)
     } else if f32::from(battery.percent) <= CRITICAL_BATTERY {
-        (Icon::BatteryAlert, rgba(s.error))
+        (Icon::BatteryAlert, s.error)
     } else if f32::from(battery.percent) <= LOW_BATTERY {
-        (battery_icon(battery.percent), rgba(s.tertiary))
+        (battery_icon(battery.percent), s.tertiary)
     } else {
         (battery_icon(battery.percent), INK)
     };
@@ -351,7 +334,7 @@ pub(super) fn screen(app: &LockApp, ctx: &mut ViewContext<'_>) -> Part {
         .id(NodeKey::named("lock"))
         .size(width, height)
         // Opaque whatever happens: nothing behind may show.
-        .bg(rgba(s.surface))
+        .bg(s.surface)
         .on_surface_key(|event| KeyPress::from_event(event).map(LockMsg::Key));
     if app.power_open {
         root = root.on_click(|| LockMsg::ClosePower);

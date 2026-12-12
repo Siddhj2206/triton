@@ -14,16 +14,15 @@ use triton_engine::TextEngine;
 use triton_engine::anim::Animator;
 use triton_engine::draw::{DrawBatch, DrawList, GlyphInstance, KIND_FILL, KIND_WAVE, QuadInstance};
 use triton_engine::image::ImageStore;
-use triton_engine::style::{FontSpec, Rect, Rgba};
+use triton_engine::style::{FontSpec, Rect};
 use triton_engine::ui::{
     BuiltFrame, Element, InputEvent, InteractionState, Key, Modifiers, NodeKey, layout_and_paint,
 };
 use triton_kit::Theme;
 use triton_kit::metric;
 use triton_kit::{
-    PasswordField, PasswordStatus, PasswordStyle, SearchField, SearchMode, TextInput,
-    TextInputAction, TextInputState, password_field, search_field, text_input,
-    trigger_password_shake,
+    PasswordField, PasswordStatus, PasswordStyle, SearchField, TextInput, TextInputAction,
+    TextInputState, password_field, search_field, text_input,
 };
 
 const EPS: f32 = 1e-3;
@@ -163,14 +162,14 @@ fn text_input_shows_placeholder_dimmed_and_value_solid() {
     // Empty: placeholder paints `on_surface_variant` at reduced alpha.
     let state = TextInputState::default();
     paint(
-        text_input(&theme, &interaction, &mut text, &state, ti_spec()),
+        text_input(&theme, &interaction, &state, ti_spec()),
         (400.0, 80.0),
         1.0,
         &interaction,
         &mut text,
         &mut dl,
     );
-    let variant = Rgba::from_color(theme.scheme.on_surface_variant).to_array();
+    let variant = theme.scheme.on_surface_variant.to_array();
     let ghost: Vec<GlyphInstance> = glyphs(&dl)
         .into_iter()
         .filter(|g| (g.color[3] - 0.72).abs() < 0.05)
@@ -189,14 +188,14 @@ fn text_input_shows_placeholder_dimmed_and_value_solid() {
     let state = TextInputState::new("hello");
     let mut dl = DrawList::default();
     paint(
-        text_input(&theme, &interaction, &mut text, &state, ti_spec()),
+        text_input(&theme, &interaction, &state, ti_spec()),
         (400.0, 80.0),
         1.0,
         &interaction,
         &mut text,
         &mut dl,
     );
-    let on_surface = Rgba::from_color(theme.scheme.on_surface).to_array();
+    let on_surface = theme.scheme.on_surface.to_array();
     let value: Vec<GlyphInstance> = glyphs(&dl)
         .into_iter()
         .filter(|g| (g.color[3] - 1.0).abs() < 0.01)
@@ -217,7 +216,7 @@ fn text_input_focus_ring_swaps_hairline_for_primary_2px() {
         let mut dl = DrawList::default();
         let state = TextInputState::new("query");
         let frame = paint(
-            text_input(&theme, &interaction, &mut text, &state, ti_spec()),
+            text_input(&theme, &interaction, &state, ti_spec()),
             (400.0, 80.0),
             scale,
             &interaction,
@@ -231,9 +230,7 @@ fn text_input_focus_ring_swaps_hairline_for_primary_2px() {
             (field.misc[2] - 1.0 * scale).abs() < EPS,
             "resting border 1px @ {scale}x"
         );
-        let expected = Rgba::from_color(theme.scheme.outline_variant)
-            .with_alpha(0.55)
-            .to_array();
+        let expected = theme.scheme.outline_variant.with_alpha(0.55).to_array();
         assert_rgba(field.border, expected, "resting hairline");
         assert!(caret_quad(&dl, scale).is_none(), "no caret while unfocused");
 
@@ -245,7 +242,7 @@ fn text_input_focus_ring_swaps_hairline_for_primary_2px() {
         let state = TextInputState::new("query");
         let mut dl = DrawList::default();
         paint(
-            text_input(&theme, &interaction, &mut text, &state, ti_spec()),
+            text_input(&theme, &interaction, &state, ti_spec()),
             (400.0, 80.0),
             scale,
             &interaction,
@@ -259,15 +256,11 @@ fn text_input_focus_ring_swaps_hairline_for_primary_2px() {
         );
         assert_rgba(
             field.border,
-            Rgba::from_color(theme.scheme.primary).to_array(),
+            theme.scheme.primary.to_array(),
             "focused ring",
         );
         let caret = caret_quad(&dl, scale).expect("caret while focused");
-        assert_rgba(
-            caret.fill,
-            Rgba::from_color(theme.scheme.primary).to_array(),
-            "caret color",
-        );
+        assert_rgba(caret.fill, theme.scheme.primary.to_array(), "caret color");
     }
 }
 
@@ -281,7 +274,7 @@ fn text_input_keyboard_routes_events_and_caret_tracks_cursor() {
 
     // Focus the field, then type a multibyte char.
     let frame = paint(
-        text_input(&theme, &interaction, &mut text, &state, ti_spec()),
+        text_input(&theme, &interaction, &state, ti_spec()),
         (400.0, 80.0),
         1.0,
         &interaction,
@@ -301,7 +294,7 @@ fn text_input_keyboard_routes_events_and_caret_tracks_cursor() {
 
     let mut dl = DrawList::default();
     paint(
-        text_input(&theme, &interaction, &mut text, &state, ti_spec()),
+        text_input(&theme, &interaction, &state, ti_spec()),
         (400.0, 80.0),
         1.0,
         &interaction,
@@ -320,7 +313,7 @@ fn text_input_keyboard_routes_events_and_caret_tracks_cursor() {
 
     // Enter and Escape surface as actions, not edits.
     let frame = paint(
-        text_input(&theme, &interaction, &mut text, &state, ti_spec()),
+        text_input(&theme, &interaction, &state, ti_spec()),
         (400.0, 80.0),
         1.0,
         &interaction,
@@ -349,7 +342,6 @@ fn text_input_error_paints_error_border_and_inline_text() {
             text_input(
                 &theme,
                 &interaction,
-                &mut text,
                 &state,
                 TextInput::<Msg> {
                     key: NodeKey::named("ti"),
@@ -366,7 +358,7 @@ fn text_input_error_paints_error_border_and_inline_text() {
         );
         // Error copy lives below the field.
         assert!(frame.content_size.1 > FIELD_H, "error row extends height");
-        let err = Rgba::from_color(theme.scheme.error).to_array();
+        let err = theme.scheme.error.to_array();
         let err_glyphs: Vec<GlyphInstance> = glyphs(&dl)
             .into_iter()
             .filter(|g| rgba_eq(g.color, err))
@@ -407,49 +399,27 @@ fn wave_disc(dl: &DrawList, scale: f32) -> Option<QuadInstance> {
 }
 
 #[test]
-fn search_field_paints_mode_aware_wave_disc() {
+fn search_field_paints_wave_disc() {
     let mut text = TextEngine::new();
     let interaction = InteractionState::default();
     let theme = Theme::dark();
 
-    // Mode → glyph mapping is part of the launcher grammar.
-    assert_eq!(SearchMode::Search.icon(), Icon::Search);
-    assert_eq!(SearchMode::Math.icon(), Icon::Calculate);
-    assert_eq!(SearchMode::Command.icon(), Icon::Terminal);
-    assert_eq!(SearchMode::File.icon(), Icon::Folder);
-
     for scale in [1.0_f32, 1.75] {
-        for (mode, expected) in [
-            (SearchMode::Search, theme.scheme.primary_container),
-            (SearchMode::Math, theme.scheme.tertiary_container),
-            (SearchMode::Command, theme.scheme.secondary_container),
-            (SearchMode::File, theme.scheme.surface_container_highest),
-        ] {
-            let state = TextInputState::default();
-            let mut dl = DrawList::default();
-            paint(
-                search_field(
-                    &theme,
-                    &interaction,
-                    &mut text,
-                    &state,
-                    SearchField::<Msg> { mode, ..sf_spec() },
-                ),
-                (420.0, 80.0),
-                scale,
-                &interaction,
-                &mut text,
-                &mut dl,
-            );
-            let disc = wave_disc(&dl, scale).unwrap_or_else(|| panic!("wave disc {mode:?}"));
-            // 9-lobe wave: radii slot 2 carries the lobe count.
-            assert_eq!(disc.radii[2], 9.0, "9 lobes @ {scale}x");
-            assert_rgba(
-                disc.fill,
-                Rgba::from_color(expected).to_array(),
-                "disc tint",
-            );
-        }
+        let expected = theme.scheme.primary_container;
+        let state = TextInputState::default();
+        let mut dl = DrawList::default();
+        paint(
+            search_field(&theme, &interaction, &state, sf_spec()),
+            (420.0, 80.0),
+            scale,
+            &interaction,
+            &mut text,
+            &mut dl,
+        );
+        let disc = wave_disc(&dl, scale).expect("wave disc");
+        // 9-lobe wave: radii slot 2 carries the lobe count.
+        assert_eq!(disc.radii[2], 9.0, "9 lobes @ {scale}x");
+        assert_rgba(disc.fill, expected.to_array(), "disc tint");
     }
 }
 
@@ -463,7 +433,7 @@ fn search_field_is_a_pill_with_primary_focus_ring() {
         let mut interaction = InteractionState::default();
         let mut dl = DrawList::default();
         let frame = paint(
-            search_field(&theme, &interaction, &mut text, &state, sf_spec()),
+            search_field(&theme, &interaction, &state, sf_spec()),
             (420.0, 80.0),
             scale,
             &interaction,
@@ -484,7 +454,7 @@ fn search_field_is_a_pill_with_primary_focus_ring() {
 
         let mut dl = DrawList::default();
         paint(
-            search_field(&theme, &interaction, &mut text, &state, sf_spec()),
+            search_field(&theme, &interaction, &state, sf_spec()),
             (420.0, 80.0),
             scale,
             &interaction,
@@ -493,11 +463,7 @@ fn search_field_is_a_pill_with_primary_focus_ring() {
         );
         let field = field_quad(&dl, 420.0, SEARCH_H, scale);
         assert!((field.misc[2] - 2.0 * scale).abs() < EPS, "2px ring");
-        assert_rgba(
-            field.border,
-            Rgba::from_color(theme.scheme.primary).to_array(),
-            "focus ring",
-        );
+        assert_rgba(field.border, theme.scheme.primary.to_array(), "focus ring");
         assert!(caret_quad(&dl, scale).is_some(), "live caret when focused");
     }
 }
@@ -515,7 +481,6 @@ fn search_field_keycap_hint_and_clear_button() {
         search_field(
             &theme,
             &interaction,
-            &mut text,
             &state,
             SearchField {
                 keycap_hint: Some("Tab".to_owned()),
@@ -534,9 +499,7 @@ fn search_field_keycap_hint_and_clear_button() {
         .into_iter()
         .find(|q| (q.dst[3] - metric::keycap::SIZE).abs() < 0.5 && q.border[3] > 0.2)
         .expect("flat keycap");
-    let cap_border = Rgba::from_color(theme.scheme.on_surface)
-        .with_alpha(0.35)
-        .to_array();
+    let cap_border = theme.scheme.on_surface.with_alpha(0.35).to_array();
     assert_rgba(cap.border, cap_border, "keycap hairline");
     assert!(
         click(
@@ -556,7 +519,6 @@ fn search_field_keycap_hint_and_clear_button() {
         search_field(
             &theme,
             &interaction,
-            &mut text,
             &state,
             SearchField {
                 keycap_hint: Some("Tab".to_owned()),
@@ -593,7 +555,7 @@ fn search_field_edits_utf8_through_event_routing() {
     let mut dl = DrawList::default();
 
     let frame = paint(
-        search_field(&theme, &interaction, &mut text, &state, sf_spec()),
+        search_field(&theme, &interaction, &state, sf_spec()),
         (420.0, 80.0),
         1.0,
         &interaction,
@@ -646,7 +608,12 @@ fn pw_frame<'a>(
     size: (f32, f32),
 ) -> BuiltFrame<Msg> {
     paint(
-        password_field(theme, interaction, anim, text, state, spec),
+        password_field(
+            theme,
+            triton_engine::WidgetContext { interaction, anim },
+            state,
+            spec,
+        ),
         size,
         1.0,
         interaction,
@@ -824,9 +791,7 @@ fn password_field_reveal_toggle_and_submit_disc() {
             (q.dst[2] - SUBMIT).abs() < 0.01 && (q.dst[3] - SUBMIT).abs() < 0.01 && q.fill[3] > 0.05
         })
         .expect("submit disc");
-    let expected = Rgba::from_color(theme.scheme.on_surface)
-        .with_alpha(0.12)
-        .to_array();
+    let expected = theme.scheme.on_surface.with_alpha(0.12).to_array();
     assert_rgba(disc.fill, expected, "disabled disc container");
 
     let hits = click_hits(&frame);
@@ -861,11 +826,7 @@ fn password_field_reveal_toggle_and_submit_disc() {
             (q.dst[2] - SUBMIT).abs() < 0.01 && (q.dst[3] - SUBMIT).abs() < 0.01 && q.fill[3] > 0.05
         })
         .expect("submit disc");
-    assert_rgba(
-        disc.fill,
-        Rgba::from_color(theme.scheme.primary).to_array(),
-        "enabled disc",
-    );
+    assert_rgba(disc.fill, theme.scheme.primary.to_array(), "enabled disc");
     let hits = click_hits(&frame);
     assert_eq!(hits.len(), 2, "eye + submit are both clickable");
     let submit = hits[1];
@@ -899,7 +860,7 @@ fn password_field_caps_lock_chip() {
         &mut dl,
         (440.0, 110.0),
     );
-    let warm = Rgba::from_color(theme.scheme.tertiary_container).to_array();
+    let warm = theme.scheme.tertiary_container.to_array();
     assert!(
         !quads(&dl).iter().any(|q| rgba_eq(q.fill, warm)),
         "no caps chip without caps lock"
@@ -923,8 +884,8 @@ fn password_field_caps_lock_chip() {
     );
     let chip_quad = quads(&dl)
         .into_iter()
-        .find(|q| rgba_eq(q.fill, warm) && (q.dst[3] - metric::chip::HEIGHT).abs() < 0.5)
-        .expect("StatusWarm caps-lock chip");
+        .find(|q| rgba_eq(q.fill, warm) && (q.dst[3] - metric::tag::M).abs() < 0.5)
+        .expect("warm caps-lock tag");
     assert!(chip_quad.dst[1] > PASSWORD_H, "chip sits below the field");
 
     // Explicit override forces the chip even when caps lock is off.
@@ -946,7 +907,7 @@ fn password_field_caps_lock_chip() {
     assert!(
         quads(&dl)
             .iter()
-            .any(|q| rgba_eq(q.fill, warm) && (q.dst[3] - metric::chip::HEIGHT).abs() < 0.5),
+            .any(|q| rgba_eq(q.fill, warm) && (q.dst[3] - metric::tag::M).abs() < 0.5),
         "override shows the chip"
     );
 }
@@ -964,7 +925,10 @@ fn password_field_shake_oscillates_and_respects_reduce_motion() {
     let mut dl = DrawList::default();
     pw_frame(
         &state,
-        pw_spec(),
+        PasswordField {
+            shake_trigger: 1,
+            ..pw_spec()
+        },
         &theme,
         &interaction,
         &mut anim,
@@ -975,14 +939,16 @@ fn password_field_shake_oscillates_and_respects_reduce_motion() {
     let rest_x = field_quad(&dl, 440.0, PASSWORD_H, 1.0).dst[0];
     assert!(rest_x.abs() < EPS, "field rests at x=0");
 
-    // Wrong password: trigger the shake, then repaint at two phases.
-    trigger_password_shake(&mut anim, NodeKey::named("pw"));
+    // The first frame started the shake. Repaint the same failure at two phases.
 
     anim.begin_frame(t0 + Duration::from_millis(25), false);
     let mut dl = DrawList::default();
     pw_frame(
         &state,
-        pw_spec(),
+        PasswordField {
+            shake_trigger: 1,
+            ..pw_spec()
+        },
         &theme,
         &interaction,
         &mut anim,
@@ -992,11 +958,14 @@ fn password_field_shake_oscillates_and_respects_reduce_motion() {
     );
     let early = field_quad(&dl, 440.0, PASSWORD_H, 1.0).dst[0];
 
-    anim.begin_frame(t0 + Duration::from_millis(75), false);
+    anim.begin_frame(t0 + Duration::from_millis(135), false);
     let mut dl = DrawList::default();
     pw_frame(
         &state,
-        pw_spec(),
+        PasswordField {
+            shake_trigger: 1,
+            ..pw_spec()
+        },
         &theme,
         &interaction,
         &mut anim,
@@ -1017,7 +986,10 @@ fn password_field_shake_oscillates_and_respects_reduce_motion() {
     let mut dl = DrawList::default();
     pw_frame(
         &state,
-        pw_spec(),
+        PasswordField {
+            shake_trigger: 1,
+            ..pw_spec()
+        },
         &theme,
         &interaction,
         &mut anim,
@@ -1030,13 +1002,15 @@ fn password_field_shake_oscillates_and_respects_reduce_motion() {
 
     // reduce_motion: the trigger is a no-op and the field never moves.
     anim.begin_frame(t0, true);
-    trigger_password_shake(&mut anim, NodeKey::named("pw"));
     for dt in [25, 75, 200] {
         anim.begin_frame(t0 + Duration::from_millis(dt), true);
         let mut dl = DrawList::default();
         pw_frame(
             &state,
-            pw_spec(),
+            PasswordField {
+                shake_trigger: 2,
+                ..pw_spec()
+            },
             &theme,
             &interaction,
             &mut anim,
@@ -1072,7 +1046,7 @@ fn password_field_error_ring_and_text() {
         &mut dl,
         (440.0, 110.0),
     );
-    let err = Rgba::from_color(theme.scheme.error).to_array();
+    let err = theme.scheme.error.to_array();
     let field = field_quad(&dl, 440.0, PASSWORD_H, 1.0);
     assert_rgba(field.border, err, "error border on lock pill");
     assert!(
@@ -1096,7 +1070,7 @@ fn a_pill_rings_by_status_and_turns_while_busy() {
         ..pw_spec()
     };
     let ringed = |dl: &DrawList, tone: triton_design::color::Color| {
-        let want = Rgba::from_color(tone).to_array();
+        let want = tone.to_array();
         quads(dl)
             .iter()
             .any(|q| q.misc[2] >= metric::field::RING - EPS && rgba_eq(q.border, want))

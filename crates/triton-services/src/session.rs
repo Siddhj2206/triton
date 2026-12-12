@@ -147,7 +147,10 @@ type InhibitorRow = (String, String, String, String, u32, u32);
 async fn inhibitors(conn: &Connection) -> (Vec<Inhibitor>, Vec<Inhibitor>) {
     let rows: zbus::Result<Vec<InhibitorRow>> =
         dbus::call(conn, SERVICE, PATH, MANAGER, "ListInhibitors", &()).await;
-    let rows = rows.unwrap_or_default();
+    group_inhibitors(&rows.unwrap_or_default())
+}
+
+fn group_inhibitors(rows: &[InhibitorRow]) -> (Vec<Inhibitor>, Vec<Inhibitor>) {
     let holding = |kinds: &[&str]| -> Vec<Inhibitor> {
         let mut list: Vec<Inhibitor> = rows
             .iter()
@@ -159,6 +162,7 @@ async fn inhibitors(conn: &Connection) -> (Vec<Inhibitor>, Vec<Inhibitor>) {
                 why: why.clone(),
             })
             .collect();
+        list.sort_unstable_by(|a, b| a.who.cmp(&b.who).then_with(|| a.why.cmp(&b.why)));
         list.dedup();
         list
     };
@@ -181,11 +185,18 @@ async fn others(conn: &Connection) -> Vec<String> {
             .and_then(|props| dbus::string(&props, "Id")),
     };
     let mut names = Vec::new();
-    for (id, _, user, _, path) in rows.unwrap_or_default() {
-        if Some(&id) == own.as_ref() {
-            continue;
-        }
-        let Ok(props) = dbus::get_all(conn, SERVICE, path.as_str(), SESSION).await else {
+    let queries = rows
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|row| Some(&row.0) != own.as_ref())
+        .map(|(_, _, user, _, path)| async move {
+            (
+                user,
+                dbus::get_all(conn, SERVICE, path.as_str(), SESSION).await,
+            )
+        });
+    for (user, result) in futures_util::future::join_all(queries).await {
+        let Ok(props) = result else {
             continue;
         };
         let class = dbus::string(&props, "Class");
@@ -227,7 +238,12 @@ async fn restart_targets(conn: &Connection) -> Vec<RestartTarget> {
         into: RestartInto::Loader(id),
     }));
     if Path::new("/sys/firmware/efi").is_dir() {
-        let listing = tokio::process::Command::new("efibootmgr").output().await;
+        let listing = tokio::process::Command::new("efibootmgr")
+            .kill_on_drop(true)
+            .stdin(std::process::Stdio::null())
+            .env("LC_ALL", "C")
+            .output()
+            .await;
         if let Ok(out) = listing
             && out.status.success()
         {
@@ -316,6 +332,9 @@ async fn restart_into(conn: &Connection, into: &RestartInto) -> zbus::Result<()>
         RestartInto::Efi(id) => {
             // Root's to change; polkit asks for a password.
             let status = tokio::process::Command::new("pkexec")
+                .kill_on_drop(true)
+                .stdin(std::process::Stdio::null())
+                .env("LC_ALL", "C")
                 .args(["efibootmgr", "--bootnext", id])
                 .status()
                 .await;
@@ -635,6 +654,28 @@ async fn handle(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inhibitors_merge_nonadjacent_duplicates_per_group() {
+        let row = |what: &str, why: &str| {
+            (
+                what.to_owned(),
+                "app".into(),
+                why.to_owned(),
+                "block".into(),
+                1,
+                2,
+            )
+        };
+        let (shutdown, awake) = group_inhibitors(&[
+            row("shutdown:sleep", "saving"),
+            row("shutdown", "printing"),
+            row("shutdown:idle", "saving"),
+        ]);
+        assert_eq!(shutdown.len(), 2);
+        assert_eq!(awake.len(), 1);
+        assert_eq!(awake[0].why, "saving");
+    }
 
     fn backlight(root: &Path, name: &str, raw: u32, max: u32) {
         let dir = root.join(name);

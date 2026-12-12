@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use crate::metric::lock as m;
-use triton_design::color::{Color, Scheme};
+use triton_design::color::Scheme;
 use triton_design::fonts::CLOCK_DIGITS;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::motion::Easing;
@@ -71,12 +71,8 @@ pub(crate) fn arrive_depth<M>(
 }
 
 /// The ink over the picture.
-pub(crate) const INK: Rgba = Rgba::from_color(swatch::LOCK_INK);
-pub(crate) const HAIRLINE: Rgba = Rgba::from_color(swatch::LOCK_HAIRLINE);
-
-pub(crate) fn rgba(color: Color) -> Rgba {
-    Rgba::from_color(color)
-}
+pub(crate) const INK: Rgba = swatch::LOCK_INK;
+pub(crate) const HAIRLINE: Rgba = swatch::LOCK_HAIRLINE;
 
 /// `el` with its top left corner at `x`, `y`.
 pub(crate) fn at<M>(el: Element<M>, x: f32, y: f32) -> Element<M> {
@@ -150,7 +146,7 @@ fn clock<M>(clock: &Clock, now: Instant, s: &Scheme) -> Element<M> {
         let mut glyph = path(outline.clone())
             .view_box(m::FACE_WIDTH, m::FACE_HEIGHT)
             .size(m::FACE_WIDTH, m::FACE_HEIGHT)
-            .fill(rgba(tone));
+            .fill(tone);
         let later = placed
             .iter()
             .skip(place + 1)
@@ -227,6 +223,26 @@ pub(crate) fn under_pill<M>(line: Element<M>, width: f32, y: f32) -> Element<M> 
     )
 }
 
+/// Shared hover and press treatment for controls on the session backdrop.
+pub(crate) fn backdrop_button<M: Clone + 'static>(
+    content: Element<M>,
+    key: &str,
+    height: f32,
+    hover: Rgba,
+    msg: M,
+) -> Element<M> {
+    content
+        .id(NodeKey::named(key))
+        .h(height)
+        .items_center()
+        .justify_center()
+        .rounded(height / 2.)
+        .smoothing(0.)
+        .hover_bg(hover)
+        .press_scale(triton_design::motion::PRESS_SCALE)
+        .on_click(move || msg.clone())
+}
+
 /// The round power button, squarer while its menu is `open`.
 pub(crate) fn power_button<M: Clone + 'static>(
     theme: &Theme,
@@ -251,13 +267,8 @@ pub(crate) fn power_button<M: Clone + 'static>(
         .justify_center()
         .rounded(radius)
         .smoothing(0.0)
-        .bg(rgba(fill))
-        .child(icon(
-            Icon::PowerSettingsNew,
-            IconStyle::Outlined,
-            20.0,
-            rgba(ink),
-        ))
+        .bg(fill)
+        .child(icon(Icon::PowerSettingsNew, IconStyle::Outlined, 20.0, ink))
         .press_scale(triton_design::motion::PRESS_SCALE)
         .on_click(move || msg.clone())
 }
@@ -314,7 +325,6 @@ pub(crate) fn power<M: Clone + 'static>(
             key: NodeKey::named(&format!("{key}-menu")),
             width: m::MENU,
             entries,
-            open_submenu: None,
         },
     );
     // Standing on the button, however tall it is.

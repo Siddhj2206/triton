@@ -155,7 +155,7 @@ fn is_enterprise(props: &dbus::Props) -> bool {
     // The 802.1X key management bit.
     let flags = dbus::unsigned(props, "WpaFlags").unwrap_or(0)
         | dbus::unsigned(props, "RsnFlags").unwrap_or(0);
-    flags & 0x200 != 0
+    flags & KEY_MGMT_8021X != 0
 }
 
 /// Each VPN, and whether it is up.
@@ -352,7 +352,7 @@ async fn profiles(conn: &Connection) -> Saved {
     .await
     .unwrap_or_default();
     let mut saved = Saved::default();
-    for path in paths {
+    let queries = paths.iter().map(|path| async move {
         let settings: zbus::Result<SettingsMap> = dbus::call(
             conn,
             SERVICE,
@@ -362,6 +362,12 @@ async fn profiles(conn: &Connection) -> Saved {
             &(),
         )
         .await;
+        settings
+    });
+    for (path, settings) in paths
+        .iter()
+        .zip(futures_util::future::join_all(queries).await)
+    {
         let Ok(settings) = settings else { continue };
         let text = |key: &str| {
             let held = settings.get("connection")?.get(key)?;
@@ -596,19 +602,14 @@ fn hotspot_key() -> Result<String, getrandom::Error> {
 
 /// What the machine is called, as GNOME names its hotspot.
 async fn device_name(conn: &Connection) -> String {
-    const HOSTNAME: &str = "org.freedesktop.hostname1";
-    let props = dbus::get_all(conn, HOSTNAME, "/org/freedesktop/hostname1", HOSTNAME)
+    if let Some(name) = crate::host::device_name(conn).await {
+        return name;
+    }
+    tokio::fs::read_to_string("/etc/hostname")
         .await
-        .unwrap_or_default();
-    let text = |name| dbus::string(&props, name).filter(|s| !s.trim().is_empty());
-    text("PrettyHostname")
-        .or_else(|| text("StaticHostname"))
-        .or_else(|| {
-            std::fs::read_to_string("/etc/hostname")
-                .ok()
-                .map(|h| h.trim().to_owned())
-                .filter(|h| !h.is_empty())
-        })
+        .ok()
+        .map(|h| h.trim().to_owned())
+        .filter(|h| !h.is_empty())
         .unwrap_or_else(|| "Triton".to_owned())
 }
 
@@ -826,13 +827,14 @@ async fn set_wired(conn: &Connection, snapshot: &Snapshot, on: bool) -> zbus::Re
 
 /// Add the connection a file describes, by the plugin that reads its kind.
 async fn import_vpn(path: &std::path::Path) -> std::io::Result<()> {
-    let head = std::fs::read_to_string(path)?;
+    let head = tokio::fs::read_to_string(path).await?;
     let kind = if head.contains("[Interface]") {
         "wireguard"
     } else {
         "openvpn"
     };
     let output = tokio::process::Command::new("nmcli")
+        .kill_on_drop(true)
         .args(["connection", "import", "type", kind, "file"])
         .arg(path)
         .env("LC_ALL", "C")
@@ -870,7 +872,7 @@ async fn run_command(
             .await
             .map(drop)
         }
-        Command::DisconnectWifi => {
+        Command::DisconnectWifi | Command::SetHotspot(false) => {
             let Some(device) = snapshot.wifi_device.as_deref() else {
                 return Ok(());
             };
@@ -891,14 +893,6 @@ async fn run_command(
             Ok(())
         }
         Command::SetHotspot(true) => start_hotspot(conn, snapshot).await,
-        Command::SetHotspot(false) => {
-            let Some(device) = snapshot.wifi_device.as_deref() else {
-                return Ok(());
-            };
-            conn.call_method(Some(SERVICE), device, Some(DEVICE), "Disconnect", &())
-                .await
-                .map(drop)
-        }
         Command::SetVpn(id, on) => set_vpn(conn, id, *on).await,
         Command::SetLink(id, settings) => {
             let Some((profile, device)) = snapshot.link_paths.get(id) else {
@@ -913,8 +907,7 @@ async fn run_command(
 
 /// Publishing state that outlives one snapshot.
 struct Publisher {
-    sink: Sink,
-    last: Option<Network>,
+    shown: crate::runtime::Shown<Network>,
     failed_ssid: Option<String>,
     /// `LastScan` at the moment a scan was requested.
     scan_from: Option<i64>,
@@ -941,10 +934,7 @@ impl Publisher {
         network.scanning = self.scan_from.is_some();
         network.failed_ssid.clone_from(&self.failed_ssid);
         network.proxy.clone_from(&self.proxy);
-        if self.last.as_ref() != Some(&network) {
-            self.last = Some(network.clone());
-            self.sink.update(Update::Network(Box::new(network)));
-        }
+        self.shown.show(network);
     }
 }
 
@@ -957,8 +947,7 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
         }
     };
     let mut publisher = Publisher {
-        sink: sink.clone(),
-        last: None,
+        shown: crate::runtime::Shown::new(sink.clone(), |n| Update::Network(Box::new(n))),
         failed_ssid: None,
         scan_from: None,
         scan_until: None,
@@ -969,7 +958,7 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
     };
     let (done_tx, mut done_rx) = mpsc::channel::<(String, bool)>(4);
     let mut reader = Reader::default();
-    let mut snapshot = reader.read(&conn).await;
+    let mut snapshot = std::sync::Arc::new(reader.read(&conn).await);
     publisher.publish(&snapshot);
 
     loop {
@@ -983,7 +972,7 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
                 if !alive {
                     return;
                 }
-                snapshot = reader.read(&conn).await;
+                snapshot = std::sync::Arc::new(reader.read(&conn).await);
             }
             command = commands.recv() => {
                 let Some(command) = command else { return };
@@ -993,7 +982,7 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
                         publisher.failed_ssid = None;
                         let conn = conn.clone();
                         let done = done_tx.clone();
-                        let at = snapshot_for_connect(&snapshot);
+                        let at = snapshot.clone();
                         tokio::spawn(async move {
                             let joined = match connect(&conn, &at, &ssid, password.as_ref()).await {
                                 Ok(joined) => joined,
@@ -1009,7 +998,7 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
                         publisher.failed_ssid = None;
                         let conn = conn.clone();
                         let done = done_tx.clone();
-                        let at = snapshot_for_connect(&snapshot);
+                        let at = snapshot.clone();
                         tokio::spawn(async move {
                             let joined = join(&conn, &at, &ssid, hidden, &security)
                                 .await
@@ -1019,7 +1008,7 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
                         });
                     }
                     Command::SetProxy(proxy) => {
-                        match proxy::write(&proxy).await {
+                        match proxy::write(&publisher.proxy,&proxy).await {
                             Ok(()) => publisher.proxy = proxy,
                             Err(err) => {
                                 warn!(%err, "cannot set the proxy");
@@ -1052,7 +1041,7 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
                             warn!(%err, path = %path.display(), "cannot import the VPN");
                             sink.event(Event::Failed(Failure::VpnImport));
                         }
-                        snapshot = reader.read(&conn).await;
+                        snapshot = std::sync::Arc::new(reader.read(&conn).await);
                     }
                     command => {
                         if command == Command::ScanWifi {
@@ -1062,19 +1051,20 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
                         }
                         if let Err(err) = run_command(&conn, &snapshot, &command).await {
                             warn!(%err, ?command, "NetworkManager command failed");
-                            publisher.stop_scan();
                             // Scans are also asked for on our own account.
-                            if command != Command::ScanWifi {
+                            if command == Command::ScanWifi {
+                                publisher.stop_scan();
+                            } else {
                                 sink.event(Event::Failed(Failure::Network));
                             }
                         }
-                        snapshot = reader.read(&conn).await;
+                        snapshot = std::sync::Arc::new(reader.read(&conn).await);
                     }
                 }
             }
             Some((ssid, joined)) = done_rx.recv() => {
                 publisher.failed_ssid = (!joined).then_some(ssid);
-                snapshot = reader.read(&conn).await;
+                snapshot = std::sync::Arc::new(reader.read(&conn).await);
             }
             () = until(scan_until) => publisher.stop_scan(),
         }
@@ -1087,19 +1077,6 @@ async fn until(deadline: Option<tokio::time::Instant>) {
     match deadline {
         Some(deadline) => tokio::time::sleep_until(deadline).await,
         None => std::future::pending().await,
-    }
-}
-
-/// The parts of a snapshot a spawned join needs.
-fn snapshot_for_connect(snapshot: &Snapshot) -> Snapshot {
-    Snapshot {
-        network: Network::default(),
-        wifi_device: snapshot.wifi_device.clone(),
-        last_scan: snapshot.last_scan,
-        access_points: snapshot.access_points.clone(),
-        profiles: snapshot.profiles.clone(),
-        wired_device: None,
-        link_paths: HashMap::new(),
     }
 }
 

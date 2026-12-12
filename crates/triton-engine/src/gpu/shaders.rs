@@ -42,6 +42,15 @@ uniform vec4 u_fade_widths;
 uniform vec4 u_round_rect;
 uniform vec4 u_round_radii;
 
+// Standard circular rounded-rect SDF.
+float sd_round(vec2 p, vec2 b, vec4 r) {
+    float rr = (p.y < 0.0) ? ((p.x < 0.0) ? r.x : r.y)
+                           : ((p.x < 0.0) ? r.w : r.z);
+    rr = clamp(rr, 0.0, min(b.x, b.y));
+    vec2 q = abs(p) - b + rr;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rr;
+}
+
 // Coverage of a rounded rect (`tl, tr, br, bl` radii), a pixel of antialiasing.
 float round_clip_alpha(vec2 px, vec4 rect, vec4 r) {
     if (r.x <= 0.0 && r.y <= 0.0 && r.z <= 0.0 && r.w <= 0.0) {
@@ -49,11 +58,7 @@ float round_clip_alpha(vec2 px, vec4 rect, vec4 r) {
     }
     vec2 half_size = rect.zw * 0.5;
     vec2 p = px - (rect.xy + half_size);
-    float rad = p.x < 0.0 ? (p.y < 0.0 ? r.x : r.w) : (p.y < 0.0 ? r.y : r.z);
-    rad = min(rad, min(half_size.x, half_size.y));
-    vec2 q = abs(p) - half_size + rad;
-    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rad;
-    return clamp(0.5 - d, 0.0, 1.0);
+    return clamp(0.5 - sd_round(p,half_size,r), 0.0, 1.0);
 }
 
 float edge_fade_alpha(vec2 px, vec4 rect, vec4 w) {
@@ -80,13 +85,15 @@ float edge_fade_alpha(vec2 px, vec4 rect, vec4 w) {
 const FS_SDF: &str = r"
 uniform sampler2D u_corner_lut;
 
-// Standard circular rounded-rect SDF.
-float sd_round(vec2 p, vec2 b, vec4 r) {
-    float rr = (p.y < 0.0) ? ((p.x < 0.0) ? r.x : r.y)
-                           : ((p.x < 0.0) ? r.w : r.z);
-    rr = clamp(rr, 0.0, min(b.x, b.y));
-    vec2 q = abs(p) - b + rr;
-    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rr;
+float sd_wave(vec2 p, vec2 extent, vec4 wave) {
+    float base = min(extent.x, extent.y) / (1.0 + wave.y);
+    return length(p) - base * (1.0 + wave.y * cos(wave.z * atan(p.y, p.x) + wave.x));
+}
+
+vec4 inner_border(vec4 col, vec4 border, float d, float width, float cover, float aa) {
+    float ba = border.a * cover * (1.0 - smoothstep(-aa, aa, -d - width));
+    float a = ba + col.a * (1.0 - ba);
+    return vec4((border.rgb * ba + col.rgb * col.a * (1.0 - ba)) / max(a, 1e-5), a);
 }
 
 // Exact Figma smooth-corner SDF sampled from the 256x256 corner LUT.
@@ -127,23 +134,13 @@ float sd_box(vec2 p, vec2 b, vec4 r, float smoothing) {
 const FS_GRADIENT: &str = r"
 uniform sampler2D u_ramp;
 
-const float TAU = 6.28318530718;
 
-vec4 gradient_color(vec2 p, vec4 geom, float kind, float row) {
+vec4 gradient_color(vec2 p, vec4 geom, float row) {
     float t;
-    if (kind < 0.5) {
         // Linear: geom = (x0, y0, x1, y1).
         vec2 a = geom.xy;
         vec2 ab = geom.zw - a;
         t = dot(p - a, ab) / max(dot(ab, ab), 1e-6);
-    } else if (kind < 1.5) {
-        // Radial (elliptical): geom = (cx, cy, rx, ry).
-        t = length((p - geom.xy) / max(geom.zw, vec2(1e-3)));
-    } else {
-        // Conic: geom = (cx, cy, start_angle, 0); radians clockwise from +x.
-        vec2 d = p - geom.xy;
-        t = fract((atan(d.y, d.x) - geom.z) / TAU);
-    }
     vec2 size = vec2(textureSize(u_ramp, 0));
     vec2 uv = vec2((clamp(t, 0.0, 1.0) * (size.x - 1.0) + 0.5) / size.x, (row + 0.5) / size.y);
     vec4 c = texture(u_ramp, uv);
@@ -246,24 +243,13 @@ void main() {
 
     // Kind 3: Analytic 9-lobe Wave SDF (`i_radii` = phase, lobe_amp, lobes, 0).
     if (kind > 2.5) {
-        float phase = v_radii.x;
-        float amp = v_radii.y;
-        float lobes = v_radii.z;
-        float base_r = min(v_half.x, v_half.y) / (1.0 + amp);
-        float ang = atan(p.y, p.x);
-        float r_wave = base_r * (1.0 + amp * cos(lobes * ang + phase));
-        float d = length(p) - r_wave;
+        float d = sd_wave(p, v_half, v_radii);
         float aa = max(fwidth(d), 0.7);
         float cover = 1.0 - smoothstep(-aa, aa, d);
-        vec4 col = (v_xf.y > 0.5) ? gradient_color(v_local, v_fill, v_xf.z, v_xf.y - 1.0) : v_fill;
+        vec4 col = (v_xf.y > 0.5) ? gradient_color(v_local, v_fill, v_xf.y - 1.0) : v_fill;
         float border_w = param;
         if (border_w > 0.0) {
-            float inner = -d - border_w;
-            float bcov = cover * (1.0 - smoothstep(-aa, aa, inner));
-            float ba = v_border.a * bcov;
-            float out_a = ba + col.a * (1.0 - ba);
-            vec3 out_rgb = (v_border.rgb * ba + col.rgb * col.a * (1.0 - ba)) / max(out_a, 1e-5);
-            col = vec4(out_rgb, out_a);
+            col = inner_border(col, v_border, d, border_w, cover, aa);
         }
         float a = col.a * cover * opacity * fade;
         frag = vec4(col.rgb * a, a);
@@ -303,7 +289,7 @@ void main() {
     float cover = 1.0 - smoothstep(-aa, aa, d);
 
     // Base fill: a straight color, or a gradient ramp sampled in quad space.
-    vec4 col = (v_xf.y > 0.5) ? gradient_color(v_local, v_fill, v_xf.z, v_xf.y - 1.0) : v_fill;
+    vec4 col = (v_xf.y > 0.5) ? gradient_color(v_local, v_fill, v_xf.y - 1.0) : v_fill;
 
     // Inner border ring vs. Glass/Thick top highlight
     float border_w = param;
@@ -319,12 +305,7 @@ void main() {
         vec3 out_rgb = (v_border.rgb * rim_alpha + col.rgb * col.a * (1.0 - rim_alpha)) / max(out_a, 1e-5);
         col = vec4(out_rgb, out_a);
     } else if (border_w > 0.0) {
-        float inner = -d - border_w;
-        float bcov = cover * (1.0 - smoothstep(-aa, aa, inner));
-        float ba = v_border.a * bcov;
-        float out_a = ba + col.a * (1.0 - ba);
-        vec3 out_rgb = (v_border.rgb * ba + col.rgb * col.a * (1.0 - ba)) / max(out_a, 1e-5);
-        col = vec4(out_rgb, out_a);
+        col = inner_border(col, v_border, d, border_w, cover, aa);
     }
 
     float a = col.a * cover * opacity * fade;
@@ -379,7 +360,7 @@ void main() {
         return;
     }
     float m = texture(u_mask, v_uv).r;
-    vec4 col = kind > 1.5 ? gradient_color(v_local, v_color, kind - 2.0, v_misc.w) : v_color;
+    vec4 col = kind > 1.5 ? gradient_color(v_local, v_color, v_misc.w) : v_color;
     float a = col.a * m * v_misc.y * fade;
     frag = vec4(col.rgb * a, a);
 }
@@ -506,13 +487,7 @@ void main() {
     // rounded-corner LUT box SDF shared with QUAD_FS.
     float d;
     if (clip_wave > 0.5) {
-        float phase = v_radii.x;
-        float amp = v_radii.y;
-        float lobes = v_radii.z;
-        float base_r = min(v_half.x, v_half.y) / (1.0 + amp);
-        float ang = atan(p.y, p.x);
-        float r_wave = base_r * (1.0 + amp * cos(lobes * ang + phase));
-        d = length(p) - r_wave;
+        d = sd_wave(p, v_half, v_radii);
     } else {
         d = sd_box(p, v_half, v_radii, smoothing);
     }
@@ -521,12 +496,7 @@ void main() {
 
     // Inner border ring drawn over the image edge (same math as QUAD_FS).
     if (border_w > 0.0) {
-        float inner = -d - border_w;
-        float bcov = cover * (1.0 - smoothstep(-aa, aa, inner));
-        float ba = v_border.a * bcov;
-        float out_a = ba + col.a * (1.0 - ba);
-        vec3 out_rgb = (v_border.rgb * ba + col.rgb * col.a * (1.0 - ba)) / max(out_a, 1e-5);
-        col = vec4(out_rgb, out_a);
+        col = inner_border(col, v_border, d, border_w, cover, aa);
     }
 
     // FBO layer textures already hold premultiplied RGBA from the ONE,

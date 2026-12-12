@@ -3,7 +3,7 @@
 
 use triton_design::typography::TypeStyle;
 use triton_engine::{
-    Edges, Element, Rgba, SurfaceAnchor, SurfaceKeyboard, SurfaceLayer, SurfaceMargin, SurfaceSize,
+    Edges, Element, SurfaceAnchor, SurfaceKeyboard, SurfaceLayer, SurfaceMargin, SurfaceSize,
     SurfaceSpec, box_, row, text,
 };
 use triton_kit::Theme;
@@ -52,7 +52,7 @@ pub fn view(number: usize, display: &Display, theme: &Theme) -> Element<ShellMes
         .pill(40.0)
         .items_center()
         .justify_center()
-        .bg(Rgba::from_color(s.primary))
+        .bg(s.primary)
         .child(text(number.to_string(), TypeStyle::TITLE_M, s.on_primary));
     row()
         .gap(12.0)
@@ -62,7 +62,7 @@ pub fn view(number: usize, display: &Display, theme: &Theme) -> Element<ShellMes
         })
         .items_center()
         .pill(56.0)
-        .bg(Rgba::from_color(s.primary_container))
+        .bg(s.primary_container)
         .input_transparent()
         .child(disc)
         .child(text(

@@ -32,8 +32,8 @@ use triton_design::motion::Motion;
 use triton_design::motion::Spring;
 use triton_design::shape::{RADII, SIZE};
 use triton_engine::{
-    Edges, Element, InputEvent, NodeKey, Rgba, SubtreeTransform, SurfaceAnchor, SurfaceKeyboard,
-    SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, box_, col, row,
+    Edges, Element, InputEvent, NodeKey, Rgba, SubtreeTransform, SurfaceSpec, ViewContext, box_,
+    col, row,
 };
 use triton_kit::MaterialExt;
 use triton_kit::{KeyHint, hint_strip};
@@ -407,19 +407,8 @@ fn leaves_the_bar(panel: &Panel, mode: BarMode) -> bool {
 /// Full-output overlay for `panel`.
 pub(crate) fn surface_spec(panel: &Panel, bar: BarMode) -> SurfaceSpec {
     SurfaceSpec {
-        namespace: panel.kind().namespace().to_owned(),
-        layer: SurfaceLayer::Overlay,
-        anchor: SurfaceAnchor::TOP
-            | SurfaceAnchor::BOTTOM
-            | SurfaceAnchor::LEFT
-            | SurfaceAnchor::RIGHT,
-        keyboard: SurfaceKeyboard::Exclusive,
-        exclusive_zone: -1,
-        sizing: SurfaceSize::Stretch,
-        // The bar's strip is left out of the input region.
         shaped_input: leaves_the_bar(panel, bar),
-        output: Some(panel.output.clone()),
-        ..SurfaceSpec::default().lingering()
+        ..SurfaceSpec::fullscreen_overlay(panel.kind().namespace(), &panel.output).lingering()
     }
 }
 
@@ -660,16 +649,22 @@ fn hang(
 ) -> (Element<ShellMessage>, (f32, f32)) {
     let screen = ctx.logical_size.0 as f32;
     let side = metric::bar::SIDE;
-    let room = (
-        Some(screen - 2.0 * side),
-        Some(ctx.logical_size.1 as f32 - metric::popover::TOP - side),
+    let top = metric::popover::TOP;
+    let viewport = triton_engine::Rect::new(
+        side,
+        top,
+        (screen - 2. * side).max(0.),
+        (ctx.logical_size.1 as f32 - top - side).max(0.),
     );
-    let (width, height) = triton_engine::measure_tree(&card, room, ctx.text);
-    let width = width.min(screen - 2.0 * side);
+    let size = triton_engine::measure_tree(&card, (Some(viewport.w), Some(viewport.h)), ctx.text);
     let center = anchor(panel.kind(), &panel.output, state, screen);
-    let left = (center - width * 0.5)
-        .round()
-        .clamp(side, (screen - width - side).max(side));
+    let trigger = triton_engine::Rect::new(center, top, 0., 0.);
+    let triton_engine::Rect {
+        x: left,
+        y,
+        w: width,
+        h: height,
+    } = trigger.popover(size, viewport);
     let spring = Spring::SPATIAL_FAST;
     let shown_w = ctx
         .anim
@@ -691,7 +686,7 @@ fn hang(
     let glass = triton_kit::panel(Material::Glass, RADII.panel, &state.theme)
         .id(NodeKey::named("popout"))
         .absolute()
-        .inset_xy(shown_x, metric::popover::TOP)
+        .inset_xy(shown_x, y)
         .size(shown_w, shown_h)
         .clip()
         .child(

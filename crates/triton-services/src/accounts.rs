@@ -120,6 +120,12 @@ impl User {
 
     /// `passwd` asks for the old password, then the new one twice.
     async fn change_passwd(&self, old: &Secret, new: &Secret) -> std::io::Result<bool> {
+        if [old, new]
+            .iter()
+            .any(|s| s.expose().contains(['\n', '\r', '\0']))
+        {
+            return Ok(false);
+        }
         let mut child = tokio::process::Command::new(&self.passwd)
             .env("LC_ALL", "C")
             .stdin(Stdio::piped())
@@ -127,11 +133,15 @@ impl User {
             .stderr(Stdio::null())
             .kill_on_drop(true)
             .spawn()?;
-        if let Some(mut stdin) = child.stdin.take() {
-            let said = format!("{}\n{n}\n{n}\n", old.expose(), n = new.expose());
-            // It may give up before reading it all.
-            let _ = stdin.write_all(said.as_bytes()).await;
+        let mut stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| std::io::Error::other("missing passwd input"))?;
+        for line in [old, new, new] {
+            stdin.write_all(line.expose().as_bytes()).await?;
+            stdin.write_all(b"\n").await?;
         }
+        drop(stdin);
         Ok(child.wait().await?.success())
     }
 }

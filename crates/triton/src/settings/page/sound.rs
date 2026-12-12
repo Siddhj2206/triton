@@ -10,9 +10,9 @@ use crate::sounds::Sounds;
 use crate::state::ShellState;
 use crate::surfaces::panel::quick_settings::{QsMessage, sound_content};
 use triton_design::icon::Icon;
-use triton_engine::ui::ClickHandler;
-use triton_engine::{Element, NodeKey, Rgba, Spring, ViewContext, box_, row};
-use triton_kit::{Button, ButtonSize, ButtonTone, SliderOptions, button, slider, switch};
+
+use triton_engine::{Element, NodeKey, Spring, ViewContext, box_, row};
+use triton_kit::{Button, ButtonSize, ButtonTone, button, slider, switch};
 use triton_services::{AudioStream, Command};
 
 pub(super) fn body(
@@ -85,10 +85,10 @@ pub(super) fn body(
         page.push(group("Applications", rows, state));
     }
     let mut alerts = Elements::new();
-    if !state.alerts.is_empty() {
+    if !state.catalog.alerts.is_empty() {
         let held = state.alert.as_ref();
         let none = ("None".to_owned(), held.is_none(), SettingsMsg::Alert(None));
-        let sounds = state.alerts.iter().map(|(name, path)| {
+        let sounds = state.catalog.alerts.iter().map(|(name, path)| {
             let msg = SettingsMsg::Alert(Some(path.clone()));
             (name.clone(), held == Some(path), msg)
         });
@@ -101,13 +101,13 @@ pub(super) fn body(
     }
     let alert_volume = audio.alert_volume.min(100);
     let alert_level = slider(
-        NodeKey::named("settings-alert-volume"),
-        f32::from(alert_volume) / 100.0,
-        inner,
-        SliderOptions::default(),
+        triton_kit::Slider::new(
+            NodeKey::named("settings-alert-volume"),
+            f32::from(alert_volume) / 100.0,
+            inner,
+        ),
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         |v| {
             let percent = (v.clamp(0.0, 1.0) * 100.0).round() as u8;
             ShellMessage::Settings(SettingsMsg::Service(Command::SetAlertVolume(percent)))
@@ -191,13 +191,13 @@ fn speakers(
             b => format!("{b}% to the right"),
         };
         let level = slider(
-            NodeKey::named("settings-balance"),
-            (f32::from(balance) + 100.0) / 200.0,
-            width,
-            SliderOptions::default(),
+            triton_kit::Slider::new(
+                NodeKey::named("settings-balance"),
+                (f32::from(balance) + 100.0) / 200.0,
+                width,
+            ),
             &state.theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             |v| {
                 let balance = (v.clamp(0.0, 1.0) * 200.0 - 100.0).round() as i8;
                 // Close to the middle is the middle, so it is easy to find again.
@@ -216,18 +216,13 @@ fn speakers(
         let tests = audio.channels.iter().map(|position| {
             button(
                 &state.theme,
-                ctx.interaction,
-                ctx.anim,
-                Button {
-                    key: NodeKey::named(&format!("settings-test-{position}")),
-                    label: speaker_name(position),
-                    tone: ButtonTone::Tonal,
-                    size: ButtonSize::S,
-                    on_click: Some(ClickHandler::new(send(SettingsMsg::Service(
-                        Command::TestSpeaker(position.clone()),
+                ctx.widgets(),
+                Button::new(format!("settings-test-{position}"), speaker_name(position))
+                    .tone(ButtonTone::Tonal)
+                    .size(ButtonSize::S)
+                    .on_click(send(SettingsMsg::Service(Command::TestSpeaker(
+                        position.clone(),
                     )))),
-                    ..Button::default()
-                },
             )
         });
         let buttons = row().w(width).wrap().gap(m::ROW_GAP).children(tests);
@@ -283,13 +278,13 @@ fn meter(
         .h(height)
         .pill(height)
         .clip()
-        .bg(Rgba::from_color(scheme.secondary_container))
+        .bg(scheme.secondary_container)
         .child(
             box_()
                 .w(fill.clamp(0.0, width))
                 .h(height)
                 .pill(height)
-                .bg(Rgba::from_color(scheme.primary)),
+                .bg(scheme.primary),
         )
 }
 
@@ -303,13 +298,13 @@ fn app_volume(
     let (index, muted) = (stream.index, stream.muted);
     let volume = if muted { 0 } else { stream.volume.min(100) };
     let level = slider(
-        NodeKey::named(&format!("settings-stream-{index}")),
-        f32::from(volume) / 100.0,
-        width - 2.0 * m::ROW_PAD,
-        SliderOptions::default(),
+        triton_kit::Slider::new(
+            NodeKey::named(&format!("settings-stream-{index}")),
+            f32::from(volume) / 100.0,
+            width - 2.0 * m::ROW_PAD,
+        ),
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         move |v| {
             let percent = (v.clamp(0.0, 1.0) * 100.0).round() as u8;
             let command = Command::SetStreamVolume(index, percent);
@@ -317,12 +312,13 @@ fn app_volume(
         },
     );
     let mute = switch(
-        NodeKey::named(&format!("settings-stream-mute-{index}")),
-        !muted,
-        false,
+        triton_kit::Switch {
+            key: NodeKey::named(&format!("settings-stream-mute-{index}")),
+            checked: !muted,
+            disabled: false,
+        },
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         send(SettingsMsg::Service(Command::SetStreamMuted(index, !muted))),
     );
     let about = if muted {

@@ -4,6 +4,7 @@
 use crate::tokens;
 
 /// RGBA color in straight (non-premultiplied) 0.0..=1.0 float channels.
+#[must_use]
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Color {
     pub r: f32,
@@ -45,6 +46,35 @@ impl Color {
 
     pub const fn to_array(self) -> [f32; 4] {
         [self.r, self.g, self.b, self.a]
+    }
+
+    /// Multiply the existing opacity by `alpha`.
+    pub const fn with_alpha(self, alpha: f32) -> Self {
+        Self {
+            a: self.a * alpha,
+            ..self
+        }
+    }
+
+    pub fn lerp(self, other: Self, t: f32) -> Self {
+        let t = t.clamp(0.0, 1.0);
+        Self {
+            r: self.r + (other.r - self.r) * t,
+            g: self.g + (other.g - self.g) * t,
+            b: self.b + (other.b - self.b) * t,
+            a: self.a + (other.a - self.a) * t,
+        }
+    }
+
+    /// Composite `overlay` over `self` at `opacity`.
+    pub fn over(self, overlay: Self, opacity: f32) -> Self {
+        over(self, overlay, opacity)
+    }
+}
+
+impl From<[f32; 4]> for Color {
+    fn from([r, g, b, a]: [f32; 4]) -> Self {
+        Self { r, g, b, a }
     }
 }
 
@@ -132,14 +162,6 @@ pub fn over(base: Color, color: Color, opacity: f32) -> Color {
         g: mix(color.g, base.g),
         b: mix(color.b, base.b),
         a,
-    }
-}
-
-/// `color` with its alpha multiplied by `alpha`.
-pub fn with_alpha(color: Color, alpha: f32) -> Color {
-    Color {
-        a: color.a * alpha,
-        ..color
     }
 }
 

@@ -36,13 +36,27 @@ pub struct PickerRow<M> {
     pub on_click: Option<ClickHandler<M>>,
 }
 
+impl<M> Default for PickerRow<M> {
+    fn default() -> Self {
+        Self {
+            key: crate::unkeyed(),
+            leading: triton_engine::box_(),
+            title: String::new(),
+            below: None,
+            selected: false,
+            trailing: None,
+            on_click: None,
+        }
+    }
+}
 /// One result of a picker: the bare style of the kit's selectable row, where
 /// [`list_row`](crate::list_row) is the grouped one. Bare at rest; the
 /// selection is filled. Inks come from [`row_inks`].
 pub fn picker_row<M: 'static>(theme: &Theme, spec: PickerRow<M>) -> Element<M> {
+    crate::require_key(spec.key, "picker_row");
     let (ink, _) = row_inks(spec.selected, theme);
     let fill = if spec.selected {
-        Rgba::from_color(theme.scheme.secondary_container)
+        theme.scheme.secondary_container
     } else {
         Rgba::TRANSPARENT
     };

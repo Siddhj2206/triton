@@ -22,7 +22,7 @@ impl TritonShell {
     pub(super) fn read_input(&mut self) {
         self.read_niri();
         if self.state.backend == BackendMode::RealServices
-            && let Some(sender) = self.event_sender.clone()
+            && let Some(sender) = self.runtime.event_sender.clone()
         {
             let read = std::thread::Builder::new()
                 .name("triton-gsettings-read".into())

@@ -10,8 +10,8 @@ use std::time::Duration;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
-use triton_engine::ui::ClickHandler;
-use triton_engine::{Edges, Element, NodeKey, Rgba, ViewContext, box_, col, icon, row, text};
+
+use triton_engine::{Edges, Element, NodeKey, ViewContext, box_, col, icon, row, text};
 use triton_kit::{ButtonSize, ButtonTone, StateLayerExt};
 
 pub(super) fn body(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
@@ -84,17 +84,14 @@ fn bar_items(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMess
         let raise = (section.is_some() && at > 0).then(|| {
             triton_kit::icon_button(
                 &state.theme,
-                ctx.interaction,
-                ctx.anim,
-                triton_kit::IconButton {
-                    key: NodeKey::named(&format!("settings-bar-raise-{}", item.name())),
-                    icon: Icon::ExpandLess,
-                    toggled: false,
-                    tone: ButtonTone::Text,
-                    size: ButtonSize::S,
-                    disabled: false,
-                    on_click: Some(ClickHandler::new(send(SettingsMsg::BarRaise(item)))),
-                },
+                ctx.widgets(),
+                triton_kit::IconButton::new(
+                    format!("settings-bar-raise-{}", item.name()),
+                    Icon::ExpandLess,
+                )
+                .tone(ButtonTone::Text)
+                .size(ButtonSize::S)
+                .on_click(send(SettingsMsg::BarRaise(item))),
             )
         });
         let control = row()
@@ -124,17 +121,14 @@ fn qs_tiles(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessa
         let raise = (on && at > 0).then(|| {
             triton_kit::icon_button(
                 &state.theme,
-                ctx.interaction,
-                ctx.anim,
-                triton_kit::IconButton {
-                    key: NodeKey::named(&format!("settings-qs-raise-{}", tile.name())),
-                    icon: Icon::ExpandLess,
-                    toggled: false,
-                    tone: ButtonTone::Text,
-                    size: ButtonSize::S,
-                    disabled: false,
-                    on_click: Some(ClickHandler::new(send(SettingsMsg::QsTileRaise(tile)))),
-                },
+                ctx.widgets(),
+                triton_kit::IconButton::new(
+                    format!("settings-qs-raise-{}", tile.name()),
+                    Icon::ExpandLess,
+                )
+                .tone(ButtonTone::Text)
+                .size(ButtonSize::S)
+                .on_click(send(SettingsMsg::QsTileRaise(tile))),
             )
         });
         let flip = toggle(
@@ -229,12 +223,12 @@ fn bar_choice(
     } else {
         (scheme.surface_container_high, scheme.on_surface)
     };
-    let (fill, ink) = (Rgba::from_color(fill), Rgba::from_color(ink));
-    let primary = Rgba::from_color(scheme.primary);
+    let (fill, ink) = (fill, ink);
+    let primary = scheme.primary;
     let mut screen = col()
         .h(m::OPTION_PREVIEW)
         .rounded(m::PREVIEW_RADIUS)
-        .bg(Rgba::from_color(scheme.surface_container_lowest));
+        .bg(scheme.surface_container_lowest);
     screen = match mode {
         BarMode::Pinned => screen.child(box_().w_full().h(m::STRIP).bg(primary)),
         BarMode::Autohide => screen.p(Edges::all(m::HEADING_GAP)).items_center().child(

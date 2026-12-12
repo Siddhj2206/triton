@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use tracing::{error, info, warn};
 use triton_design::motion::Easing;
-use triton_engine::{AppCommand, Element, NodeKey, Rgba, Transition, ViewContext, box_};
+use triton_engine::{AppCommand, Element, NodeKey, Transition, ViewContext, box_};
 use triton_services::{Command, SessionAction};
 
 use super::TritonShell;
@@ -39,11 +39,11 @@ impl TritonShell {
     /// Lock with `command` when asked to. Without one the request goes to the
     /// services like any other.
     pub fn set_locker(&mut self, command: LockerCommand) {
-        self.locker = Some(command);
+        self.locking.locker = Some(command);
     }
 
     pub fn lock_state(&self) -> LockState {
-        self.lock.state()
+        self.locking.lock.state()
     }
 
     /// Take up the lock screen named in `pid_file` that held the session
@@ -58,10 +58,10 @@ impl TritonShell {
             Found::Running(adopted) => self.adopt_locker(adopted),
             Found::Dead => {
                 warn!("the lock screen ended without unlocking; starting it again");
-                if self.locker.is_none() {
+                if self.locking.locker.is_none() {
                     return;
                 }
-                self.lock.died_before(Instant::now());
+                self.locking.lock.died_before(Instant::now());
                 // Before the loop runs: a retry, if it will not start, waits
                 // for the loop.
                 let cmds = self.start_locker();
@@ -71,8 +71,10 @@ impl TritonShell {
     }
 
     fn adopt_locker(&mut self, adopted: Adopted) {
-        let (Some(file), Some(events)) = (self.files.lock_pid.clone(), self.event_sender.clone())
-        else {
+        let (Some(file), Some(events)) = (
+            self.files.lock_pid.clone(),
+            self.runtime.event_sender.clone(),
+        ) else {
             return;
         };
         let report = move |event| {
@@ -81,8 +83,8 @@ impl TritonShell {
         match locker::watch(adopted, file, report) {
             Ok(()) => {
                 info!("the session is locked; watching its lock screen");
-                self.lock.adopt();
-                self.lock_veil = true;
+                self.locking.lock.adopt();
+                self.locking.lock_veil = true;
                 self.tell(Command::Locked(true));
             }
             Err(err) => warn!(%err, "cannot watch the lock screen that holds the session"),
@@ -100,7 +102,7 @@ impl TritonShell {
         let opacity = presence::surface_with(
             ctx,
             "lock-veil",
-            self.lock_veil,
+            self.locking.lock_veil,
             LOCK_BRIDGE_IN,
             LOCK_BRIDGE_OUT,
         )
@@ -122,7 +124,7 @@ impl TritonShell {
                 depth_scale,
             )
         } else {
-            bridge.bg(Rgba::from_color(self.state.dark_theme().scheme.surface))
+            bridge.bg(self.state.dark_theme().scheme.surface)
         };
         bridge.opacity(opacity)
     }
@@ -130,8 +132,8 @@ impl TritonShell {
     /// Start the lock screen, unless one is already up. `None` when this
     /// shell has none to start.
     pub(super) fn lock_screen(&mut self) -> Option<Commands> {
-        self.locker.as_ref()?;
-        if !self.lock.request() {
+        self.locking.locker.as_ref()?;
+        if !self.locking.lock.request() {
             return Some(Vec::new());
         }
         // Hand the power menu's dim straight to the lock veil so closing it
@@ -144,7 +146,7 @@ impl TritonShell {
         {
             self.state.panel = None;
         }
-        self.lock_veil = true;
+        self.locking.lock_veil = true;
         let mut cmds = self.start_locker();
         cmds.push(AppCommand::RedrawAll);
         Some(cmds)
@@ -162,7 +164,10 @@ impl TritonShell {
     }
 
     fn start_locker(&mut self) -> Commands {
-        let started = match (self.locker.clone(), self.event_sender.clone()) {
+        let started = match (
+            self.locking.locker.clone(),
+            self.runtime.event_sender.clone(),
+        ) {
             (Some(command), Some(events)) => {
                 let report = move |event| {
                     let _ = events.send(ShellEvent::Locker(event));
@@ -175,9 +180,9 @@ impl TritonShell {
             return Vec::new();
         };
         warn!(%err, "failed to start the lock screen");
-        let retry = self.lock.failed();
+        let retry = self.locking.lock.failed();
         if retry.is_none() {
-            self.lock_veil = false;
+            self.locking.lock_veil = false;
         }
         retry
             .map(|delay| AppCommand::ScheduleTimer {
@@ -190,7 +195,7 @@ impl TritonShell {
 
     /// The pause after a crashing lock screen is over.
     pub(super) fn retry_locker(&mut self, _now: Instant) -> Commands {
-        if self.lock.retry() {
+        if self.locking.lock.retry() {
             info!("trying the lock screen again");
             return self.start_locker();
         }
@@ -200,17 +205,17 @@ impl TritonShell {
     pub(super) fn locker_event(&mut self, event: LockerEvent, now: Instant) -> Commands {
         match event {
             LockerEvent::Locked => {
-                self.lock.locked();
+                self.locking.lock.locked();
                 // Nothing to switch to behind a lock.
                 let cmds = self.close_switcher(now);
                 self.tell(Command::Locked(true));
                 self.tell_lock_screen();
                 cmds
             }
-            LockerEvent::Exited(code) => match self.lock.exited(code, now) {
+            LockerEvent::Exited(code) => match self.locking.lock.exited(code, now) {
                 After::Unlocked => {
                     info!("unlocked");
-                    self.lock_veil = false;
+                    self.locking.lock_veil = false;
                     self.tell(Command::Locked(false));
                     self.tell_lock_screen();
                     vec![AppCommand::RedrawAll]
@@ -222,7 +227,7 @@ impl TritonShell {
                 After::Refused => {
                     // Perhaps one started by a key while this shell ran.
                     warn!("the compositor would not lock: another lock screen holds the session");
-                    self.lock_veil = false;
+                    self.locking.lock_veil = false;
                     if let Some(file) = &self.files.lock_pid
                         && let Found::Running(adopted) = locker::find(file)
                     {
@@ -247,9 +252,9 @@ impl TritonShell {
 
     /// The machine is about to sleep and logind is waiting for the lock.
     pub(super) fn sleep_pending(&mut self) -> Commands {
-        if !self.state.prefs.lock_on_suspend && self.lock.state() == LockState::Unlocked {
+        if !self.state.prefs.lock_on_suspend && self.locking.lock.state() == LockState::Unlocked {
             self.tell(Command::ReleaseSleep);
-        } else if self.lock.state().is_locked() {
+        } else if self.locking.lock.state().is_locked() {
             self.tell(Command::Locked(true));
         } else {
             return self.lock_screen().unwrap_or_default();
@@ -268,7 +273,7 @@ impl TritonShell {
             return;
         };
         let file = file.clone();
-        let locked = self.lock.state() != LockState::Unlocked;
+        let locked = self.locking.lock.state() != LockState::Unlocked;
         if !locked {
             let gone = file.clone();
             let work = move || match std::fs::remove_file(&gone) {

@@ -198,64 +198,34 @@ fn joined(system: &SystemState) -> Option<Option<&str>> {
     (network.wired_connected || wifi.is_some()).then_some(wifi)
 }
 
-/// What idle dimming and the battery have asked of the power service.
-#[derive(Debug, Default)]
-pub(super) struct PowerWatch {
-    /// The lowest battery level warned about this discharge.
-    pub(super) battery_warned: Option<u8>,
-    /// The last hold on power saver asked for, until the service answers.
-    pub(super) saver_asked: Option<bool>,
-    /// The brightness to go back to after idle dimming.
-    pub(super) dimmed_from: Option<u8>,
+#[derive(Default, PartialEq, Eq)]
+struct Changes {
+    stats: bool,
+    processes: bool,
+    media: bool,
+    clipboard: bool,
+    tray: bool,
+    account: bool,
+    network: bool,
+    other: bool,
 }
-
-/// What the services last reported of each slice the shell changes ahead
-/// of them ([`SystemState::predict`]), to go back to when the change fails.
-/// A slice is held from its first prediction and follows every report after.
-#[derive(Debug, Default)]
-pub(super) struct Predicted {
-    audio: Option<Audio>,
-    brightness: Option<Option<u8>>,
-    power: Option<Power>,
-}
-
-impl Predicted {
-    /// `update` is about to be shown before the service has done it.
-    fn hold(&mut self, update: &Update, system: &SystemState) {
-        match update {
-            Update::Audio(_) => {
-                self.audio.get_or_insert_with(|| system.audio.clone());
-            }
-            Update::Brightness(_) => {
-                self.brightness.get_or_insert(system.brightness);
-            }
-            Update::Power(_) => {
-                self.power.get_or_insert_with(|| system.power.clone());
-            }
-            _ => {}
+impl Changes {
+    fn apply(system: &mut SystemState, updates: Vec<Update>) -> Self {
+        let mut changes = Self::default();
+        for update in updates {
+            let flag = match &update {
+                Update::Stats(_) => &mut changes.stats,
+                Update::Processes(_) | Update::ProcessDetail(_) => &mut changes.processes,
+                Update::Clipboard(_) => &mut changes.clipboard,
+                Update::Media(_) => &mut changes.media,
+                Update::Tray(_) => &mut changes.tray,
+                Update::Account(_) => &mut changes.account,
+                Update::Network(_) => &mut changes.network,
+                _ => &mut changes.other,
+            };
+            *flag |= system.apply(update);
         }
-    }
-
-    /// A service said how things are.
-    fn reported(&mut self, update: &Update) {
-        match update {
-            Update::Audio(audio) if self.audio.is_some() => self.audio = Some(audio.clone()),
-            Update::Brightness(level) if self.brightness.is_some() => {
-                self.brightness = Some(*level);
-            }
-            Update::Power(power) if self.power.is_some() => self.power = Some(power.clone()),
-            _ => {}
-        }
-    }
-
-    /// What to show again after `failure`.
-    fn failed(&mut self, failure: &Failure) -> Option<Update> {
-        match failure {
-            Failure::Sound => self.audio.take().map(Update::Audio),
-            Failure::Brightness => self.brightness.take().map(Update::Brightness),
-            Failure::PowerProfile => self.power.take().map(Update::Power),
-            _ => None,
-        }
+        changes
     }
 }
 
@@ -264,7 +234,7 @@ impl TritonShell {
     /// light's hours, the lock screen, answers to its own notes) have their
     /// own methods and never come through here.
     pub(super) fn send(&mut self, command: Command, now: Instant) -> Commands {
-        if let Some(services) = self.services.clone() {
+        if let Some(services) = self.runtime.services.clone() {
             // Sliders and switches follow the finger, and go back if the
             // service fails.
             let updates = self.state.system.predict(&command);
@@ -274,7 +244,7 @@ impl TritonShell {
             services.send(command);
             return self.apply_updates(updates, now);
         }
-        if self.simulated_services {
+        if self.runtime.simulated_services {
             let updates = fake::apply(&self.state.system, &command, SystemTime::now());
             Recorder::keep(&mut self.recorded.commands, command);
             return self.apply_updates(updates, now);
@@ -284,7 +254,7 @@ impl TritonShell {
     }
 
     pub(super) fn niri_action(&mut self, action: NiriAction) {
-        if let Some(sink) = &self.niri_sink {
+        if let Some(sink) = &self.runtime.niri_sink {
             sink.send(action);
         } else {
             // The pretend screens do as they are told; with no niri at all,
@@ -484,80 +454,6 @@ impl TritonShell {
         self.notified(note, now)
     }
 
-    /// Dim, then lock and screens off, then suspend, each when Settings says;
-    /// the light comes back on the first input.
-    fn idle(&mut self, step: Idle) -> Commands {
-        let mut cmds = Vec::new();
-        let lock_later = TimerTag::AutoLock;
-        match step {
-            // Once locked, the screens go off sooner, whatever holds idling off.
-            Idle::Waited(minutes)
-                if self.lock_state().is_locked() && minutes == self.locked_off() =>
-            {
-                self.niri_action(NiriAction::PowerOffMonitors);
-            }
-            Idle::Waited(_) if self.state.prefs.keep_awake.on() => {}
-            Idle::Waited(minutes) => {
-                if minutes == self.state.prefs.dim_after
-                    && let Some(level) = self.state.system.brightness
-                    && self.power.dimmed_from.is_none()
-                {
-                    self.power.dimmed_from = Some(level);
-                    self.backlight((level * 3 / 10).max(1));
-                }
-                if minutes == self.state.prefs.blank_after {
-                    if self.state.prefs.auto_lock && self.state.prefs.lock_delay == 0 {
-                        cmds.extend(self.lock_screen().unwrap_or_default());
-                    } else if self.state.prefs.auto_lock {
-                        cmds.push(AppCommand::ScheduleTimer {
-                            tag: lock_later,
-                            delay: Duration::from_secs(u64::from(self.state.prefs.lock_delay)),
-                        });
-                    }
-                    self.niri_action(NiriAction::PowerOffMonitors);
-                }
-                let on_battery = (self.state.system.power.battery.as_ref())
-                    .is_some_and(|battery| !battery.charging);
-                let after = self.state.prefs.suspend;
-                let wanted = if on_battery {
-                    after.battery
-                } else {
-                    after.mains
-                };
-                if minutes == wanted {
-                    // logind says it is about to sleep, and that locks.
-                    self.tell(Command::Session(SessionAction::Suspend));
-                }
-            }
-            // niri turns the screens back on by itself.
-            Idle::Active => {
-                cmds.push(AppCommand::CancelTimer(lock_later));
-                if let Some(level) = self.power.dimmed_from.take() {
-                    self.backlight(level);
-                }
-            }
-        }
-        cmds
-    }
-
-    /// Minutes idle on the lock screen before the screens go off, for the
-    /// power the machine is on; 0 for never sooner than usual.
-    fn locked_off(&self) -> u32 {
-        let on_battery = (self.state.system.power.battery.as_ref()).is_some_and(|b| !b.charging);
-        let after = self.state.prefs.locked_off;
-        if on_battery {
-            after.battery
-        } else {
-            after.mains
-        }
-    }
-
-    /// Set the brightness without the OSD that a user's change gets.
-    fn backlight(&mut self, level: u8) {
-        self.state.system.brightness = Some(level);
-        self.tell(Command::SetBrightness(level));
-    }
-
     /// Send a command whose outcome nothing on screen waits for.
     /// Set a key in GNOME's settings, which GTK and other apps follow.
     pub(super) fn desktop_setting(&mut self, schema: &str, key: &str, value: impl Into<String>) {
@@ -569,9 +465,9 @@ impl TritonShell {
     }
 
     pub(super) fn tell(&mut self, command: Command) {
-        if let Some(services) = &self.services {
+        if let Some(services) = &self.runtime.services {
             services.send(command);
-        } else if self.simulated_services {
+        } else if self.runtime.simulated_services {
             Recorder::keep(&mut self.recorded.commands, command);
         }
     }
@@ -583,17 +479,6 @@ impl TritonShell {
         let has_audio = updates.iter().any(|u| matches!(u, Update::Audio(_)));
         let has_clipboard = updates.iter().any(|u| matches!(u, Update::Clipboard(_)));
         let has_network = updates.iter().any(|u| matches!(u, Update::Network(_)));
-
-        enum UpdateKind {
-            Stats,
-            Processes,
-            Clipboard,
-            Media,
-            Tray,
-            Account,
-            Network,
-            Other,
-        }
 
         let before_audio = has_audio.then(|| self.state.system.audio.clone());
         let before_clip_ids: Option<HashSet<u64>> = has_clipboard.then(|| {
@@ -622,62 +507,34 @@ impl TritonShell {
         );
         let before_brightness = self.state.system.brightness;
 
-        let mut changed = false;
-        let mut stats_changed = false;
-        let mut processes_changed = false;
-        let mut clipboard_changed = false;
-        let mut media_changed = false;
-        let mut tray_changed = false;
-        let mut account_changed = false;
-        let mut network_changed = false;
-        let mut other_changed = false;
-
-        for update in updates {
-            let kind = match &update {
-                Update::Stats(_) => UpdateKind::Stats,
-                Update::Processes(_) | Update::ProcessDetail(_) => UpdateKind::Processes,
-                Update::Clipboard(_) => UpdateKind::Clipboard,
-                Update::Media(_) => UpdateKind::Media,
-                Update::Tray(_) => UpdateKind::Tray,
-                Update::Account(_) => UpdateKind::Account,
-                Update::Network(_) => UpdateKind::Network,
-                _ => UpdateKind::Other,
-            };
-            if self.state.system.apply(update) {
-                changed = true;
-                match kind {
-                    UpdateKind::Stats => stats_changed = true,
-                    UpdateKind::Processes => processes_changed = true,
-                    UpdateKind::Clipboard => clipboard_changed = true,
-                    UpdateKind::Media => media_changed = true,
-                    UpdateKind::Tray => tray_changed = true,
-                    UpdateKind::Account => account_changed = true,
-                    UpdateKind::Network => network_changed = true,
-                    UpdateKind::Other => other_changed = true,
-                }
-            }
-        }
-        if !changed {
+        let changes = Changes::apply(&mut self.state.system, updates);
+        if changes == Changes::default() {
             return Vec::new();
         }
-        if stats_changed && let Some(stats) = &self.state.system.stats {
+        if changes.stats
+            && let Some(stats) = &self.state.system.stats
+        {
             self.state.monitor.record(stats);
         }
-        if clipboard_changed && let Some(ids) = &before_clip_ids {
+        if changes.clipboard
+            && let Some(ids) = &before_clip_ids
+        {
             self.note_sources(ids);
         }
-        let mut cmds = if media_changed {
+        let mut cmds = if changes.media {
             self.players_changed(now)
         } else {
             Vec::new()
         };
-        if (other_changed || network_changed)
+        if (changes.other || changes.network)
             && let Some(panel) = &mut self.state.panel
             && let PanelView::QuickSettings(view) = &mut panel.view
         {
             view.sync(&self.state.system);
         }
-        if network_changed && let Some(open) = &mut self.state.settings {
+        if changes.network
+            && let Some(open) = &mut self.state.settings
+        {
             let net = &self.state.system.network;
             let connected = net
                 .access_points
@@ -685,7 +542,7 @@ impl TritonShell {
                 .find(|ap| ap.state == triton_services::LinkState::Connected);
             open.network.joined(connected.map(|ap| ap.ssid.as_str()));
         }
-        if media_changed || clipboard_changed || tray_changed || account_changed {
+        if changes.media || changes.clipboard || changes.tray || changes.account {
             self.refresh_pictures();
         }
         // Only a new or ended prompt moves the card; the rest just redraws.
@@ -696,7 +553,7 @@ impl TritonShell {
         if !had_time && self.state.system.time.is_some() && self.state.prefs.auto_zone {
             self.tell(Command::Locate);
         }
-        if tray_changed {
+        if changes.tray {
             cmds.extend(self.tray_changed(now));
         }
         if before_orientation != self.state.system.orientation {
@@ -747,16 +604,22 @@ impl TritonShell {
         cmds.extend(news.map_or_else(Vec::new, |p| self.show_osd(p, None)));
         cmds.extend(self.watch_battery());
 
-        let only_monitor = !other_changed
-            && !network_changed
-            && !media_changed
-            && !tray_changed
-            && !clipboard_changed
-            && !account_changed;
+        cmds.extend(self.redraw_changes(&changes));
+        cmds
+    }
+
+    fn redraw_changes(&self, changes: &Changes) -> Commands {
+        let mut cmds = Vec::new();
+        let only_monitor = !changes.other
+            && !changes.network
+            && !changes.media
+            && !changes.tray
+            && !changes.clipboard
+            && !changes.account;
         if only_monitor {
-            if stats_changed {
+            if changes.stats {
                 cmds.extend(self.redraw_for_stats());
-            } else if processes_changed {
+            } else if changes.processes {
                 cmds.extend(self.redraw_for_processes());
             }
         } else {
@@ -767,38 +630,6 @@ impl TritonShell {
 
     fn osd_shows(&self, kind: impl Fn(&OsdPayload) -> bool) -> bool {
         self.state.osd.as_ref().is_some_and(|o| kind(&o.payload))
-    }
-
-    /// GNOME's Automatic Power Saver: hold power saver while the battery is
-    /// low and not charging, and let go once it charges, which brings the
-    /// mode before back.
-    pub(super) fn hold_saver(&mut self) {
-        let power = &self.state.system.power;
-        let low = power
-            .battery
-            .is_some_and(|b| !b.charging && b.percent <= LOW_BATTERY);
-        let wanted = self.state.prefs.low_battery_saver
-            && low
-            && power.profiles.contains(&PowerProfile::PowerSaver);
-        if wanted != power.saver_held && self.power.saver_asked != Some(wanted) {
-            self.power.saver_asked = Some(wanted);
-            self.tell(Command::HoldPowerSaver(wanted));
-        }
-    }
-
-    /// The first reading counts: logging in on an empty battery should say so.
-    fn watch_battery(&mut self) -> Commands {
-        self.hold_saver();
-        let battery = self.state.system.power.battery;
-        if let Some(warning) = battery_warning(&mut self.power.battery_warned, battery) {
-            self.play(Sound::LowBattery);
-            return self.show_osd(warning, None);
-        }
-        let plugged = battery.is_none_or(|b| b.charging);
-        if plugged && self.osd_shows(|p| matches!(p, OsdPayload::LowBattery { .. })) {
-            return self.hide_osd();
-        }
-        Vec::new()
     }
 
     pub(super) fn keyboard_layout_changed(
@@ -826,7 +657,7 @@ impl TritonShell {
         if self.state.backend != BackendMode::RealServices {
             return;
         }
-        let Some(sender) = self.event_sender.clone() else {
+        let Some(sender) = self.runtime.event_sender.clone() else {
             return;
         };
         let spawned = thread::Builder::new()
@@ -840,229 +671,6 @@ impl TritonShell {
             });
         if let Err(err) = spawned {
             warn!(%err, "failed to spawn the application scan");
-        }
-    }
-
-    /// Pictures some surface wants right now.
-    fn wanted_pictures(&self) -> HashSet<PictureKey> {
-        let mut wanted = HashSet::new();
-        let real = self.state.backend == BackendMode::RealServices;
-        let popover = self.state.panel.as_ref().is_some_and(
-            |p| matches!(&p.view, PanelView::Centre(view) if view.view == crate::surfaces::panel::centre::CentreView::Music),
-        );
-        let players = &self.state.system.media;
-        let current = self.state.media.current(players);
-        let listed_players = if popover { players.as_slice() } else { &[] };
-        wanted.extend(
-            current
-                .into_iter()
-                .chain(listed_players)
-                .filter_map(media::art_key),
-        );
-        let listed = self
-            .state
-            .panel
-            .as_ref()
-            .is_some_and(|p| p.kind() == PanelKind::Notifications);
-        for entry in self.state.inbox.entries() {
-            if listed || entry.on_screen(Instant::now()).is_some() {
-                wanted.extend(card::pictures(entry, &self.state, real));
-            }
-        }
-        wanted.extend(self.state.screenshot.as_ref().and_then(|s| s.picture(real)));
-        let appearance = self
-            .state
-            .settings
-            .as_ref()
-            .is_some_and(|s| s.page == Page::Appearance);
-        if appearance && real {
-            wanted.extend(settings::hero_key(&self.state));
-        }
-        if let Some(panel) = &self.state.panel
-            && let PanelView::Clipboard(view) = &panel.view
-        {
-            wanted.extend(view.pictures(&self.state));
-        }
-        let tray_open = self
-            .state
-            .panel
-            .as_ref()
-            .is_some_and(|p| p.kind() == PanelKind::Tray);
-        if tray_open {
-            // Named icons come from the host's theme, which the fake never has.
-            wanted.extend(
-                self.state
-                    .system
-                    .tray
-                    .iter()
-                    .filter_map(pictures::tray_key)
-                    .filter(|k| real || matches!(k, PictureKey::TrayPixels(..))),
-            );
-        }
-        if let Some(panel) = &self.state.panel
-            && let PanelView::Wallpapers(view) = &panel.view
-        {
-            wanted.extend(view.pictures(&self.state));
-        }
-        let users = self
-            .state
-            .settings
-            .as_ref()
-            .is_some_and(|s| s.page == Page::Users);
-        if users && real {
-            let account = self.state.system.account.as_ref();
-            wanted.extend(
-                account
-                    .and_then(|a| a.icon.clone())
-                    .into_iter()
-                    .chain(self.state.faces.iter().cloned())
-                    .map(PictureKey::File),
-            );
-        }
-        // The fake backend never reads the host's icon theme.
-        if !real {
-            return wanted;
-        }
-        if let Some(preview) = &self.state.preview {
-            let windows = crate::surfaces::preview::windows_on(&self.state, preview.workspace);
-            wanted.extend(
-                windows
-                    .iter()
-                    .filter_map(|w| crate::surfaces::preview::icon_key(w, &self.state)),
-            );
-        }
-        if let Some(app_id) = self
-            .state
-            .focused_window
-            .as_ref()
-            .and_then(|w| w.app_id.as_deref())
-            && let Some(icon) =
-                apps::find_by_app_id(&self.state.apps, app_id).and_then(|a| a.icon.clone())
-        {
-            wanted.insert(PictureKey::Icon(icon));
-        }
-        if let Some(panel) = &self.state.panel
-            && let PanelView::Launcher(view) = &panel.view
-        {
-            wanted.extend(view.pictures(&self.state));
-        }
-        wanted
-    }
-
-    fn sent_pixels(&self, key: &PictureKey) -> Option<NotificationImage> {
-        match key {
-            &PictureKey::Pixels(id, _) => self.state.inbox.get(id)?.note.image.clone(),
-            PictureKey::TrayPixels(..) => self.state.system.tray.iter().find_map(|app| match &app
-                .icon
-            {
-                TrayIcon::Pixels(image) if pictures::tray_key(app).as_ref() == Some(key) => {
-                    Some(image.clone())
-                }
-                _ => None,
-            }),
-            _ => None,
-        }
-    }
-
-    /// The PNG behind a clipboard picture.
-    fn clip_png(&self, key: &PictureKey) -> Option<Arc<[u8]>> {
-        let &PictureKey::Clip(id) = key else {
-            return None;
-        };
-        let entries = self.state.system.clipboard.as_deref()?;
-        match &entries.iter().find(|e| e.id == id)?.content {
-            ClipContent::Image { png, .. } => Some(Arc::clone(png)),
-            _ => None,
-        }
-    }
-
-    /// Decode any picture newly needed: on the [`Decoders`] when there is an
-    /// event loop to report to, inline for headless runs.
-    ///
-    /// [`Decoders`]: crate::pictures::Decoders
-    pub(super) fn refresh_pictures(&mut self) {
-        let wanted = self.wanted_pictures();
-        let mut new = self.state.pictures.retain(wanted);
-        self.decode_shelf(&mut new);
-        for key in new {
-            // Pixels a notification carried need no file, only copying.
-            let pixels = self.sent_pixels(&key);
-            let png = self.clip_png(&key);
-            let load = move || match (pixels, png) {
-                (Some(image), _) => pictures::from_pixels(key, &image),
-                (None, Some(png)) => pictures::from_png(key, &png),
-                (None, None) => pictures::decode(key),
-            };
-            let Some(sender) = self.event_sender.clone() else {
-                self.state.pictures.finish(load());
-                continue;
-            };
-            if self.decoders.is_none() {
-                self.decoders = crate::pictures::Decoders::start();
-            }
-            let queued = self.decoders.as_ref().is_some_and(|decoders| {
-                decoders.run(move || {
-                    let _ = sender.send(ShellEvent::PictureReady(load()));
-                })
-            });
-            if !queued {
-                warn!("no picture decoder is running; a picture stays undrawn");
-                self.decoders = None;
-            }
-        }
-    }
-
-    /// A shelf can hold hundreds of wallpapers: take its thumbnails out of
-    /// `new` and make them one after another on a single worker, from the
-    /// cache when it has them, until the picker is gone.
-    fn decode_shelf(&mut self, new: &mut Vec<PictureKey>) {
-        let Some(sender) = self.event_sender.clone() else {
-            return;
-        };
-        let Some(PanelView::Wallpapers(view)) = self.state.panel.as_ref().map(|p| &p.view) else {
-            if let Some(stop) = self.shelf_stop.take() {
-                stop.store(true, std::sync::atomic::Ordering::Relaxed);
-            }
-            return;
-        };
-        let mut asked: HashSet<_> = new.iter().cloned().collect();
-        let shelf: Vec<_> = view
-            .pictures(&self.state)
-            .into_iter()
-            .filter(|key| asked.remove(key))
-            .collect();
-        if shelf.is_empty() {
-            return;
-        }
-        let taken: HashSet<_> = shelf.iter().cloned().collect();
-        new.retain(|key| !taken.contains(key));
-        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let stopped = std::sync::Arc::clone(&stop);
-        if let Some(old) = self.shelf_stop.replace(stop) {
-            old.store(true, std::sync::atomic::Ordering::Relaxed);
-        }
-        let cache = triton_services::xdg::cache_home().map(|c| c.join("triton/thumbnails"));
-        let spawned = thread::Builder::new()
-            .name("triton-thumbnails".to_owned())
-            .spawn(move || {
-                for key in shelf {
-                    if stopped.load(std::sync::atomic::Ordering::Relaxed) {
-                        return;
-                    }
-                    let decoded = match &key {
-                        PictureKey::Thumbnail(path) => pictures::Decoded {
-                            data: pictures::thumbnail(path, cache.as_deref()),
-                            key,
-                        },
-                        _ => pictures::decode(key),
-                    };
-                    if sender.send(ShellEvent::PictureReady(decoded)).is_err() {
-                        return;
-                    }
-                }
-            });
-        if let Err(err) = spawned {
-            warn!(%err, "failed to spawn thumbnail decode");
         }
     }
 }
@@ -1237,3 +845,8 @@ mod tests {
         assert!(at(9, false), "a new discharge");
     }
 }
+mod artwork;
+mod power;
+mod predicted;
+pub(super) use power::PowerWatch;
+pub(super) use predicted::Predicted;

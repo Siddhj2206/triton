@@ -36,31 +36,27 @@ impl Theme {
 
     /// Fill color for a Triton material (`Solid`, `Mica`, `Glass`, `Thick`).
     pub fn material_fill(&self, material: Material) -> Rgba {
-        Rgba::from_color(material.fill(&self.scheme, self.variant))
+        material.fill(&self.scheme, self.variant)
     }
 
     /// 1px inner top highlight for `Glass` and `Thick` materials.
     pub fn material_highlight(&self, material: Material) -> Option<Rgba> {
-        material
-            .floats()
-            .then(|| Rgba::from_color(material::highlight(self.variant)))
+        material.floats().then(|| material::highlight(self.variant))
     }
 
     /// Standard subtle outer/inner hairline outline for floating surfaces.
     pub fn material_border(&self, material: Material) -> Option<Rgba> {
-        material
-            .floats()
-            .then(|| Rgba::from_color(material::border(self.variant)))
+        material.floats().then(|| material::border(self.variant))
     }
 
     /// Veil fill for controls sitting on Glass or Thick Glass.
     pub fn veil(&self) -> Rgba {
-        Rgba::from_color(material::veil(self.variant))
+        material::veil(self.variant)
     }
 
     /// Emphasized veil fill (hover / pressed).
     pub fn veil_hi(&self) -> Rgba {
-        Rgba::from_color(material::veil_hi(self.variant))
+        material::veil_hi(self.variant)
     }
 }
 
@@ -106,7 +102,7 @@ impl<M> StateLayerExt for Element<M> {
 }
 
 /// Composable micro-interaction helpers on any [`Element`] backed by
-/// [`triton_engine::Animator`]'s general `phase` and `impulse` primitives.
+/// [`triton_engine::Animator`]'s `phase` primitive.
 pub trait MotionExt: Sized {
     /// Continuously rotate this element while `active` is `true` at
     /// [`triton_design::motion::CYCLE_PERIOD`], coasting smoothly to complete
@@ -115,14 +111,6 @@ pub trait MotionExt: Sized {
         self,
         key: impl Into<triton_engine::ui::NodeKey>,
         active: bool,
-        anim: &mut triton_engine::anim::Animator,
-    ) -> Self;
-
-    /// Sample an [`triton_engine::Animator::impulse`] scalar track centered at
-    /// `1.0` and apply it as a uniform scale transform when moving.
-    fn impulse_scale(
-        self,
-        key: impl Into<triton_engine::ui::NodeKey>,
         anim: &mut triton_engine::anim::Animator,
     ) -> Self;
 }
@@ -142,23 +130,6 @@ impl<M> MotionExt for Element<M> {
         ) * std::f32::consts::TAU;
         if angle.abs() > 1e-4 {
             self.transform(triton_engine::style::SubtreeTransform::rotation(angle))
-        } else {
-            self
-        }
-    }
-
-    fn impulse_scale(
-        self,
-        key: impl Into<triton_engine::ui::NodeKey>,
-        anim: &mut triton_engine::anim::Animator,
-    ) -> Self {
-        let s = anim.animate(
-            key,
-            1.0_f32,
-            triton_design::motion::Spring::SPATIAL_EXPRESSIVE_FAST,
-        );
-        if (s - 1.0).abs() > 1e-4 {
-            self.transform(triton_engine::style::SubtreeTransform::scaling(s))
         } else {
             self
         }

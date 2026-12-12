@@ -12,7 +12,7 @@ use triton_design::typography::TypeStyle;
 use triton_engine::{
     Edges, Element, ImageStyle, NodeKey, Rgba, Spring, ViewContext, box_, icon, image, row, text,
 };
-use triton_kit::{ButtonSize, ButtonTone, IconButton, MeterMode, icon_button, level_meter};
+use triton_kit::{ButtonSize, ButtonTone, IconButton, icon_button, level_meter};
 use triton_services::{MediaAction, MediaPlayer, Repeat};
 
 use crate::keys::KeyPress;
@@ -171,7 +171,7 @@ pub(crate) fn art(player: &MediaPlayer, size: f32, state: &ShellState) -> Elemen
             .flex_shrink(0.0)
             .items_center()
             .justify_center()
-            .bg(Rgba::from_color(scheme.tertiary_container))
+            .bg(scheme.tertiary_container)
             .wave()
             .child(icon(
                 Icon::MusicNote,
@@ -192,17 +192,11 @@ fn transport(
 ) -> Element<ShellMessage> {
     icon_button(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
-        IconButton {
-            key: NodeKey::named(key),
-            icon: glyph,
-            toggled: false,
-            tone,
-            size: ButtonSize::S,
-            disabled: false,
-            on_click: Some(send(message)),
-        },
+        ctx.widgets(),
+        IconButton::new(key, glyph)
+            .tone(tone)
+            .size(ButtonSize::S)
+            .on_click(send(message)),
     )
 }
 
@@ -256,13 +250,13 @@ pub(crate) fn pill(
     // Lit while the centre panel shows the player.
     let lit = bar::centre_shows(state, output, CentreView::Music);
     let (fill, ink, quiet) = if lit {
-        let ink = Rgba::from_color(theme.scheme.on_secondary_container);
-        (Rgba::from_color(theme.scheme.secondary_container), ink, ink)
+        let ink = theme.scheme.on_secondary_container;
+        (theme.scheme.secondary_container, ink, ink)
     } else {
         (
             Rgba::TRANSPARENT,
-            Rgba::from_color(theme.scheme.on_surface),
-            Rgba::from_color(theme.scheme.on_surface_variant),
+            theme.scheme.on_surface,
+            theme.scheme.on_surface_variant,
         )
     };
     let mut info = bar::anchors(row(), crate::surfaces::panel::PanelKind::Centre, output)
@@ -294,7 +288,6 @@ pub(crate) fn pill(
     if words && player.playing {
         let meter = level_meter(
             NodeKey::named(&format!("bar-media-level-{output}")),
-            MeterMode::Playing,
             (m::METER, m::METER),
             theme,
             ctx.anim,

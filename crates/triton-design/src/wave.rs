@@ -5,7 +5,6 @@
 //! logical px; a canvas widget strokes or fills them.
 
 use std::f32::consts::{PI, TAU};
-use std::sync::OnceLock;
 
 use crate::shape::Point;
 use crate::tokens;
@@ -21,31 +20,6 @@ pub const INDETERMINATE_WAVELENGTH: f32 = 20.0;
 pub const TRACK_GAP: f32 = 4.0;
 /// Wavy circular progress: amplitude at a 34 px diameter. Scales with the diameter.
 pub const CIRCULAR_AMPLITUDE_AT_34: f32 = 1.1;
-
-/// The wave outline in its 100 × 100 design box, parsed once from the tokens.
-fn unit_outline() -> &'static [Point] {
-    static OUTLINE: OnceLock<Vec<Point>> = OnceLock::new();
-    OUTLINE.get_or_init(|| parse_polyline(tokens::WAVE_PATH))
-}
-
-/// Parses the `M x,y L x,y ... Z` polyline the tokens use.
-fn parse_polyline(path: &str) -> Vec<Point> {
-    path.split(['M', 'L', 'Z'])
-        .filter_map(|seg| {
-            let (x, y) = seg.trim().split_once(',')?;
-            Some(Point::new(x.trim().parse().ok()?, y.trim().parse().ok()?))
-        })
-        .collect()
-}
-
-/// The closed wave outline scaled to a `size` × `size` box at `origin`.
-pub fn outline(origin: Point, size: f32) -> Vec<Point> {
-    let k = size / 100.0;
-    unit_outline()
-        .iter()
-        .map(|p| Point::new(origin.x + p.x * k, origin.y + p.y * k))
-        .collect()
-}
 
 /// A sine stroke from `start` running `length` px to the right, centred on
 /// `start.y`. `phase` (radians) is the angle at `start`; moving it animates the

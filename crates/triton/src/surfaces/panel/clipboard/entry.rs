@@ -56,7 +56,7 @@ pub(crate) fn color(text: &str) -> Option<Rgba> {
         let byte = u8::from_str_radix(wide.get(at..at + 2)?, 16).ok()?;
         Some(f32::from(byte) / 255.0)
     };
-    Some(Rgba::new(
+    Some(Rgba::from_rgba(
         channel(0)?,
         channel(2)?,
         channel(4)?,

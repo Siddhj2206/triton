@@ -4,15 +4,14 @@
 use crate::MaterialExt;
 use crate::Theme;
 use crate::metric;
-use crate::theme::StateLayerExt;
-use triton_design::icon::{Icon, IconStyle};
+use triton_design::icon::Icon;
 use triton_design::material::{Material, ShadowToken};
 use triton_design::shape::{CORNER_SMOOTHING, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::anim::Animator;
 use triton_engine::style::{Corners, Edges, Rgba};
 use triton_engine::ui::{
-    ClickHandler, Element, InteractionState, NodeKey, box_, col, icon, image, row, text,
+    ClickHandler, Element, InteractionState, NodeKey, box_, col, image, row, text,
 };
 
 use crate::button::{Button, ButtonTone, button};
@@ -141,17 +140,13 @@ fn toast_header<M: 'static>(
         header = header.child(text(time, TypeStyle::BODY_S, muted));
     }
     if let Some(dismiss) = on_dismiss {
-        header = header.child(
-            box_()
-                .id(key.child("toast dismiss"))
-                .size(metric::toast::DISMISS, metric::toast::DISMISS)
-                .items_center()
-                .justify_center()
-                .pill(metric::toast::DISMISS)
-                .state_layers(Rgba::TRANSPARENT, content)
-                .on_click(dismiss)
-                .child(icon(Icon::Close, IconStyle::Outlined, SIZE.icon_s, muted)),
-        );
+        header = header.child(crate::button::close_button(
+            key.child("toast dismiss"),
+            metric::toast::DISMISS,
+            content,
+            muted,
+            dismiss,
+        ));
     }
     header
 }
@@ -175,15 +170,9 @@ pub fn toast_card<M: 'static>(
     let s = &theme.scheme;
     let critical = matches!(spec.variant, ToastVariant::Critical);
     let (content, muted) = if critical {
-        (
-            Rgba::from_color(s.on_error_container),
-            Rgba::from_color(s.on_error_container),
-        )
+        (s.on_error_container, s.on_error_container)
     } else {
-        (
-            Rgba::from_color(s.on_surface),
-            Rgba::from_color(s.on_surface_variant),
-        )
+        (s.on_surface, s.on_surface_variant)
     };
     let identity_w = if spec.identity.is_some() && !spec.row {
         metric::toast::IDENTITY + metric::toast::GAP
@@ -212,10 +201,10 @@ pub fn toast_card<M: 'static>(
     if critical {
         // Keep Glass's blur + highlight + hairline, swap the tint.
         let alpha = if spec.row { 1.0 } else { CRITICAL_FILL_ALPHA };
-        card = card.bg(Rgba::from_color(s.error_container).with_alpha(alpha));
+        card = card.bg(s.error_container.with_alpha(alpha));
     }
     if spec.selected {
-        card = card.border(metric::selection::RING, Rgba::from_color(s.primary));
+        card = card.border(metric::selection::RING, s.primary);
     }
     if let Some(activate) = spec.on_activate {
         card = card.on_click(activate);
@@ -297,14 +286,9 @@ fn toast_identity<M>(identity: ToastIdentity, critical: bool, theme: &Theme) -> 
             icon_disc(glyph, size, disc, ink)
         }
         ToastIdentity::Image(id, style) => wave_avatar_image(id, style, size),
-        ToastIdentity::AppImage(id, style) => box_()
-            .size(size, size)
-            .flex_shrink(0.0)
-            .items_center()
-            .justify_center()
-            .pill(size)
-            .bg(theme.veil())
-            .child(image(id, style).size(SIZE.icon_l, SIZE.icon_l)),
+        ToastIdentity::AppImage(id, style) => {
+            crate::picker_disc(size, image(id, style).size(SIZE.icon_l, SIZE.icon_l), theme)
+        }
     }
 }
 
@@ -328,7 +312,11 @@ fn toast_actions<M: 'static>(
         if critical && action.tone == ButtonTone::Filled {
             action.tone = ButtonTone::Inverse;
         }
-        let el = button(theme, interaction, anim, action);
+        let el = button(
+            theme,
+            triton_engine::WidgetContext { interaction, anim },
+            action,
+        );
         row_el = row_el.child(if split { el.flex_1() } else { el });
     }
     row_el

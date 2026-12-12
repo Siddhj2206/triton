@@ -3,6 +3,8 @@
 //! It is the default for development and for every headless test, so each
 //! command has the same visible effect a real service would report.
 
+pub mod mercury;
+
 use std::time::{Duration, SystemTime};
 
 use jiff::Timestamp;
@@ -1179,97 +1181,7 @@ pub fn apply(current: &SystemState, command: &Command, now: SystemTime) -> Vec<U
         | Command::ActivationToken(..)
         | Command::ReplyToNotification(..) => {}
     }
-    diff(current, next)
-}
-
-/// Every part of `new` that differs from `old`. Every field is named, so a
-/// new one cannot be forgotten.
-fn diff(old: &SystemState, new: SystemState) -> Vec<Update> {
-    let SystemState {
-        network,
-        bluetooth,
-        audio,
-        power,
-        brightness,
-        monitors,
-        media,
-        session,
-        night_light,
-        airplane,
-        clipboard,
-        tray,
-        tray_menu,
-        auth,
-        network_auth,
-        bluetooth_auth,
-        drive_auth,
-        keyring_auth,
-        orientation,
-        blockers,
-        kept_awake,
-        others,
-        restart_targets,
-        camera_in_use,
-        location_in_use,
-        locks,
-        wifi_share,
-        account,
-        enroll,
-        time,
-        host,
-        printers,
-        stats,
-        processes,
-        process_detail,
-        drive_health,
-        calendars,
-        weather,
-        places,
-    } = new;
-    [
-        Update::Network(Box::new(network)),
-        Update::Bluetooth(bluetooth),
-        Update::Audio(audio),
-        Update::Power(power),
-        Update::Brightness(brightness),
-        Update::Monitors(monitors),
-        Update::Media(media),
-        Update::Session(session),
-        Update::NightLight(night_light),
-        Update::Airplane(airplane),
-        Update::Clipboard(clipboard),
-        Update::Tray(tray),
-        Update::TrayMenu(tray_menu),
-        Update::Auth(auth),
-        Update::NetworkAuth(network_auth),
-        Update::BluetoothAuth(bluetooth_auth),
-        Update::DriveAuth(drive_auth),
-        Update::KeyringAuth(keyring_auth),
-        Update::Orientation(orientation),
-        Update::Blockers(blockers),
-        Update::KeptAwake(kept_awake),
-        Update::Others(others),
-        Update::RestartTargets(restart_targets),
-        Update::Camera(camera_in_use),
-        Update::Location(location_in_use),
-        Update::Locks(locks),
-        Update::WifiShare(wifi_share),
-        Update::Account(account),
-        Update::Enroll(enroll),
-        Update::Time(time),
-        Update::Host(host),
-        Update::Printers(printers),
-        Update::Stats(stats),
-        Update::Processes(processes),
-        Update::ProcessDetail(process_detail),
-        Update::DriveHealth(drive_health),
-        Update::Calendars(calendars),
-        Update::Weather(weather),
-        Update::Places(places),
-    ]
-    .into_iter()
-    .filter(|update| old.differs(update))
-    .collect()
+    current.diff(next)
 }
 
 fn network(net: &mut Network, command: &Command) {

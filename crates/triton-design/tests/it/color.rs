@@ -111,3 +111,15 @@ fn a_state_layer_over_a_half_clear_fill_keeps_both_colours() {
     assert!((c.r - 1.0).abs() < 1e-6);
     assert!((c.g - 2.0 / 3.0).abs() < 1e-6);
 }
+
+#[test]
+fn animation_preserves_alpha_and_clamps_interpolation() {
+    let start = Color::BLACK.with_alpha(0.5).with_alpha(0.5);
+    assert_eq!(start.a, 0.25);
+    assert_eq!(start.lerp(Color::WHITE, -1.0), start);
+    assert_eq!(
+        start.lerp(Color::WHITE, 0.5).to_array(),
+        [0.5, 0.5, 0.5, 0.625]
+    );
+    assert_eq!(start.lerp(Color::WHITE, 2.0), Color::WHITE);
+}

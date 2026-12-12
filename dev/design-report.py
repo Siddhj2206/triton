@@ -76,7 +76,7 @@ def main() -> None:
         [r"\.on_click\(", r"\.hover_bg\(", r"\.press_bg\(", r"\.press_scale\("],
     )
     print_top(
-        "Raw interactive engine calls in surfaces",
+        "Interaction calls in surfaces (including kit builders)",
         "high counts may indicate hand-rolled controls missing from triton-kit",
         raw_interactive,
     )
@@ -106,14 +106,16 @@ def main() -> None:
     )
     kit_counts: list[tuple[int, str]] = []
     for fn_name in kit_exported_fns():
-        triton_refs = len(re.findall(rf"\b{re.escape(fn_name)}\b", corpus))
+        # Imports and documentation mentions are not widget calls.
+        call = rf"(?<!fn )(?<!\.)\b{re.escape(fn_name)}(?:\s*::<[^>]+>)?\s*\("
+        triton_refs = len(re.findall(call, corpus))
         # Count internal kit call sites (`fn_name(`), excluding `pub fn fn_name(`.
-        kit_calls = len(re.findall(rf"(?<!fn )\b{re.escape(fn_name)}\s*\(", kit_corpus))
+        kit_calls = len(re.findall(call, kit_corpus))
         refs = triton_refs + kit_calls
         if refs <= 1:
             kit_counts.append((refs, fn_name))
     kit_counts.sort(key=lambda item: (item[0], item[1]))
-    print("\n== Low-usage `triton-kit` widget functions (0–1 callers in triton/src) ==")
+    print("\n== Low-usage `triton-kit` widget functions (0–1 calls across triton and kit) ==")
     print("   (possible dead exports or over-specialized widgets)")
     if not kit_counts:
         print("   none")

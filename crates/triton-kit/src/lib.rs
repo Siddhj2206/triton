@@ -10,7 +10,7 @@
 //! - [`control`]: [`switch`], [`slider`] (`Animator`-driven).
 //! - [`input`]: [`TextInputState`] + [`text_input`], [`search_field`]
 //!   (mode-aware Wave disc), and [`password_field`] (masked dots, reveal
-//!   toggle, submit disc, Caps Lock chip, [`trigger_password_shake`]).
+//!   toggle, submit disc, Caps Lock chip, failure shake).
 //! - [`chrome`]: [`status_pill`], [`overflow_pill`],
 //!   [`wave_avatar`], [`badge`], [`keycap`], [`hint_strip`].
 //! - [`progress`]: [`wavy_progress`], [`wavy_slider`], [`wavy_ring`], [`level_meter`].
@@ -44,26 +44,26 @@ pub use button::{
 };
 pub use chart::{area_chart, chart_card};
 pub use chrome::{
-    Badge, CapPart, KeyHint, KeycapStyle, PillStatus, TagSize, badge, badged, hint_strip, keycap,
+    Badge, CapPart, KeyHint, PillStatus, StatusPill, TagSize, badge, badged, hint_strip, keycap,
     overflow_pill, status_pill, tag, wave_avatar, wave_avatar_image,
 };
-pub use control::{SliderMode, SliderOptions, SliderSurface, slider, switch};
+pub use control::{Slider, SliderMode, SliderOptions, SliderSurface, Switch, slider, switch};
 pub use input::{
-    CapsHint, PASSWORD_SHAKE_AMPLITUDE, PasswordField, PasswordStatus, PasswordStyle, SearchField,
-    SearchHeader, SearchMode, TextInput, TextInputAction, TextInputState, caps_lock_chip,
-    password_field, search_field, search_header, text_input, trigger_password_shake,
+    CapsHint, PasswordField, PasswordStatus, PasswordStyle, SearchField, SearchHeader, TextInput,
+    TextInputAction, TextInputState, caps_lock_chip, password_field, search_field, search_header,
+    text_input,
 };
 pub use overlay::{Menu, MenuEntry, MenuItem, menu, menu_rows};
 pub use picker::{PickerRow, picker_disc, picker_row};
 pub use power_menu::{PowerCellTone, PowerItem, power_menu};
-pub use progress::{MeterMode, Progress, level_meter, wavy_progress, wavy_ring, wavy_slider};
+pub use progress::{Progress, WavySlider, level_meter, wavy_progress, wavy_ring, wavy_slider};
 pub use surface::{
-    ConfirmDialog, DialogCard, DividerStyle, ListFill, Orientation, ReflowStack, ScrollAreaOptions,
-    ScrollExtent, SectionStyle, card, confirm_dialog, dialog_card, divider, empty_state, island,
-    list_group, list_row, list_row_text, loading_state, modal_overlay, panel, row_inks, scrim,
-    scroll_area, section, section_header, shadow_gutter,
+    ConfirmDialog, DialogCard, ListFill, ListRow, Orientation, ReflowStack, ScrollArea,
+    ScrollAreaOptions, ScrollExtent, SectionStyle, card, confirm_dialog, dialog_card, divider,
+    empty_state, island, list_group, list_row, list_row_text, loading_state, panel, row_inks,
+    scrim, scroll_area, section, section_header, shadow_gutter,
 };
-pub use table::{SortDir, TableColumn, TableDensity, table_header, table_row};
+pub use table::{SortDir, TableColumn, TableDensity, TableRow, table_header, table_row};
 pub use theme::{MaterialExt, MotionExt, StateLayerExt, Theme};
 pub use toast::{ToastCard, ToastIdentity, ToastVariant, toast_card};
 pub use window::{NavItem, WindowSidebar, nav_item, page_heading, window_sidebar};

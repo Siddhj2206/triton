@@ -16,15 +16,15 @@ use triton_engine::draw::{
     ScissorRect,
 };
 use triton_engine::image::ImageStore;
-use triton_engine::style::{DropShadow, Edges, Rect, Rgba};
+use triton_engine::style::{Edges, Rect, Rgba};
 use triton_engine::ui::{
     BuiltFrame, Element, InputEvent, InteractionState, NodeKey, box_, col, layout_and_paint, row,
 };
 use triton_kit::metric;
 use triton_kit::{
-    DialogCard, DividerStyle, ListFill, Orientation, ScrollAreaOptions, ScrollExtent, SectionStyle,
-    card, dialog_card, divider, empty_state, island, list_group, list_row, list_row_text,
-    loading_state, panel, scrim, scroll_area, section, shadow_gutter,
+    DialogCard, ListFill, Orientation, ScrollAreaOptions, ScrollExtent, SectionStyle, card,
+    dialog_card, divider, empty_state, island, list_group, list_row, list_row_text, loading_state,
+    panel, scrim, scroll_area, section, shadow_gutter,
 };
 use triton_kit::{MaterialExt, Theme};
 use triton_kit::{NavItem, WindowSidebar, nav_item, window_sidebar};
@@ -232,7 +232,7 @@ fn island_is_glass_pill_with_floating_shadow_and_gutter() {
         &mut dl,
     );
     // gutter: FLOATING blur40 → pad 80; y offset 16 → top 64, bottom 96.
-    let g = DropShadow::from(ShadowToken::FLOATING).gutter();
+    let g = ShadowToken::FLOATING.gutter();
     let h = SIZE.bar_height + g.top + g.bottom;
     assert!(
         (frame.content_size.1 - h).abs() < EPS,
@@ -269,10 +269,7 @@ fn card_uses_container_low_radius_and_padding() {
     );
     let qs = quads(&dl);
     let card_q = qs[0].2;
-    assert_eq!(
-        card_q.fill,
-        Rgba::from_color(theme.scheme.surface_container_low).to_array()
-    );
+    assert_eq!(card_q.fill, theme.scheme.surface_container_low.to_array());
     assert!((card_q.radii[0] - metric::card::RADIUS).abs() < EPS);
     // Child sits inside the card padding.
     let pad = metric::card::PAD;
@@ -307,8 +304,10 @@ fn action_button(
 ) -> Element<Msg> {
     triton_kit::button(
         &Theme::dark(),
-        &InteractionState::default(),
-        &mut Animator::new(),
+        triton_engine::WidgetContext {
+            interaction: &InteractionState::default(),
+            anim: &mut Animator::new(),
+        },
         triton_kit::Button {
             key: key.into(),
             label: label.into(),
@@ -331,8 +330,10 @@ fn scrim_blocks_clicks_scrolls_and_hover_below() {
     // A clickable button and a scrollable column sit *below* the scrim.
     let below = triton_kit::button(
         &theme,
-        &interaction,
-        &mut anim,
+        triton_engine::WidgetContext {
+            interaction: &interaction,
+            anim: &mut anim,
+        },
         triton_kit::Button {
             key: "below".into(),
             label: "Below".into(),
@@ -341,12 +342,16 @@ fn scrim_blocks_clicks_scrolls_and_hover_below() {
         },
     );
     let scroller = scroll_area::<Msg>(
-        "sa-below",
-        ScrollExtent::Fixed(120.0),
-        ScrollAreaOptions::default(),
+        triton_kit::ScrollArea {
+            key: ("sa-below").into(),
+            extent: ScrollExtent::Fixed(120.0),
+            options: ScrollAreaOptions::default(),
+        },
         &theme,
-        &interaction,
-        &mut anim,
+        triton_engine::WidgetContext {
+            interaction: &interaction,
+            anim: &mut anim,
+        },
         (0..8).map(|_| box_().w(160.0).h(40.0).bg(Rgba::WHITE)),
     );
     anim.begin_frame(t0, false);
@@ -479,8 +484,10 @@ fn destructive_button_tone_uses_error_container() {
     paint::<Msg>(
         triton_kit::button(
             &theme,
-            &InteractionState::default(),
-            &mut Animator::new(),
+            triton_engine::WidgetContext {
+                interaction: &InteractionState::default(),
+                anim: &mut Animator::new(),
+            },
             triton_kit::Button {
                 key: "d".into(),
                 label: "X".into(),
@@ -496,23 +503,20 @@ fn destructive_button_tone_uses_error_container() {
         &mut dl,
     );
     let qs = quads(&dl);
-    assert_eq!(
-        qs[0].2.fill,
-        Rgba::from_color(theme.scheme.error_container).to_array()
-    );
+    assert_eq!(qs[0].2.fill, theme.scheme.error_container.to_array());
 }
 
 // ── divider ──────────────────────────────────────────────────────────────────
 
 #[test]
-fn divider_is_1px_outline_variant_hairline() {
+fn divider_is_1px_glass_hairline() {
     let mut text = TextEngine::new();
     let mut dl = DrawList::default();
     let theme = Theme::dark();
     paint::<Msg>(
         col().w(200.0).h(50.0).children([
-            divider(Orientation::Horizontal, DividerStyle::Standard, &theme),
-            divider(Orientation::Vertical, DividerStyle::OnGlass, &theme).h(20.0),
+            divider(Orientation::Horizontal, &theme),
+            divider(Orientation::Vertical, &theme).h(20.0),
         ]),
         (200.0, 50.0),
         1.75,
@@ -521,15 +525,14 @@ fn divider_is_1px_outline_variant_hairline() {
         &mut dl,
     );
     let qs = quads(&dl);
-    assert_eq!(
-        qs[0].2.fill,
-        Rgba::from_color(theme.scheme.outline_variant).to_array()
-    );
+    assert_eq!(qs[0].2.fill, qs[1].2.fill);
     assert!((qs[0].2.dst[3] - 1.75).abs() < EPS, "1px @1.75x");
     assert!((qs[0].2.dst[2] - 350.0).abs() < EPS, "w_full");
     assert_eq!(
         qs[1].2.fill,
-        Rgba::from_color(theme.scheme.on_surface)
+        theme
+            .scheme
+            .on_surface
             .with_alpha(STATE_LAYER.disabled_container)
             .to_array(),
         "on-glass dark hairline"
@@ -588,11 +591,13 @@ fn list_group_assigns_outer_inner_and_single_corners() {
             &theme,
             (0..n).map(|i| {
                 list_row(
-                    NodeKey::from_pair("row", i),
-                    ListFill::Container,
-                    false,
+                    triton_kit::ListRow {
+                        key: Some(NodeKey::from_pair("row", i)),
+                        selected: false,
+                        on_click: None,
+                        below: None,
+                    },
                     &theme,
-                    None,
                     [list_row_text("Title", Some("Sub"), false, &theme)],
                 )
             }),
@@ -627,10 +632,7 @@ fn list_group_assigns_outer_inner_and_single_corners() {
                     "row {i} corner {c}"
                 );
             }
-            assert_eq!(
-                q.fill,
-                Rgba::from_color(theme.scheme.surface_container).to_array()
-            );
+            assert_eq!(q.fill, theme.scheme.surface_container.to_array());
         }
     }
     // Single-item group → all outer.
@@ -658,19 +660,23 @@ fn list_group_veil_and_selected_fill() {
             &theme,
             [
                 list_row(
-                    "a",
-                    ListFill::Veil,
-                    true,
+                    triton_kit::ListRow {
+                        key: Some(("a").into()),
+                        selected: true,
+                        on_click: None,
+                        below: None,
+                    },
                     &theme,
-                    None,
                     [list_row_text("Sel", None, true, &theme)],
                 ),
                 list_row(
-                    "b",
-                    ListFill::Veil,
-                    false,
+                    triton_kit::ListRow {
+                        key: Some(("b").into()),
+                        selected: false,
+                        on_click: None,
+                        below: None,
+                    },
                     &theme,
-                    None,
                     [list_row_text("Row", None, false, &theme)],
                 ),
             ],
@@ -684,7 +690,7 @@ fn list_group_veil_and_selected_fill() {
     let qs = quads(&dl);
     assert_eq!(
         qs[0].2.fill,
-        Rgba::from_color(theme.scheme.secondary_container).to_array(),
+        theme.scheme.secondary_container.to_array(),
         "selected wins over Veil"
     );
     assert_rgba(qs[1].2.fill, theme.veil().to_array(), "Veil row fill");
@@ -701,17 +707,18 @@ fn scroll_frame(
 ) -> BuiltFrame<Msg> {
     paint(
         scroll_area::<Msg>(
-            "sa",
-            ScrollExtent::Fixed(100.0),
-            ScrollAreaOptions {
-                gap: 0.0,
-                padding: Edges::ZERO,
-                edge_fade: Some(Edges::xy(0.0, 12.0)),
-                ..ScrollAreaOptions::default()
+            triton_kit::ScrollArea {
+                key: ("sa").into(),
+                extent: ScrollExtent::Fixed(100.0),
+                options: ScrollAreaOptions {
+                    gap: 0.0,
+                    padding: Edges::ZERO,
+                    edge_fade: Some(Edges::xy(0.0, 12.0)),
+                    ..ScrollAreaOptions::default()
+                },
             },
             theme,
-            interaction,
-            anim,
+            triton_engine::WidgetContext { interaction, anim },
             (0..8).map(|_| box_().w(160.0).h(40.0).bg(Rgba::WHITE)),
         ),
         (160.0, 100.0),
@@ -732,12 +739,16 @@ fn a_filling_scroll_area_takes_what_its_column_has_left() {
     anim.begin_frame(Instant::now(), false);
     let list = |extent| {
         scroll_area::<Msg>(
-            "sa",
-            extent,
-            ScrollAreaOptions::default(),
+            triton_kit::ScrollArea {
+                key: ("sa").into(),
+                extent,
+                options: ScrollAreaOptions::default(),
+            },
             &theme,
-            &interaction,
-            &mut Animator::new(),
+            triton_engine::WidgetContext {
+                interaction: &interaction,
+                anim: &mut Animator::new(),
+            },
             (0..20).map(|_| box_().w(160.0).h(40.0).bg(Rgba::WHITE)),
         )
     };
@@ -771,20 +782,23 @@ fn a_filling_scroll_area_takes_what_its_column_has_left() {
     // Short content under `AtMost` keeps its own height.
     let mut dl = DrawList::default();
     let short = scroll_area::<Msg>(
-        "short",
-        ScrollExtent::AtMost(200.0),
-        ScrollAreaOptions::default(),
+        triton_kit::ScrollArea {
+            key: ("short").into(),
+            extent: ScrollExtent::AtMost(200.0),
+            options: ScrollAreaOptions::default(),
+        },
         &theme,
-        &interaction,
-        &mut anim,
+        triton_engine::WidgetContext {
+            interaction: &interaction,
+            anim: &mut anim,
+        },
         (0..2).map(|_| box_().w(160.0).h(40.0).bg(Rgba::WHITE)),
     );
-    let column = col().h(300.0).w(160.0).child(short).child(
-        box_()
-            .h(10.0)
-            .w_full()
-            .bg(Rgba::from_color(theme.scheme.primary)),
-    );
+    let column = col()
+        .h(300.0)
+        .w(160.0)
+        .child(short)
+        .child(box_().h(10.0).w_full().bg(theme.scheme.primary));
     paint(
         column,
         (160.0, 300.0),
@@ -793,7 +807,7 @@ fn a_filling_scroll_area_takes_what_its_column_has_left() {
         &mut text,
         &mut dl,
     );
-    let primary = Rgba::from_color(theme.scheme.primary).to_array();
+    let primary = theme.scheme.primary.to_array();
     let marker = quads(&dl)
         .into_iter()
         .find(|q| q.2.fill == primary)
@@ -1020,12 +1034,12 @@ fn glass_and_thick_panels_collect_blur_and_input_rects_while_solid_only_collects
 fn selected_rows_share_one_set_of_inks() {
     let theme = Theme::dark();
     let (title, sub) = triton_kit::row_inks(true, &theme);
-    let on = Rgba::from_color(theme.scheme.on_secondary_container);
+    let on = theme.scheme.on_secondary_container;
     assert_eq!(title, on);
     assert_eq!(sub, on.with_alpha(metric::ink::SECONDARY));
     let (title, sub) = triton_kit::row_inks(false, &theme);
-    assert_eq!(title, Rgba::from_color(theme.scheme.on_surface));
-    assert_eq!(sub, Rgba::from_color(theme.scheme.on_surface_variant));
+    assert_eq!(title, theme.scheme.on_surface);
+    assert_eq!(sub, theme.scheme.on_surface_variant);
 }
 
 // ── table ─────────────────────────────────────────────────────────────────────
@@ -1055,9 +1069,11 @@ fn a_table_lines_figures_up_under_their_heads_and_picks_a_row() {
         ],
     );
     let picked = table_row(
-        "row",
-        TableDensity::Regular,
-        true,
+        triton_kit::TableRow {
+            key: ("row").into(),
+            density: TableDensity::Regular,
+            selected: true,
+        },
         &theme,
         Some(ClickHandler::new(|| Msg::Action("pick"))),
         vec![(figure(40.0), None), (figure(20.0), Some(80.0))],
@@ -1072,7 +1088,7 @@ fn a_table_lines_figures_up_under_their_heads_and_picks_a_row() {
     );
     let qs = quads(&dl);
     // The row sits under the two-line head, at its height, picked.
-    let fill = Rgba::from_color(theme.scheme.secondary_container).to_array();
+    let fill = theme.scheme.secondary_container.to_array();
     let row_q = qs.iter().find(|q| q.2.fill == fill).expect("picked row");
     assert!((row_q.2.dst[1] - metric::table::HEADER).abs() < EPS);
     assert!((row_q.2.dst[3] - metric::table::ROW).abs() < EPS);
@@ -1218,7 +1234,7 @@ fn a_window_sidebar_lists_its_pages_and_lights_the_one_shown() {
         &mut dl,
     );
 
-    let lit = Rgba::from_color(theme.scheme.secondary_container).to_array();
+    let lit = theme.scheme.secondary_container.to_array();
     let pills: Vec<_> = quads(&dl)
         .into_iter()
         .filter(|q| q.2.misc[0] == KIND_FILL && q.2.fill == lit)
@@ -1275,4 +1291,34 @@ fn bar_island_items_are_concentric_with_the_pill() {
         concentric(metric::bar::ITEM / 2.0, metric::bar::PAD),
         triton_design::SIZE.bar_height / 2.0
     );
+}
+
+#[test]
+fn group_fill_drives_row_feedback_even_with_a_below_slot() {
+    for theme in [Theme::dark(), Theme::light()] {
+        for fill in [ListFill::Raised, ListFill::Container, ListFill::Veil] {
+            let row = list_row(
+                triton_kit::ListRow {
+                    key: Some("choice".into()),
+                    selected: false,
+                    on_click: Some(ClickHandler::new(|| Msg::Action("choose"))),
+                    below: Some(box_().id("details")),
+                },
+                &theme,
+                [box_().id("label")],
+            );
+            let group = list_group(fill, &theme, [row]);
+            let row = &group.children[0];
+            let background = row.visual.fill.expect("group supplies the fill");
+            assert_eq!(row.children.len(), 2);
+            assert_eq!(
+                row.visual.hover_fill,
+                Some(background.over(theme.scheme.on_surface, STATE_LAYER.hover))
+            );
+            assert_eq!(
+                row.visual.press_fill,
+                Some(background.over(theme.scheme.on_surface, STATE_LAYER.press))
+            );
+        }
+    }
 }

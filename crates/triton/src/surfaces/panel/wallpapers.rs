@@ -3,7 +3,6 @@
 
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
-use triton_engine::ui::ClickHandler;
 
 use crate::metric;
 use crate::metric::wallpapers as m;
@@ -12,8 +11,8 @@ use triton_design::material::Material;
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{
-    Edges, Element, ImageStyle, Key, NodeKey, Rgba, ScrollbarStyle, ViewContext, box_, col, icon,
-    image, row, text,
+    Edges, Element, ImageStyle, Key, NodeKey, ScrollbarStyle, ViewContext, box_, col, icon, image,
+    row, text,
 };
 use triton_kit::{
     ButtonSize, ButtonTone, CapPart, IconButton, KeyHint, hint_strip, icon_button, panel,
@@ -256,14 +255,14 @@ fn thumbnail(
         None => box_()
             .size(m::THUMB_WIDTH, m::THUMB_HEIGHT)
             .rounded(m::THUMB_RADIUS)
-            .bg(Rgba::from_color(s.surface_container_highest))
+            .bg(s.surface_container_highest)
             .items_center()
             .justify_center()
             .child(icon(
                 glyph,
                 IconStyle::Outlined,
                 SIZE.icon_l,
-                Rgba::from_color(s.on_surface_variant),
+                s.on_surface_variant,
             )),
     };
     let mut frame = box_().size(m::THUMB_WIDTH, m::THUMB_HEIGHT).child(face);
@@ -274,7 +273,7 @@ fn thumbnail(
                 .inset_xy(0.0, 0.0)
                 .size(m::THUMB_WIDTH, m::THUMB_HEIGHT)
                 .rounded(m::THUMB_RADIUS)
-                .border(metric::selection::RING, Rgba::from_color(s.primary)),
+                .border(metric::selection::RING, s.primary),
         );
     }
     if in_use {
@@ -287,19 +286,19 @@ fn thumbnail(
                 .justify_center()
                 .rounded(m::BADGE * 0.5)
                 .wave()
-                .bg(Rgba::from_color(s.primary))
+                .bg(s.primary)
                 .child(icon(
                     Icon::Check,
                     IconStyle::Outlined,
                     SIZE.icon_s,
-                    Rgba::from_color(s.on_primary),
+                    s.on_primary,
                 )),
         );
     }
     let ink = if selected {
-        Rgba::from_color(s.on_surface)
+        s.on_surface
     } else {
-        Rgba::from_color(s.on_surface_variant)
+        s.on_surface_variant
     };
     col()
         .id(tile_key(at))
@@ -330,17 +329,12 @@ fn dock(
     let listed = &state.wallpapers;
     let up = icon_button(
         theme,
-        ctx.interaction,
-        ctx.anim,
-        IconButton {
-            key: NodeKey::named("wallpapers-up"),
-            icon: Icon::ArrowBack,
-            toggled: false,
-            tone: ButtonTone::Veil,
-            size: ButtonSize::S,
-            disabled: listed.path.parent().is_none(),
-            on_click: Some(ClickHandler::new(|| send(WallpaperMsg::Up))),
-        },
+        ctx.widgets(),
+        IconButton::new("wallpapers-up", Icon::ArrowBack)
+            .tone(ButtonTone::Veil)
+            .size(ButtonSize::S)
+            .disabled(listed.path.parent().is_none())
+            .on_click(|| send(WallpaperMsg::Up)),
     );
     let header = row()
         .w_full()
@@ -352,7 +346,7 @@ fn dock(
                 text(
                     name_of(&listed.path),
                     TypeStyle::TITLE_M,
-                    Rgba::from_color(theme.scheme.on_surface),
+                    theme.scheme.on_surface,
                 )
                 .truncate(),
             ),
@@ -449,7 +443,7 @@ fn palette(view: &State, state: &ShellState) -> Element<ShellMessage> {
                         format!("Colors from {name}")
                     },
                     TypeStyle::TITLE_M,
-                    Rgba::from_color(s.on_surface),
+                    s.on_surface,
                 )
                 .truncate(),
             ),
@@ -459,16 +453,9 @@ fn palette(view: &State, state: &ShellState) -> Element<ShellMessage> {
                 .size(m::SWATCH, m::SWATCH)
                 .rounded(m::SWATCH * 0.5)
                 .wave()
-                .bg(Rgba::from_color(color))
+                .bg(color)
         })))
-        .child(
-            text(
-                note,
-                TypeStyle::BODY_S,
-                Rgba::from_color(s.on_surface_variant),
-            )
-            .text_wrap(),
-        )
+        .child(text(note, TypeStyle::BODY_S, s.on_surface_variant).text_wrap())
 }
 
 /// What the keys do from where the picker is.

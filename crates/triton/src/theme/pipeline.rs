@@ -14,7 +14,7 @@ use material_colors::hct::Hct;
 use material_colors::image::extract_color;
 use material_colors::scheme::variant::SchemeTonalSpot;
 use thiserror::Error;
-use triton_design::color::{Color, STATE_LAYER, Scheme, Variant, with_alpha};
+use triton_design::color::{Color, STATE_LAYER, Scheme, Variant};
 use triton_design::material::{Material, ShadowToken};
 use triton_engine::ImageData;
 
@@ -254,15 +254,16 @@ pub fn render_gtk4_css(scheme: &Scheme, variant: Variant) -> String {
     // callisto's glass: the window and its sidebar let niri's blur through,
     // the content stays solid.
     let alpha = Material::Mica.spec(variant).map_or(1.0, |spec| spec.alpha);
-    let glass = rgba_css(with_alpha(scheme.surface_container, alpha));
+    let glass = rgba_css(scheme.surface_container.with_alpha(alpha));
     let shade = rgba_css(match variant {
         Variant::Dark => ShadowToken::FLOATING.color,
-        Variant::Light => with_alpha(Color::BLACK, STATE_LAYER.disabled_container),
+        Variant::Light => Color::BLACK.with_alpha(STATE_LAYER.disabled_container),
     });
-    let scrollbar_outline = rgba_css(with_alpha(
-        scheme.outline_variant,
-        ShadowToken::RAISED.color.a,
-    ));
+    let scrollbar_outline = rgba_css(
+        scheme
+            .outline_variant
+            .with_alpha(ShadowToken::RAISED.color.a),
+    );
 
     format!(
         "{GENERATED_CSS_HEADER}\

@@ -10,7 +10,7 @@ use triton_design::icon::Icon;
 use triton_engine::ViewContext;
 
 pub(super) fn body(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
-    let locales = &state.locales;
+    let locales = &state.catalog.locales;
     if locales.all.is_empty() {
         return placeholder(Icon::Language, "No languages to choose from", state);
     }
@@ -27,8 +27,7 @@ pub(super) fn body(settings: &State, state: &ShellState, ctx: &mut ViewContext<'
             locales.name(&locales.language),
             all(),
             |code| SettingsMsg::Locale(code.to_owned(), locales.formats.clone()),
-            settings,
-            state,
+            (settings, state),
             ctx,
         ),
         searched(
@@ -37,8 +36,7 @@ pub(super) fn body(settings: &State, state: &ShellState, ctx: &mut ViewContext<'
             locales.name(&locales.formats),
             all(),
             |code| SettingsMsg::Locale(locales.language.clone(), code.to_owned()),
-            settings,
-            state,
+            (settings, state),
             ctx,
         ),
     ];
