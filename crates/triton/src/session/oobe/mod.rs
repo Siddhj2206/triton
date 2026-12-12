@@ -19,11 +19,10 @@ use triton_engine::{
     SurfaceSpec, ViewContext, event_channel, run_with_events,
 };
 use triton_kit::{TextInputState, Theme};
+use triton_services::fake::mercury::mock_capabilities;
 use triton_services::greetd::Greetd;
 use triton_services::homed::CreateHomeRequest;
-use triton_services::mercury::{
-    self, OobeFinishRequest, OobeFinishResult, SystemCapabilities, mock_capabilities,
-};
+use triton_services::mercury::{self, OobeFinishRequest, OobeFinishResult, SystemCapabilities};
 use triton_services::{
     AccessPoint, Command, Config, Enroll, Event, LinkState, Network, Secret, ServiceHandle, Update,
     fprintd, homed, localed,

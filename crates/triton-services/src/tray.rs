@@ -2,7 +2,7 @@
 //! themselves and their `DBusMenu` menus.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures_util::StreamExt;
@@ -50,10 +50,7 @@ impl Address {
 
 type Registry = Arc<Mutex<Vec<Address>>>;
 
-fn lock(registry: &Registry) -> MutexGuard<'_, Vec<Address>> {
-    // A poisoned list is still a usable list.
-    registry.lock().unwrap_or_else(PoisonError::into_inner)
-}
+use crate::lock;
 
 struct Watcher {
     items: Registry,

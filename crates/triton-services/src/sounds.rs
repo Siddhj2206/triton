@@ -79,12 +79,23 @@ fn roots() -> Vec<PathBuf> {
 
 /// The sound theme GNOME's settings name.
 async fn theme() -> String {
-    gsettings::get("org.gnome.desktop.sound", "theme-name")
+    // Pick up changes from other settings clients without polling while idle.
+    static CACHE: tokio::sync::Mutex<Option<(std::time::Instant, String)>> =
+        tokio::sync::Mutex::const_new(None);
+    let mut cache = CACHE.lock().await;
+    if let Some((at, name)) = &*cache
+        && at.elapsed() < std::time::Duration::from_secs(30)
+    {
+        return name.clone();
+    }
+    let name = gsettings::get("org.gnome.desktop.sound", "theme-name")
         .await
         .map(|t| t.trim_matches('\'').to_owned())
         .ok()
         .filter(|t| !t.is_empty())
-        .unwrap_or_else(|| "freedesktop".to_owned())
+        .unwrap_or_else(|| "freedesktop".to_owned());
+    *cache = Some((std::time::Instant::now(), name.clone()));
+    name
 }
 
 /// Play `sound` at `volume` percent; nothing waits for it to end.
@@ -102,17 +113,57 @@ pub(crate) async fn play(sound: SoundSource, volume: u8) {
         }
     };
     let volume = f32::from(volume.min(100)) / 100.0;
-    let played = tokio::process::Command::new("pw-play")
-        .args(["--media-role", "Event", "--volume", &format!("{volume:.2}")])
-        .arg(&file)
-        .stdin(Stdio::null())
-        .spawn();
-    match played {
-        Ok(mut child) => {
-            tokio::spawn(async move { child.wait().await });
-        }
-        Err(err) => warn!(%err, "cannot play a sound"),
+    if let Err(err) = player(
+        &file,
+        &["--media-role", "Event", "--volume", &format!("{volume:.2}")],
+    ) {
+        warn!(%err,"cannot play a sound");
     }
+}
+
+fn player(file: &Path, args: &[&str]) -> std::io::Result<()> {
+    let mut child = tokio::process::Command::new("pw-play")
+        .args(args)
+        .arg(file)
+        .stdin(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()?;
+    tokio::spawn(async move { child.wait().await });
+    Ok(())
+}
+
+pub(crate) async fn test_speaker(position: &str) -> std::io::Result<()> {
+    let channel = match position {
+        "mono" => "MONO",
+        "front-left" => "FL",
+        "front-right" => "FR",
+        "front-center" => "FC",
+        "lfe" => "LFE",
+        "rear-left" => "RL",
+        "rear-right" => "RR",
+        "rear-center" => "RC",
+        "side-left" => "SL",
+        "side-right" => "SR",
+        "front-left-of-center" => "FLC",
+        "front-right-of-center" => "FRC",
+        "top-center" => "TC",
+        "top-front-left" => "TFL",
+        "top-front-right" => "TFR",
+        "top-front-center" => "TFC",
+        "top-rear-left" => "TRL",
+        "top-rear-right" => "TRR",
+        "top-rear-center" => "TRC",
+        _ => return Err(std::io::Error::other("unknown speaker position")),
+    };
+    let names = [
+        format!("audio-channel-{position}"),
+        "audio-test-signal".to_owned(),
+    ];
+    let theme = theme().await;
+    let file = tokio::task::spawn_blocking(move || find(&names, &theme, &roots()))
+        .await?
+        .ok_or_else(|| std::io::Error::other("missing speaker test sound"))?;
+    player(&file, &["--media-role", "Test", "--channel-map", channel])
 }
 
 #[cfg(test)]

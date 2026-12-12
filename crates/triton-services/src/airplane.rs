@@ -86,8 +86,8 @@ pub(crate) async fn run(
     let mut watching = watch(&rfkill)
         .inspect_err(|err| warn!(%err, "cannot watch the radios"))
         .ok();
-    let mut state = read(&root);
-    sink.update(Update::Airplane(state));
+    let mut shown = crate::runtime::Shown::new(sink.clone(), Update::Airplane);
+    shown.show(read(&root));
     loop {
         tokio::select! {
             event = next_event(&mut watching) => {
@@ -106,11 +106,7 @@ pub(crate) async fn run(
                 }
             }
         }
-        let next = read(&root);
-        if next != state {
-            state = next;
-            sink.update(Update::Airplane(state));
-        }
+        shown.show(read(&root));
     }
 }
 

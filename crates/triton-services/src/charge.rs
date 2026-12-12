@@ -66,6 +66,9 @@ impl ChargeControl {
             return false;
         };
         let status = tokio::process::Command::new(&self.elevate)
+            .kill_on_drop(true)
+            .stdin(std::process::Stdio::null())
+            .env("LC_ALL", "C")
             .args(["sh", "-c", SCRIPT, "sh"])
             .arg(file)
             .arg(percent.clamp(50, 100).to_string())

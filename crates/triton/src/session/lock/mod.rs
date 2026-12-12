@@ -570,7 +570,7 @@ fn open_as_kept(app: &mut LockApp) {
 /// What the status row shows, from services that only watch.
 fn watch_status(app: &mut LockApp, events: EventSender<LockEvent>) {
     let config = triton_services::Config {
-        status_only: true,
+        mode: triton_services::Mode::StatusOnly,
         ..triton_services::Config::default()
     };
     let updates = events.clone();

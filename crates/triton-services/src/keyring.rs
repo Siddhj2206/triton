@@ -6,7 +6,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use futures_util::StreamExt;
@@ -186,9 +186,7 @@ struct Shared {
     active: Option<Active>,
 }
 
-fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
-    shared.lock().unwrap_or_else(PoisonError::into_inner)
-}
+use crate::lock;
 
 fn string(props: &HashMap<String, OwnedVariant>, name: &str) -> Option<String> {
     let value: &Variant<'_> = props.get(name)?;
@@ -236,6 +234,7 @@ fn request(active: &Active, serial: u64) -> AuthRequest {
     }
 }
 
+#[derive(Clone)]
 struct Prompter {
     conn: Connection,
     sink: Sink,
@@ -247,132 +246,108 @@ impl Prompter {
     fn show(sink: &Sink, request: Option<AuthRequest>) {
         sink.update(Update::KeyringAuth(request));
     }
-}
 
-/// Tell `caller` its prompt is ready, or answered, without waiting on it: the
-/// client answers by calling back.
-fn ready(
-    conn: &Connection,
-    shared: &Arc<Mutex<Shared>>,
-    sink: &Sink,
-    serial: &Arc<AtomicU64>,
-    caller: Caller,
-    reply: &'static str,
-    exchange: String,
-) {
-    let conn = conn.clone();
-    let shared = shared.clone();
-    let sink = sink.clone();
-    let serial = serial.clone();
-    tokio::spawn(async move {
-        let props: HashMap<&str, Variant<'_>> = HashMap::new();
-        let sent: zbus::Result<()> = dbus::call(
-            &conn,
-            &caller.name,
-            caller.path.as_str(),
-            CALLBACK,
-            "PromptReady",
-            &(reply, props, exchange.as_str()),
-        )
-        .await;
-        if let Err(err) = sent {
-            // A client that cannot hear is done prompting.
-            debug!(%err, "the keyring prompt's caller did not answer");
-            stop(&conn, &shared, &sink, &serial, &caller, false);
-        }
-    });
-}
-
-/// Put the next waiting caller's prompt in front.
-fn next(conn: &Connection, shared: &Arc<Mutex<Shared>>, sink: &Sink, serial: &Arc<AtomicU64>) {
-    let begin = {
-        let mut held = lock(shared);
-        if held.active.is_some() {
-            return;
-        }
-        let Some(caller) = held.waiting.pop_front() else {
-            return;
-        };
-        let Some(exchange) = Exchange::new() else {
-            warn!("no randomness for the keyring prompt");
-            return;
-        };
-        let begin = exchange.begin();
-        held.active = Some(Active {
-            caller: caller.clone(),
-            exchange,
-            props: HashMap::new(),
-            confirm: false,
-            showing: None,
-            first: None,
-            failures: 0,
-        });
-        (caller, begin)
-    };
-    ready(conn, shared, sink, serial, begin.0, "", begin.1);
-}
-
-/// End `caller`'s prompting, telling it so when `done`.
-fn stop(
-    conn: &Connection,
-    shared: &Arc<Mutex<Shared>>,
-    sink: &Sink,
-    serial: &Arc<AtomicU64>,
-    caller: &Caller,
-    done: bool,
-) {
-    let was_active = {
-        let mut held = lock(shared);
-        held.waiting.retain(|c| c != caller);
-        if held.active.as_ref().is_some_and(|a| a.caller == *caller) {
-            held.active = None;
-            true
-        } else {
-            false
-        }
-    };
-    if was_active {
-        Prompter::show(sink, None);
-    }
-    if done {
-        let conn2 = conn.clone();
-        let caller = caller.clone();
+    /// Tell `caller` its prompt is ready, or answered, without waiting on it: the
+    /// client answers by calling back.
+    fn ready(&self, caller: Caller, reply: &'static str, exchange: String) {
+        let ctx = self.clone();
         tokio::spawn(async move {
-            let _: zbus::Result<()> = dbus::call(
-                &conn2,
+            let props: HashMap<&str, Variant<'_>> = HashMap::new();
+            let sent: zbus::Result<()> = dbus::call(
+                &ctx.conn,
                 &caller.name,
                 caller.path.as_str(),
                 CALLBACK,
-                "PromptDone",
-                &(),
+                "PromptReady",
+                &(reply, props, exchange.as_str()),
             )
             .await;
+            if let Err(err) = sent {
+                // A client that cannot hear is done prompting.
+                debug!(%err, "the keyring prompt's caller did not answer");
+                ctx.stop(&caller, false);
+            }
         });
     }
-    next(conn, shared, sink, serial);
-}
 
-/// Drop every waiting or active prompt owned by a D-Bus client that vanished.
-fn drop_name(
-    conn: &Connection,
-    shared: &Arc<Mutex<Shared>>,
-    sink: &Sink,
-    serial: &Arc<AtomicU64>,
-    name: &str,
-) {
-    let was_active = {
-        let mut held = lock(shared);
-        held.waiting.retain(|c| c.name != name);
-        if held.active.as_ref().is_some_and(|a| a.caller.name == name) {
-            held.active = None;
-            true
-        } else {
-            false
+    /// Put the next waiting caller's prompt in front.
+    fn next(&self) {
+        let begin = {
+            let mut held = lock(&self.shared);
+            if held.active.is_some() {
+                return;
+            }
+            let Some(caller) = held.waiting.pop_front() else {
+                return;
+            };
+            let Some(exchange) = Exchange::new() else {
+                warn!("no randomness for the keyring prompt");
+                return;
+            };
+            let begin = exchange.begin();
+            held.active = Some(Active {
+                caller: caller.clone(),
+                exchange,
+                props: HashMap::new(),
+                confirm: false,
+                showing: None,
+                first: None,
+                failures: 0,
+            });
+            (caller, begin)
+        };
+        self.ready(begin.0, "", begin.1);
+    }
+
+    /// End `caller`'s prompting, telling it so when `done`.
+    fn stop(&self, caller: &Caller, done: bool) {
+        let was_active = {
+            let mut held = lock(&self.shared);
+            held.waiting.retain(|c| c != caller);
+            if held.active.as_ref().is_some_and(|a| a.caller == *caller) {
+                held.active = None;
+                true
+            } else {
+                false
+            }
+        };
+        if was_active {
+            Prompter::show(&self.sink, None);
         }
-    };
-    if was_active {
-        Prompter::show(sink, None);
-        next(conn, shared, sink, serial);
+        if done {
+            let conn2 = self.conn.clone();
+            let caller = caller.clone();
+            tokio::spawn(async move {
+                let _: zbus::Result<()> = dbus::call(
+                    &conn2,
+                    &caller.name,
+                    caller.path.as_str(),
+                    CALLBACK,
+                    "PromptDone",
+                    &(),
+                )
+                .await;
+            });
+        }
+        self.next();
+    }
+
+    /// Drop every waiting or active prompt owned by a D-Bus client that vanished.
+    fn drop_name(&self, name: &str) {
+        let was_active = {
+            let mut held = lock(&self.shared);
+            held.waiting.retain(|c| c.name != name);
+            if held.active.as_ref().is_some_and(|a| a.caller.name == name) {
+                held.active = None;
+                true
+            } else {
+                false
+            }
+        };
+        if was_active {
+            Prompter::show(&self.sink, None);
+            self.next();
+        }
     }
 }
 
@@ -405,7 +380,7 @@ impl Prompter {
             }
             held.waiting.push_back(caller);
         }
-        next(&self.conn, &self.shared, &self.sink, &self.serial);
+        self.next();
         Ok(())
     }
 
@@ -450,14 +425,7 @@ impl Prompter {
         #[zbus(header)] header: Header<'_>,
     ) -> fdo::Result<()> {
         let caller = caller(&header, &callback)?;
-        stop(
-            &self.conn,
-            &self.shared,
-            &self.sink,
-            &self.serial,
-            &caller,
-            true,
-        );
+        self.stop(&caller, true);
         Ok(())
     }
 }
@@ -517,7 +485,7 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
         shared: shared.clone(),
         serial: serial.clone(),
     };
-    if let Err(err) = conn.object_server().at(PATH, prompter).await {
+    if let Err(err) = conn.object_server().at(PATH, prompter.clone()).await {
         warn!(%err, "could not serve the keyring prompter");
         return;
     }
@@ -558,7 +526,7 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
                 match msg {
                     Some(Ok(message)) => {
                         if let Some((name, false)) = dbus::owner_changed(&message) {
-                            drop_name(&conn, &shared, &sink, &serial, &name);
+                            prompter.drop_name(&name);
                         }
                     }
                     Some(Err(_)) => {}
@@ -595,7 +563,7 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
                     .as_ref()
                     .and_then(|a| a.showing.clone());
                 Prompter::show(&sink, showing);
-                ready(&conn, &shared, &sink, &serial, caller, reply, exchange);
+                prompter.ready(caller, reply, exchange);
             }
             None => warn!("could not seal the keyring answer"),
         }

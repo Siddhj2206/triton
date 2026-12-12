@@ -256,6 +256,7 @@ async fn hash_password(password: &Secret) -> zbus::Result<String> {
     };
     let spawn = |tool: &str, args: &[&str]| {
         tokio::process::Command::new(tool)
+            .env("LC_ALL", "C")
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -282,7 +283,10 @@ async fn hash_password(password: &Secret) -> zbus::Result<String> {
     let output = child.wait_with_output().await.map_err(|_| failed())?;
     let hash = String::from_utf8(output.stdout).map_err(|_| failed())?;
     let hash = hash.trim_end();
-    if output.status.success() && (hash.starts_with("$y$") || hash.starts_with("$6$")) {
+    if output.status.success()
+        && !hash.contains(char::is_whitespace)
+        && (hash.starts_with("$y$") || hash.starts_with("$6$"))
+    {
         Ok(hash.to_owned())
     } else {
         Err(failed())
@@ -295,7 +299,7 @@ pub async fn create_home(conn: &Connection, req: &CreateHomeRequest) -> zbus::Re
     change(conn, "CreateHome", &(record.to_string(),)).await
 }
 
-/// Run [`create_home`] on a temporary single-threaded Tokio runtime.
+/// Run [`create_home`] on the shared setup runtime.
 pub fn create_home_blocking(req: &CreateHomeRequest) -> zbus::Result<()> {
     crate::runtime::block_on(async {
         let conn = Connection::system().await?;
