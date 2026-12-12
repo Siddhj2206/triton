@@ -22,7 +22,6 @@ use super::{LockApp, LockMsg, field_key};
 use crate::keyboard::Rules;
 use crate::keys::KeyPress;
 use crate::session::face::{self, HAIRLINE, INK, at, rgba};
-use crate::session::signin;
 use crate::surfaces::bar::{battery_icon, volume_icon};
 use crate::surfaces::panel::quick_settings::signal_icon;
 
@@ -108,13 +107,14 @@ fn pill(app: &LockApp, ctx: &mut ViewContext<'_>) -> Part {
     } else {
         &app.input
     };
-    let field = password_field(
+    password_field(
         &app.theme,
         ctx.interaction,
         ctx.anim,
         ctx.text,
         state,
         PasswordField {
+            shake_trigger: app.failures.into(),
             key: field_key(),
             style: PasswordStyle::Pill { width: m::PILL },
             status,
@@ -130,8 +130,7 @@ fn pill(app: &LockApp, ctx: &mut ViewContext<'_>) -> Part {
             })),
             ..PasswordField::default()
         },
-    );
-    signin::shaken(field, app.failures, ctx)
+    )
 }
 
 /// Which applications have something waiting; never what it says.

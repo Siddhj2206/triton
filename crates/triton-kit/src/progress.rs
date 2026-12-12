@@ -304,7 +304,7 @@ pub fn wavy_ring<M>(
     let wave_r =
         (diameter - stroke).max(0.0) * 0.5 / CIRCULAR_AMPLITUDE_AT_34.mul_add(2.0 / 17.0, 1.0);
     // Lobes ripple while the ring is non-trivial.
-    if progress > f32::EPSILON && progress < 1.0 {
+    if !anim.reduce_motion() && progress > f32::EPSILON && progress < 1.0 {
         anim.request_continuous_frame();
     }
     let stroked = |points, color| {
@@ -398,8 +398,12 @@ pub fn level_meter<M>(
 /// A [`wavy_ring`] that turns while something is on its way: `field.busy_share`
 /// of the ring, `field.busy_turns` turns a second. Asks for frames as it turns.
 pub(crate) fn turning_ring<M>(diameter: f32, theme: &Theme, anim: &mut Animator) -> Element<M> {
-    let turn = anim.elapsed_secs() * TAU * metric::field::BUSY_TURNS;
-    anim.request_continuous_frame();
+    // The partial ring already requests frames while motion is enabled.
+    let turn = if anim.reduce_motion() {
+        0.0
+    } else {
+        anim.elapsed_secs() * TAU * metric::field::BUSY_TURNS
+    };
     wavy_ring(
         diameter,
         metric::field::BUSY_STROKE,
@@ -408,4 +412,28 @@ pub(crate) fn turning_ring<M>(diameter: f32, theme: &Theme, anim: &mut Animator)
         anim,
     )
     .transform(SubtreeTransform::rotation(turn % TAU))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn busy_ring_stays_still_on_unrelated_repaints_under_reduced_motion() {
+        let mut anim = Animator::new();
+        let start = Instant::now();
+        let theme = Theme::dark();
+        anim.begin_frame(start, false);
+        let _ = turning_ring::<()>(24.0, &theme, &mut anim);
+        assert!(anim.is_animating());
+        anim.end_frame();
+        for ms in [125, 375] {
+            anim.begin_frame(start + Duration::from_millis(ms), true);
+            let ring = turning_ring::<()>(24.0, &theme, &mut anim);
+            assert!(ring.visual.transform.rotate.abs() < f32::EPSILON);
+            assert!(!anim.is_animating());
+            anim.end_frame();
+        }
+    }
 }

@@ -10,7 +10,7 @@
 //! - [`control`]: [`switch`], [`slider`] (`Animator`-driven).
 //! - [`input`]: [`TextInputState`] + [`text_input`], [`search_field`]
 //!   (mode-aware Wave disc), and [`password_field`] (masked dots, reveal
-//!   toggle, submit disc, Caps Lock chip, [`trigger_password_shake`]).
+//!   toggle, submit disc, Caps Lock chip, failure shake).
 //! - [`chrome`]: [`status_pill`], [`overflow_pill`],
 //!   [`wave_avatar`], [`badge`], [`keycap`], [`hint_strip`].
 //! - [`progress`]: [`wavy_progress`], [`wavy_slider`], [`wavy_ring`], [`level_meter`].
@@ -49,9 +49,9 @@ pub use chrome::{
 };
 pub use control::{SliderMode, SliderOptions, SliderSurface, slider, switch};
 pub use input::{
-    CapsHint, PASSWORD_SHAKE_AMPLITUDE, PasswordField, PasswordStatus, PasswordStyle, SearchField,
-    SearchHeader, SearchMode, TextInput, TextInputAction, TextInputState, caps_lock_chip,
-    password_field, search_field, search_header, text_input, trigger_password_shake,
+    CapsHint, PasswordField, PasswordStatus, PasswordStyle, SearchField, SearchHeader, SearchMode,
+    TextInput, TextInputAction, TextInputState, caps_lock_chip, password_field, search_field,
+    search_header, text_input,
 };
 pub use overlay::{Menu, MenuEntry, MenuItem, menu, menu_rows};
 pub use picker::{PickerRow, picker_disc, picker_row};

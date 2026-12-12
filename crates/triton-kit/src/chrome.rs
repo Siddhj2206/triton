@@ -108,7 +108,6 @@ pub fn status_pill<M: 'static>(
     let key = key.into();
     let (bg_t, fg_t) = status.colors(theme);
     let bg = anim.color(key.child("stat bg"), bg_t, Spring::EFFECTS_FAST);
-    let fg = anim.color(key.child("stat fg"), fg_t, Spring::EFFECTS_FAST);
 
     let mut el = row()
         .id(key)
@@ -120,6 +119,7 @@ pub fn status_pill<M: 'static>(
         .bg(bg)
         .children(children);
     if let Some(click) = on_click {
+        let fg = anim.color(key.child("stat fg"), fg_t, Spring::EFFECTS_FAST);
         el = el
             .state_layers(bg, fg)
             .press_scale(PRESS_SCALE)

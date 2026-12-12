@@ -20,7 +20,6 @@ use triton_kit::{
 use super::{GreeterApp, GreeterMsg, Person, field_key, name_key};
 use crate::keys::KeyPress;
 use crate::session::face::{self, INK, at, rgba};
-use crate::session::signin;
 
 type Part = Element<GreeterMsg>;
 
@@ -150,13 +149,14 @@ fn pill(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Part {
     } else {
         &app.input
     };
-    let field = password_field(
+    password_field(
         &app.theme,
         ctx.interaction,
         ctx.anim,
         ctx.text,
         state,
         PasswordField {
+            shake_trigger: app.failures.into(),
             key: field_key(),
             style: PasswordStyle::Pill { width: m::PILL },
             status,
@@ -172,8 +172,7 @@ fn pill(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Part {
             })),
             ..PasswordField::default()
         },
-    );
-    signin::shaken(field, app.failures, ctx)
+    )
 }
 
 /// What the line under the pill says, and in which tone and weight.

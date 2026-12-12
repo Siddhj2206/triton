@@ -596,7 +596,8 @@ pub fn toggle_tile<M: 'static>(
         .min_w(0.0)
         .child(text(spec.title, TypeStyle::LABEL_L, fg).truncate());
     if let Some(sub) = spec.subtitle {
-        texts = texts.child(text(sub, TypeStyle::BODY_S, target_sub).truncate());
+        let color = anim.color(spec.key.child("tile subtitle"), target_sub, Spring::EFFECTS);
+        texts = texts.child(text(sub, TypeStyle::BODY_S, color).truncate());
     }
 
     let mut el = row()

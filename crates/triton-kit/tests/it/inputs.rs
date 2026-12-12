@@ -23,7 +23,6 @@ use triton_kit::metric;
 use triton_kit::{
     PasswordField, PasswordStatus, PasswordStyle, SearchField, SearchMode, TextInput,
     TextInputAction, TextInputState, password_field, search_field, text_input,
-    trigger_password_shake,
 };
 
 const EPS: f32 = 1e-3;
@@ -964,7 +963,10 @@ fn password_field_shake_oscillates_and_respects_reduce_motion() {
     let mut dl = DrawList::default();
     pw_frame(
         &state,
-        pw_spec(),
+        PasswordField {
+            shake_trigger: 1,
+            ..pw_spec()
+        },
         &theme,
         &interaction,
         &mut anim,
@@ -975,14 +977,16 @@ fn password_field_shake_oscillates_and_respects_reduce_motion() {
     let rest_x = field_quad(&dl, 440.0, PASSWORD_H, 1.0).dst[0];
     assert!(rest_x.abs() < EPS, "field rests at x=0");
 
-    // Wrong password: trigger the shake, then repaint at two phases.
-    trigger_password_shake(&mut anim, NodeKey::named("pw"));
+    // The first frame started the shake. Repaint the same failure at two phases.
 
     anim.begin_frame(t0 + Duration::from_millis(25), false);
     let mut dl = DrawList::default();
     pw_frame(
         &state,
-        pw_spec(),
+        PasswordField {
+            shake_trigger: 1,
+            ..pw_spec()
+        },
         &theme,
         &interaction,
         &mut anim,
@@ -992,11 +996,14 @@ fn password_field_shake_oscillates_and_respects_reduce_motion() {
     );
     let early = field_quad(&dl, 440.0, PASSWORD_H, 1.0).dst[0];
 
-    anim.begin_frame(t0 + Duration::from_millis(75), false);
+    anim.begin_frame(t0 + Duration::from_millis(135), false);
     let mut dl = DrawList::default();
     pw_frame(
         &state,
-        pw_spec(),
+        PasswordField {
+            shake_trigger: 1,
+            ..pw_spec()
+        },
         &theme,
         &interaction,
         &mut anim,
@@ -1017,7 +1024,10 @@ fn password_field_shake_oscillates_and_respects_reduce_motion() {
     let mut dl = DrawList::default();
     pw_frame(
         &state,
-        pw_spec(),
+        PasswordField {
+            shake_trigger: 1,
+            ..pw_spec()
+        },
         &theme,
         &interaction,
         &mut anim,
@@ -1030,13 +1040,15 @@ fn password_field_shake_oscillates_and_respects_reduce_motion() {
 
     // reduce_motion: the trigger is a no-op and the field never moves.
     anim.begin_frame(t0, true);
-    trigger_password_shake(&mut anim, NodeKey::named("pw"));
     for dt in [25, 75, 200] {
         anim.begin_frame(t0 + Duration::from_millis(dt), true);
         let mut dl = DrawList::default();
         pw_frame(
             &state,
-            pw_spec(),
+            PasswordField {
+                shake_trigger: 2,
+                ..pw_spec()
+            },
             &theme,
             &interaction,
             &mut anim,

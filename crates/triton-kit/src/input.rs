@@ -1,7 +1,7 @@
 //! Text entry: the [`TextInputState`] editing model, the [`text_input`] field,
 //! the launcher [`search_field`] with its mode-aware Wave disc, and the
 //! [`password_field`] with masked dots, reveal toggle, submit disc, Caps Lock
-//! warning, and the wrong-password [`trigger_password_shake`].
+//! warning, and a wrong-password shake.
 //!
 //!
 //! Every field follows the same focus grammar: a `2px` `primary` ring while
@@ -11,10 +11,13 @@
 use crate::metric;
 use crate::theme::StateLayerExt;
 use crate::{MaterialExt, Theme};
+use std::time::Duration;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::{Material, ShadowToken};
+use triton_design::motion::Easing;
 use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE};
 use triton_design::typography::TypeStyle;
+use triton_engine::Keyframes;
 use triton_engine::TextEngine;
 use triton_engine::anim::Animator;
 use triton_engine::style::{Edges, FontSpec, Rgba, SubtreeTransform};
@@ -254,6 +257,7 @@ fn field_text<M>(
 
     // A placeholder longer than the field ends in an ellipsis; a typed value
     // scrolls under the clip instead, so its caret stays measurable.
+    let line_height = font.line_height;
     let shown_text = text(shown.to_owned(), font, text_color);
     let shown_text = if state.value.is_empty() {
         shown_text.min_w(0.0).truncate()
@@ -263,13 +267,17 @@ fn field_text<M>(
     let mut strip = box_()
         .flex_1()
         .min_w(0.0)
-        .h(20.0)
+        .h(line_height)
         .items_center()
         .clip()
         .child(shown_text);
 
     if let Some(caret_x) = caret_x {
-        strip = strip.caret(caret_x + 1.0, 16.0, Rgba::from_color(theme.scheme.primary));
+        strip = strip.caret(
+            caret_x + 1.0,
+            metric::field::CARET_HEIGHT,
+            Rgba::from_color(theme.scheme.primary),
+        );
     }
     strip
 }
@@ -663,9 +671,6 @@ pub fn search_header<M: 'static>(
 
 // ── password_field ───────────────────────────────────────────────────────────
 
-/// Wrong-password horizontal shake amplitude (a brisk ~8px nudge, ~300ms).
-pub const PASSWORD_SHAKE_AMPLITUDE: f32 = metric::shake::AMPLITUDE;
-
 /// How a [`password_field`] is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum PasswordStyle {
@@ -703,6 +708,8 @@ pub enum CapsHint {
 pub struct PasswordField<M> {
     /// Hit-test, focus, key-routing, and shake key.
     pub key: NodeKey,
+    /// Increment once per rejected password. Zero keeps the field still.
+    pub shake_trigger: u64,
     pub style: PasswordStyle,
     pub status: PasswordStatus,
     /// The answer is being checked: what was sent is dimmed, the eye goes and
@@ -736,6 +743,7 @@ impl<M> Default for PasswordField<M> {
     fn default() -> Self {
         Self {
             key: crate::unkeyed(),
+            shake_trigger: 0,
             style: PasswordStyle::Field,
             status: PasswordStatus::Idle,
             busy: false,
@@ -758,6 +766,7 @@ impl<M> std::fmt::Debug for PasswordField<M> {
             .field("key", &self.key)
             .field("style", &self.style)
             .field("status", &self.status)
+            .field("shake_trigger", &self.shake_trigger)
             .field("busy", &self.busy)
             .field("lead_icon", &self.lead_icon)
             .field("caps_lock", &self.caps_lock)
@@ -772,11 +781,18 @@ impl<M> std::fmt::Debug for PasswordField<M> {
     }
 }
 
-/// Trigger the wrong-password horizontal shake on the [`password_field`]
-/// keyed `key`. Reads back via [`Animator::shake_offset`] inside
-/// `password_field`; a no-op under `reduce_motion`.
-pub fn trigger_password_shake(anim: &mut Animator, key: impl Into<NodeKey>) {
-    anim.trigger_shake(key.into().child("shake"), PASSWORD_SHAKE_AMPLITUDE);
+fn password_shake(anim: &mut Animator, key: NodeKey, failures: u64) -> f32 {
+    if failures == 0 {
+        return 0.0;
+    }
+    let a = metric::shake::AMPLITUDE;
+    let ms = metric::shake::MS as u64;
+    let frames = Keyframes::new(Duration::from_millis(ms), 0.0_f32)
+        .at(0.2, -a, Easing::OUT_STRONG)
+        .at(0.45, a, Easing::OUT_STRONG)
+        .at(0.7, -a * 0.5, Easing::OUT_STRONG)
+        .at(1.0, 0.0, Easing::OUT_STRONG);
+    anim.keyframes_with_trigger(key.child("shake"), &frames, failures)
 }
 
 /// A masked password: one round dot per character, with the caret between
@@ -894,7 +910,7 @@ pub fn caps_lock_chip<M: 'static>(key: impl Into<NodeKey>, theme: &Theme) -> Ele
 /// glyph, the eye reveal toggle and the `arrow_forward` submit disc (a
 /// turning ring while `busy`), a Caps Lock [`caps_lock_chip`], optional inline
 /// error text, and the wrong-password shake driven through `anim` (see
-/// [`trigger_password_shake`]). [`PasswordStyle::Field`] is a veil field with
+/// [`PasswordField::shake_trigger`]). [`PasswordStyle::Field`] is a veil field with
 /// the focus ring grammar; [`PasswordStyle::Pill`] is the lock screen's Glass
 /// pill, ringed only by what there is to say.
 pub fn password_field<M: 'static>(
@@ -921,7 +937,7 @@ pub fn password_field<M: 'static>(
 
     let masked = !spec.revealed;
 
-    let shake = anim.shake_offset(spec.key.child("shake"));
+    let shake = password_shake(anim, spec.key, spec.shake_trigger);
     // The eye stands for what is typed; a pill has none until there is text.
     let on_toggle_reveal = spec
         .on_toggle_reveal

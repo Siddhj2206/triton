@@ -1129,11 +1129,6 @@ fn join_row(
     theme: &Theme,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
-    let offset = if join.failures > 0 {
-        crate::session::signin::shake("qs-join-shake", join.failures, ctx)
-    } else {
-        0.0
-    };
     let field = password_field(
         theme,
         ctx.interaction,
@@ -1141,6 +1136,7 @@ fn join_row(
         ctx.text,
         &join.input,
         PasswordField {
+            shake_trigger: join.failures,
             key: password_key(),
             placeholder: "Password".to_owned(),
             revealed: join.revealed,
@@ -1178,10 +1174,6 @@ fn join_row(
         .p(triton_engine::Edges::xy(m::GAP, m::GAP))
         .gap(m::GAP)
         .w(host.width)
-        .transform(SubtreeTransform {
-            translate_x: offset,
-            ..SubtreeTransform::IDENTITY
-        })
         .child_opt(identity)
         .child(field)
 }

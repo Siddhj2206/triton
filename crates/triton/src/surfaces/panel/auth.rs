@@ -5,7 +5,7 @@ use crate::metric::launcher;
 use triton_design::icon::Icon;
 use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
-use triton_engine::{Element, NodeKey, Rgba, SubtreeTransform, ViewContext, box_, row, text};
+use triton_engine::{Element, NodeKey, Rgba, ViewContext, box_, row, text};
 use triton_kit::{
     Button, ButtonTone, DialogCard, PasswordField, TextInputAction, TextInputState, button,
     dialog_card, password_field,
@@ -128,11 +128,6 @@ fn field(
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
-    let shake = if request.failures > 0 && !state.prefs.reduce_motion {
-        crate::session::signin::shake("auth-shake", request.failures.into(), ctx)
-    } else {
-        0.0
-    };
     let placeholder = if request.busy && request.info.is_none() {
         "Checking…".to_owned()
     } else if request.prompt.is_empty() {
@@ -147,6 +142,7 @@ fn field(
         ctx.text,
         &view.input,
         PasswordField {
+            shake_trigger: request.failures.into(),
             key: field_key(),
             placeholder,
             revealed: view.revealed || request.echo,
@@ -160,10 +156,6 @@ fn field(
             ..PasswordField::default()
         },
     )
-    .transform(SubtreeTransform {
-        translate_x: shake,
-        ..SubtreeTransform::IDENTITY
-    })
 }
 
 fn dialog(
