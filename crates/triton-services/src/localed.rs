@@ -54,7 +54,7 @@ pub async fn set_x11_keyboard(
     .await
 }
 
-/// Run [`set_x11_keyboard`] on a temporary single-threaded Tokio runtime.
+/// Run [`set_x11_keyboard`] on the shared setup runtime.
 pub fn set_x11_keyboard_blocking(
     layout: &str,
     model: &str,
@@ -86,7 +86,7 @@ pub async fn set_locale(
     .await
 }
 
-/// Run [`set_locale`] on a temporary single-threaded Tokio runtime.
+/// Run [`set_locale`] on the shared setup runtime.
 pub fn set_locale_blocking(locales: &[String], interactive: bool) -> zbus::Result<()> {
     crate::runtime::block_on(async {
         let conn = Connection::system().await?;

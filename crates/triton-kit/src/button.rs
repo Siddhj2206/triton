@@ -173,6 +173,39 @@ pub struct Button<M> {
     pub disabled: bool,
     pub on_click: Option<ClickHandler<M>>,
 }
+impl<M> Button<M> {
+    pub fn new(key: impl Into<NodeKey>, label: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            label: label.into(),
+            ..Self::default()
+        }
+    }
+    pub fn on_click(mut self, handler: impl Into<ClickHandler<M>>) -> Self {
+        self.on_click = Some(handler.into());
+        self
+    }
+    pub fn lead_icon(mut self, value: Icon) -> Self {
+        self.lead_icon = Some(value);
+        self
+    }
+    pub fn trail_icon(mut self, value: Icon) -> Self {
+        self.trail_icon = Some(value);
+        self
+    }
+    pub fn tone(mut self, value: ButtonTone) -> Self {
+        self.tone = value;
+        self
+    }
+    pub fn size(mut self, value: ButtonSize) -> Self {
+        self.size = value;
+        self
+    }
+    pub fn disabled(mut self, value: bool) -> Self {
+        self.disabled = value;
+        self
+    }
+}
 
 impl<M> Default for Button<M> {
     fn default() -> Self {
@@ -281,6 +314,35 @@ pub struct IconButton<M> {
     pub disabled: bool,
     pub on_click: Option<ClickHandler<M>>,
 }
+impl<M> IconButton<M> {
+    pub fn new(key: impl Into<NodeKey>, icon: Icon) -> Self {
+        Self {
+            key: key.into(),
+            icon,
+            ..Self::default()
+        }
+    }
+    pub fn on_click(mut self, handler: impl Into<ClickHandler<M>>) -> Self {
+        self.on_click = Some(handler.into());
+        self
+    }
+    pub fn toggled(mut self, value: bool) -> Self {
+        self.toggled = value;
+        self
+    }
+    pub fn tone(mut self, value: ButtonTone) -> Self {
+        self.tone = value;
+        self
+    }
+    pub fn size(mut self, value: ButtonSize) -> Self {
+        self.size = value;
+        self
+    }
+    pub fn disabled(mut self, value: bool) -> Self {
+        self.disabled = value;
+        self
+    }
+}
 
 impl<M> Default for IconButton<M> {
     fn default() -> Self {
@@ -385,12 +447,6 @@ pub enum ChipKind {
     /// A picker's filter tag: like `Filter`, but the fill alone marks the
     /// selection, so its width never changes.
     Tag,
-    /// Read-only neutral status on `surface_container_high`.
-    StatusNeutral,
-    /// Read-only warm status on `tertiary_container` ("Needs attention").
-    StatusWarm,
-    /// Read-only urgent status on `error_container`.
-    StatusError,
 }
 
 /// Content and behavior of a [`chip`].
@@ -405,8 +461,6 @@ pub struct Chip<M> {
     /// `Filter` only — swaps the hairline for the `secondary_container` fill.
     pub selected: bool,
     pub on_click: Option<ClickHandler<M>>,
-    /// Trailing `close` affordance with its own hit area (input-chip dismiss).
-    pub on_dismiss: Option<ClickHandler<M>>,
 }
 
 impl<M> Default for Chip<M> {
@@ -418,20 +472,16 @@ impl<M> Default for Chip<M> {
             kind: ChipKind::Filter,
             selected: false,
             on_click: None,
-            on_dismiss: None,
         }
     }
 }
 
 /// `.t-chip` chip: filter chips carry an `outline` hairline until
-/// `selected` swaps it for `secondary_container` + a leading `check`; status
-/// chips are read-only container fills. `on_dismiss` adds a trailing `close`
-/// hit area (`input` chips).
+/// `selected` swaps it for `secondary_container` + a leading `check`.
 pub fn chip<M: 'static>(theme: &Theme, spec: Chip<M>) -> Element<M> {
     crate::require_key(spec.key, "chip");
     let s = &theme.scheme;
-    let selectable =
-        matches!(spec.kind, ChipKind::Filter | ChipKind::Tag) && spec.on_click.is_some();
+
     let (bg, fg, outlined) = match spec.kind {
         ChipKind::Filter | ChipKind::Tag if spec.selected => (
             Rgba::from_color(s.secondary_container),
@@ -444,21 +494,6 @@ pub fn chip<M: 'static>(theme: &Theme, spec: Chip<M>) -> Element<M> {
             true,
         ),
         ChipKind::Tag => (Rgba::TRANSPARENT, Rgba::from_color(s.on_surface), true),
-        ChipKind::StatusNeutral => (
-            Rgba::from_color(s.surface_container_high),
-            Rgba::from_color(s.on_surface),
-            false,
-        ),
-        ChipKind::StatusWarm => (
-            Rgba::from_color(s.tertiary_container),
-            Rgba::from_color(s.on_tertiary_container),
-            false,
-        ),
-        ChipKind::StatusError => (
-            Rgba::from_color(s.error_container),
-            Rgba::from_color(s.on_error_container),
-            false,
-        ),
     };
 
     // A selected filter chip leads with the check mark (`.t-chip.on` + board
@@ -472,7 +507,6 @@ pub fn chip<M: 'static>(theme: &Theme, spec: Chip<M>) -> Element<M> {
     let chip_role = match spec.kind {
         ChipKind::Tag => "chip-tag",
         ChipKind::Filter => "chip-filter",
-        ChipKind::StatusNeutral | ChipKind::StatusWarm | ChipKind::StatusError => "chip-status",
     };
     let mut el = row()
         .id(spec.key)
@@ -499,24 +533,11 @@ pub fn chip<M: 'static>(theme: &Theme, spec: Chip<M>) -> Element<M> {
         };
         el = el.border(1.0, Rgba::from_color(line));
     }
-    if selectable {
-        el = el.state_layers(bg, fg).press_scale(PRESS_SCALE);
-    }
     if let Some(click) = spec.on_click {
-        el = el.on_click(click);
-    }
-    if let Some(dismiss) = spec.on_dismiss {
-        let close = box_()
-            .id(spec.key.child("chip dismiss"))
-            .size(metric::chip::DISMISS, metric::chip::DISMISS)
-            .items_center()
-            .justify_center()
-            .pill(metric::chip::DISMISS)
-            .state_layers(Rgba::TRANSPARENT, fg)
+        el = el
+            .state_layers(bg, fg)
             .press_scale(PRESS_SCALE)
-            .on_click(dismiss)
-            .child(icon(Icon::Close, IconStyle::Outlined, SIZE.icon_s, fg));
-        el = el.child(close);
+            .on_click(click);
     }
     el
 }
@@ -658,29 +679,26 @@ pub enum SegmentedStyle {
     Large,
     /// `.t-seg.veil` — standard sizing, `theme.veil()` cells on Glass/scrim.
     Veil,
-    /// `.t-seg.l.veil` — Large sizing with
-    /// `theme.veil()` cells for Glass/Thick/scrim surfaces.
-    LargeVeil,
 }
 
 impl SegmentedStyle {
     fn height(self) -> f32 {
         match self {
-            Self::Large | Self::LargeVeil => metric::segmented::HEIGHT_LARGE,
+            Self::Large => metric::segmented::HEIGHT_LARGE,
             _ => metric::segmented::HEIGHT,
         }
     }
 
     fn end_radius(self) -> f32 {
         match self {
-            Self::Large | Self::LargeVeil => self.height() * 0.5,
+            Self::Large => self.height() * 0.5,
             _ => RADII.connected_end,
         }
     }
 
     fn font(self) -> TypeStyle {
         match self {
-            Self::Large | Self::LargeVeil => TypeStyle::TITLE_M,
+            Self::Large => TypeStyle::TITLE_M,
             _ => TypeStyle::LABEL_L,
         }
     }
@@ -688,7 +706,7 @@ impl SegmentedStyle {
     /// Unselected-cell fill: veil on Glass/Thick/scrim, container elsewhere.
     fn cell_fill(self, theme: &Theme) -> Rgba {
         match self {
-            Self::Veil | Self::LargeVeil => theme.veil(),
+            Self::Veil => theme.veil(),
             _ => Rgba::from_color(theme.scheme.surface_container_high),
         }
     }
@@ -701,6 +719,32 @@ pub struct SegmentedItem<M> {
     pub icon: Option<Icon>,
     pub label: Option<String>,
     pub on_click: Option<ClickHandler<M>>,
+}
+impl<M> SegmentedItem<M> {
+    pub fn new() -> Self {
+        Self {
+            icon: None,
+            label: None,
+            on_click: None,
+        }
+    }
+    pub fn on_click(mut self, handler: impl Into<ClickHandler<M>>) -> Self {
+        self.on_click = Some(handler.into());
+        self
+    }
+    pub fn icon(mut self, value: Icon) -> Self {
+        self.icon = Some(value);
+        self
+    }
+    pub fn label(mut self, value: impl Into<String>) -> Self {
+        self.label = Some(value.into());
+        self
+    }
+}
+impl<M> Default for SegmentedItem<M> {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 /// `.t-seg` connected button group: `flex:1` cells with a small gap and
@@ -715,55 +759,7 @@ pub fn segmented<M: 'static>(
     theme: &Theme,
     items: Vec<SegmentedItem<M>>,
 ) -> Element<M> {
-    let group_key = key.into();
-    let s = &theme.scheme;
-    let count = items.len();
-    let h = style.height();
-    let end = style.end_radius();
-    let pad = if count as f32 >= metric::segmented::DENSE_FROM {
-        metric::segmented::PAD_DENSE
-    } else {
-        metric::segmented::PAD
-    };
-
-    let cells = items.into_iter().enumerate().map(|(i, item)| {
-        let cell_key = group_key.child(("seg cell", i));
-        let on = selected == Some(i);
-        let (bg, fg) = if on {
-            (Rgba::from_color(s.primary), Rgba::from_color(s.on_primary))
-        } else {
-            (style.cell_fill(theme), Rgba::from_color(s.on_surface))
-        };
-        let mut cell = row()
-            .id(cell_key)
-            .h(h)
-            .flex_1()
-            .px(pad)
-            .gap(metric::button::GAP)
-            .items_center()
-            .justify_center()
-            .rounded(Corners(connected_corners(i, count, end)))
-            .smoothing(CORNER_SMOOTHING)
-            .bg(bg)
-            .child_opt(
-                item.icon
-                    .map(|ic| icon(ic, IconStyle::Outlined, SIZE.icon_m, fg)),
-            )
-            .child_opt(item.label.map(|l| text(l, style.font(), fg)));
-        if let Some(click) = item.on_click {
-            cell = cell
-                .state_layers(bg, fg)
-                .press_scale(PRESS_SCALE)
-                .on_click(click);
-        }
-        cell
-    });
-
-    row()
-        .id(group_key)
-        .w_full()
-        .gap(metric::segmented::GAP)
-        .children(cells)
+    segment_group(key.into(), style, selected, theme, None, items)
 }
 
 /// Animated [`segmented`] connected button group: the selected cell's fill,
@@ -778,7 +774,17 @@ pub fn segmented_animated<M: 'static>(
     anim: &mut Animator,
     items: Vec<SegmentedItem<M>>,
 ) -> Element<M> {
-    let group_key = key.into();
+    segment_group(key.into(), style, selected, theme, Some(anim), items)
+}
+
+fn segment_group<M: 'static>(
+    group_key: NodeKey,
+    style: SegmentedStyle,
+    selected: Option<usize>,
+    theme: &Theme,
+    mut animator: Option<&mut Animator>,
+    items: Vec<SegmentedItem<M>>,
+) -> Element<M> {
     let s = &theme.scheme;
     let count = items.len();
     let h = style.height();
@@ -797,18 +803,20 @@ pub fn segmented_animated<M: 'static>(
         } else {
             (style.cell_fill(theme), Rgba::from_color(s.on_surface))
         };
-        let target_corners = if on {
-            Corners::all(h * 0.5)
+        let connected = Corners(connected_corners(i, count, end));
+        let (bg, fg, corners) = if let Some(anim) = animator.as_deref_mut() {
+            let target_corners = if on { Corners::all(h * 0.5) } else { connected };
+            let bg = anim.color(cell_key.child("seg bg"), target_bg, Spring::EFFECTS);
+            let fg = anim.color(cell_key.child("seg fg"), target_fg, Spring::EFFECTS);
+            let corners = anim.corners(
+                cell_key.child("seg corner"),
+                target_corners,
+                Spring::SPATIAL_EXPRESSIVE_FAST,
+            );
+            (bg, fg, corners)
         } else {
-            Corners(connected_corners(i, count, end))
+            (target_bg, target_fg, connected)
         };
-        let bg = anim.color(cell_key.child("seg bg"), target_bg, Spring::EFFECTS);
-        let fg = anim.color(cell_key.child("seg fg"), target_fg, Spring::EFFECTS);
-        let corners = anim.corners(
-            cell_key.child("seg corner"),
-            target_corners,
-            Spring::SPATIAL_EXPRESSIVE_FAST,
-        );
         let mut cell = row()
             .id(cell_key)
             .h(h)

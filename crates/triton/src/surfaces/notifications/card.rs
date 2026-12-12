@@ -282,15 +282,10 @@ fn reply_field(
         &state.theme,
         ctx.interaction,
         ctx.anim,
-        IconButton {
-            key: NodeKey::named(&format!("note-send-{id}")),
-            icon: Icon::Send,
-            toggled: false,
-            tone: ButtonTone::Filled,
-            size: ButtonSize::M,
-            disabled: false,
-            on_click: Some(send(NotifyMsg::SendReply(id))),
-        },
+        IconButton::new(format!("note-send-{id}"), Icon::Send)
+            .tone(ButtonTone::Filled)
+            .size(ButtonSize::M)
+            .on_click(send(NotifyMsg::SendReply(id))),
     );
     Some(
         row()

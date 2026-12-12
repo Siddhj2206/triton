@@ -11,9 +11,8 @@ use triton_engine::{
 };
 use triton_kit::StateLayerExt;
 use triton_kit::{
-    ButtonSize, ButtonTone, IconButton, ListFill, ScrollAreaOptions, ScrollExtent, SliderOptions,
-    SliderSurface, icon_button, list_group, list_row, list_row_text, scroll_area, slider,
-    wavy_slider,
+    ButtonSize, ButtonTone, IconButton, ListFill, ScrollAreaOptions, ScrollExtent, SliderSurface,
+    icon_button, list_group, list_row, list_row_text, scroll_area, slider, wavy_slider,
 };
 use triton_services::{MediaAction, MediaPlayer, Repeat};
 
@@ -301,13 +300,12 @@ fn volume_row(
             theme.scheme.on_surface,
         ))
         .child(slider(
-            NodeKey::named("media-volume"),
-            f32::from(volume) / 100.0,
-            width - SIZE.icon_m - m::GAP,
-            SliderOptions {
-                surface: SliderSurface::OnGlass,
-                ..SliderOptions::default()
-            },
+            triton_kit::Slider::new(
+                NodeKey::named("media-volume"),
+                f32::from(volume) / 100.0,
+                width - SIZE.icon_m - m::GAP,
+            )
+            .surface(SliderSurface::OnGlass),
             theme,
             ctx.interaction,
             ctx.anim,
@@ -344,18 +342,13 @@ fn players(
                 theme,
                 ctx.interaction,
                 ctx.anim,
-                IconButton {
-                    key: NodeKey::named(&format!("media-row-play-{}", player.id)),
-                    icon: glyph,
-                    toggled: false,
-                    tone: ButtonTone::Text,
-                    size: ButtonSize::M,
-                    disabled: false,
-                    on_click: Some(send(MediaMsg::Act(
+                IconButton::new(format!("media-row-play-{}", player.id), glyph)
+                    .tone(ButtonTone::Text)
+                    .size(ButtonSize::M)
+                    .on_click(send(MediaMsg::Act(
                         player.id.clone(),
                         MediaAction::PlayPause,
                     ))),
-                },
             );
             list_row(
                 NodeKey::named(&format!("media-row-{}", player.id)),

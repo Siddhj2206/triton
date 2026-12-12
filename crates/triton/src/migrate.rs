@@ -14,7 +14,7 @@ use crate::niri::files;
 use crate::niri::input::Input;
 use crate::niri::layout::Layout;
 use crate::niri::owned::{self, GENERATED_HEADER};
-use crate::niri::shortcuts::{LegacyChanges, remove_bind, set_bind};
+use crate::niri::shortcuts::{Bind, bind_from, remove_bind, section_binds, set_bind};
 use crate::niri::window_rules::{self, default_window_rules, parse_rule_node};
 use crate::notice_apps::{load_legacy_kdl as load_legacy_notices_kdl, write_apps_to_map};
 use crate::prefs::{load_legacy_kdl as load_legacy_prefs_kdl, read_json};
@@ -529,8 +529,76 @@ fn migrate_v3(config_root: &Path) -> Result<MigrationNote, String> {
     })
 }
 
+/// How `binds.kdl` used to mark a line as the user's choice, before
+/// `triton/binds.kdl` became directly editable.
+const LEGACY_YOURS: &str = " // yours";
+/// How it used to mark a shipped shortcut the user took away.
+const LEGACY_REMOVED: &str = "// removed ";
+/// What a turned-off shortcut used to do as a tombstone.
+const NOTHING: &str = "spawn \"true\";";
+
+/// Legacy `shortcuts.kdl` / `binds.kdl` changes extracted for migration v2.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct LegacyChanges {
+    pub yours: Vec<Bind>,
+    pub removed: Vec<String>,
+}
+
+impl LegacyChanges {
+    /// Parse legacy `shortcuts.kdl`, skipping `spawn "true";` tombstones.
+    pub fn parse_shortcuts_kdl(file: &str) -> Result<Self, kdl::KdlError> {
+        let doc = KdlDocument::parse_v1(file)?;
+        let mut changes = Self::default();
+        for node in doc.nodes() {
+            match node.name().value() {
+                "yours" => changes.yours.extend(
+                    section_binds(node).filter(|b| b.title != Some(None) || b.action != NOTHING),
+                ),
+                "removed" => changes.removed.extend(
+                    node.entries()
+                        .iter()
+                        .filter(|e| e.name().is_none())
+                        .filter_map(|e| e.value().as_string().map(str::to_owned)),
+                ),
+                other => warn!(node = other, "unknown section in legacy shortcuts.kdl"),
+            }
+        }
+        Ok(changes)
+    }
+
+    /// Parse legacy `binds.kdl` lines marked with `// yours` or `// removed`.
+    pub fn parse_legacy_binds_kdl(file: &str) -> Self {
+        let mut changes = Self::default();
+        for line in file.lines().map(str::trim) {
+            if let Some(key) = line.strip_prefix(LEGACY_REMOVED) {
+                changes.removed.push(key.to_owned());
+            } else if let Some(bind) = line.strip_suffix(LEGACY_YOURS) {
+                match KdlDocument::parse_v1(bind) {
+                    Ok(doc) => changes.yours.extend(
+                        doc.nodes()
+                            .iter()
+                            .map(bind_from)
+                            .filter(|b| b.title != Some(None) || b.action != NOTHING),
+                    ),
+                    Err(err) => warn!(line = bind, error = %err, "unreadable shortcut"),
+                }
+            }
+        }
+        changes
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn legacy_shortcuts_kdl_skips_tombstones() {
+        let file = "yours {\n    Mod+T { spawn \"foot\"; }\n    Super+X hotkey-overlay-title=null { spawn \"true\"; }\n}\nremoved \"Super+A\"\n";
+        let changes = LegacyChanges::parse_shortcuts_kdl(file).expect("parses");
+        assert_eq!(changes.yours.len(), 1);
+        assert_eq!(changes.yours[0].key, "Mod+T");
+        assert_eq!(changes.removed, ["Super+A"]);
+    }
+
     use super::*;
     use crate::notice_apps::NoticeApps;
     use crate::prefs::Prefs;

@@ -22,9 +22,9 @@ use triton_engine::ui::{
 };
 use triton_kit::metric;
 use triton_kit::{
-    DialogCard, DividerStyle, ListFill, Orientation, ScrollAreaOptions, ScrollExtent, SectionStyle,
-    card, dialog_card, divider, empty_state, island, list_group, list_row, list_row_text,
-    loading_state, panel, scrim, scroll_area, section, shadow_gutter,
+    DialogCard, ListFill, Orientation, ScrollAreaOptions, ScrollExtent, SectionStyle, card,
+    dialog_card, divider, empty_state, island, list_group, list_row, list_row_text, loading_state,
+    panel, scrim, scroll_area, section, shadow_gutter,
 };
 use triton_kit::{MaterialExt, Theme};
 use triton_kit::{NavItem, WindowSidebar, nav_item, window_sidebar};
@@ -505,14 +505,14 @@ fn destructive_button_tone_uses_error_container() {
 // ── divider ──────────────────────────────────────────────────────────────────
 
 #[test]
-fn divider_is_1px_outline_variant_hairline() {
+fn divider_is_1px_glass_hairline() {
     let mut text = TextEngine::new();
     let mut dl = DrawList::default();
     let theme = Theme::dark();
     paint::<Msg>(
         col().w(200.0).h(50.0).children([
-            divider(Orientation::Horizontal, DividerStyle::Standard, &theme),
-            divider(Orientation::Vertical, DividerStyle::OnGlass, &theme).h(20.0),
+            divider(Orientation::Horizontal, &theme),
+            divider(Orientation::Vertical, &theme).h(20.0),
         ]),
         (200.0, 50.0),
         1.75,
@@ -521,10 +521,7 @@ fn divider_is_1px_outline_variant_hairline() {
         &mut dl,
     );
     let qs = quads(&dl);
-    assert_eq!(
-        qs[0].2.fill,
-        Rgba::from_color(theme.scheme.outline_variant).to_array()
-    );
+    assert_eq!(qs[0].2.fill, qs[1].2.fill);
     assert!((qs[0].2.dst[3] - 1.75).abs() < EPS, "1px @1.75x");
     assert!((qs[0].2.dst[2] - 350.0).abs() < EPS, "w_full");
     assert_eq!(

@@ -3,7 +3,6 @@
 
 use std::collections::HashMap;
 use std::time::Duration;
-use triton_engine::ui::ClickHandler;
 
 use crate::metric::agenda::{DOT, DOT_GAP, DOT_INSET, DOTS, PLUS, PLUS_LINE};
 use crate::metric::centre as m;
@@ -222,14 +221,10 @@ fn calendar(
             theme,
             ctx.interaction,
             ctx.anim,
-            Button {
-                key: NodeKey::named("calendar-today"),
-                label: "Today".to_owned(),
-                tone: ButtonTone::Text,
-                size: ButtonSize::S,
-                on_click: Some(ClickHandler::new(|| send(CentreMsg::Today))),
-                ..Button::default()
-            },
+            Button::new("calendar-today", "Today")
+                .tone(ButtonTone::Text)
+                .size(ButtonSize::S)
+                .on_click(|| send(CentreMsg::Today)),
         )
     });
     let mut arrow = |key: &str, glyph: Icon, months: i32| {
@@ -237,15 +232,10 @@ fn calendar(
             theme,
             ctx.interaction,
             ctx.anim,
-            IconButton {
-                key: NodeKey::named(key),
-                icon: glyph,
-                toggled: false,
-                tone: ButtonTone::Text,
-                size: ButtonSize::S,
-                disabled: false,
-                on_click: Some(ClickHandler::new(move || send(CentreMsg::Month(months)))),
-            },
+            IconButton::new(key, glyph)
+                .tone(ButtonTone::Text)
+                .size(ButtonSize::S)
+                .on_click(move || send(CentreMsg::Month(months))),
         )
     };
     let back = arrow("calendar-back", Icon::ChevronLeft, -1);

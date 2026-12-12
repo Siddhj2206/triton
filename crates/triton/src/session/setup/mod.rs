@@ -20,9 +20,8 @@ use triton_engine::{
 };
 use triton_kit::{
     Button, ButtonSize, ButtonTone, ListFill, NavItem, PillStatus, ScrollAreaOptions, ScrollExtent,
-    SearchField, SearchMode, SectionStyle, TagSize, TextInputState, Theme, button, list_group,
-    list_row, list_row_text, nav_item, page_heading, panel, scroll_area, search_field,
-    section_header, tag,
+    SearchField, SectionStyle, TagSize, TextInputState, Theme, button, list_group, list_row,
+    list_row_text, nav_item, page_heading, panel, scroll_area, search_field, section_header, tag,
 };
 
 use crate::keys::KeyPress;
@@ -454,14 +453,10 @@ pub(crate) fn searchable_picker<M: 'static>(
         theme,
         ctx.interaction,
         ctx.anim,
-        Button {
-            key: spec.button_key,
-            label: if spec.open { "Done" } else { "Change" }.to_owned(),
-            tone: ButtonTone::Tonal,
-            size: ButtonSize::S,
-            on_click: Some(spec.on_toggle),
-            ..Button::default()
-        },
+        Button::new(spec.button_key, if spec.open { "Done" } else { "Change" })
+            .tone(ButtonTone::Tonal)
+            .size(ButtonSize::S)
+            .on_click(spec.on_toggle),
     );
 
     let line = row()
@@ -494,7 +489,6 @@ pub(crate) fn searchable_picker<M: 'static>(
             SearchField {
                 key: spec.search_key,
                 placeholder: spec.placeholder.to_owned(),
-                mode: SearchMode::Search,
                 keycap_hint: None,
                 on_clear: None,
                 on_event: Some(spec.on_search_event),

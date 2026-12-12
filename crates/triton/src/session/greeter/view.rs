@@ -227,15 +227,11 @@ fn person(app: &GreeterApp, index: usize, ctx: &mut ViewContext<'_>) -> Part {
         &app.theme,
         ctx.interaction,
         ctx.anim,
-        Button {
-            key: NodeKey::named(&format!("greeter-person-{index}")),
-            label: name,
-            lead_icon: Some(glyph),
-            tone: ButtonTone::Veil,
-            size: ButtonSize::M,
-            on_click: Some(ClickHandler::new(move || GreeterMsg::Pick(index))),
-            ..Button::default()
-        },
+        Button::new(format!("greeter-person-{index}"), name)
+            .lead_icon(glyph)
+            .tone(ButtonTone::Veil)
+            .size(ButtonSize::M)
+            .on_click(move || GreeterMsg::Pick(index)),
     )
 }
 
@@ -291,7 +287,6 @@ fn sessions(app: &GreeterApp, width: f32) -> Part {
                 key: NodeKey::named("greeter-session-menu"),
                 width: g::MENU,
                 entries,
-                open_submenu: None,
             },
         ));
     }

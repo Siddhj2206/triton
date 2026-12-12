@@ -1,4 +1,4 @@
-//! Interactive controls: [`switch`], [`checkbox`], [`radio`], [`slider`].
+//! Interactive controls: [`switch`] and [`slider`].
 //!
 //! Every transition runs through [`Animator`] springs keyed by [`NodeKey`] (each
 //! control's parts are [`NodeKey::child`] keys), so `reduce_motion` degrades
@@ -190,17 +190,42 @@ pub enum SliderSurface {
     OnGlass,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct Slider {
+    key: NodeKey,
+    value: f32,
+    width: f32,
+    options: SliderOptions,
+}
+
+impl Slider {
+    pub fn new(key: impl Into<NodeKey>, value: f32, width: f32) -> Self {
+        Self {
+            key: key.into(),
+            value,
+            width,
+            options: SliderOptions::default(),
+        }
+    }
+    pub fn options(mut self, options: SliderOptions) -> Self {
+        self.options = options;
+        self
+    }
+    pub fn stepped(mut self, steps: u32) -> Self {
+        self.options.mode = SliderMode::Stepped { steps };
+        self
+    }
+    pub fn surface(mut self, surface: SliderSurface) -> Self {
+        self.options.surface = surface;
+        self
+    }
+}
+
 /// Layout and behavior options for [`slider`].
 #[derive(Debug, Clone, Copy)]
 pub struct SliderOptions {
     pub mode: SliderMode,
     pub surface: SliderSurface,
-    /// Greyed-out, non-interactive presentation.
-    pub disabled: bool,
-    /// Handle `(w, h)` in logical px; default `SIZE.slider_handle`.
-    /// The container is `max(h, SIZE.slider_track)` tall, so taller handles
-    /// overshoot the track top/bottom as on the boards.
-    pub handle: (f32, f32),
 }
 
 impl Default for SliderOptions {
@@ -208,8 +233,6 @@ impl Default for SliderOptions {
         Self {
             mode: SliderMode::Continuous,
             surface: SliderSurface::Standard,
-            disabled: false,
-            handle: SIZE.slider_handle,
         }
     }
 }
@@ -261,26 +284,22 @@ fn stop_dots<M>(
 /// captures the pointer outside horizontal bounds. While dragging the handle
 /// tracks 1:1; programmatic value changes spring via `anim`. The
 /// hover/press/drag state-layer halo behind the handle fades through `anim`.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "widget fn signature mirrors the element contract: identity, value, \
-              layout, options, theme, live interaction + animator, and the message \
-              sink are all independent axes the caller owns"
-)]
 pub fn slider<M: 'static>(
-    key: impl Into<NodeKey>,
-    value: f32,
-    width: f32,
-    options: SliderOptions,
+    spec: Slider,
     theme: &Theme,
     interaction: &InteractionState,
     anim: &mut Animator,
     on_change: impl Fn(f32) -> M + 'static,
 ) -> Element<M> {
-    let key = key.into();
+    let Slider {
+        key,
+        value,
+        width,
+        options,
+    } = spec;
     let t = value.clamp(0.0, 1.0);
     let track_h = SIZE.slider_track;
-    let (handle_w, handle_h) = options.handle;
+    let (handle_w, handle_h) = SIZE.slider_handle;
     let total_w = width.max(SIZE.hit_min);
     let height = handle_h.max(track_h);
     // From the handle centre; the token is the clear space beside the handle.
@@ -288,7 +307,7 @@ pub fn slider<M: 'static>(
     let outer = track_h * 0.5;
     let inner = metric::slider::INNER_RADIUS;
 
-    let dragging = !options.disabled && interaction.is_dragging(key);
+    let dragging = interaction.is_dragging(key);
     let target_cx = t * total_w;
     // Reseed the channel at the pointer position every drag frame so the
     // handle tracks 1:1 and hands off to the spring with no jump on release.
@@ -304,24 +323,13 @@ pub fn slider<M: 'static>(
     } else {
         anim.spring_px(key.child("handle"), target_cx, Spring::SPATIAL)
     };
-    let halo_a = state_layer_alpha(key, options.disabled, interaction, anim);
+    let halo_a = state_layer_alpha(key, false, interaction, anim);
 
     let on_surface = Rgba::from_color(theme.scheme.on_surface);
     let primary = Rgba::from_color(theme.scheme.primary);
-    let (active_col, inactive_col, handle_col, halo_col) = if options.disabled {
-        let content = on_surface.with_alpha(STATE_LAYER.disabled_content);
-        (
-            content,
-            on_surface.with_alpha(STATE_LAYER.disabled_container),
-            content,
-            Rgba::TRANSPARENT,
-        )
-    } else {
-        let inactive = match options.surface {
-            SliderSurface::Standard => Rgba::from_color(theme.scheme.surface_container_highest),
-            SliderSurface::OnGlass => on_surface.with_alpha(STATE_LAYER.drag),
-        };
-        (primary, inactive, primary, primary)
+    let inactive_col = match options.surface {
+        SliderSurface::Standard => Rgba::from_color(theme.scheme.surface_container_highest),
+        SliderSurface::OnGlass => on_surface.with_alpha(STATE_LAYER.drag),
     };
 
     let track_y = (height - track_h) * 0.5;
@@ -330,13 +338,12 @@ pub fn slider<M: 'static>(
     let inactive_w = (total_w - inactive_x).max(0.0);
 
     let mut root = box_().id(key).size(total_w, height);
-    if !options.disabled {
-        root = root.on_drag(move |px, _py, rect| {
-            on_change(snapped((px - rect.x) / rect.w.max(1.0), options.mode))
-        });
-    }
 
-    root = root.child_opt(state_halo(handle_cx, height * 0.5, halo_col, halo_a));
+    root = root.on_drag(move |px, _py, rect| {
+        on_change(snapped((px - rect.x) / rect.w.max(1.0), options.mode))
+    });
+
+    root = root.child_opt(state_halo(handle_cx, height * 0.5, primary, halo_a));
 
     if active_w > 0.5 {
         root = root.child(quad_el(
@@ -345,7 +352,7 @@ pub fn slider<M: 'static>(
             active_w,
             track_h,
             Corners::each(outer, inner, inner, outer),
-            active_col,
+            primary,
         ));
     }
     if inactive_w > 0.5 {
@@ -360,14 +367,7 @@ pub fn slider<M: 'static>(
     }
 
     if let SliderMode::Stepped { steps } = options.mode {
-        let (dot_on, dot_off) = if options.disabled {
-            (
-                Rgba::from_color(theme.scheme.surface),
-                on_surface.with_alpha(STATE_LAYER.disabled_content),
-            )
-        } else {
-            (Rgba::from_color(theme.scheme.on_primary), primary)
-        };
+        let (dot_on, dot_off) = (Rgba::from_color(theme.scheme.on_primary), primary);
         root = root.children(stop_dots(steps, t, total_w, height * 0.5, dot_on, dot_off));
     }
 
@@ -377,6 +377,6 @@ pub fn slider<M: 'static>(
         handle_w,
         handle_h,
         Corners::all(metric::slider::HANDLE_RADIUS),
-        handle_col,
+        primary,
     ))
 }

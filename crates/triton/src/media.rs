@@ -12,7 +12,7 @@ use triton_design::typography::TypeStyle;
 use triton_engine::{
     Edges, Element, ImageStyle, NodeKey, Rgba, Spring, ViewContext, box_, icon, image, row, text,
 };
-use triton_kit::{ButtonSize, ButtonTone, IconButton, MeterMode, icon_button, level_meter};
+use triton_kit::{ButtonSize, ButtonTone, IconButton, icon_button, level_meter};
 use triton_services::{MediaAction, MediaPlayer, Repeat};
 
 use crate::keys::KeyPress;
@@ -194,15 +194,10 @@ fn transport(
         &state.theme,
         ctx.interaction,
         ctx.anim,
-        IconButton {
-            key: NodeKey::named(key),
-            icon: glyph,
-            toggled: false,
-            tone,
-            size: ButtonSize::S,
-            disabled: false,
-            on_click: Some(send(message)),
-        },
+        IconButton::new(key, glyph)
+            .tone(tone)
+            .size(ButtonSize::S)
+            .on_click(send(message)),
     )
 }
 
@@ -294,7 +289,6 @@ pub(crate) fn pill(
     if words && player.playing {
         let meter = level_meter(
             NodeKey::named(&format!("bar-media-level-{output}")),
-            MeterMode::Playing,
             (m::METER, m::METER),
             theme,
             ctx.anim,

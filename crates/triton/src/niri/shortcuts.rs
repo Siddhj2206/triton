@@ -7,18 +7,10 @@ pub use catalog::{ActionSpec, NIRI_ACTIONS, TRITON_ACTIONS};
 use std::path::Path;
 
 use kdl::{KdlDocument, KdlNode, KdlValue};
-use tracing::warn;
+
 use triton_engine::Chord;
 
 use crate::niri::files::{self, Found, literal, node_text, quoted};
-
-/// How `binds.kdl` used to mark a line as the user's choice, before
-/// `triton/binds.kdl` became directly editable.
-const LEGACY_YOURS: &str = " // yours";
-/// How it used to mark a shipped shortcut the user took away.
-const LEGACY_REMOVED: &str = "// removed ";
-/// What a turned-off shortcut used to do as a tombstone.
-const NOTHING: &str = "spawn \"true\";";
 
 /// One line of a `binds` section.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,10 +53,6 @@ impl Bind {
             title: (!name.is_empty()).then(|| Some(name.to_owned())),
             ..Self::new(key, format!("spawn-sh {};", quoted(command)))
         }
-    }
-
-    pub fn is_tombstone(&self) -> bool {
-        self.title == Some(None) && self.action == NOTHING
     }
 
     pub fn at(&self, key: &str) -> bool {
@@ -392,7 +380,7 @@ pub(crate) fn bind_from(node: &KdlNode) -> Bind {
     }
 }
 
-fn section_binds(node: &KdlNode) -> impl Iterator<Item = Bind> {
+pub(crate) fn section_binds(node: &KdlNode) -> impl Iterator<Item = Bind> {
     node.children()
         .into_iter()
         .flat_map(|c| c.nodes())
@@ -408,57 +396,6 @@ pub fn parse_binds(text: &str) -> Result<Vec<Bind>, kdl::KdlError> {
         .filter(|node| node.name().value() == "binds")
         .flat_map(section_binds)
         .collect())
-}
-
-/// Legacy `shortcuts.kdl` / `binds.kdl` changes extracted for migration v2.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct LegacyChanges {
-    pub yours: Vec<Bind>,
-    pub removed: Vec<String>,
-}
-
-impl LegacyChanges {
-    /// Parse legacy `shortcuts.kdl`, skipping `spawn "true";` tombstones.
-    pub fn parse_shortcuts_kdl(file: &str) -> Result<Self, kdl::KdlError> {
-        let doc = KdlDocument::parse_v1(file)?;
-        let mut changes = Self::default();
-        for node in doc.nodes() {
-            match node.name().value() {
-                "yours" => changes
-                    .yours
-                    .extend(section_binds(node).filter(|b| !b.is_tombstone())),
-                "removed" => changes.removed.extend(
-                    node.entries()
-                        .iter()
-                        .filter(|e| e.name().is_none())
-                        .filter_map(|e| e.value().as_string().map(str::to_owned)),
-                ),
-                other => warn!(node = other, "unknown section in legacy shortcuts.kdl"),
-            }
-        }
-        Ok(changes)
-    }
-
-    /// Parse legacy `binds.kdl` lines marked with `// yours` or `// removed`.
-    pub fn parse_legacy_binds_kdl(file: &str) -> Self {
-        let mut changes = Self::default();
-        for line in file.lines().map(str::trim) {
-            if let Some(key) = line.strip_prefix(LEGACY_REMOVED) {
-                changes.removed.push(key.to_owned());
-            } else if let Some(bind) = line.strip_suffix(LEGACY_YOURS) {
-                match KdlDocument::parse_v1(bind) {
-                    Ok(doc) => changes.yours.extend(
-                        doc.nodes()
-                            .iter()
-                            .map(bind_from)
-                            .filter(|b| !b.is_tombstone()),
-                    ),
-                    Err(err) => warn!(line = bind, error = %err, "unreadable shortcut"),
-                }
-            }
-        }
-        changes
-    }
 }
 
 fn strip_markup(title: &str) -> String {
@@ -696,15 +633,6 @@ mod tests {
         assert_eq!(groups.len(), 2);
         assert_eq!(groups[0].entries.len(), 2);
         assert_eq!(groups[1].entries.len(), 1);
-    }
-
-    #[test]
-    fn legacy_shortcuts_kdl_skips_tombstones() {
-        let file = "yours {\n    Mod+T { spawn \"foot\"; }\n    Super+X hotkey-overlay-title=null { spawn \"true\"; }\n}\nremoved \"Super+A\"\n";
-        let changes = LegacyChanges::parse_shortcuts_kdl(file).expect("parses");
-        assert_eq!(changes.yours.len(), 1);
-        assert_eq!(changes.yours[0].key, "Mod+T");
-        assert_eq!(changes.removed, ["Super+A"]);
     }
 
     #[test]

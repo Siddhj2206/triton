@@ -297,14 +297,9 @@ fn toast_identity<M>(identity: ToastIdentity, critical: bool, theme: &Theme) -> 
             icon_disc(glyph, size, disc, ink)
         }
         ToastIdentity::Image(id, style) => wave_avatar_image(id, style, size),
-        ToastIdentity::AppImage(id, style) => box_()
-            .size(size, size)
-            .flex_shrink(0.0)
-            .items_center()
-            .justify_center()
-            .pill(size)
-            .bg(theme.veil())
-            .child(image(id, style).size(SIZE.icon_l, SIZE.icon_l)),
+        ToastIdentity::AppImage(id, style) => {
+            crate::picker_disc(size, image(id, style).size(SIZE.icon_l, SIZE.icon_l), theme)
+        }
     }
 }
 

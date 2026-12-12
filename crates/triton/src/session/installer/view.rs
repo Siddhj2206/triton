@@ -237,15 +237,11 @@ fn disk_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
                 &app.theme,
                 ctx.interaction,
                 ctx.anim,
-                IconButton {
-                    key: NodeKey::named("installer-refresh-disks"),
-                    icon: Icon::Sync,
-                    tone: ButtonTone::Neutral,
-                    size: ButtonSize::S,
-                    disabled: app.loading_disks,
-                    on_click: Some(ClickHandler::new(|| InstallerMsg::RefreshDisks)),
-                    ..IconButton::default()
-                },
+                IconButton::new("installer-refresh-disks", Icon::Sync)
+                    .tone(ButtonTone::Neutral)
+                    .size(ButtonSize::S)
+                    .disabled(app.loading_disks)
+                    .on_click(|| InstallerMsg::RefreshDisks),
             )
             .cycle_rotate("installer-disks-phase", app.loading_disks, ctx.anim)
         });
@@ -766,29 +762,21 @@ fn footer_buttons(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> (Vec<Part>, 
                 &app.theme,
                 ctx.interaction,
                 ctx.anim,
-                Button {
-                    key: NodeKey::named("installer-try"),
-                    label: format!("Try {}", app.os_name),
-                    tone: ButtonTone::Text,
-                    size: ButtonSize::M,
-                    on_click: Some(ClickHandler::new(|| InstallerMsg::Close)),
-                    ..Button::default()
-                },
+                Button::new("installer-try", format!("Try {}", app.os_name))
+                    .tone(ButtonTone::Text)
+                    .size(ButtonSize::M)
+                    .on_click(|| InstallerMsg::Close),
             )],
             vec![button(
                 &app.theme,
                 ctx.interaction,
                 ctx.anim,
-                Button {
-                    key: NodeKey::named("installer-next"),
-                    label: "Continue".to_owned(),
-                    trail_icon: Some(Icon::ArrowForward),
-                    tone: ButtonTone::Filled,
-                    size: ButtonSize::L,
-                    disabled: !app.can_continue_disk(),
-                    on_click: Some(ClickHandler::new(|| InstallerMsg::Next)),
-                    ..Button::default()
-                },
+                Button::new("installer-next", "Continue")
+                    .trail_icon(Icon::ArrowForward)
+                    .tone(ButtonTone::Filled)
+                    .size(ButtonSize::L)
+                    .disabled(!app.can_continue_disk())
+                    .on_click(|| InstallerMsg::Next),
             )],
         ),
         Step::Encryption => (
@@ -796,30 +784,22 @@ fn footer_buttons(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> (Vec<Part>, 
                 &app.theme,
                 ctx.interaction,
                 ctx.anim,
-                Button {
-                    key: NodeKey::named("installer-back"),
-                    label: "Back".to_owned(),
-                    lead_icon: Some(Icon::ArrowBack),
-                    tone: ButtonTone::Text,
-                    size: ButtonSize::M,
-                    on_click: Some(ClickHandler::new(|| InstallerMsg::Back)),
-                    ..Button::default()
-                },
+                Button::new("installer-back", "Back")
+                    .lead_icon(Icon::ArrowBack)
+                    .tone(ButtonTone::Text)
+                    .size(ButtonSize::M)
+                    .on_click(|| InstallerMsg::Back),
             )],
             vec![button(
                 &app.theme,
                 ctx.interaction,
                 ctx.anim,
-                Button {
-                    key: NodeKey::named("installer-start"),
-                    label: "Erase & Install".to_owned(),
-                    lead_icon: Some(Icon::Download),
-                    tone: ButtonTone::Destructive,
-                    size: ButtonSize::L,
-                    disabled: !app.can_start_install(),
-                    on_click: Some(ClickHandler::new(|| InstallerMsg::StartInstall)),
-                    ..Button::default()
-                },
+                Button::new("installer-start", "Erase & Install")
+                    .lead_icon(Icon::Download)
+                    .tone(ButtonTone::Destructive)
+                    .size(ButtonSize::L)
+                    .disabled(!app.can_start_install())
+                    .on_click(|| InstallerMsg::StartInstall),
             )],
         ),
         Step::Progress => {
@@ -830,15 +810,11 @@ fn footer_buttons(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> (Vec<Part>, 
                     &app.theme,
                     ctx.interaction,
                     ctx.anim,
-                    Button {
-                        key: NodeKey::named("installer-retry-back"),
-                        label: "Back".to_owned(),
-                        lead_icon: Some(Icon::ArrowBack),
-                        tone: ButtonTone::Tonal,
-                        size: ButtonSize::M,
-                        on_click: Some(ClickHandler::new(|| InstallerMsg::Back)),
-                        ..Button::default()
-                    },
+                    Button::new("installer-retry-back", "Back")
+                        .lead_icon(Icon::ArrowBack)
+                        .tone(ButtonTone::Tonal)
+                        .size(ButtonSize::M)
+                        .on_click(|| InstallerMsg::Back),
                 )]
             };
             (left, Vec::new())

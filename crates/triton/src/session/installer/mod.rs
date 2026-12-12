@@ -18,9 +18,8 @@ use triton_engine::{
 };
 use triton_kit::{TextInputState, Theme};
 use triton_services::Secret;
-use triton_services::mercury::{
-    self, DiskInfo, InstallEvent, InstallRequest, mock_disks, mock_install_stages,
-};
+use triton_services::fake::mercury::{mock_disks, mock_install_stages};
+use triton_services::mercury::{self, DiskInfo, InstallEvent, InstallRequest};
 
 use crate::keys::KeyPress;
 use crate::session::setup::{self, PowerAction};

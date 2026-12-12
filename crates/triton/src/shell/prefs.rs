@@ -44,8 +44,8 @@ impl TritonShell {
     /// One of the shell's own files was written: take up what it now says,
     /// once the shell's own write to it is done.
     pub(super) fn prefs_edited(&mut self, now: Instant) -> Commands {
-        if self.writes.prefs_pending() {
-            self.writes.reload_prefs = true;
+        if self.runtime.writes.prefs_pending() {
+            self.runtime.writes.reload_prefs = true;
             return Vec::new();
         }
         self.reload_prefs(now)

@@ -35,7 +35,8 @@ impl TritonShell {
     }
 
     pub(super) fn sync_bar_titles(&mut self, now: Instant) {
-        self.bar.sync_titles(&self.state, &self.name_to_key, now);
+        self.bar
+            .sync_titles(&self.state, &self.registry.name_to_key, now);
     }
 
     /// Tell each Autohide bar whether a window wants its place: any tiled one on
@@ -49,7 +50,7 @@ impl TritonShell {
             .outputs
             .iter()
             .filter_map(|output| {
-                let key = *self.name_to_key.get(&output.name)?;
+                let key = *self.registry.name_to_key.get(&output.name)?;
                 // With no workspaces known there is nothing to go by.
                 let shown = state
                     .workspaces
@@ -73,7 +74,7 @@ impl TritonShell {
         match event {
             ShellEvent::NotSaved(what) => self.system_note(what, now),
             ShellEvent::LocalesRead(locales) => {
-                self.state.locales = *locales;
+                self.state.catalog.locales = *locales;
                 redraw()
             }
             ShellEvent::PrefsEdited => self.prefs_edited(now),
@@ -398,21 +399,23 @@ impl TritonShell {
         now: Instant,
     ) -> Commands {
         let active_names: HashSet<&str> = outputs.iter().map(|o| o.name.as_str()).collect();
-        self.name_to_key
+        self.registry
+            .name_to_key
             .retain(|name, _| active_names.contains(name.as_str()));
-        self.key_to_name
+        self.registry
+            .key_to_name
             .retain(|_, name| active_names.contains(name.as_str()));
 
         for output in outputs {
-            if !self.name_to_key.contains_key(&output.name) {
-                let key = OutputKey(self.next_output_key);
-                self.next_output_key += 1;
-                self.name_to_key.insert(output.name.clone(), key);
-                self.key_to_name.insert(key, output.name.clone());
+            if !self.registry.name_to_key.contains_key(&output.name) {
+                let key = OutputKey(self.registry.next_output_key);
+                self.registry.next_output_key += 1;
+                self.registry.name_to_key.insert(output.name.clone(), key);
+                self.registry.key_to_name.insert(key, output.name.clone());
             }
         }
 
-        let active_keys: HashSet<OutputKey> = self.key_to_name.keys().copied().collect();
+        let active_keys: HashSet<OutputKey> = self.registry.key_to_name.keys().copied().collect();
         self.wallpapers.retain_outputs(|k| active_keys.contains(k));
         self.bar
             .sync_outputs(&active_keys, self.state.prefs.reduce_motion, now)
@@ -424,7 +427,7 @@ impl TritonShell {
         self.state
             .outputs
             .iter()
-            .filter_map(|o| self.name_to_key.get(&o.name).copied())
+            .filter_map(|o| self.registry.name_to_key.get(&o.name).copied())
             .map(|output| {
                 AppCommand::Redraw(SurfaceId {
                     role: SurfaceRole::Bar,

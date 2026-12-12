@@ -25,9 +25,9 @@ use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
 use triton_engine::{Element, InputEvent, NodeKey, ViewContext, col, row, text};
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, ConfirmDialog, KeycapStyle, ListFill, SearchField, SearchMode,
-    SegmentedItem, SegmentedStyle, TextInput, TextInputState, button, confirm_dialog, keycap,
-    list_group, list_row, list_row_text, search_field, segmented, text_input,
+    Button, ButtonSize, ButtonTone, ConfirmDialog, ListFill, SearchField, SegmentedItem,
+    SegmentedStyle, TextInput, TextInputState, button, confirm_dialog, keycap, list_group,
+    list_row, list_row_text, search_field, segmented, text_input,
 };
 
 type Message = Element<ShellMessage>;
@@ -111,7 +111,6 @@ fn search_box(
         SearchField {
             key: NodeKey::named(key),
             placeholder: hint.to_owned(),
-            mode: SearchMode::Search,
             keycap_hint: None,
             on_clear: clear.map(|c| ClickHandler::new(msg(c))),
             on_event: Some(Box::new(move |event: &InputEvent| {
@@ -156,7 +155,7 @@ fn keycaps(key: &str, state: &ShellState) -> Message {
     row().gap(4.0).items_center().children(
         key_labels(key)
             .into_iter()
-            .map(|label| keycap(label, KeycapStyle::Flat, &state.theme)),
+            .map(|label| keycap(label, &state.theme)),
     )
 }
 
@@ -721,10 +720,10 @@ fn editor_body(
             &state.theme,
             kinds
                 .into_iter()
-                .map(|(kind, label)| SegmentedItem {
-                    icon: None,
-                    label: Some(label.to_owned()),
-                    on_click: Some(ClickHandler::new(msg(ShortcutMsg::Kind(kind)))),
+                .map(|(kind, label)| {
+                    SegmentedItem::new()
+                        .label(label)
+                        .on_click(msg(ShortcutMsg::Kind(kind)))
                 })
                 .collect(),
         );
@@ -832,10 +831,10 @@ fn editor_body(
             &state.theme,
             repeat_opts
                 .into_iter()
-                .map(|(val, label)| SegmentedItem {
-                    icon: None,
-                    label: Some(label.to_owned()),
-                    on_click: Some(ClickHandler::new(msg(ShortcutMsg::Repeat(val)))),
+                .map(|(val, label)| {
+                    SegmentedItem::new()
+                        .label(label)
+                        .on_click(msg(ShortcutMsg::Repeat(val)))
                 })
                 .collect(),
         );
@@ -856,10 +855,10 @@ fn editor_body(
             &state.theme,
             cooldown_opts
                 .into_iter()
-                .map(|(val, label)| SegmentedItem {
-                    icon: None,
-                    label: Some(label.to_owned()),
-                    on_click: Some(ClickHandler::new(msg(ShortcutMsg::Cooldown(val)))),
+                .map(|(val, label)| {
+                    SegmentedItem::new()
+                        .label(label)
+                        .on_click(msg(ShortcutMsg::Cooldown(val)))
                 })
                 .collect(),
         );

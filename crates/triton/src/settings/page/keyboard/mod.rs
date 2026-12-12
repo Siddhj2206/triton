@@ -14,8 +14,8 @@ use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
 use triton_engine::{Element, InputEvent, NodeKey, ViewContext, col, row, text};
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, IconButton, ListFill, SearchField, SearchMode, SliderOptions,
-    button, icon_button, list_group, list_row, list_row_text, search_field, slider,
+    Button, ButtonSize, ButtonTone, IconButton, ListFill, SearchField, button, icon_button,
+    list_group, list_row, list_row_text, search_field, slider,
 };
 
 type Message = Element<ShellMessage>;
@@ -42,15 +42,10 @@ fn small(
         &state.theme,
         ctx.interaction,
         ctx.anim,
-        IconButton {
-            key: NodeKey::named(key),
-            icon: glyph,
-            toggled: false,
-            tone: ButtonTone::Text,
-            size: ButtonSize::S,
-            disabled: false,
-            on_click: Some(ClickHandler::new(send(change(on)))),
-        },
+        IconButton::new(key, glyph)
+            .tone(ButtonTone::Text)
+            .size(ButtonSize::S)
+            .on_click(send(change(on))),
     )
 }
 
@@ -99,14 +94,10 @@ fn add(
         &state.theme,
         ctx.interaction,
         ctx.anim,
-        Button {
-            key: NodeKey::named("settings-layout-add"),
-            label: if open { "Cancel" } else { "Add" }.to_owned(),
-            tone: ButtonTone::Tonal,
-            size: ButtonSize::S,
-            on_click: Some(ClickHandler::new(send(toggle))),
-            ..Button::default()
-        },
+        Button::new("settings-layout-add", if open { "Cancel" } else { "Add" })
+            .tone(ButtonTone::Tonal)
+            .size(ButtonSize::S)
+            .on_click(send(toggle)),
     );
     let mut setting = Setting::new("Add layout").control(control);
     if open {
@@ -119,7 +110,6 @@ fn add(
             SearchField {
                 key: NodeKey::named("settings-layout-search"),
                 placeholder: "Language or country".to_owned(),
-                mode: SearchMode::Search,
                 keycap_hint: None,
                 on_clear: None,
                 on_event: Some(Box::new(|event: &InputEvent| {
@@ -210,10 +200,11 @@ fn stepped(
     let (low, high, step) = range;
     let span = (high - low) as f32;
     let control = slider(
-        NodeKey::named(key),
-        value.saturating_sub(low).min(high - low) as f32 / span,
-        width - 2.0 * m::ROW_PAD,
-        SliderOptions::default(),
+        triton_kit::Slider::new(
+            NodeKey::named(key),
+            value.saturating_sub(low).min(high - low) as f32 / span,
+            width - 2.0 * m::ROW_PAD,
+        ),
         &state.theme,
         ctx.interaction,
         ctx.anim,

@@ -12,8 +12,8 @@ use triton_engine::ui::ClickHandler;
 use triton_engine::{Edges, Element, NodeKey, Rgba, ViewContext, col, icon, row};
 use triton_kit::{
     Button, ButtonSize, ButtonTone, IconButton, ListFill, SectionStyle, SegmentedItem,
-    SegmentedStyle, SliderOptions, StateLayerExt, button, empty_state, icon_button, list_group,
-    list_row, list_row_text, page_heading, row_inks, section, segmented, slider, switch,
+    SegmentedStyle, StateLayerExt, button, empty_state, icon_button, list_group, list_row,
+    list_row_text, page_heading, row_inks, section, segmented, slider, switch,
 };
 
 type Message = Element<ShellMessage>;
@@ -179,10 +179,11 @@ pub(super) fn level(
 ) -> Element<ShellMessage> {
     let max = f32::from(max.max(1));
     slider(
-        NodeKey::named(key),
-        f32::from(percent).min(max) / max,
-        width,
-        SliderOptions::default(),
+        triton_kit::Slider::new(
+            NodeKey::named(key),
+            f32::from(percent).min(max) / max,
+            width,
+        ),
         &state.theme,
         ctx.interaction,
         ctx.anim,
@@ -232,14 +233,10 @@ pub(super) fn picker_or(
         &state.theme,
         ctx.interaction,
         ctx.anim,
-        Button {
-            key: NodeKey::named(&format!("settings-pick-{title}")),
-            label: held,
-            tone: ButtonTone::Tonal,
-            size: ButtonSize::S,
-            on_click: Some(ClickHandler::new(send(toggle))),
-            ..Button::default()
-        },
+        Button::new(format!("settings-pick-{title}"), held)
+            .tone(ButtonTone::Tonal)
+            .size(ButtonSize::S)
+            .on_click(send(toggle)),
     );
     let mut setting = Setting::new(title).control(value);
     if open {
@@ -279,10 +276,12 @@ pub(super) fn time_of_day(
 ) -> Element<ShellMessage> {
     const STEPS: f32 = 47.0;
     let control = slider(
-        NodeKey::named(key),
-        f32::from(held / 30) / STEPS,
-        width - 2.0 * m::ROW_PAD,
-        SliderOptions::default(),
+        triton_kit::Slider::new(
+            NodeKey::named(key),
+            f32::from(held / 30) / STEPS,
+            width - 2.0 * m::ROW_PAD,
+        )
+        .stepped(STEPS as u32),
         &state.theme,
         ctx.interaction,
         ctx.anim,
@@ -310,11 +309,7 @@ pub(super) fn choice<const N: usize>(
         &state.theme,
         options
             .into_iter()
-            .map(|(label, _, msg)| SegmentedItem {
-                icon: None,
-                label: Some(label),
-                on_click: Some(ClickHandler::new(send(msg))),
-            })
+            .map(|(label, _, msg)| SegmentedItem::new().label(label).on_click(send(msg)))
             .collect(),
     )
 }
@@ -357,14 +352,10 @@ pub(super) fn small(
         &state.theme,
         ctx.interaction,
         ctx.anim,
-        Button {
-            key: NodeKey::named(key),
-            label: label.to_owned(),
-            tone,
-            size: ButtonSize::S,
-            on_click: Some(ClickHandler::new(send(on))),
-            ..Button::default()
-        },
+        Button::new(key, label)
+            .tone(tone)
+            .size(ButtonSize::S)
+            .on_click(send(on)),
     )
 }
 
@@ -426,15 +417,10 @@ pub(super) fn subpage_header(
         &state.theme,
         ctx.interaction,
         ctx.anim,
-        IconButton {
-            key: NodeKey::named(key),
-            icon: Icon::ArrowBack,
-            toggled: false,
-            tone: ButtonTone::Text,
-            size: ButtonSize::M,
-            disabled: false,
-            on_click: Some(ClickHandler::new(send(on_back))),
-        },
+        IconButton::new(key, Icon::ArrowBack)
+            .tone(ButtonTone::Text)
+            .size(ButtonSize::M)
+            .on_click(send(on_back)),
     );
     row()
         .w_full()

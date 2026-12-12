@@ -15,7 +15,7 @@ use triton_design::typography::TypeStyle;
 use triton_engine::anim::Animator;
 use triton_engine::image::{ImageId, ImageStyle};
 use triton_engine::style::{Edges, FontSpec, Rgba};
-use triton_engine::ui::{ClickHandler, Element, NodeKey, box_, col, icon, image, row, text};
+use triton_engine::ui::{ClickHandler, Element, NodeKey, box_, icon, image, row, text};
 
 // ── Status pill ──────────────────────────────────────────────────────────────
 
@@ -270,55 +270,19 @@ pub fn badged<M>(host: Element<M>, kind: Badge, theme: &Theme) -> Element<M> {
 
 // ── Keycaps & hint bar ───────────────────────────────────────────────────────
 
-/// Visual treatment of a [`keycap`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum KeycapStyle {
-    /// `.t-kbd` flat: JetBrains Mono with an inset 1px border.
-    Flat,
-    /// `.kc` 3-D settings keycap: `surface_container_high` with
-    /// a 2px darker bottom edge strip.
-    Raised,
-}
-
-/// Single keyboard keycap (`.t-kbd` / `.kc u`). Text is `on_surface`; the flat
-/// variant is transparent with an inset border, the raised variant paints a
-/// `surface_container_high` body over a darker 2px bottom strip.
-pub fn keycap<M>(label: impl Into<String>, style: KeycapStyle, theme: &Theme) -> Element<M> {
+/// A keyboard key with an inset border.
+pub fn keycap<M>(label: impl Into<String>, theme: &Theme) -> Element<M> {
     let on_surface = Rgba::from_color(theme.scheme.on_surface);
-    match style {
-        KeycapStyle::Flat => box_()
-            .min_w(metric::keycap::SIZE)
-            .h(metric::keycap::SIZE)
-            .px(metric::keycap::PAD)
-            .items_center()
-            .justify_center()
-            .rounded(metric::keycap::RADIUS)
-            .smoothing(CORNER_SMOOTHING)
-            .border(1.0, on_surface.with_alpha(metric::ink::KEYCAP_OUTLINE))
-            .child(text(label, TypeStyle::KEYCAP, on_surface)),
-        KeycapStyle::Raised => col()
-            .min_w(metric::keycap::SIZE_RAISED)
-            .h(metric::keycap::SIZE_RAISED)
-            .items_stretch()
-            .rounded(metric::keycap::RADIUS)
-            .smoothing(CORNER_SMOOTHING)
-            .bg(Rgba::from_color(theme.scheme.surface_container_high))
-            .child(
-                box_()
-                    .flex_1()
-                    .px(metric::keycap::PAD)
-                    .items_center()
-                    .justify_center()
-                    .child(text(label, TypeStyle::KEYCAP, on_surface)),
-            )
-            .child(
-                box_()
-                    .h(metric::keycap::UNDERSIDE)
-                    .rounded([0.0, 0.0, metric::keycap::RADIUS, metric::keycap::RADIUS])
-                    .smoothing(CORNER_SMOOTHING)
-                    .bg(Rgba::from_color(theme.scheme.outline_variant)),
-            ),
-    }
+    box_()
+        .min_w(metric::keycap::SIZE)
+        .h(metric::keycap::SIZE)
+        .px(metric::keycap::PAD)
+        .items_center()
+        .justify_center()
+        .rounded(metric::keycap::RADIUS)
+        .smoothing(CORNER_SMOOTHING)
+        .border(1.0, on_surface.with_alpha(metric::ink::KEYCAP_OUTLINE))
+        .child(text(label, TypeStyle::KEYCAP, on_surface))
 }
 
 /// A piece of one key cap: a named key as a glyph, or a word or letter.

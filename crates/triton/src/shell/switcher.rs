@@ -50,7 +50,7 @@ impl TritonShell {
             switcher.walk(by);
             return vec![AppCommand::RedrawAll];
         }
-        if self.lock.state() != LockState::Unlocked {
+        if self.locking.lock.state() != LockState::Unlocked {
             return Vec::new();
         }
         let mut recent: Vec<_> = self.state.windows.iter().collect();
