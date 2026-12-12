@@ -12,8 +12,8 @@ use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
 use triton_engine::{Element, InputEvent, Key, NodeKey, ViewContext, col, text};
 use triton_kit::{
-    ListFill, SearchField, SearchMode, TextInputAction, TextInputState, list_group, list_row,
-    list_row_text, search_field, switch,
+    ListFill, TextInput, TextInputAction, TextInputState, list_group, list_row, list_row_text,
+    switch, text_input,
 };
 use triton_services::Place;
 
@@ -70,12 +70,13 @@ fn flip(
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
     switch(
-        NodeKey::named(key),
-        on,
-        false,
+        triton_kit::Switch {
+            key: NodeKey::named(key),
+            checked: on,
+            disabled: false,
+        },
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         send(weather(to)),
     )
 }
@@ -103,11 +104,13 @@ fn found(draft: &Draft, state: &ShellState) -> Option<Element<ShellMessage>> {
             found.iter().enumerate().map(|(at, place)| {
                 let msg = weather(WeatherMsg::Choose(place.clone()));
                 list_row(
-                    NodeKey::named(&format!("settings-place-{at}")),
-                    ListFill::Raised,
-                    false,
+                    triton_kit::ListRow {
+                        key: Some(NodeKey::named(&format!("settings-place-{at}"))),
+                        selected: false,
+                        on_click: Some(ClickHandler::new(send(msg))),
+                        below: None,
+                    },
                     theme,
-                    Some(ClickHandler::new(send(msg))),
                     [list_row_text(
                         &place.name,
                         Some(&place.region),
@@ -146,17 +149,16 @@ pub(super) fn section(
             None if prefs.automatic => "Finding this computer…".to_owned(),
             None => "Not set".to_owned(),
         };
-        let field = search_field(
+        let field = text_input(
             &state.theme,
             ctx.interaction,
-            ctx.text,
             &draft.name,
-            SearchField {
+            TextInput {
                 key: NodeKey::named("settings-weather-city"),
                 placeholder: "Search for a city".to_owned(),
-                mode: SearchMode::Command,
-                keycap_hint: None,
-                on_clear: None,
+                lead_icon: None,
+                radius: triton_design::shape::RADII.full,
+                error: None,
                 on_event: Some(Box::new(|event: &InputEvent| {
                     let press = KeyPress::from_event(event)?;
                     Some(ShellMessage::Settings(weather(WeatherMsg::Typed(press))))

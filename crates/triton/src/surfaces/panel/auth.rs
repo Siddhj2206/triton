@@ -5,7 +5,7 @@ use crate::metric::launcher;
 use triton_design::icon::Icon;
 use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
-use triton_engine::{Element, NodeKey, Rgba, SubtreeTransform, ViewContext, box_, row, text};
+use triton_engine::{Element, NodeKey, ViewContext, box_, row, text};
 use triton_kit::{
     Button, ButtonTone, DialogCard, PasswordField, TextInputAction, TextInputState, button,
     dialog_card, password_field,
@@ -128,11 +128,6 @@ fn field(
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
-    let shake = if request.failures > 0 && !state.prefs.reduce_motion {
-        crate::session::signin::shake("auth-shake", request.failures.into(), ctx)
-    } else {
-        0.0
-    };
     let placeholder = if request.busy && request.info.is_none() {
         "Checking…".to_owned()
     } else if request.prompt.is_empty() {
@@ -142,11 +137,10 @@ fn field(
     };
     password_field(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
-        ctx.text,
+        ctx.widgets(),
         &view.input,
         PasswordField {
+            shake_trigger: request.failures.into(),
             key: field_key(),
             placeholder,
             revealed: view.revealed || request.echo,
@@ -160,10 +154,6 @@ fn field(
             ..PasswordField::default()
         },
     )
-    .transform(SubtreeTransform {
-        translate_x: shake,
-        ..SubtreeTransform::IDENTITY
-    })
 }
 
 fn dialog(
@@ -173,7 +163,7 @@ fn dialog(
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
     let s = &state.theme.scheme;
-    let muted = Rgba::from_color(s.on_surface_variant);
+    let muted = s.on_surface_variant;
     // Only polkit asks who you are.
     let (title, who) = if let Some(title) = &request.title {
         (title.as_str(), None)
@@ -202,15 +192,10 @@ fn dialog(
         .map(|info| text(info, TypeStyle::BODY_S, muted).text_wrap());
     let cancel = button(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
-        Button {
-            key: NodeKey::named("auth-cancel"),
-            label: "Cancel".to_owned(),
-            tone: ButtonTone::Tonal,
-            on_click: Some(send(AuthMsg::Cancel)),
-            ..Button::default()
-        },
+        ctx.widgets(),
+        Button::new("auth-cancel", "Cancel")
+            .tone(ButtonTone::Tonal)
+            .on_click(send(AuthMsg::Cancel)),
     );
     let field = match &request.kind {
         PromptKind::Password => Some(field(view, request, state, ctx)),
@@ -218,7 +203,7 @@ fn dialog(
             Some(row().w_full().justify_center().child(text(
                 code.clone(),
                 TypeStyle::HEADLINE_L,
-                Rgba::from_color(s.on_surface),
+                s.on_surface,
             )))
         }
         PromptKind::Confirm(None) => None,
@@ -226,8 +211,7 @@ fn dialog(
     let confirm = matches!(request.kind, PromptKind::Confirm(_)).then(|| {
         button(
             &state.theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             Button {
                 key: NodeKey::named("auth-confirm"),
                 label: if request.id.asker == Asker::Bluetooth {

@@ -206,7 +206,7 @@ pub(super) fn paint_node<M>(
 
     let own_mark = draw_list.mark();
     content::paint_own(pc, &at, &elem, draw_list);
-    if let Some(caret) = content::caret_rect(&at, &elem) {
+    if let Some(caret) = content::paint_caret(pc, &at, &elem, draw_list) {
         frame.caret = Some(caret);
     }
     if tf.is_rotated() {

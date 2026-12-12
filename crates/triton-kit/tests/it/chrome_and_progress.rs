@@ -21,9 +21,9 @@ use triton_engine::ui::{
 use triton_kit::Theme;
 use triton_kit::metric;
 use triton_kit::{
-    Badge, CapPart, KeyHint, KeycapStyle, MeterMode, PillStatus, Progress, TagSize, badge, badged,
-    hint_strip, keycap, level_meter, overflow_pill, status_pill, tag, wave_avatar,
-    wave_avatar_image, wavy_progress, wavy_ring,
+    Badge, CapPart, KeyHint, PillStatus, Progress, TagSize, badge, badged, hint_strip, keycap,
+    level_meter, overflow_pill, status_pill, tag, wave_avatar, wave_avatar_image, wavy_progress,
+    wavy_ring,
 };
 
 const EPS: f32 = 1e-3;
@@ -100,16 +100,13 @@ fn status_pill_paints_bar_height_per_status() {
         (PillStatus::Neutral, theme.veil().to_array()),
         (
             PillStatus::Primary,
-            Rgba::from_color(theme.scheme.primary_container).to_array(),
+            theme.scheme.primary_container.to_array(),
         ),
         (
             PillStatus::Attention,
-            Rgba::from_color(theme.scheme.tertiary_container).to_array(),
+            theme.scheme.tertiary_container.to_array(),
         ),
-        (
-            PillStatus::Urgent,
-            Rgba::from_color(theme.scheme.error_container).to_array(),
-        ),
+        (PillStatus::Urgent, theme.scheme.error_container.to_array()),
     ];
 
     for scale in [1.0_f32, 1.75] {
@@ -121,8 +118,10 @@ fn status_pill_paints_bar_height_per_status() {
                 .gap(4.0)
                 .children(expect.iter().enumerate().map(|(i, (status, _))| {
                     status_pill(
-                        NodeKey::from_pair("sp", i),
-                        *status,
+                        triton_kit::StatusPill {
+                            key: NodeKey::from_pair("sp", i),
+                            status: *status,
+                        },
                         &theme,
                         &mut anim,
                         None,
@@ -164,8 +163,10 @@ fn status_pill_click_dispatches() {
 
     let frame = paint(
         status_pill(
-            "stat",
-            PillStatus::Urgent,
+            triton_kit::StatusPill {
+                key: ("stat").into(),
+                status: PillStatus::Urgent,
+            },
             &theme,
             &mut anim,
             Some(ClickHandler::new(|| Msg::Open)),
@@ -266,10 +267,7 @@ fn wave_avatar_emits_wave_quad_not_circle() {
         assert!(wave.radii[0].abs() < EPS, "static phase 0");
         assert!(wave.radii[1] > 0.0, "amplitude ratio set");
         assert!((wave.radii[2] - 9.0).abs() < EPS, "9 lobes");
-        assert_eq!(
-            wave.fill,
-            Rgba::from_color(theme.scheme.tertiary_container).to_array()
-        );
+        assert_eq!(wave.fill, theme.scheme.tertiary_container.to_array());
         assert!((wave.dst[2] - 48.0 * scale).abs() < EPS, "48px avatar");
         assert!(glyph_count(&dl) >= 2, "initials glyphs");
     }
@@ -315,7 +313,7 @@ fn badge_dot_is_tertiary_with_surface_ring() {
     let mut text = TextEngine::new();
     let mut dl = DrawList::default();
     let theme = Theme::dark();
-    let ring = Rgba::from_color(theme.scheme.surface);
+    let ring = theme.scheme.surface;
     paint::<Msg>(
         badge(Badge::Dot(ring), &theme),
         (60.0, 60.0),
@@ -333,7 +331,7 @@ fn badge_dot_is_tertiary_with_surface_ring() {
             .iter()
             .all(|&r| (r - outer * 0.5 * 1.75).abs() < EPS)
     );
-    assert_eq!(q.fill, Rgba::from_color(theme.scheme.tertiary).to_array());
+    assert_eq!(q.fill, theme.scheme.tertiary.to_array());
     assert_eq!(q.border, ring.to_array(), "ring uses parent surface color");
     assert!(
         (q.misc[2] - metric::badge::RING * 1.75).abs() < EPS,
@@ -368,7 +366,7 @@ fn badge_count_pill_min_width_and_clamp() {
                 .all(|&r| (r - metric::badge::COUNT * 0.5).abs() < EPS),
             "radius"
         );
-        assert_eq!(q.fill, Rgba::from_color(theme.scheme.tertiary).to_array());
+        assert_eq!(q.fill, theme.scheme.tertiary.to_array());
         assert!(
             glyph_count(&dl) >= min_glyphs,
             "count {count} renders digits"
@@ -422,7 +420,7 @@ fn keycap_flat_is_small_and_bordered() {
         let mut dl = DrawList::default();
         let theme = Theme::dark();
         paint::<Msg>(
-            keycap("K", KeycapStyle::Flat, &theme),
+            keycap("K", &theme),
             (80.0, 40.0),
             scale,
             &InteractionState::default(),
@@ -441,56 +439,6 @@ fn keycap_flat_is_small_and_bordered() {
         assert!(q.border[3] > 0.0, "border painted");
         assert!(glyph_count(&dl) >= 1, "key label");
     }
-}
-
-#[test]
-fn keycap_raised_has_darker_bottom_edge() {
-    let mut text = TextEngine::new();
-    let mut dl = DrawList::default();
-    let theme = Theme::dark();
-    paint::<Msg>(
-        keycap("Ctrl", KeycapStyle::Raised, &theme),
-        (120.0, 60.0),
-        1.0,
-        &InteractionState::default(),
-        &mut text,
-        &mut dl,
-    );
-    let qs = quads(&dl);
-    let body = qs
-        .iter()
-        .find(|q| {
-            fill_is(
-                q,
-                Rgba::from_color(theme.scheme.surface_container_high).to_array(),
-            )
-        })
-        .expect("surface_container_high body");
-    assert!(
-        body.dst[2] >= metric::keycap::SIZE_RAISED - EPS,
-        "min width"
-    );
-    assert!(
-        (body.dst[3] - metric::keycap::SIZE_RAISED).abs() < EPS,
-        "height"
-    );
-    let radius = metric::keycap::RADIUS;
-    assert!(
-        body.radii.iter().all(|&r| (r - radius).abs() < EPS),
-        "radius"
-    );
-    // 2px darker strip hugging the bottom edge.
-    let strip = qs
-        .iter()
-        .find(|q| (q.dst[3] - 2.0).abs() < EPS)
-        .expect("2px bottom strip");
-    assert!(strip.fill[3] > 0.2, "darker strip visible");
-    let strip_bottom = strip.dst[1] + strip.dst[3];
-    let body_bottom = body.dst[1] + body.dst[3];
-    assert!(
-        (strip_bottom - body_bottom).abs() < EPS,
-        "strip hugs bottom edge"
-    );
 }
 
 // ── hint_strip ───────────────────────────────────────────────────────────────
@@ -537,8 +485,8 @@ fn wavy_progress_keeps_the_track_clear_of_the_wave() {
     let mut anim = Animator::new();
     let theme = Theme::dark();
     let t0 = Instant::now();
-    let rail = Rgba::from_color(theme.scheme.secondary_container).to_array();
-    let primary = Rgba::from_color(theme.scheme.primary).to_array();
+    let rail = theme.scheme.secondary_container.to_array();
+    let primary = theme.scheme.primary.to_array();
 
     for scale in [1.0_f32, 1.75] {
         let mut dl = DrawList::default();
@@ -601,7 +549,7 @@ fn wavy_progress_complete_renders_flat_line() {
         &mut text,
         &mut dl,
     );
-    let primary = Rgba::from_color(theme.scheme.primary).to_array();
+    let primary = theme.scheme.primary.to_array();
     let played: Vec<_> = capsules(&dl)
         .into_iter()
         .filter(|q| fill_is(q, primary))
@@ -616,7 +564,7 @@ fn wavy_progress_indeterminate_travels_and_freezes_under_reduce_motion() {
     let mut anim = Animator::new();
     let theme = Theme::dark();
     let t0 = Instant::now();
-    let primary = Rgba::from_color(theme.scheme.primary).to_array();
+    let primary = theme.scheme.primary.to_array();
 
     let played_min_x = |dl: &DrawList| -> f32 {
         capsules(dl)
@@ -687,7 +635,7 @@ fn wavy_ring_drains_clockwise_from_top() {
     let mut text = TextEngine::new();
     let mut anim = Animator::new();
     let theme = Theme::dark();
-    let primary = Rgba::from_color(theme.scheme.primary).to_array();
+    let primary = theme.scheme.primary.to_array();
     let t0 = Instant::now();
 
     for scale in [1.0_f32, 1.75] {
@@ -743,16 +691,10 @@ fn level_meter_paints_three_bars_anchored_bottom() {
     let mut text = TextEngine::new();
     let mut anim = Animator::new();
     let theme = Theme::dark();
-    anim.begin_frame(Instant::now(), false);
+    anim.begin_frame(Instant::now(), true);
     let mut dl = DrawList::default();
     paint::<Msg>(
-        level_meter(
-            "eq",
-            MeterMode::Levels([0.2, 0.6, 1.0]),
-            (24.0, 16.0),
-            &theme,
-            &mut anim,
-        ),
+        level_meter("eq", (24.0, 16.0), &theme, &mut anim),
         (80.0, 40.0),
         1.0,
         &InteractionState::default(),
@@ -785,14 +727,9 @@ fn level_meter_paints_three_bars_anchored_bottom() {
     for &(b, _) in &visible_heights {
         assert!((b - bottom).abs() < EPS, "bottom aligned");
     }
-    // Ordered visible heights 0.2 < 0.6 < 1.0 (first-seen springs start at target).
-    assert!(
-        visible_heights[0].1 < visible_heights[1].1 && visible_heights[1].1 < visible_heights[2].1
-    );
-    assert!(
-        (visible_heights[2].1 - 16.0).abs() < EPS,
-        "level 1.0 fills height"
-    );
+    for ((_, h), ratio) in visible_heights.iter().zip([0.4, 0.65, 0.5]) {
+        assert!((h - 16.0 * ratio).abs() < EPS);
+    }
 }
 
 fn capsules_or_fills(dl: &DrawList) -> Vec<QuadInstance> {
@@ -817,7 +754,7 @@ fn level_meter_playing_animates_and_freezes_under_reduce_motion() {
         let mut dl = DrawList::default();
         anim.begin_frame(t0 + Duration::from_millis(ms), false);
         paint::<Msg>(
-            level_meter("eq", MeterMode::Playing, (24.0, 16.0), &theme, &mut anim),
+            level_meter("eq", (24.0, 16.0), &theme, &mut anim),
             (80.0, 40.0),
             1.0,
             &InteractionState::default(),
@@ -837,7 +774,7 @@ fn level_meter_playing_animates_and_freezes_under_reduce_motion() {
         let mut dl = DrawList::default();
         anim.begin_frame(t0 + Duration::from_millis(ms), true);
         paint::<Msg>(
-            level_meter("eq", MeterMode::Playing, (24.0, 16.0), &theme, &mut anim),
+            level_meter("eq", (24.0, 16.0), &theme, &mut anim),
             (80.0, 40.0),
             1.0,
             &InteractionState::default(),
@@ -850,7 +787,7 @@ fn level_meter_playing_animates_and_freezes_under_reduce_motion() {
         let mut dl = DrawList::default();
         anim.begin_frame(t0 + Duration::from_millis(ms), true);
         paint::<Msg>(
-            level_meter("eq", MeterMode::Playing, (24.0, 16.0), &theme, &mut anim),
+            level_meter("eq", (24.0, 16.0), &theme, &mut anim),
             (80.0, 40.0),
             1.0,
             &InteractionState::default(),
@@ -899,7 +836,7 @@ fn clock_driven_indicators_drive_is_animating() {
 
     anim.begin_frame(t0 + Duration::from_millis(32), false);
     paint::<Msg>(
-        level_meter("eq", MeterMode::Playing, (24.0, 16.0), &theme, &mut anim),
+        level_meter("eq", (24.0, 16.0), &theme, &mut anim),
         (80.0, 40.0),
         1.0,
         &interaction,
@@ -939,7 +876,7 @@ fn clock_driven_indicators_drive_is_animating() {
     for ms in [80u64, 300, 500] {
         anim.begin_frame(t0 + Duration::from_millis(ms), true);
         paint::<Msg>(
-            level_meter("eq", MeterMode::Playing, (24.0, 16.0), &theme, &mut anim),
+            level_meter("eq", (24.0, 16.0), &theme, &mut anim),
             (80.0, 40.0),
             1.0,
             &interaction,
@@ -1018,7 +955,7 @@ fn a_tag_is_a_pill_in_its_tone_at_either_size() {
             &mut text,
             &mut dl,
         );
-        let fill = Rgba::from_color(theme.scheme.tertiary_container).to_array();
+        let fill = theme.scheme.tertiary_container.to_array();
         let pill = quads(&dl)
             .into_iter()
             .find(|q| fill_is(q, fill))

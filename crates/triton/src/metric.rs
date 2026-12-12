@@ -194,11 +194,11 @@ pub mod preview {
 }
 
 pub mod quick_settings {
+    pub const WIDTH: f32 = 340.0;
     pub const GAP: f32 = 10.0;
     pub const LIST_MAX: f32 = 320.0;
     pub const PAD: f32 = 14.0;
     pub const TILE_GAP: f32 = 6.0;
-    pub const WIDTH: f32 = 340.0;
 }
 
 pub mod screenshot {
@@ -352,4 +352,55 @@ pub mod weather {
     pub const ROW_RADIUS: f32 = 4.0;
     pub const STALE: f32 = 0.5;
     pub const STALE_HOURS: f32 = 3.0;
+}
+
+pub mod bar {
+    pub use triton_kit::metric::bar::*;
+    pub const CHIP_TEXT_MAX: f32 = 120.0;
+    pub const CLOCK_GAP: f32 = 8.0;
+    pub const CLOCK_PAD: f32 = 10.0;
+    pub const CRITICAL_BATTERY: f32 = 5.0;
+    pub const DIVIDER: f32 = 16.0;
+    pub const DOCKED_END: f32 = 4.0;
+    pub const DOCKED_START: f32 = 6.0;
+    pub const ISLAND_GAP: f32 = 6.0;
+    pub const LOW_BATTERY: f32 = 20.0;
+    pub const SIDE: f32 = 8.0;
+    pub const TITLE_FADE: f32 = 16.0;
+    pub const TITLE_GAP: f32 = 6.0;
+    pub const TITLE_MAX: f32 = 200.0;
+    pub const TITLE_PAD: f32 = 8.0;
+    pub const TOP: f32 = 6.0;
+    pub const WORKSPACE: f32 = 24.0;
+    pub const WORKSPACE_ACTIVE: f32 = 36.0;
+    pub const WORKSPACE_NAME_MAX: f32 = 140.0;
+}
+
+pub mod power {
+    pub use triton_kit::metric::power::*;
+    pub const DIM_MS: f32 = 200.0;
+    pub const HINT_GAP: f32 = 14.0;
+    pub const NOTE_HEIGHT: f32 = 36.0;
+    pub const NOTE_MAX: f32 = 460.0;
+    pub const NOTE_PAD: f32 = 14.0;
+    pub const PARTS_MS: f32 = 240.0;
+    pub const RING: f32 = 112.0;
+    pub const RING_STROKE: f32 = 6.0;
+    pub const SCRIM_ALPHA: f32 = 0.6;
+    pub const SCRIM_BLUE: f32 = 0.1176;
+    pub const SCRIM_GREEN: f32 = 0.0392;
+    pub const SCRIM_RED: f32 = 0.0;
+    pub const SECTION: f32 = 28.0;
+}
+
+pub mod toast {
+    pub use triton_kit::metric::toast::*;
+    pub const GAP_STACK: f32 = 8.0;
+    pub const SLIDE: f32 = 48.0;
+}
+
+pub mod hints {
+    pub use triton_kit::metric::hints::*;
+    pub const BOTTOM: f32 = 48.0;
+    pub const OFFSET: f32 = 12.0;
 }

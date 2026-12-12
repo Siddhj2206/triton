@@ -14,12 +14,13 @@ use crate::niri::files;
 use crate::niri::input::Input;
 use crate::niri::layout::Layout;
 use crate::niri::owned::{self, GENERATED_HEADER};
-use crate::niri::shortcuts::{LegacyChanges, remove_bind, set_bind};
+use crate::niri::shortcuts::{Bind, bind_from, remove_bind, section_binds, set_bind};
 use crate::niri::window_rules::{self, default_window_rules, parse_rule_node};
-use crate::notice_apps::{load_legacy_kdl as load_legacy_notices_kdl, write_apps_to_map};
-use crate::prefs::{load_legacy_kdl as load_legacy_prefs_kdl, read_json};
+use crate::notice_apps::write_apps_to_map;
+use crate::prefs::read_json;
 use crate::state::BarMode;
 use crate::util::fs_util;
+pub(crate) use legacy::{load_legacy_notices_kdl, load_legacy_prefs_kdl};
 
 /// Current config schema version.
 pub const CURRENT_VERSION: u32 = 3;
@@ -529,8 +530,307 @@ fn migrate_v3(config_root: &Path) -> Result<MigrationNote, String> {
     })
 }
 
+/// How `binds.kdl` used to mark a line as the user's choice, before
+/// `triton/binds.kdl` became directly editable.
+const LEGACY_YOURS: &str = " // yours";
+/// How it used to mark a shipped shortcut the user took away.
+const LEGACY_REMOVED: &str = "// removed ";
+/// What a turned-off shortcut used to do as a tombstone.
+const NOTHING: &str = "spawn \"true\";";
+
+/// Legacy `shortcuts.kdl` / `binds.kdl` changes extracted for migration v2.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct LegacyChanges {
+    pub yours: Vec<Bind>,
+    pub removed: Vec<String>,
+}
+
+impl LegacyChanges {
+    /// Parse legacy `shortcuts.kdl`, skipping `spawn "true";` tombstones.
+    pub fn parse_shortcuts_kdl(file: &str) -> Result<Self, kdl::KdlError> {
+        let doc = KdlDocument::parse_v1(file)?;
+        let mut changes = Self::default();
+        for node in doc.nodes() {
+            match node.name().value() {
+                "yours" => changes.yours.extend(
+                    section_binds(node).filter(|b| b.title != Some(None) || b.action != NOTHING),
+                ),
+                "removed" => changes.removed.extend(
+                    node.entries()
+                        .iter()
+                        .filter(|e| e.name().is_none())
+                        .filter_map(|e| e.value().as_string().map(str::to_owned)),
+                ),
+                other => warn!(node = other, "unknown section in legacy shortcuts.kdl"),
+            }
+        }
+        Ok(changes)
+    }
+
+    /// Parse legacy `binds.kdl` lines marked with `// yours` or `// removed`.
+    pub fn parse_legacy_binds_kdl(file: &str) -> Self {
+        let mut changes = Self::default();
+        for line in file.lines().map(str::trim) {
+            if let Some(key) = line.strip_prefix(LEGACY_REMOVED) {
+                changes.removed.push(key.to_owned());
+            } else if let Some(bind) = line.strip_suffix(LEGACY_YOURS) {
+                match KdlDocument::parse_v1(bind) {
+                    Ok(doc) => changes.yours.extend(
+                        doc.nodes()
+                            .iter()
+                            .map(bind_from)
+                            .filter(|b| b.title != Some(None) || b.action != NOTHING),
+                    ),
+                    Err(err) => warn!(line = bind, error = %err, "unreadable shortcut"),
+                }
+            }
+        }
+        changes
+    }
+}
+
+mod legacy {
+    use super::*;
+    use crate::notice_apps::{NoticeApp, urgency_from};
+    use crate::prefs::*;
+    use crate::schedule::Schedule;
+    use crate::settings::Page;
+    use kdl::KdlValue;
+    use std::time::Duration;
+    fn kdl_value<'a>(doc: &'a KdlDocument, section: &str, key: &str) -> Option<&'a KdlValue> {
+        doc.get(section)?.children()?.get(key)?.get(0)
+    }
+
+    /// Read a legacy `triton/config.kdl` file into [`Prefs`], for v1 migration.
+    /// Returns `None` if the file does not exist or cannot be parsed as KDL.
+    pub(crate) fn load_legacy_prefs_kdl(path: &Path) -> Option<Prefs> {
+        let text = fs::read_to_string(path).ok()?;
+        let doc = text.parse::<KdlDocument>().ok()?;
+        let mut prefs = Prefs::default();
+        let text = |section, key| kdl_value(&doc, section, key).and_then(KdlValue::as_string);
+        match text("appearance", "mode") {
+            Some("dark") => prefs.variant = Variant::Dark,
+            Some("light") => prefs.variant = Variant::Light,
+            _ => {}
+        }
+        if let Some(accent) = text("appearance", "accent").and_then(parse_accent) {
+            prefs.accent = accent;
+        }
+        if let Some(on) = kdl_value(&doc, "appearance", "reduce-motion").and_then(KdlValue::as_bool)
+        {
+            prefs.reduce_motion = on;
+        }
+        if let Some(on) = kdl_value(&doc, "displays", "rotation-lock").and_then(KdlValue::as_bool) {
+            prefs.rotation_lock = on;
+        }
+        match text("bar", "mode") {
+            Some("autohide") => prefs.bar_mode = BarMode::Autohide,
+            Some("pinned") => prefs.bar_mode = BarMode::Pinned,
+            Some("hidden") => prefs.bar_mode = BarMode::Hidden,
+            _ => {}
+        }
+        let delay = kdl_value(&doc, "bar", "reveal-delay")
+            .and_then(KdlValue::as_integer)
+            .and_then(|ms| u64::try_from(ms).ok())
+            .filter(|ms| *ms <= 2000);
+        if let Some(ms) = delay {
+            prefs.reveal_delay = Duration::from_millis(ms);
+        }
+        for (key, held) in [
+            ("show-cpu", &mut prefs.bar_stats.cpu),
+            ("show-cpu-temperature", &mut prefs.bar_stats.cpu_temp),
+            ("show-memory", &mut prefs.bar_stats.memory),
+            ("show-gpu", &mut prefs.bar_stats.gpu),
+            ("show-network", &mut prefs.bar_stats.network),
+            ("show-disk", &mut prefs.bar_stats.disk),
+        ] {
+            if let Some(on) = kdl_value(&doc, "bar", key).and_then(KdlValue::as_bool) {
+                *held = on;
+            }
+        }
+        if let Some(layout) =
+            text("bar", "layout").and_then(crate::surfaces::bar_layout::BarLayout::parse)
+        {
+            prefs.bar_layout = layout;
+        }
+        if let Some(tiles) = text("quick-settings", "tiles") {
+            prefs.qs_tiles = crate::surfaces::panel::quick_settings::Tiles::parse(tiles);
+        }
+        if let Some(on) = kdl_value(&doc, "bar", "key-hints").and_then(KdlValue::as_bool) {
+            prefs.key_hints = on;
+        }
+        let minutes = |key| {
+            kdl_value(&doc, "power", key)
+                .and_then(KdlValue::as_integer)
+                .and_then(|m| u32::try_from(m).ok())
+                .filter(|m| SUSPEND_CHOICES.contains(m))
+        };
+        if let Some(m) = minutes("suspend-on-battery") {
+            prefs.suspend.battery = m;
+        }
+        if let Some(m) = minutes("suspend-plugged-in") {
+            prefs.suspend.mains = m;
+        }
+        let wait = |key, offered: &[u32]| {
+            kdl_value(&doc, "power", key)
+                .and_then(KdlValue::as_integer)
+                .and_then(|m| u32::try_from(m).ok())
+                .filter(|m| offered.contains(m))
+        };
+        if let Some(m) = wait("dim-after", &DIM_CHOICES) {
+            prefs.dim_after = m;
+        }
+        if let Some(m) = wait("blank-after", &BLANK_CHOICES) {
+            prefs.blank_after = m;
+        }
+        if let Some(m) = wait("screen-off-locked-on-battery", &LOCKED_OFF_CHOICES) {
+            prefs.locked_off.battery = m;
+        }
+        if let Some(m) = wait("screen-off-locked-plugged-in", &LOCKED_OFF_CHOICES) {
+            prefs.locked_off.mains = m;
+        }
+        match text("power", "lid-close") {
+            Some("suspend") => prefs.lid_suspends = true,
+            Some("nothing") => prefs.lid_suspends = false,
+            _ => {}
+        }
+        let clock = |section, key, or: u16| {
+            kdl_value(&doc, section, key)
+                .and_then(KdlValue::as_integer)
+                .and_then(|m| u16::try_from(m).ok())
+                .filter(|m| *m < 24 * 60)
+                .unwrap_or(or)
+        };
+        prefs.theme_schedule = match text("appearance", "schedule") {
+            Some("sun") => Schedule::Sun,
+            Some("times") => Schedule::Times {
+                from: clock("appearance", "light-at", 7 * 60),
+                to: clock("appearance", "dark-at", 19 * 60),
+            },
+            _ => Schedule::Off,
+        };
+        if let Some(on) = kdl_value(&doc, "display", "night-light").and_then(KdlValue::as_bool) {
+            prefs.night_light = on;
+        }
+        prefs.night_schedule = match text("display", "night-light-schedule") {
+            Some("always") => Schedule::Off,
+            Some("times") => Schedule::Times {
+                from: clock("display", "night-light-to", 6 * 60),
+                to: clock("display", "night-light-from", 20 * 60),
+            },
+            _ => Schedule::Sun,
+        };
+        let number = |section, key| {
+            kdl_value(&doc, section, key)
+                .and_then(KdlValue::as_integer)
+                .and_then(|n| u32::try_from(n).ok())
+        };
+        if let Some(kelvin) = number("display", "night-light-temperature") {
+            prefs.night_temperature = kelvin.clamp(NIGHT_KELVIN.0, NIGHT_KELVIN.1);
+        }
+        if let Some(delay) = number("privacy", "lock-delay").filter(|d| LOCK_DELAYS.contains(d)) {
+            prefs.lock_delay = delay;
+        }
+        for (key, held) in [
+            ("auto-lock", &mut prefs.auto_lock),
+            ("lock-on-suspend", &mut prefs.lock_on_suspend),
+            ("lock-notifications", &mut prefs.lock_notifications),
+        ] {
+            if let Some(on) = kdl_value(&doc, "privacy", key).and_then(KdlValue::as_bool) {
+                *held = on;
+            }
+        }
+        for (key, held) in [
+            ("empty-trash", &mut prefs.purge.trash),
+            ("delete-temp-files", &mut prefs.purge.temp),
+        ] {
+            if let Some(on) = kdl_value(&doc, "privacy", key).and_then(KdlValue::as_bool) {
+                *held = on;
+            }
+        }
+        if let Some(days) = number("privacy", "delete-after-days")
+            .filter(|d| crate::housekeeping::PURGE_DAYS.contains(d))
+        {
+            prefs.purge.after_days = days;
+        }
+        if let Some(format) = text("clock", "format") {
+            prefs.twelve_hour = format == "12h";
+        }
+        if let Some(on) = kdl_value(&doc, "clock", "auto-zone").and_then(KdlValue::as_bool) {
+            prefs.auto_zone = on;
+        }
+        if let Some(on) = kdl_value(&doc, "sound", "over-amplify").and_then(KdlValue::as_bool) {
+            prefs.over_amplify = on;
+        }
+        for (key, held) in [
+            ("notifications", &mut prefs.sounds.notifications),
+            ("volume-change", &mut prefs.sounds.volume),
+            ("charger", &mut prefs.sounds.charger),
+            ("low-battery", &mut prefs.sounds.low_battery),
+        ] {
+            if let Some(on) = kdl_value(&doc, "event-sounds", key).and_then(KdlValue::as_bool) {
+                *held = on;
+            }
+        }
+        if let Some(on) =
+            kdl_value(&doc, "power", "saver-on-low-battery").and_then(KdlValue::as_bool)
+        {
+            prefs.low_battery_saver = on;
+        }
+        if let Some(page) = text("settings", "page").and_then(Page::from_name) {
+            prefs.settings_page = page;
+        }
+        let until = kdl_value(&doc, "awake", "until").and_then(KdlValue::as_integer);
+        prefs.keep_awake = match (text("awake", "caffeinate"), until) {
+            (Some("on"), _) => Timed::On,
+            (Some("until"), Some(end)) => i64::try_from(end).map_or(Timed::Off, Timed::Until),
+            _ => Timed::Off,
+        };
+        if let Some(on) = kdl_value(&doc, "awake", "with-lid-closed").and_then(KdlValue::as_bool) {
+            prefs.keep_awake_lid = on;
+        }
+        Some(prefs)
+    }
+
+    /// Read a legacy `triton/notifications.kdl` file, for v1 migration.
+    pub(crate) fn load_legacy_notices_kdl(path: &Path) -> Vec<NoticeApp> {
+        std::fs::read_to_string(path)
+            .ok()
+            .and_then(|text| text.parse::<KdlDocument>().ok())
+            .map_or_else(Vec::new, |doc| read_kdl(&doc))
+    }
+
+    fn read_kdl(doc: &KdlDocument) -> Vec<NoticeApp> {
+        doc.nodes()
+            .iter()
+            .filter(|node| node.name().value() == "app")
+            .filter_map(|node| {
+                let flag = |key| node.get(key).and_then(KdlValue::as_bool) != Some(false);
+                Some(NoticeApp {
+                    name: node.get(0)?.as_string()?.to_owned(),
+                    enabled: flag("enabled"),
+                    banners: flag("banners"),
+                    history: flag("history"),
+                    urgency: node
+                        .get("urgency")
+                        .and_then(KdlValue::as_string)
+                        .and_then(urgency_from),
+                })
+            })
+            .collect()
+    }
+}
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn legacy_shortcuts_kdl_skips_tombstones() {
+        let file = "yours {\n    Mod+T { spawn \"foot\"; }\n    Super+X hotkey-overlay-title=null { spawn \"true\"; }\n}\nremoved \"Super+A\"\n";
+        let changes = LegacyChanges::parse_shortcuts_kdl(file).expect("parses");
+        assert_eq!(changes.yours.len(), 1);
+        assert_eq!(changes.yours[0].key, "Mod+T");
+        assert_eq!(changes.removed, ["Super+A"]);
+    }
+
     use super::*;
     use crate::notice_apps::NoticeApps;
     use crate::prefs::Prefs;

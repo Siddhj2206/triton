@@ -69,7 +69,8 @@ pub use platform::memory::{trim_allocator, tune_allocator};
 pub use platform::{
     AppCommand, EventReceiver, EventSender, OutputInfo, Placement, SessionLockEvent, ShellApp,
     SurfaceAnchor, SurfaceKeyboard, SurfaceKind, SurfaceLayer, SurfaceMargin, SurfaceMetrics,
-    SurfaceSize, SurfaceSpec, ViewContext, WindowSpec, event_channel, run, run_with_events,
+    SurfaceSize, SurfaceSpec, ViewContext, WidgetContext, WindowSpec, event_channel, run,
+    run_with_events,
 };
 pub use style::{Corners, DropShadow, Edges, FontSpec, Rect, Rgba, SubtreeTransform};
 pub use text::TextEngine;
@@ -80,6 +81,4 @@ pub use ui::{
     ScrollAlign, ScrollDelta, ScrollUpdate, ScrollbarStyle, TextAlign, TextOverflow, box_, col,
     icon, image, measure_tree, path, polyline, row, text,
 };
-pub use vector::{
-    ColorStop, FillRule, Gradient, GradientShape, LineCap, LineJoin, Paint, Path, Stroke,
-};
+pub use vector::{ColorStop, Gradient, LineJoin, Paint, Path, Stroke};

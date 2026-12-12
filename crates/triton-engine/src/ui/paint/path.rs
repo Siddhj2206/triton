@@ -7,12 +7,12 @@ use crate::gpu::{
 };
 use crate::style::{Rect, SubtreeTransform};
 use crate::text::MAX_PATH_MASK;
-use crate::vector::{FillRule, LineCap, LineJoin, Paint, Path, Stroke};
+use crate::vector::{LineJoin, Paint, Path, Stroke};
 
 /// Mask style of one path pass.
 #[derive(Clone, Copy)]
 enum MaskStyle<'a> {
-    Fill(FillRule),
+    Fill,
     Stroke(&'a Stroke),
 }
 
@@ -57,7 +57,7 @@ pub(super) fn paint_path(
         _ => (1.0, 0.0, 0.0),
     };
     let units_to_px = scale * tf.scale * k;
-    if units_to_px <= 1e-4 || content.trim.1 <= content.trim.0 {
+    if units_to_px <= 1e-4 {
         return;
     }
     let origin = (
@@ -73,7 +73,6 @@ pub(super) fn paint_path(
     let job = PathJob {
         cut,
         path,
-        trim: content.trim,
         origin,
         units_to_px,
         box_px,
@@ -81,13 +80,7 @@ pub(super) fn paint_path(
         regions,
     };
     if let Some(fill) = &content.fill {
-        emit_path_mask(
-            pc,
-            &job,
-            MaskStyle::Fill(content.fill_rule),
-            fill,
-            draw_list,
-        );
+        emit_path_mask(pc, &job, MaskStyle::Fill, fill, draw_list);
     }
     if let Some((stroke, paint)) = &content.stroke
         && stroke.width > 0.0
@@ -138,7 +131,6 @@ fn cut_out(
 struct PathJob<'a> {
     cut: Option<&'a (Path, f32)>,
     path: &'a Path,
-    trim: (f32, f32),
     /// Buffer-px position of path-space `(0, 0)`.
     origin: (f32, f32),
     units_to_px: f32,
@@ -168,7 +160,7 @@ fn emit_path_mask(
     let b = job.path.bounds();
     let stroke_pad = match style {
         MaskStyle::Stroke(st) => st.width * st.miter_limit.max(1.0),
-        MaskStyle::Fill(_) => 0.0,
+        MaskStyle::Fill => 0.0,
     };
     let est = (b.w.max(b.h) + stroke_pad + 2.0) * s;
     let limit = (MAX_PATH_MASK - 4) as f32;
@@ -180,12 +172,9 @@ fn emit_path_mask(
 
     let mut h = std::collections::hash_map::DefaultHasher::new();
     job.path.hash_into(&mut h);
-    h.write_u32(job.trim.0.to_bits());
-    h.write_u32(job.trim.1.to_bits());
     match style {
-        MaskStyle::Fill(rule) => {
+        MaskStyle::Fill => {
             h.write_u8(0);
-            h.write_u8(rule as u8);
             if let Some((other, gap)) = job.cut {
                 other.hash_into(&mut h);
                 h.write_u32(gap.to_bits());
@@ -202,13 +191,7 @@ fn emit_path_mask(
     let key = h.finish();
 
     let Some(slot) = pc.text.path_mask(key, || {
-        let trimmed;
-        let geometry = if job.trim.0 > 0.0 || job.trim.1 < 1.0 {
-            trimmed = job.path.trim(job.trim.0, job.trim.1);
-            &trimmed
-        } else {
-            job.path
-        };
+        let geometry = job.path;
         if geometry.is_empty() {
             return None;
         }
@@ -218,33 +201,22 @@ fn emit_path_mask(
         mask.transform(Some(zeno::Transform::scale(rs, rs)))
             .offset([sub.0, sub.1]);
         match style {
-            MaskStyle::Fill(rule) => {
-                mask.style(match rule {
-                    FillRule::NonZero => zeno::Fill::NonZero,
-                    FillRule::EvenOdd => zeno::Fill::EvenOdd,
-                });
+            MaskStyle::Fill => {
+                mask.style(zeno::Fill::NonZero);
             }
             MaskStyle::Stroke(st) => {
                 let mut zs = zeno::Stroke::new(st.width);
-                zs.cap(match st.cap {
-                    LineCap::Butt => zeno::Cap::Butt,
-                    LineCap::Round => zeno::Cap::Round,
-                    LineCap::Square => zeno::Cap::Square,
-                })
-                .join(match st.join {
+                zs.join(match st.join {
                     LineJoin::Miter => zeno::Join::Miter,
                     LineJoin::Round => zeno::Join::Round,
                     LineJoin::Bevel => zeno::Join::Bevel,
                 })
                 .miter_limit(st.miter_limit);
-                if !st.dash.is_empty() && st.dash.iter().any(|&v| v > 0.0) {
-                    zs.dash(&st.dash, st.dash_offset);
-                }
                 mask.style(zs);
             }
         }
         let (mut data, pl) = mask.render();
-        if let (MaskStyle::Fill(_), Some((other, gap))) = (&style, job.cut) {
+        if let (MaskStyle::Fill, Some((other, gap))) = (&style, job.cut) {
             cut_out(&mut data, pl, other, *gap, rs, sub);
         }
         Some((data, pl.width, pl.height, pl.left, pl.top))

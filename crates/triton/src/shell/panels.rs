@@ -386,7 +386,7 @@ impl TritonShell {
             .state
             .panel
             .as_ref()
-            .and_then(|p| self.name_to_key.get(&p.output).copied());
+            .and_then(|p| self.registry.name_to_key.get(&p.output).copied());
         match key {
             Some(key) if self.state.prefs.bar_mode == BarMode::Autohide => {
                 self.bar.set_held(key, held, now)

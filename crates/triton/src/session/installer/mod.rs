@@ -22,7 +22,7 @@ use triton_services::fake::mercury::{mock_disks, mock_install_stages};
 use triton_services::mercury::{self, DiskInfo, InstallEvent, InstallRequest};
 
 use crate::keys::KeyPress;
-use crate::session::setup::{self, PowerAction};
+use crate::session::{PowerAction, setup};
 
 /// Desktop-file id of the installer window, for window rules and launcher matching.
 pub const APP_ID: &str = "org.triton.Installer";
@@ -433,7 +433,7 @@ impl ShellApp for InstallerApp {
                             refocus = true;
                         }
                         Step::Complete { .. } => {
-                            setup::run_power_action(PowerAction::Restart, self.mock);
+                            PowerAction::Restart.run(self.mock);
                             if self.mock {
                                 return vec![AppCommand::Quit];
                             }
@@ -532,7 +532,7 @@ impl ShellApp for InstallerApp {
                 }
             }
             InstallerMsg::Restart => {
-                setup::run_power_action(PowerAction::Restart, self.mock);
+                PowerAction::Restart.run(self.mock);
                 if self.mock {
                     return vec![AppCommand::Quit];
                 }

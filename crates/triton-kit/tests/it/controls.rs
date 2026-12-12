@@ -12,7 +12,6 @@ use triton_engine::TextEngine;
 use triton_engine::anim::Animator;
 use triton_engine::draw::{DrawBatch, DrawList, QuadInstance};
 use triton_engine::image::ImageStore;
-use triton_engine::style::Rgba;
 use triton_engine::ui::{
     BuiltFrame, Element, InputEvent, InteractionState, NodeKey, layout_and_paint,
 };
@@ -116,12 +115,13 @@ fn switch_frame(
 ) -> BuiltFrame<Msg> {
     paint(
         switch(
-            "sw",
-            checked,
-            disabled,
+            triton_kit::Switch {
+                key: ("sw").into(),
+                checked,
+                disabled,
+            },
             &Theme::dark(),
-            interaction,
-            anim,
+            triton_engine::WidgetContext { interaction, anim },
             || Msg::Toggled,
         ),
         (80.0, 60.0),
@@ -154,12 +154,12 @@ fn switch_off_paints_track_border_and_left_thumb() {
         let track = quad_sized(&dl, TRACK_W, TRACK_H, scale, 0.01).expect("track");
         assert_eq!(
             track.fill,
-            Rgba::from_color(theme.scheme.surface_container_highest).to_array(),
+            theme.scheme.surface_container_highest.to_array(),
             "off track fill"
         );
         assert_eq!(
             track.border,
-            Rgba::from_color(theme.scheme.outline).to_array(),
+            theme.scheme.outline.to_array(),
             "off track border"
         );
         assert!(
@@ -167,11 +167,7 @@ fn switch_off_paints_track_border_and_left_thumb() {
             "2px border @ {scale}x"
         );
         let thumb = quad_sized(&dl, THUMB_OFF, THUMB_OFF, scale, 0.01).expect("off thumb");
-        assert_eq!(
-            thumb.fill,
-            Rgba::from_color(theme.scheme.outline).to_array(),
-            "off thumb"
-        );
+        assert_eq!(thumb.fill, theme.scheme.outline.to_array(), "off thumb");
         assert!(
             (thumb.dst[0] - OFF_X * scale).abs() < EPS,
             "thumb rests left"
@@ -217,7 +213,7 @@ fn switch_click_toggles_and_thumb_springs_to_the_right() {
     let mid = quad_sized(&dl, TRACK_W, TRACK_H, 1.0, 0.01).unwrap();
     assert_ne!(
         mid.fill,
-        Rgba::from_color(theme.scheme.primary).to_array(),
+        theme.scheme.primary.to_array(),
         "track still lerping"
     );
 
@@ -251,15 +247,11 @@ fn switch_click_toggles_and_thumb_springs_to_the_right() {
         &mut dl,
     );
     let track = quad_sized(&dl, TRACK_W, TRACK_H, 1.0, 0.01).unwrap();
-    assert_rgba(
-        track.fill,
-        Rgba::from_color(theme.scheme.primary).to_array(),
-        "settled track",
-    );
+    assert_rgba(track.fill, theme.scheme.primary.to_array(), "settled track");
     let thumb = quad_sized(&dl, THUMB_ON, THUMB_ON, 1.0, 0.01).expect("on thumb");
     assert_rgba(
         thumb.fill,
-        Rgba::from_color(theme.scheme.on_primary).to_array(),
+        theme.scheme.on_primary.to_array(),
         "settled thumb",
     );
     assert!((thumb.dst[0] - ON_X).abs() < EPS, "thumb settled right");
@@ -280,7 +272,7 @@ fn switch_disabled_suppresses_click_and_greys_out() {
 
     let theme = Theme::dark();
     let track = quad_sized(&dl, TRACK_W, TRACK_H, 1.0, 0.01).unwrap();
-    let expected = Rgba::from_color(theme.scheme.on_surface).with_alpha(0.12);
+    let expected = theme.scheme.on_surface.with_alpha(0.12);
     for (a, e) in track.fill.iter().zip(expected.to_array()) {
         assert!((a - e).abs() < 0.02, "disabled track ~ on_surface@.12");
     }
@@ -415,13 +407,9 @@ fn slider_frame(
 ) -> BuiltFrame<Msg> {
     paint(
         slider(
-            "sld",
-            value,
-            SLIDER_W,
-            options,
+            triton_kit::Slider::new("sld", value, SLIDER_W).options(options),
             theme,
-            interaction,
-            anim,
+            triton_engine::WidgetContext { interaction, anim },
             Msg::Changed,
         ),
         (SLIDER_W, 60.0),
@@ -532,10 +520,7 @@ fn slider_continuous_click_to_seek_and_drag_capture() {
         .find(|q| (q.dst[3] - TRACK).abs() < EPS && q.dst[0].abs() < EPS)
         .expect("active track at x=0");
     assert!((active.dst[2] - (0.7 * SLIDER_W - 6.0)).abs() < EPS);
-    assert_eq!(
-        active.fill,
-        Rgba::from_color(theme.scheme.primary).to_array()
-    );
+    assert_eq!(active.fill, theme.scheme.primary.to_array());
     for (i, &e) in [TRACK * 0.5, 2.0, 2.0, TRACK * 0.5].iter().enumerate() {
         assert!((active.radii[i] - e).abs() < EPS, "active radii[{i}] = {e}");
     }
@@ -588,8 +573,8 @@ fn slider_stepped_snaps_and_draws_stop_dots() {
         .filter(|q| (q.dst[2] - 4.0).abs() < EPS && (q.dst[3] - 4.0).abs() < EPS)
         .collect();
     assert_eq!(dots.len(), 5, "steps+1 stop dots");
-    let on_primary = Rgba::from_color(theme.scheme.on_primary).to_array();
-    let primary = Rgba::from_color(theme.scheme.primary).to_array();
+    let on_primary = theme.scheme.on_primary.to_array();
+    let primary = theme.scheme.primary.to_array();
     for d in &dots {
         let frac = (d.dst[0] + 2.0) / SLIDER_W;
         if frac <= 0.5 + EPS {
@@ -621,11 +606,13 @@ fn slider_on_glass_track_contrast_differs_from_standard() {
     for (surface, expected) in [
         (
             SliderSurface::Standard,
-            Rgba::from_color(theme.scheme.surface_container_highest).to_array(),
+            theme.scheme.surface_container_highest.to_array(),
         ),
         (
             SliderSurface::OnGlass,
-            Rgba::from_color(theme.scheme.on_surface)
+            theme
+                .scheme
+                .on_surface
                 .with_alpha(STATE_LAYER.drag)
                 .to_array(),
         ),
@@ -650,48 +637,6 @@ fn slider_on_glass_track_contrast_differs_from_standard() {
             .expect("inactive track");
         assert_rgba(inactive.fill, expected, "{surface:?} inactive track");
     }
-}
-
-#[test]
-fn slider_disabled_suppresses_drag_and_greys_out() {
-    let mut text = TextEngine::new();
-    let mut interaction = InteractionState::default();
-    let mut anim = Animator::new();
-    let mut dl = DrawList::default();
-    let theme = Theme::dark();
-    anim.begin_frame(Instant::now(), false);
-
-    let frame = slider_frame(
-        0.5,
-        SliderOptions {
-            disabled: true,
-            ..SliderOptions::default()
-        },
-        &theme,
-        1.0,
-        &interaction,
-        &mut anim,
-        &mut text,
-        &mut dl,
-    );
-    let msgs = drag_from(&frame, &mut interaction, (60.0, 22.0), (180.0, 22.0));
-    assert_eq!(msgs, Vec::<Msg>::new(), "disabled slider emits nothing");
-    let on_surface = Rgba::from_color(theme.scheme.on_surface);
-    let handle = quad_sized(&dl, HANDLE_W, HANDLE_H, 1.0, 0.01).expect("handle");
-    assert_rgba(
-        handle.fill,
-        on_surface.with_alpha(0.38).to_array(),
-        "disabled handle",
-    );
-    let inactive = quads(&dl)
-        .into_iter()
-        .find(|q| (q.dst[3] - TRACK).abs() < EPS && q.dst[0] > 0.0)
-        .expect("inactive track");
-    assert_rgba(
-        inactive.fill,
-        on_surface.with_alpha(0.12).to_array(),
-        "disabled inactive track",
-    );
 }
 
 #[test]

@@ -10,7 +10,7 @@ use triton_design::material::Material;
 use triton_design::shape::{RADII, SPACE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{
-    DropShadow, Edges, Element, ImageStyle, NodeKey, Rgba, SubtreeTransform, SurfaceAnchor,
+    DropShadow, Edges, Element, ImageStyle, NodeKey, SubtreeTransform, SurfaceAnchor,
     SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, box_, col, icon, image,
     row, text,
 };
@@ -138,18 +138,11 @@ pub(crate) fn view(
         .gap(SPACE[2])
         .items_center()
         .p(Edges::new(0.0, SPACE[1], 0.0, SPACE[1]))
-        .child(
-            text(
-                name,
-                TypeStyle::TITLE_M,
-                Rgba::from_color(theme.scheme.on_surface),
-            )
-            .truncate(),
-        )
+        .child(text(name, TypeStyle::TITLE_M, theme.scheme.on_surface).truncate())
         .child(text(
             count,
             TypeStyle::BODY_S,
-            Rgba::from_color(theme.scheme.on_surface_variant),
+            theme.scheme.on_surface_variant,
         ));
 
     let mut tiles = row().gap(m::GAP);
@@ -196,7 +189,7 @@ fn tile(window: &WindowInfo, active: bool, state: &ShellState) -> Element<ShellM
     } else {
         (theme.scheme.surface_container_high, theme.scheme.on_surface)
     };
-    let (fill, ink) = (Rgba::from_color(fill), Rgba::from_color(ink));
+    let (fill, ink) = (fill, ink);
     let picture = icon_key(window, state).and_then(|key| state.pictures.get(&key));
     let glyph = match picture {
         Some(id) => image(id, ImageStyle::default()).size(m::ICON, m::ICON),

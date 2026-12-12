@@ -8,7 +8,7 @@ use triton_design::icon::{Icon, IconStyle};
 use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
 use triton_engine::{
-    Edges, Element, ImageStyle, Key, NodeKey, Rgba, ViewContext, box_, col, icon, image, row, text,
+    Edges, Element, ImageStyle, Key, NodeKey, ViewContext, box_, col, icon, image, row, text,
 };
 use triton_kit::StateLayerExt;
 use triton_kit::{
@@ -257,12 +257,9 @@ fn tile(app: &TrayItem, selected: bool, width: f32, state: &ShellState) -> Eleme
     let s = &theme.scheme;
     let key = NodeKey::named(&format!("tray-tile-{}", app.id));
     let (fill, ink) = if app.attention {
-        (
-            Rgba::from_color(s.secondary_container),
-            Rgba::from_color(s.on_secondary_container),
-        )
+        (s.secondary_container, s.on_secondary_container)
     } else {
-        (theme.veil(), Rgba::from_color(s.on_surface))
+        (theme.veil(), s.on_surface)
     };
     let picture = pictures::tray_key(app).and_then(|k| state.pictures.get(&k));
     let face = match picture {
@@ -284,7 +281,7 @@ fn tile(app: &TrayItem, selected: bool, width: f32, state: &ShellState) -> Eleme
         .on_middle_click(move || send(TrayMsg::Secondary(other.clone())))
         .child(face);
     if selected {
-        face_box = face_box.border(metric::selection::RING, Rgba::from_color(s.primary));
+        face_box = face_box.border(metric::selection::RING, s.primary);
     }
     col()
         .w(width)
@@ -292,14 +289,10 @@ fn tile(app: &TrayItem, selected: bool, width: f32, state: &ShellState) -> Eleme
         .gap(m::LABEL_GAP)
         .child(face_box)
         .child(
-            row().w(width).justify_center().child(
-                text(
-                    app.title.clone(),
-                    TypeStyle::BODY_S,
-                    Rgba::from_color(s.on_surface),
-                )
-                .truncate(),
-            ),
+            row()
+                .w(width)
+                .justify_center()
+                .child(text(app.title.clone(), TypeStyle::BODY_S, s.on_surface).truncate()),
         )
 }
 
@@ -358,9 +351,7 @@ fn menu(view: &State, state: &ShellState) -> Element<ShellMessage> {
         .enumerate()
         .map(|(i, entry)| menu_entry(entry, view.selected == Some(i) && choosable(entry)))
         .collect();
-    col()
-        .w_full()
-        .children(menu_rows(&state.theme, m::WIDTH, None, entries))
+    col().w_full().children(menu_rows(&state.theme, entries))
 }
 
 /// Whose menu this is, and the way back to the apps.
@@ -369,17 +360,11 @@ fn heading(app: &str, state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<
     let title = item(state, app).map_or_else(String::new, |app| app.title.clone());
     let back = icon_button(
         theme,
-        ctx.interaction,
-        ctx.anim,
-        IconButton {
-            key: NodeKey::named("tray-back"),
-            icon: Icon::ArrowBack,
-            toggled: false,
-            tone: ButtonTone::Text,
-            size: ButtonSize::S,
-            disabled: false,
-            on_click: Some(ClickHandler::new(|| send(TrayMsg::Back))),
-        },
+        ctx.widgets(),
+        IconButton::new("tray-back", Icon::ArrowBack)
+            .tone(ButtonTone::Text)
+            .size(ButtonSize::S)
+            .on_click(|| send(TrayMsg::Back)),
     );
     row()
         .w_full()
@@ -387,14 +372,10 @@ fn heading(app: &str, state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<
         .items_center()
         .child(back)
         .child(
-            row().flex_grow(1.0).min_w(0.0).child(
-                text(
-                    title,
-                    TypeStyle::LABEL_L,
-                    Rgba::from_color(theme.scheme.on_surface_variant),
-                )
-                .truncate(),
-            ),
+            row()
+                .flex_grow(1.0)
+                .min_w(0.0)
+                .child(text(title, TypeStyle::LABEL_L, theme.scheme.on_surface_variant).truncate()),
         )
 }
 
@@ -413,16 +394,16 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         .gap(m::GAP)
         .child_opt(head)
         .child(scroll_area(
-            NodeKey::named("tray-body"),
-            ScrollExtent::AtMost(m::LIST_MAX),
-            ScrollAreaOptions {
-                bleed: m::PAD,
-                ..ScrollAreaOptions::default()
+            triton_kit::ScrollArea {
+                key: NodeKey::named("tray-body"),
+                extent: ScrollExtent::AtMost(m::LIST_MAX),
+                options: ScrollAreaOptions {
+                    bleed: m::PAD,
+                    ..ScrollAreaOptions::default()
+                },
             },
             &state.theme,
-            ctx.interaction,
-            ctx.anim,
-            // A scrolled child keeps its height.
+            ctx.widgets(),
             [body.flex_shrink(0.0)],
         ));
     Card {

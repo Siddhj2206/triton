@@ -44,6 +44,7 @@ pub(super) fn body(settings: &State, state: &ShellState, ctx: &mut ViewContext<'
             rows.push(Setting::new("Time zone").subtitle(held).build(state));
         } else {
             let all = state
+                .catalog
                 .zones
                 .iter()
                 .map(|zone| (zone.as_str(), zone.replace('_', " ")));
@@ -53,8 +54,7 @@ pub(super) fn body(settings: &State, state: &ShellState, ctx: &mut ViewContext<'
                 held,
                 all,
                 |zone| service(Command::SetTimezone(zone.to_owned())),
-                settings,
-                state,
+                (settings, state),
                 ctx,
             ));
         }

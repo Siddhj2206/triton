@@ -10,11 +10,10 @@ use triton_design::material::Material;
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
-use triton_engine::{Edges, Element, Key, NodeKey, Rgba, ViewContext, col, icon, row, text};
+use triton_engine::{Edges, Element, Key, NodeKey, ViewContext, col, icon, row, text};
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, CapPart, KeyHint, KeycapStyle, ScrollAreaOptions, ScrollExtent,
-    SearchField, SearchMode, TextInputState, Theme, button, keycap, panel, scroll_area,
-    search_field,
+    Button, ButtonSize, ButtonTone, CapPart, KeyHint, ScrollAreaOptions, ScrollExtent, SearchField,
+    TextInputState, Theme, button, keycap, panel, scroll_area, search_field,
 };
 
 use super::{Card, Effect, Placement};
@@ -228,12 +227,7 @@ fn tab(
         .rounded(m::TAB / 2.0)
         .smoothing(0.0)
         .hover_bg(theme.veil_hi())
-        .child(icon(
-            glyph,
-            IconStyle::Outlined,
-            SIZE.icon_s,
-            Rgba::from_color(sub),
-        ))
+        .child(icon(glyph, IconStyle::Outlined, SIZE.icon_s, sub))
         .child(
             row()
                 .flex_1()
@@ -243,7 +237,7 @@ fn tab(
         .child(text(count.to_string(), TypeStyle::CAPTION, sub))
         .on_click(send(msg));
     if selected {
-        tab = tab.bg(Rgba::from_color(s.secondary_container));
+        tab = tab.bg(s.secondary_container);
     }
     tab
 }
@@ -258,12 +252,10 @@ fn sidebar(
     let search = search_field(
         theme,
         ctx.interaction,
-        ctx.text,
         &view.query,
         SearchField {
             key: search_key(),
             placeholder: "Search shortcuts".to_owned(),
-            mode: SearchMode::Search,
             keycap_hint: None,
             on_clear: None,
             on_event: None,
@@ -292,17 +284,12 @@ fn sidebar(
     }
     let edit = button(
         theme,
-        ctx.interaction,
-        ctx.anim,
-        Button {
-            key: NodeKey::named("cheatsheet-edit"),
-            label: "Change shortcuts".to_owned(),
-            lead_icon: Some(Icon::Settings),
-            tone: ButtonTone::Veil,
-            size: ButtonSize::S,
-            on_click: Some(send(CheatMsg::Edit)),
-            ..Button::default()
-        },
+        ctx.widgets(),
+        Button::new("cheatsheet-edit", "Change shortcuts")
+            .lead_icon(Icon::Settings)
+            .tone(ButtonTone::Veil)
+            .size(ButtonSize::S)
+            .on_click(send(CheatMsg::Edit)),
     );
     col()
         .w(m::SIDEBAR)
@@ -317,7 +304,7 @@ fn sidebar(
 /// What a line does on the left, its keys on the right, each way to press
 /// it after the last.
 fn line(entry: &Line, theme: &Theme) -> Element<ShellMessage> {
-    let cap = |label: &String| keycap(label.clone(), KeycapStyle::Flat, theme);
+    let cap = |label: &String| keycap(label.clone(), theme);
     let between = |word: &str| {
         text(
             word.to_owned(),
@@ -388,7 +375,7 @@ fn shared_modifiers(combos: &[Vec<String>]) -> Option<(&[String], Vec<&String>)>
 
 /// A group's heading and its lines, in two columns read down each.
 fn section(category: Category, lines: &[Line], theme: &Theme) -> Element<ShellMessage> {
-    let primary = Rgba::from_color(theme.scheme.primary);
+    let primary = theme.scheme.primary;
     let heading = row()
         .gap(m::GAP)
         .px(m::ROW_PAD)
@@ -431,7 +418,7 @@ fn section(category: Category, lines: &[Line], theme: &Theme) -> Element<ShellMe
 }
 
 fn empty(theme: &Theme) -> Element<ShellMessage> {
-    let sub = Rgba::from_color(theme.scheme.on_surface_variant);
+    let sub = theme.scheme.on_surface_variant;
     col()
         .flex_1()
         .w_full()
@@ -458,16 +445,17 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         empty(theme)
     } else {
         scroll_area(
-            NodeKey::named("cheatsheet-list"),
-            ScrollExtent::Fill,
-            ScrollAreaOptions {
-                gap: m::SECTION_GAP,
-                bleed: m::PAD,
-                ..ScrollAreaOptions::default()
+            triton_kit::ScrollArea {
+                key: NodeKey::named("cheatsheet-list"),
+                extent: ScrollExtent::Fill,
+                options: ScrollAreaOptions {
+                    gap: m::SECTION_GAP,
+                    bleed: m::PAD,
+                    ..ScrollAreaOptions::default()
+                },
             },
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             shown,
         )
     };

@@ -92,9 +92,9 @@ pub fn table_header<M: 'static>(
     columns: Vec<TableColumn<M>>,
 ) -> Element<M> {
     let s = &theme.scheme;
-    let muted = Rgba::from_color(s.on_surface_variant);
-    let lit = Rgba::from_color(s.primary);
-    let strong = Rgba::from_color(s.on_surface);
+    let muted = s.on_surface_variant;
+    let lit = s.primary;
+    let strong = s.on_surface;
     let two_lines = density == TableDensity::Regular;
     let height = if two_lines {
         metric::table::HEADER
@@ -141,19 +141,29 @@ pub fn table_header<M: 'static>(
         .children(heads)
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct TableRow {
+    pub key: NodeKey,
+    pub density: TableDensity,
+    pub selected: bool,
+}
+
 /// One row of a table: `cells` paired with their column's width (`None` for
 /// the flexible first). `selected` paints `secondary_container`; colour the
 /// cells' text with [`row_inks`].
 pub fn table_row<M: 'static>(
-    key: impl Into<NodeKey>,
-    density: TableDensity,
-    selected: bool,
+    spec: TableRow,
     theme: &Theme,
     on_click: Option<ClickHandler<M>>,
     cells: Vec<(Element<M>, Option<f32>)>,
 ) -> Element<M> {
+    let TableRow {
+        key,
+        density,
+        selected,
+    } = spec;
     let bg = if selected {
-        Rgba::from_color(theme.scheme.secondary_container)
+        theme.scheme.secondary_container
     } else {
         Rgba::TRANSPARENT
     };

@@ -3,7 +3,6 @@
 
 use std::collections::HashMap;
 use std::time::Duration;
-use triton_engine::ui::ClickHandler;
 
 use crate::metric::agenda::{DOT, DOT_GAP, DOT_INSET, DOTS, PLUS, PLUS_LINE};
 use crate::metric::centre as m;
@@ -196,8 +195,8 @@ fn calendar(
     ctx: &mut ViewContext<'_>,
 ) -> (Element<ShellMessage>, Element<ShellMessage>) {
     let theme = &state.theme;
-    let on = Rgba::from_color(theme.scheme.on_surface);
-    let quiet = Rgba::from_color(theme.scheme.on_surface_variant);
+    let on = theme.scheme.on_surface;
+    let quiet = theme.scheme.on_surface_variant;
     let heading = col()
         .child(text(
             view.today.strftime("%A").to_string(),
@@ -220,32 +219,21 @@ fn calendar(
     let today = away.then(|| {
         button(
             theme,
-            ctx.interaction,
-            ctx.anim,
-            Button {
-                key: NodeKey::named("calendar-today"),
-                label: "Today".to_owned(),
-                tone: ButtonTone::Text,
-                size: ButtonSize::S,
-                on_click: Some(ClickHandler::new(|| send(CentreMsg::Today))),
-                ..Button::default()
-            },
+            ctx.widgets(),
+            Button::new("calendar-today", "Today")
+                .tone(ButtonTone::Text)
+                .size(ButtonSize::S)
+                .on_click(|| send(CentreMsg::Today)),
         )
     });
     let mut arrow = |key: &str, glyph: Icon, months: i32| {
         icon_button(
             theme,
-            ctx.interaction,
-            ctx.anim,
-            IconButton {
-                key: NodeKey::named(key),
-                icon: glyph,
-                toggled: false,
-                tone: ButtonTone::Text,
-                size: ButtonSize::S,
-                disabled: false,
-                on_click: Some(ClickHandler::new(move || send(CentreMsg::Month(months)))),
-            },
+            ctx.widgets(),
+            IconButton::new(key, glyph)
+                .tone(ButtonTone::Text)
+                .size(ButtonSize::S)
+                .on_click(move || send(CentreMsg::Month(months))),
         )
     };
     let back = arrow("calendar-back", Icon::ChevronLeft, -1);
@@ -319,17 +307,14 @@ fn day_cell(
     state: &ShellState,
 ) -> Element<ShellMessage> {
     let s = &state.theme.scheme;
-    let on = Rgba::from_color(s.on_surface);
+    let on = s.on_surface;
     let today = day == view.today;
     let picked = day == view.picked;
     let inside = day.month() == view.picked.month();
     let (fill, ink) = if today {
-        (Rgba::from_color(s.primary), Rgba::from_color(s.on_primary))
+        (s.primary, s.on_primary)
     } else if picked {
-        (
-            Rgba::from_color(s.secondary_container),
-            Rgba::from_color(s.on_secondary_container),
-        )
+        (s.secondary_container, s.on_secondary_container)
     } else if inside {
         (Rgba::TRANSPARENT, on)
     } else {

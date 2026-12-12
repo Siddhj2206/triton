@@ -54,8 +54,8 @@ impl Line {
             width,
             height: height.max(LINEAR_AMPLITUDE.mul_add(2.0, stroke + 2.0)),
             stroke,
-            active: Rgba::from_color(theme.scheme.primary),
-            track: Rgba::from_color(theme.scheme.secondary_container),
+            active: theme.scheme.primary,
+            track: theme.scheme.secondary_container,
         }
     }
 
@@ -230,6 +230,15 @@ pub fn wavy_progress<M>(
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct WavySlider {
+    pub key: NodeKey,
+    pub width: f32,
+    pub stroke: f32,
+    pub value: f32,
+    pub waving: bool,
+}
+
 /// The wavy slider, for a position that can be dragged: the wave, a gap, an
 /// upright handle, a gap and the flat track.
 ///
@@ -237,16 +246,14 @@ pub fn wavy_progress<M>(
 /// rest (0fps) when `waving` is false (paused or held) and ripples with `value`
 /// while scrubbed; when `waving` is true (actively playing media), it travels
 /// smoothly along the track.
-pub fn wavy_slider<M>(
-    key: impl Into<NodeKey>,
-    width: f32,
-    stroke: f32,
-    value: f32,
-    waving: bool,
-    theme: &Theme,
-    anim: &mut Animator,
-) -> Element<M> {
-    let key = key.into();
+pub fn wavy_slider<M>(spec: WavySlider, theme: &Theme, anim: &mut Animator) -> Element<M> {
+    let WavySlider {
+        key,
+        width,
+        stroke,
+        value,
+        waving,
+    } = spec;
     let tall = stroke * 4.0;
     let line = Line::new(width, stroke, tall, theme);
     let clamped = value.clamp(0.0, 1.0);
@@ -304,7 +311,7 @@ pub fn wavy_ring<M>(
     let wave_r =
         (diameter - stroke).max(0.0) * 0.5 / CIRCULAR_AMPLITUDE_AT_34.mul_add(2.0 / 17.0, 1.0);
     // Lobes ripple while the ring is non-trivial.
-    if progress > f32::EPSILON && progress < 1.0 {
+    if !anim.reduce_motion() && progress > f32::EPSILON && progress < 1.0 {
         anim.request_continuous_frame();
     }
     let stroked = |points, color| {
@@ -326,28 +333,16 @@ pub fn wavy_ring<M>(
     if progress < 1.0 && to > from {
         root = root.child(stroked(
             arc_points(center, wave_r, from, to),
-            Rgba::from_color(theme.scheme.secondary_container),
+            theme.scheme.secondary_container,
         ));
     }
     if progress > f32::EPSILON {
         root = root.child(stroked(
             wave::wavy_ring(center, wave_r * 2.0, progress, phase(anim)),
-            Rgba::from_color(theme.scheme.primary),
+            theme.scheme.primary,
         ));
     }
     root
-}
-
-/// Drive mode for [`level_meter`].
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum MeterMode {
-    /// Spring toward the given `0.0..=1.0` levels per bar (e.g. real capture
-    /// or playback volume fed in per frame).
-    Levels([f32; 3]),
-    /// Free-running playback animation from the animator clock (media is
-    /// playing but no per-sample levels are wired); holds three static
-    /// gentle bars under `reduce_motion`.
-    Playing,
 }
 
 /// 3-bar animated audio equalizer: rounded vertical `primary` bars anchored
@@ -355,7 +350,7 @@ pub enum MeterMode {
 /// (`key`-derived channels) — for the media pill's live-level indicator.
 pub fn level_meter<M>(
     key: impl Into<NodeKey>,
-    mode: MeterMode,
+
     size: (f32, f32),
     theme: &Theme,
     anim: &mut Animator,
@@ -364,18 +359,15 @@ pub fn level_meter<M>(
     let (w, h) = size;
     let gap = 3.0;
     let bar_w = ((w - 2.0 * gap) / 3.0).max(2.0);
-    let targets = match mode {
-        MeterMode::Levels(levels) => levels.map(|v| v.clamp(0.0, 1.0)),
-        MeterMode::Playing if anim.reduce_motion() => [0.4, 0.65, 0.5],
-        MeterMode::Playing => {
-            anim.request_continuous_frame();
-            let t = anim.elapsed_secs();
-            [0.3, 1.0, 2.0]
-                .map(|i| 0.3 + 0.55 * (0.5 + 0.5 * (t * (2.4 + i * 1.1) + i * 2.1).sin()))
-        }
+    let targets = if anim.reduce_motion() {
+        [0.4, 0.65, 0.5]
+    } else {
+        anim.request_continuous_frame();
+        let t = anim.elapsed_secs();
+        [0.3, 1.0, 2.0].map(|i| 0.3 + 0.55 * (0.5 + 0.5 * (t * (2.4 + i * 1.1) + i * 2.1).sin()))
     };
 
-    let fill = Rgba::from_color(theme.scheme.primary);
+    let fill = theme.scheme.primary;
     row()
         .w(w)
         .h(h)
@@ -398,8 +390,12 @@ pub fn level_meter<M>(
 /// A [`wavy_ring`] that turns while something is on its way: `field.busy_share`
 /// of the ring, `field.busy_turns` turns a second. Asks for frames as it turns.
 pub(crate) fn turning_ring<M>(diameter: f32, theme: &Theme, anim: &mut Animator) -> Element<M> {
-    let turn = anim.elapsed_secs() * TAU * metric::field::BUSY_TURNS;
-    anim.request_continuous_frame();
+    // The partial ring already requests frames while motion is enabled.
+    let turn = if anim.reduce_motion() {
+        0.0
+    } else {
+        anim.elapsed_secs() * TAU * metric::field::BUSY_TURNS
+    };
     wavy_ring(
         diameter,
         metric::field::BUSY_STROKE,
@@ -408,4 +404,28 @@ pub(crate) fn turning_ring<M>(diameter: f32, theme: &Theme, anim: &mut Animator)
         anim,
     )
     .transform(SubtreeTransform::rotation(turn % TAU))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn busy_ring_stays_still_on_unrelated_repaints_under_reduced_motion() {
+        let mut anim = Animator::new();
+        let start = Instant::now();
+        let theme = Theme::dark();
+        anim.begin_frame(start, false);
+        let _ = turning_ring::<()>(24.0, &theme, &mut anim);
+        assert!(anim.is_animating());
+        anim.end_frame();
+        for ms in [125, 375] {
+            anim.begin_frame(start + Duration::from_millis(ms), true);
+            let ring = turning_ring::<()>(24.0, &theme, &mut anim);
+            assert!(ring.visual.transform.rotate.abs() < f32::EPSILON);
+            assert!(!anim.is_animating());
+            anim.end_frame();
+        }
+    }
 }

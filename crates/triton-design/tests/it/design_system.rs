@@ -196,7 +196,7 @@ fn material_hierarchy_matches_apple_hig_depth() {
     let glass_sh = Material::Glass.shadow().expect("Glass floats with shadow");
     let thick_sh = Material::Thick.shadow().expect("Thick floats with shadow");
     assert!(
-        thick_sh.blur > glass_sh.blur && thick_sh.y > glass_sh.y,
+        thick_sh.blur > glass_sh.blur && thick_sh.offset_y > glass_sh.offset_y,
         "Thick shadow ({thick_sh:?}) must read deeper than Glass shadow ({glass_sh:?})"
     );
     assert!(Material::Solid.shadow().is_none());

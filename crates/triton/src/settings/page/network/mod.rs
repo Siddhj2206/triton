@@ -16,8 +16,8 @@ use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
 use triton_engine::{Element, InputEvent, NodeKey, ViewContext, col, row, text};
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, PasswordField, SearchField, SearchMode, SectionStyle,
-    TextInputState, button, password_field, search_field, section_header,
+    Button, ButtonSize, ButtonTone, PasswordField, SectionStyle, TextInput, TextInputState, button,
+    password_field, section_header, text_input,
 };
 use triton_services::{Family, IpMethod, IpProblem, Link, LinkState, Metered, ProxyMode};
 
@@ -69,18 +69,17 @@ fn line(
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
 ) -> Message {
-    search_field(
+    text_input(
         &state.theme,
         ctx.interaction,
-        ctx.text,
         value,
-        SearchField {
+        TextInput {
             key: NodeKey::named(key),
             placeholder: hint.to_owned(),
             // Plain text, without the magnifier's promise of results.
-            mode: SearchMode::Command,
-            keycap_hint: None,
-            on_clear: None,
+            lead_icon: None,
+            radius: triton_design::shape::RADII.full,
+            error: None,
             on_event: Some(Box::new(move |event: &InputEvent| typed(which, event))),
         },
     )
@@ -96,16 +95,11 @@ fn action(
 ) -> Message {
     button(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
-        Button {
-            key: NodeKey::named(key),
-            label: label.to_owned(),
-            tone,
-            size: ButtonSize::S,
-            on_click: Some(ClickHandler::new(send(msg(on)))),
-            ..Button::default()
-        },
+        ctx.widgets(),
+        Button::new(key, label)
+            .tone(tone)
+            .size(ButtonSize::S)
+            .on_click(send(msg(on))),
     )
 }
 
@@ -161,9 +155,7 @@ fn other(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Mes
     if form.security != Security::Open {
         below = below.child(password_field(
             &state.theme,
-            ctx.interaction,
-            ctx.anim,
-            ctx.text,
+            ctx.widgets(),
             &form.password,
             PasswordField {
                 key: NodeKey::named("settings-wifi-password"),

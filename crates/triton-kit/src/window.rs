@@ -10,7 +10,7 @@ use triton_design::icon::{Icon, IconStyle};
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::anim::Animator;
-use triton_engine::style::{Edges, Rgba};
+use triton_engine::style::Edges;
 use triton_engine::ui::{ClickHandler, Element, InteractionState, NodeKey, col, icon, row, text};
 
 /// One page in a [`window_sidebar`].
@@ -52,9 +52,9 @@ pub fn nav_item<M: 'static>(theme: &Theme, spec: NavItem<M>) -> Element<M> {
     crate::require_key(spec.key, "nav item");
     let s = &theme.scheme;
     let fill = if spec.selected {
-        Rgba::from_color(s.secondary_container)
+        s.secondary_container
     } else {
-        Rgba::from_color(s.surface_container_low)
+        s.surface_container_low
     };
     let (ink, _) = row_inks(spec.selected, theme);
     let style = if spec.selected {
@@ -132,16 +132,17 @@ pub fn window_sidebar<M: 'static>(
     crate::require_key(spec.key, "window sidebar");
     let pad = metric::window_sidebar::PAD;
     let nav = scroll_area(
-        spec.key,
-        ScrollExtent::Fill,
-        ScrollAreaOptions {
-            gap: spec.item_gap,
-            bleed: pad,
-            ..ScrollAreaOptions::default()
+        crate::ScrollArea {
+            key: spec.key,
+            extent: ScrollExtent::Fill,
+            options: ScrollAreaOptions {
+                gap: spec.item_gap,
+                bleed: pad,
+                ..ScrollAreaOptions::default()
+            },
         },
         theme,
-        interaction,
-        anim,
+        triton_engine::WidgetContext { interaction, anim },
         spec.items,
     );
     col()
@@ -150,7 +151,7 @@ pub fn window_sidebar<M: 'static>(
         .flex_shrink(0.0)
         .p(Edges::all(pad))
         .gap(pad)
-        .bg(Rgba::from_color(theme.scheme.surface_container_low))
+        .bg(theme.scheme.surface_container_low)
         .child_opt(spec.head.map(|head| head.flex_shrink(0.0)))
         .child(nav)
 }

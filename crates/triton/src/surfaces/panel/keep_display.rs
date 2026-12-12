@@ -35,15 +35,8 @@ fn dialog(
     let mut answer = |key: &str, label: &str, tone, msg| {
         button(
             &state.theme,
-            ctx.interaction,
-            ctx.anim,
-            Button {
-                key: NodeKey::named(key),
-                label: label.to_owned(),
-                tone,
-                on_click: Some(send(msg)),
-                ..Button::default()
-            },
+            ctx.widgets(),
+            Button::new(key, label).tone(tone).on_click(send(msg)),
         )
     };
     let actions = vec![

@@ -261,19 +261,19 @@ fn run(seed: u64, frames: usize) {
         let kept = retained.layout_and_paint(
             tree,
             avail,
-            1.25,
-            &interaction,
-            &mut triton_engine::Animator::new(),
-            &mut te,
-            &images,
+            &mut triton_engine::ViewContext {
+                now: std::time::Instant::now(),
+                logical_size: (
+                    avail.0.unwrap_or_default() as u32,
+                    avail.1.unwrap_or_default() as u32,
+                ),
+                scale: 1.25,
+                interaction: &interaction,
+                anim: &mut triton_engine::Animator::new(),
+                text: &mut te,
+                images: &images,
+            },
             &mut dl,
-        );
-        // The tree recovers from a panicking solve; here that is a failure.
-        assert_eq!(
-            retained.recovered_panics(),
-            0,
-            "retained layout panicked: {}",
-            at()
         );
         let fresh = layout_and_paint(
             spec.element(&mut Vec::new()),

@@ -4,28 +4,11 @@
 
 use crate::accessibility::{Change, DOUBLE_CLICKS};
 use crate::settings::SettingsMsg;
-use crate::settings::blocks::{Elements, Setting, choice, group, send, toggle};
-use crate::shell::ShellMessage;
+use crate::settings::blocks::{Elements, Setting, choice, group, send, switch_row, toggle};
+
 use crate::state::ShellState;
 use crate::theme::installed::CURSOR_SIZES;
 use triton_engine::ViewContext;
-
-type Element = triton_engine::Element<ShellMessage>;
-
-fn switch_row(
-    key: &'static str,
-    title: &str,
-    subtitle: &str,
-    on: bool,
-    msg: SettingsMsg,
-    state: &ShellState,
-    ctx: &mut ViewContext<'_>,
-) -> Element {
-    Setting::new(title)
-        .subtitle(subtitle)
-        .control(toggle(key, on, send(msg), state, ctx))
-        .build(state)
-}
 
 pub(super) fn body(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
     let a11y = state.a11y;
@@ -36,7 +19,7 @@ pub(super) fn body(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
         switch_row(
             "settings-a11y-contrast",
             "High contrast",
-            "Stronger lines and colors in applications",
+            Some("Stronger lines and colors in applications"),
             a11y.high_contrast,
             a(Change::HighContrast(!a11y.high_contrast)),
             state,
@@ -45,7 +28,7 @@ pub(super) fn body(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
         switch_row(
             "settings-a11y-motion",
             "Reduce motion",
-            "Fades instead of movement, here and in applications",
+            Some("Fades instead of movement, here and in applications"),
             state.prefs.reduce_motion,
             SettingsMsg::ReduceMotion(!state.prefs.reduce_motion),
             state,
@@ -54,7 +37,7 @@ pub(super) fn body(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
         switch_row(
             "settings-a11y-large-text",
             "Large text",
-            "Text a quarter bigger in applications",
+            Some("Text a quarter bigger in applications"),
             a11y.large_text,
             a(Change::LargeText(!a11y.large_text)),
             state,
@@ -66,7 +49,7 @@ pub(super) fn body(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
         switch_row(
             "settings-a11y-scrollbars",
             "Always show scrollbars",
-            "Instead of only while scrolling",
+            Some("Instead of only while scrolling"),
             a11y.scrollbars,
             a(Change::Scrollbars(!a11y.scrollbars)),
             state,
@@ -76,7 +59,7 @@ pub(super) fn body(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
     let blinking = switch_row(
         "settings-a11y-blink",
         "Cursor blinking",
-        "The text cursor blinks in text fields",
+        Some("The text cursor blinks in text fields"),
         a11y.cursor_blink,
         a(Change::CursorBlink(!a11y.cursor_blink)),
         state,
@@ -113,7 +96,7 @@ pub(super) fn body(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
         seeing.push(switch_row(
             "settings-a11y-reader",
             "Screen reader",
-            "Orca reads out what is on the screen",
+            Some("Orca reads out what is on the screen"),
             a11y.screen_reader,
             a(Change::ScreenReader(!a11y.screen_reader)),
             state,

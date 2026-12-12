@@ -19,8 +19,6 @@ pub(super) const MAX_INSTANCE_ATTR: u32 = 8;
 
 /// Gradient kinds for [`QuadInstance::xf`]`[2]` and mask [`GlyphInstance`]s.
 pub const GRADIENT_LINEAR: f32 = 0.0;
-pub const GRADIENT_RADIAL: f32 = 1.0;
-pub const GRADIENT_CONIC: f32 = 2.0;
 
 /// Glyph-pass kinds for [`GlyphInstance::misc`]`[0]`.
 pub const MASK_SOLID: f32 = 0.0;
@@ -28,8 +26,6 @@ pub const MASK_COLOR_BITMAP: f32 = 1.0;
 /// Coverage mask filled by a gradient ramp: `color` holds the gradient
 /// geometry (quad-local buffer px) and `misc[3]` the ramp row.
 pub const MASK_GRADIENT_LINEAR: f32 = 2.0;
-pub const MASK_GRADIENT_RADIAL: f32 = 3.0;
-pub const MASK_GRADIENT_CONIC: f32 = 4.0;
 
 /// One SDF shape or shadow instance (24 floats, 96 bytes).
 #[repr(C)]

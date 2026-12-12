@@ -8,8 +8,8 @@ use crate::settings::blocks::{Elements, Setting, group, placeholder, send};
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
 use triton_design::icon::Icon;
-use triton_engine::ui::ClickHandler;
-use triton_engine::{Element, NodeKey, ViewContext, row};
+
+use triton_engine::{Element, ViewContext, row};
 use triton_kit::{Button, ButtonSize, ButtonTone, button};
 use triton_services::{Command, Printer, PrinterState};
 
@@ -25,16 +25,11 @@ fn small(
 ) -> Message {
     button(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
-        Button {
-            key: NodeKey::named(key),
-            label: label.to_owned(),
-            tone,
-            size: ButtonSize::S,
-            on_click: Some(ClickHandler::new(send(SettingsMsg::Service(command)))),
-            ..Button::default()
-        },
+        ctx.widgets(),
+        Button::new(key, label)
+            .tone(tone)
+            .size(ButtonSize::S)
+            .on_click(send(SettingsMsg::Service(command))),
     )
 }
 

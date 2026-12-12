@@ -1,21 +1,16 @@
 //! Keyboard shortcuts: what niri will do for each key, read from its config
 //! and edited directly in `triton/binds.kdl`.
 
+mod catalog;
+
+pub use catalog::{ActionSpec, NIRI_ACTIONS, TRITON_ACTIONS};
 use std::path::Path;
 
 use kdl::{KdlDocument, KdlNode, KdlValue};
-use tracing::warn;
+
 use triton_engine::Chord;
 
 use crate::niri::files::{self, Found, literal, node_text, quoted};
-
-/// How `binds.kdl` used to mark a line as the user's choice, before
-/// `triton/binds.kdl` became directly editable.
-const LEGACY_YOURS: &str = " // yours";
-/// How it used to mark a shipped shortcut the user took away.
-const LEGACY_REMOVED: &str = "// removed ";
-/// What a turned-off shortcut used to do as a tombstone.
-const NOTHING: &str = "spawn \"true\";";
 
 /// One line of a `binds` section.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,10 +53,6 @@ impl Bind {
             title: (!name.is_empty()).then(|| Some(name.to_owned())),
             ..Self::new(key, format!("spawn-sh {};", quoted(command)))
         }
-    }
-
-    pub fn is_tombstone(&self) -> bool {
-        self.title == Some(None) && self.action == NOTHING
     }
 
     pub fn at(&self, key: &str) -> bool {
@@ -389,7 +380,7 @@ pub(crate) fn bind_from(node: &KdlNode) -> Bind {
     }
 }
 
-fn section_binds(node: &KdlNode) -> impl Iterator<Item = Bind> {
+pub(crate) fn section_binds(node: &KdlNode) -> impl Iterator<Item = Bind> {
     node.children()
         .into_iter()
         .flat_map(|c| c.nodes())
@@ -405,57 +396,6 @@ pub fn parse_binds(text: &str) -> Result<Vec<Bind>, kdl::KdlError> {
         .filter(|node| node.name().value() == "binds")
         .flat_map(section_binds)
         .collect())
-}
-
-/// Legacy `shortcuts.kdl` / `binds.kdl` changes extracted for migration v2.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct LegacyChanges {
-    pub yours: Vec<Bind>,
-    pub removed: Vec<String>,
-}
-
-impl LegacyChanges {
-    /// Parse legacy `shortcuts.kdl`, skipping `spawn "true";` tombstones.
-    pub fn parse_shortcuts_kdl(file: &str) -> Result<Self, kdl::KdlError> {
-        let doc = KdlDocument::parse_v1(file)?;
-        let mut changes = Self::default();
-        for node in doc.nodes() {
-            match node.name().value() {
-                "yours" => changes
-                    .yours
-                    .extend(section_binds(node).filter(|b| !b.is_tombstone())),
-                "removed" => changes.removed.extend(
-                    node.entries()
-                        .iter()
-                        .filter(|e| e.name().is_none())
-                        .filter_map(|e| e.value().as_string().map(str::to_owned)),
-                ),
-                other => warn!(node = other, "unknown section in legacy shortcuts.kdl"),
-            }
-        }
-        Ok(changes)
-    }
-
-    /// Parse legacy `binds.kdl` lines marked with `// yours` or `// removed`.
-    pub fn parse_legacy_binds_kdl(file: &str) -> Self {
-        let mut changes = Self::default();
-        for line in file.lines().map(str::trim) {
-            if let Some(key) = line.strip_prefix(LEGACY_REMOVED) {
-                changes.removed.push(key.to_owned());
-            } else if let Some(bind) = line.strip_suffix(LEGACY_YOURS) {
-                match KdlDocument::parse_v1(bind) {
-                    Ok(doc) => changes.yours.extend(
-                        doc.nodes()
-                            .iter()
-                            .map(bind_from)
-                            .filter(|b| !b.is_tombstone()),
-                    ),
-                    Err(err) => warn!(line = bind, error = %err, "unreadable shortcut"),
-                }
-            }
-        }
-        changes
-    }
 }
 
 fn strip_markup(title: &str) -> String {
@@ -623,242 +563,6 @@ pub fn grouped_listing(config: &Config, triton_binds: &[Bind]) -> Vec<ActionGrou
     groups
 }
 
-// ── Action Catalog ───────────────────────────────────────────────────────────
-
-/// A discoverable action for the Settings Shortcuts UI.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ActionSpec {
-    pub label: &'static str,
-    pub action_kdl: &'static str,
-    pub category: Category,
-}
-
-pub const TRITON_ACTIONS: &[ActionSpec] = &[
-    ActionSpec {
-        label: "Launcher",
-        action_kdl: "spawn \"triton\" \"msg\" \"panel\" \"launcher\";",
-        category: Category::Shell,
-    },
-    ActionSpec {
-        label: "Clipboard History",
-        action_kdl: "spawn \"triton\" \"msg\" \"panel\" \"clipboard\";",
-        category: Category::Shell,
-    },
-    ActionSpec {
-        label: "Quick Settings",
-        action_kdl: "spawn \"triton\" \"msg\" \"panel\" \"quick-settings\";",
-        category: Category::Shell,
-    },
-    ActionSpec {
-        label: "Power Menu",
-        action_kdl: "spawn \"triton\" \"msg\" \"panel\" \"power-menu\";",
-        category: Category::Shell,
-    },
-    ActionSpec {
-        label: "Notifications",
-        action_kdl: "spawn \"triton\" \"msg\" \"panel\" \"notifications\";",
-        category: Category::Shell,
-    },
-    ActionSpec {
-        label: "Settings",
-        action_kdl: "spawn \"triton\" \"msg\" \"settings\";",
-        category: Category::Shell,
-    },
-    ActionSpec {
-        label: "Wallpapers",
-        action_kdl: "spawn \"triton\" \"msg\" \"panel\" \"wallpapers\";",
-        category: Category::Shell,
-    },
-    ActionSpec {
-        label: "Toggle Bar",
-        action_kdl: "spawn \"triton\" \"msg\" \"bar\" \"toggle\";",
-        category: Category::Shell,
-    },
-    ActionSpec {
-        label: "Rename Workspace",
-        action_kdl: "spawn \"triton\" \"msg\" \"panel\" \"rename\";",
-        category: Category::Shell,
-    },
-    ActionSpec {
-        label: "Keyboard Shortcuts",
-        action_kdl: "spawn \"triton\" \"msg\" \"panel\" \"shortcuts\";",
-        category: Category::Shell,
-    },
-    ActionSpec {
-        label: "Switch Window",
-        action_kdl: "spawn \"triton\" \"msg\" \"switcher\" \"next\";",
-        category: Category::Shell,
-    },
-    ActionSpec {
-        label: "Previous Window",
-        action_kdl: "spawn \"triton\" \"msg\" \"switcher\" \"previous\";",
-        category: Category::Shell,
-    },
-    ActionSpec {
-        label: "Window of the Same App",
-        action_kdl: "spawn \"triton\" \"msg\" \"switcher\" \"same-app\";",
-        category: Category::Shell,
-    },
-    ActionSpec {
-        label: "Lock Screen",
-        action_kdl: "spawn \"triton\" \"msg\" \"lock\";",
-        category: Category::Shell,
-    },
-    ActionSpec {
-        label: "System Monitor",
-        action_kdl: "spawn \"triton\" \"msg\" \"monitor\";",
-        category: Category::Shell,
-    },
-];
-
-pub const NIRI_ACTIONS: &[ActionSpec] = &[
-    ActionSpec {
-        label: "Toggle Overview",
-        action_kdl: "toggle-overview;",
-        category: Category::System,
-    },
-    ActionSpec {
-        label: "Close Window",
-        action_kdl: "close-window;",
-        category: Category::Windows,
-    },
-    ActionSpec {
-        label: "Maximize Column",
-        action_kdl: "maximize-column;",
-        category: Category::Windows,
-    },
-    ActionSpec {
-        label: "Fullscreen Window",
-        action_kdl: "fullscreen-window;",
-        category: Category::Windows,
-    },
-    ActionSpec {
-        label: "Expand Column to Available Width",
-        action_kdl: "expand-column-to-available-width;",
-        category: Category::Windows,
-    },
-    ActionSpec {
-        label: "Toggle Window Floating",
-        action_kdl: "toggle-window-floating;",
-        category: Category::Windows,
-    },
-    ActionSpec {
-        label: "Switch Focus Between Floating and Tiling",
-        action_kdl: "switch-focus-between-floating-and-tiling;",
-        category: Category::Windows,
-    },
-    ActionSpec {
-        label: "Toggle Column Tabbed Display",
-        action_kdl: "toggle-column-tabbed-display;",
-        category: Category::Windows,
-    },
-    ActionSpec {
-        label: "Center Column",
-        action_kdl: "center-column;",
-        category: Category::Windows,
-    },
-    ActionSpec {
-        label: "Center Visible Columns",
-        action_kdl: "center-visible-columns;",
-        category: Category::Windows,
-    },
-    ActionSpec {
-        label: "Switch Preset Column Width",
-        action_kdl: "switch-preset-column-width;",
-        category: Category::Windows,
-    },
-    ActionSpec {
-        label: "Switch Preset Window Height",
-        action_kdl: "switch-preset-window-height;",
-        category: Category::Windows,
-    },
-    ActionSpec {
-        label: "Reset Window Height",
-        action_kdl: "reset-window-height;",
-        category: Category::Windows,
-    },
-    ActionSpec {
-        label: "Consume or Expel Window Left",
-        action_kdl: "consume-or-expel-window-left;",
-        category: Category::Windows,
-    },
-    ActionSpec {
-        label: "Consume or Expel Window Right",
-        action_kdl: "consume-or-expel-window-right;",
-        category: Category::Windows,
-    },
-    ActionSpec {
-        label: "Expel Window From Column",
-        action_kdl: "expel-window-from-column;",
-        category: Category::Windows,
-    },
-    ActionSpec {
-        label: "Focus Column Left",
-        action_kdl: "focus-column-left;",
-        category: Category::Windows,
-    },
-    ActionSpec {
-        label: "Focus Column Right",
-        action_kdl: "focus-column-right;",
-        category: Category::Windows,
-    },
-    ActionSpec {
-        label: "Focus Window Up",
-        action_kdl: "focus-window-up;",
-        category: Category::Windows,
-    },
-    ActionSpec {
-        label: "Focus Window Down",
-        action_kdl: "focus-window-down;",
-        category: Category::Windows,
-    },
-    ActionSpec {
-        label: "Focus Workspace Up",
-        action_kdl: "focus-workspace-up;",
-        category: Category::Workspaces,
-    },
-    ActionSpec {
-        label: "Focus Workspace Down",
-        action_kdl: "focus-workspace-down;",
-        category: Category::Workspaces,
-    },
-    ActionSpec {
-        label: "Move Column to Workspace Up",
-        action_kdl: "move-column-to-workspace-up;",
-        category: Category::Workspaces,
-    },
-    ActionSpec {
-        label: "Move Column to Workspace Down",
-        action_kdl: "move-column-to-workspace-down;",
-        category: Category::Workspaces,
-    },
-    ActionSpec {
-        label: "Screenshot",
-        action_kdl: "screenshot;",
-        category: Category::Screenshots,
-    },
-    ActionSpec {
-        label: "Screenshot Screen",
-        action_kdl: "screenshot-screen;",
-        category: Category::Screenshots,
-    },
-    ActionSpec {
-        label: "Screenshot Window",
-        action_kdl: "screenshot-window;",
-        category: Category::Screenshots,
-    },
-    ActionSpec {
-        label: "Power Off Monitors",
-        action_kdl: "power-off-monitors;",
-        category: Category::System,
-    },
-    ActionSpec {
-        label: "Quit niri",
-        action_kdl: "quit;",
-        category: Category::System,
-    },
-];
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -929,15 +633,6 @@ mod tests {
         assert_eq!(groups.len(), 2);
         assert_eq!(groups[0].entries.len(), 2);
         assert_eq!(groups[1].entries.len(), 1);
-    }
-
-    #[test]
-    fn legacy_shortcuts_kdl_skips_tombstones() {
-        let file = "yours {\n    Mod+T { spawn \"foot\"; }\n    Super+X hotkey-overlay-title=null { spawn \"true\"; }\n}\nremoved \"Super+A\"\n";
-        let changes = LegacyChanges::parse_shortcuts_kdl(file).expect("parses");
-        assert_eq!(changes.yours.len(), 1);
-        assert_eq!(changes.yours[0].key, "Mod+T");
-        assert_eq!(changes.removed, ["Super+A"]);
     }
 
     #[test]
