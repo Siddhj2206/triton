@@ -82,8 +82,7 @@ pub(super) fn account_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
         ))
         .child(password_field(
             &app.theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             &app.account.password,
             PasswordField {
                 key: NodeKey::named("oobe-password"),
@@ -106,8 +105,7 @@ pub(super) fn account_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
         ))
         .child(password_field(
             &app.theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             &app.account.confirm,
             PasswordField {
                 key: NodeKey::named("oobe-confirm"),

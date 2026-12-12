@@ -107,11 +107,13 @@ pub(super) fn searched<'a>(
             .take(MATCHES)
             .map(|(code, name)| {
                 list_row(
-                    NodeKey::named(&format!("settings-found-{code}")),
-                    ListFill::Raised,
-                    false,
+                    triton_kit::ListRow {
+                        key: Some(NodeKey::named(&format!("settings-found-{code}"))),
+                        selected: false,
+                        on_click: Some(ClickHandler::new(send(with(code)))),
+                        below: None,
+                    },
                     theme,
-                    Some(ClickHandler::new(send(with(code)))),
                     [list_row_text(&name, None, false, theme)],
                 )
             })

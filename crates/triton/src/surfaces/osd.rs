@@ -518,7 +518,7 @@ fn battery_content(
         on_click: Some(ClickHandler::new(|| ShellMessage::PowerSaver)),
         ..Button::default()
     };
-    let press = button(theme, ctx.interaction, ctx.anim, spec).flex_shrink(0.0);
+    let press = button(theme, ctx.widgets(), spec).flex_shrink(0.0);
     let body = row()
         .gap(metric::osd::GAP)
         .items_center()

@@ -219,8 +219,7 @@ fn calendar(
     let today = away.then(|| {
         button(
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             Button::new("calendar-today", "Today")
                 .tone(ButtonTone::Text)
                 .size(ButtonSize::S)
@@ -230,8 +229,7 @@ fn calendar(
     let mut arrow = |key: &str, glyph: Icon, months: i32| {
         icon_button(
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             IconButton::new(key, glyph)
                 .tone(ButtonTone::Text)
                 .size(ButtonSize::S)

@@ -4,13 +4,15 @@ pub(super) fn timezone_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
     let s = &app.theme.scheme;
 
     let ntp_row = list_row(
-        NodeKey::named("oobe-tz-ntp-row"),
-        ListFill::Container,
-        false,
+        triton_kit::ListRow {
+            key: Some(NodeKey::named("oobe-tz-ntp-row")),
+            selected: false,
+            on_click: Some(ClickHandler::new(|| {
+                OobeMsg::Timezone(TimezoneMsg::ToggleNtp)
+            })),
+            below: None,
+        },
         &app.theme,
-        Some(ClickHandler::new(|| {
-            OobeMsg::Timezone(TimezoneMsg::ToggleNtp)
-        })),
         [
             icon(
                 Icon::Schedule,
@@ -25,12 +27,13 @@ pub(super) fn timezone_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
                 &app.theme,
             ),
             switch(
-                NodeKey::named("oobe-tz-ntp-switch"),
-                app.timezone.auto_ntp,
-                false,
+                triton_kit::Switch {
+                    key: NodeKey::named("oobe-tz-ntp-switch"),
+                    checked: app.timezone.auto_ntp,
+                    disabled: false,
+                },
                 &app.theme,
-                ctx.interaction,
-                ctx.anim,
+                ctx.widgets(),
                 || OobeMsg::Timezone(TimezoneMsg::ToggleNtp),
             ),
         ],
@@ -72,13 +75,15 @@ pub(super) fn timezone_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
             box_().size(SIZE.icon_m, SIZE.icon_m)
         };
         list_row(
-            NodeKey::named(&format!("oobe-tz-row-{idx}")),
-            ListFill::Container,
-            selected,
+            triton_kit::ListRow {
+                key: Some(NodeKey::named(&format!("oobe-tz-row-{idx}"))),
+                selected,
+                on_click: Some(ClickHandler::new(move || {
+                    OobeMsg::Timezone(TimezoneMsg::SelectTimezone(z.clone()))
+                })),
+                below: None,
+            },
             &app.theme,
-            Some(ClickHandler::new(move || {
-                OobeMsg::Timezone(TimezoneMsg::SelectTimezone(z.clone()))
-            })),
             [
                 icon(Icon::Public, IconStyle::Outlined, SIZE.icon_m, fg),
                 list_row_text(&zone.replace('_', " "), None, selected, &app.theme),

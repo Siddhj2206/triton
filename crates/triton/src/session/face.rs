@@ -223,6 +223,26 @@ pub(crate) fn under_pill<M>(line: Element<M>, width: f32, y: f32) -> Element<M> 
     )
 }
 
+/// Shared hover and press treatment for controls on the session backdrop.
+pub(crate) fn backdrop_button<M: Clone + 'static>(
+    content: Element<M>,
+    key: &str,
+    height: f32,
+    hover: Rgba,
+    msg: M,
+) -> Element<M> {
+    content
+        .id(NodeKey::named(key))
+        .h(height)
+        .items_center()
+        .justify_center()
+        .rounded(height / 2.)
+        .smoothing(0.)
+        .hover_bg(hover)
+        .press_scale(triton_design::motion::PRESS_SCALE)
+        .on_click(move || msg.clone())
+}
+
 /// The round power button, squarer while its menu is `open`.
 pub(crate) fn power_button<M: Clone + 'static>(
     theme: &Theme,

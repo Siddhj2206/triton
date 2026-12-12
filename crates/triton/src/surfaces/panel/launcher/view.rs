@@ -164,8 +164,7 @@ fn calc(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<
     let copy = state.system.clipboard.is_some().then(|| {
         button(
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             Button::new("launcher-copy", "Copy")
                 .lead_icon(Icon::ContentCopy)
                 .tone(ButtonTone::Filled)
@@ -227,15 +226,16 @@ fn list_body(
         list.push(item.child_opt(header).child(line));
     }
     let results = scroll_area(
-        NodeKey::named("launcher-list"),
-        ScrollExtent::Fill,
-        ScrollAreaOptions {
-            bleed: m::PAD,
-            ..ScrollAreaOptions::default()
+        triton_kit::ScrollArea {
+            key: NodeKey::named("launcher-list"),
+            extent: ScrollExtent::Fill,
+            options: ScrollAreaOptions {
+                bleed: m::PAD,
+                ..ScrollAreaOptions::default()
+            },
         },
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         list,
     );
     body.child_opt(hit).child(
@@ -275,8 +275,7 @@ fn action_button(
 ) -> Element<ShellMessage> {
     button(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         Button {
             key: NodeKey::named(&format!("launcher-action-{row_index}-{action}")),
             label: label.to_owned(),

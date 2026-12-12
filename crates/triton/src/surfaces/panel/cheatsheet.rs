@@ -284,8 +284,7 @@ fn sidebar(
     }
     let edit = button(
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         Button::new("cheatsheet-edit", "Change shortcuts")
             .lead_icon(Icon::Settings)
             .tone(ButtonTone::Veil)
@@ -446,16 +445,17 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         empty(theme)
     } else {
         scroll_area(
-            NodeKey::named("cheatsheet-list"),
-            ScrollExtent::Fill,
-            ScrollAreaOptions {
-                gap: m::SECTION_GAP,
-                bleed: m::PAD,
-                ..ScrollAreaOptions::default()
+            triton_kit::ScrollArea {
+                key: NodeKey::named("cheatsheet-list"),
+                extent: ScrollExtent::Fill,
+                options: ScrollAreaOptions {
+                    gap: m::SECTION_GAP,
+                    bleed: m::PAD,
+                    ..ScrollAreaOptions::default()
+                },
             },
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             shown,
         )
     };

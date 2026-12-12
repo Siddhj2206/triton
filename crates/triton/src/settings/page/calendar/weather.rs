@@ -70,12 +70,13 @@ fn flip(
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
     switch(
-        NodeKey::named(key),
-        on,
-        false,
+        triton_kit::Switch {
+            key: NodeKey::named(key),
+            checked: on,
+            disabled: false,
+        },
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         send(weather(to)),
     )
 }
@@ -103,11 +104,13 @@ fn found(draft: &Draft, state: &ShellState) -> Option<Element<ShellMessage>> {
             found.iter().enumerate().map(|(at, place)| {
                 let msg = weather(WeatherMsg::Choose(place.clone()));
                 list_row(
-                    NodeKey::named(&format!("settings-place-{at}")),
-                    ListFill::Raised,
-                    false,
+                    triton_kit::ListRow {
+                        key: Some(NodeKey::named(&format!("settings-place-{at}"))),
+                        selected: false,
+                        on_click: Some(ClickHandler::new(send(msg))),
+                        below: None,
+                    },
                     theme,
-                    Some(ClickHandler::new(send(msg))),
                     [list_row_text(
                         &place.name,
                         Some(&place.region),

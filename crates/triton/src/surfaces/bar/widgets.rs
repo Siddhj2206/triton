@@ -407,8 +407,10 @@ pub(super) fn view_status_pill(
         pill_status_for(status)
     };
     let pill = status_pill(
-        NodeKey::named(&format!("bar-status-{output_name}")),
-        tone,
+        triton_kit::StatusPill {
+            key: NodeKey::named(&format!("bar-status-{output_name}")),
+            status: tone,
+        },
         theme,
         ctx.anim,
         Some(ClickHandler::new(|| ShellMessage::StatusPillClicked)),
@@ -453,8 +455,10 @@ pub(super) fn view_cast_chip(
     });
     let stoppable = stop.is_some();
     let chip = status_pill(
-        NodeKey::named(&format!("bar-cast-{output_name}")),
-        PillStatus::Urgent,
+        triton_kit::StatusPill {
+            key: NodeKey::named(&format!("bar-cast-{output_name}")),
+            status: PillStatus::Urgent,
+        },
         theme,
         ctx.anim,
         None,
@@ -507,8 +511,10 @@ pub(super) fn view_privacy_chip(
         _ => None,
     };
     Some(status_pill(
-        NodeKey::named(&format!("bar-privacy-{output_name}")),
-        PillStatus::Attention,
+        triton_kit::StatusPill {
+            key: NodeKey::named(&format!("bar-privacy-{output_name}")),
+            status: PillStatus::Attention,
+        },
         theme,
         ctx.anim,
         None,
@@ -526,8 +532,10 @@ pub(super) fn view_mic_chip(
     let ink = status_fg(PillStatus::Attention, theme);
     let glyph = if *muted { Icon::MicOff } else { Icon::Mic };
     Some(status_pill(
-        NodeKey::named(&format!("bar-mic-{output_name}")),
-        PillStatus::Attention,
+        triton_kit::StatusPill {
+            key: NodeKey::named(&format!("bar-mic-{output_name}")),
+            status: PillStatus::Attention,
+        },
         theme,
         ctx.anim,
         None,
@@ -600,8 +608,10 @@ pub(super) fn view_stats_pills(
                     )
             });
             let pill = status_pill(
-                NodeKey::named(&format!("bar-stats-{output_name}-{device:?}")),
-                tone,
+                triton_kit::StatusPill {
+                    key: NodeKey::named(&format!("bar-stats-{output_name}-{device:?}")),
+                    status: tone,
+                },
                 theme,
                 ctx.anim,
                 Some(ClickHandler::new(move || {
@@ -625,8 +635,7 @@ pub(super) fn view_tray_button(
     let open = is_open(state, output_name, PanelKind::Tray);
     let button = icon_button(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         IconButton {
             key: NodeKey::named(&format!("bar-tray-{output_name}")),
             icon: Icon::MoreHoriz,
@@ -656,8 +665,7 @@ pub(super) fn view_layout_button(
     let name = state.layouts.get(state.layout)?;
     Some(button(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         Button::new(
             format!("bar-layout-{output_name}"),
             Rules::system().short(name),
@@ -679,8 +687,7 @@ pub(super) fn view_notification_bell(
     let open = is_open(state, output_name, PanelKind::Notifications);
     let bell = icon_button(
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         IconButton {
             key: NodeKey::named(&format!("bar-bell-{output_name}")),
             icon: if quiet {

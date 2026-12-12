@@ -84,8 +84,7 @@ fn bar_items(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMess
         let raise = (section.is_some() && at > 0).then(|| {
             triton_kit::icon_button(
                 &state.theme,
-                ctx.interaction,
-                ctx.anim,
+                ctx.widgets(),
                 triton_kit::IconButton::new(
                     format!("settings-bar-raise-{}", item.name()),
                     Icon::ExpandLess,
@@ -122,8 +121,7 @@ fn qs_tiles(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessa
         let raise = (on && at > 0).then(|| {
             triton_kit::icon_button(
                 &state.theme,
-                ctx.interaction,
-                ctx.anim,
+                ctx.widgets(),
                 triton_kit::IconButton::new(
                     format!("settings-qs-raise-{}", tile.name()),
                     Icon::ExpandLess,

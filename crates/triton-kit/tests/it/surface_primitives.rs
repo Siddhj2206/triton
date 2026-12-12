@@ -304,8 +304,10 @@ fn action_button(
 ) -> Element<Msg> {
     triton_kit::button(
         &Theme::dark(),
-        &InteractionState::default(),
-        &mut Animator::new(),
+        triton_engine::WidgetContext {
+            interaction: &InteractionState::default(),
+            anim: &mut Animator::new(),
+        },
         triton_kit::Button {
             key: key.into(),
             label: label.into(),
@@ -328,8 +330,10 @@ fn scrim_blocks_clicks_scrolls_and_hover_below() {
     // A clickable button and a scrollable column sit *below* the scrim.
     let below = triton_kit::button(
         &theme,
-        &interaction,
-        &mut anim,
+        triton_engine::WidgetContext {
+            interaction: &interaction,
+            anim: &mut anim,
+        },
         triton_kit::Button {
             key: "below".into(),
             label: "Below".into(),
@@ -338,12 +342,16 @@ fn scrim_blocks_clicks_scrolls_and_hover_below() {
         },
     );
     let scroller = scroll_area::<Msg>(
-        "sa-below",
-        ScrollExtent::Fixed(120.0),
-        ScrollAreaOptions::default(),
+        triton_kit::ScrollArea {
+            key: ("sa-below").into(),
+            extent: ScrollExtent::Fixed(120.0),
+            options: ScrollAreaOptions::default(),
+        },
         &theme,
-        &interaction,
-        &mut anim,
+        triton_engine::WidgetContext {
+            interaction: &interaction,
+            anim: &mut anim,
+        },
         (0..8).map(|_| box_().w(160.0).h(40.0).bg(Rgba::WHITE)),
     );
     anim.begin_frame(t0, false);
@@ -476,8 +484,10 @@ fn destructive_button_tone_uses_error_container() {
     paint::<Msg>(
         triton_kit::button(
             &theme,
-            &InteractionState::default(),
-            &mut Animator::new(),
+            triton_engine::WidgetContext {
+                interaction: &InteractionState::default(),
+                anim: &mut Animator::new(),
+            },
             triton_kit::Button {
                 key: "d".into(),
                 label: "X".into(),
@@ -581,11 +591,13 @@ fn list_group_assigns_outer_inner_and_single_corners() {
             &theme,
             (0..n).map(|i| {
                 list_row(
-                    NodeKey::from_pair("row", i),
-                    ListFill::Container,
-                    false,
+                    triton_kit::ListRow {
+                        key: Some(NodeKey::from_pair("row", i)),
+                        selected: false,
+                        on_click: None,
+                        below: None,
+                    },
                     &theme,
-                    None,
                     [list_row_text("Title", Some("Sub"), false, &theme)],
                 )
             }),
@@ -648,19 +660,23 @@ fn list_group_veil_and_selected_fill() {
             &theme,
             [
                 list_row(
-                    "a",
-                    ListFill::Veil,
-                    true,
+                    triton_kit::ListRow {
+                        key: Some(("a").into()),
+                        selected: true,
+                        on_click: None,
+                        below: None,
+                    },
                     &theme,
-                    None,
                     [list_row_text("Sel", None, true, &theme)],
                 ),
                 list_row(
-                    "b",
-                    ListFill::Veil,
-                    false,
+                    triton_kit::ListRow {
+                        key: Some(("b").into()),
+                        selected: false,
+                        on_click: None,
+                        below: None,
+                    },
                     &theme,
-                    None,
                     [list_row_text("Row", None, false, &theme)],
                 ),
             ],
@@ -691,17 +707,18 @@ fn scroll_frame(
 ) -> BuiltFrame<Msg> {
     paint(
         scroll_area::<Msg>(
-            "sa",
-            ScrollExtent::Fixed(100.0),
-            ScrollAreaOptions {
-                gap: 0.0,
-                padding: Edges::ZERO,
-                edge_fade: Some(Edges::xy(0.0, 12.0)),
-                ..ScrollAreaOptions::default()
+            triton_kit::ScrollArea {
+                key: ("sa").into(),
+                extent: ScrollExtent::Fixed(100.0),
+                options: ScrollAreaOptions {
+                    gap: 0.0,
+                    padding: Edges::ZERO,
+                    edge_fade: Some(Edges::xy(0.0, 12.0)),
+                    ..ScrollAreaOptions::default()
+                },
             },
             theme,
-            interaction,
-            anim,
+            triton_engine::WidgetContext { interaction, anim },
             (0..8).map(|_| box_().w(160.0).h(40.0).bg(Rgba::WHITE)),
         ),
         (160.0, 100.0),
@@ -722,12 +739,16 @@ fn a_filling_scroll_area_takes_what_its_column_has_left() {
     anim.begin_frame(Instant::now(), false);
     let list = |extent| {
         scroll_area::<Msg>(
-            "sa",
-            extent,
-            ScrollAreaOptions::default(),
+            triton_kit::ScrollArea {
+                key: ("sa").into(),
+                extent,
+                options: ScrollAreaOptions::default(),
+            },
             &theme,
-            &interaction,
-            &mut Animator::new(),
+            triton_engine::WidgetContext {
+                interaction: &interaction,
+                anim: &mut Animator::new(),
+            },
             (0..20).map(|_| box_().w(160.0).h(40.0).bg(Rgba::WHITE)),
         )
     };
@@ -761,12 +782,16 @@ fn a_filling_scroll_area_takes_what_its_column_has_left() {
     // Short content under `AtMost` keeps its own height.
     let mut dl = DrawList::default();
     let short = scroll_area::<Msg>(
-        "short",
-        ScrollExtent::AtMost(200.0),
-        ScrollAreaOptions::default(),
+        triton_kit::ScrollArea {
+            key: ("short").into(),
+            extent: ScrollExtent::AtMost(200.0),
+            options: ScrollAreaOptions::default(),
+        },
         &theme,
-        &interaction,
-        &mut anim,
+        triton_engine::WidgetContext {
+            interaction: &interaction,
+            anim: &mut anim,
+        },
         (0..2).map(|_| box_().w(160.0).h(40.0).bg(Rgba::WHITE)),
     );
     let column = col()
@@ -1044,9 +1069,11 @@ fn a_table_lines_figures_up_under_their_heads_and_picks_a_row() {
         ],
     );
     let picked = table_row(
-        "row",
-        TableDensity::Regular,
-        true,
+        triton_kit::TableRow {
+            key: ("row").into(),
+            density: TableDensity::Regular,
+            selected: true,
+        },
         &theme,
         Some(ClickHandler::new(|| Msg::Action("pick"))),
         vec![(figure(40.0), None), (figure(20.0), Some(80.0))],
@@ -1264,4 +1291,34 @@ fn bar_island_items_are_concentric_with_the_pill() {
         concentric(metric::bar::ITEM / 2.0, metric::bar::PAD),
         triton_design::SIZE.bar_height / 2.0
     );
+}
+
+#[test]
+fn group_fill_drives_row_feedback_even_with_a_below_slot() {
+    for theme in [Theme::dark(), Theme::light()] {
+        for fill in [ListFill::Raised, ListFill::Container, ListFill::Veil] {
+            let row = list_row(
+                triton_kit::ListRow {
+                    key: Some("choice".into()),
+                    selected: false,
+                    on_click: Some(ClickHandler::new(|| Msg::Action("choose"))),
+                    below: Some(box_().id("details")),
+                },
+                &theme,
+                [box_().id("label")],
+            );
+            let group = list_group(fill, &theme, [row]);
+            let row = &group.children[0];
+            let background = row.visual.fill.expect("group supplies the fill");
+            assert_eq!(row.children.len(), 2);
+            assert_eq!(
+                row.visual.hover_fill,
+                Some(background.over(theme.scheme.on_surface, STATE_LAYER.hover))
+            );
+            assert_eq!(
+                row.visual.press_fill,
+                Some(background.over(theme.scheme.on_surface, STATE_LAYER.press))
+            );
+        }
+    }
 }

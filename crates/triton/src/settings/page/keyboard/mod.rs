@@ -40,8 +40,7 @@ fn small(
 ) -> Message {
     icon_button(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         IconButton::new(key, glyph)
             .tone(ButtonTone::Text)
             .size(ButtonSize::S)
@@ -92,8 +91,7 @@ fn add(
     let toggle = msg(KeyboardMsg::Open(KeyboardPart::AddLayout));
     let control = button(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         Button::new("settings-layout-add", if open { "Cancel" } else { "Add" })
             .tone(ButtonTone::Tonal)
             .size(ButtonSize::S)
@@ -128,11 +126,15 @@ fn add(
                 .map(|(layout, name)| {
                     let key = format!("settings-layout-{}-{}", layout.code, layout.variant);
                     list_row(
-                        NodeKey::named(&key),
-                        ListFill::Raised,
-                        false,
+                        triton_kit::ListRow {
+                            key: Some(NodeKey::named(&key)),
+                            selected: false,
+                            on_click: Some(ClickHandler::new(send(change(Change::Add(
+                                layout.clone(),
+                            ))))),
+                            below: None,
+                        },
                         theme,
-                        Some(ClickHandler::new(send(change(Change::Add(layout.clone()))))),
                         [list_row_text(name, None, false, theme)],
                     )
                 })
@@ -200,8 +202,7 @@ fn stepped(
             width - 2.0 * m::ROW_PAD,
         ),
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         move |v| {
             let steps = (v.clamp(0.0, 1.0) * span / step as f32).round() as u32;
             ShellMessage::Settings(change(with((low + steps * step).min(high))))

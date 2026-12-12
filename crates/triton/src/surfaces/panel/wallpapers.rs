@@ -329,8 +329,7 @@ fn dock(
     let listed = &state.wallpapers;
     let up = icon_button(
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         IconButton::new("wallpapers-up", Icon::ArrowBack)
             .tone(ButtonTone::Veil)
             .size(ButtonSize::S)

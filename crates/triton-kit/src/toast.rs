@@ -4,15 +4,14 @@
 use crate::MaterialExt;
 use crate::Theme;
 use crate::metric;
-use crate::theme::StateLayerExt;
-use triton_design::icon::{Icon, IconStyle};
+use triton_design::icon::Icon;
 use triton_design::material::{Material, ShadowToken};
 use triton_design::shape::{CORNER_SMOOTHING, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::anim::Animator;
 use triton_engine::style::{Corners, Edges, Rgba};
 use triton_engine::ui::{
-    ClickHandler, Element, InteractionState, NodeKey, box_, col, icon, image, row, text,
+    ClickHandler, Element, InteractionState, NodeKey, box_, col, image, row, text,
 };
 
 use crate::button::{Button, ButtonTone, button};
@@ -141,17 +140,13 @@ fn toast_header<M: 'static>(
         header = header.child(text(time, TypeStyle::BODY_S, muted));
     }
     if let Some(dismiss) = on_dismiss {
-        header = header.child(
-            box_()
-                .id(key.child("toast dismiss"))
-                .size(metric::toast::DISMISS, metric::toast::DISMISS)
-                .items_center()
-                .justify_center()
-                .pill(metric::toast::DISMISS)
-                .state_layers(Rgba::TRANSPARENT, content)
-                .on_click(dismiss)
-                .child(icon(Icon::Close, IconStyle::Outlined, SIZE.icon_s, muted)),
-        );
+        header = header.child(crate::button::close_button(
+            key.child("toast dismiss"),
+            metric::toast::DISMISS,
+            content,
+            muted,
+            dismiss,
+        ));
     }
     header
 }
@@ -317,7 +312,11 @@ fn toast_actions<M: 'static>(
         if critical && action.tone == ButtonTone::Filled {
             action.tone = ButtonTone::Inverse;
         }
-        let el = button(theme, interaction, anim, action);
+        let el = button(
+            theme,
+            triton_engine::WidgetContext { interaction, anim },
+            action,
+        );
         row_el = row_el.child(if split { el.flex_1() } else { el });
     }
     row_el

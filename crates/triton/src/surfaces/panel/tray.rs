@@ -360,8 +360,7 @@ fn heading(app: &str, state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<
     let title = item(state, app).map_or_else(String::new, |app| app.title.clone());
     let back = icon_button(
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         IconButton::new("tray-back", Icon::ArrowBack)
             .tone(ButtonTone::Text)
             .size(ButtonSize::S)
@@ -395,16 +394,16 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         .gap(m::GAP)
         .child_opt(head)
         .child(scroll_area(
-            NodeKey::named("tray-body"),
-            ScrollExtent::AtMost(m::LIST_MAX),
-            ScrollAreaOptions {
-                bleed: m::PAD,
-                ..ScrollAreaOptions::default()
+            triton_kit::ScrollArea {
+                key: NodeKey::named("tray-body"),
+                extent: ScrollExtent::AtMost(m::LIST_MAX),
+                options: ScrollAreaOptions {
+                    bleed: m::PAD,
+                    ..ScrollAreaOptions::default()
+                },
             },
             &state.theme,
-            ctx.interaction,
-            ctx.anim,
-            // A scrolled child keeps its height.
+            ctx.widgets(),
             [body.flex_shrink(0.0)],
         ));
     Card {

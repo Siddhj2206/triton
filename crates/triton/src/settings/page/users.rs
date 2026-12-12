@@ -143,8 +143,7 @@ fn sign_in(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> E
         ] {
             fields = fields.child(password_field(
                 &state.theme,
-                ctx.interaction,
-                ctx.anim,
+                ctx.widgets(),
                 value,
                 PasswordField {
                     key: NodeKey::named(&format!("settings-{field:?}")),

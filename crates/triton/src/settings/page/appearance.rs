@@ -150,8 +150,7 @@ fn hero(width: f32, state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<Sh
     };
     let change = button(
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         Button::new("settings-wallpaper", "Change wallpaper")
             .lead_icon(Icon::Wallpaper)
             .tone(ButtonTone::Tonal)

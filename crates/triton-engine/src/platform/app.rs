@@ -278,6 +278,21 @@ pub struct ViewContext<'a> {
     pub images: &'a ImageStore,
 }
 
+/// The interaction and animation state borrowed by interactive widgets.
+pub struct WidgetContext<'a> {
+    pub interaction: &'a InteractionState,
+    pub anim: &'a mut Animator,
+}
+
+impl ViewContext<'_> {
+    pub fn widgets(&mut self) -> WidgetContext<'_> {
+        WidgetContext {
+            interaction: self.interaction,
+            anim: self.anim,
+        }
+    }
+}
+
 impl fmt::Debug for ViewContext<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ViewContext")

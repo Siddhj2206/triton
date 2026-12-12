@@ -723,8 +723,7 @@ fn countdown(
         ));
     let cancel = button(
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         Button::new("power-cancel", "Cancel")
             .tone(ButtonTone::Veil)
             .size(ButtonSize::L)
