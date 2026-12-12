@@ -5,7 +5,7 @@ pub(super) struct TitleTransition {
     current: Option<TitleSnapshot>,
     outgoing: Option<TitleSnapshot>,
     kind: TitleSwapKind,
-    anim: Animated,
+    anim: PresenceTrack,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,12 +33,7 @@ impl TitleTransition {
             current: None,
             outgoing: None,
             kind: TitleSwapKind::Slot,
-            anim: Animated::new(
-                1.0,
-                Motion::ENTER.or_reduced(reduce_motion),
-                TITLE_EPSILON,
-                now,
-            ),
+            anim: PresenceTrack::new(true, Motion::ENTER.or_reduced(reduce_motion), now),
         }
     }
 
@@ -54,7 +49,7 @@ impl TitleTransition {
             self.current = next;
             self.outgoing = None;
             self.kind = TitleSwapKind::Slot;
-            self.anim.snap(f32::from(self.current.is_some()), now);
+            self.anim.snap(self.current.is_some(), now);
             return false;
         }
         if self.current == next {
@@ -74,9 +69,9 @@ impl TitleTransition {
         };
         self.outgoing = std::mem::replace(&mut self.current, next);
         self.set_reduce_motion(reduce_motion, now);
-        let target = f32::from(self.current.is_some());
-        self.anim.snap(1.0 - target, now);
-        self.anim.set_target(target, now);
+        let target = self.current.is_some();
+        self.anim.snap(!target, now);
+        self.anim.set_visible(target, now);
         true
     }
 
@@ -108,7 +103,7 @@ fn window_icon_by_app(app_id: Option<&str>, state: &ShellState) -> Element<Shell
             Icon::WebAsset,
             IconStyle::Filled,
             SIZE.icon_m,
-            Rgba::from_color(state.theme.scheme.primary),
+            state.theme.scheme.primary,
         ),
     }
 }
@@ -148,7 +143,7 @@ fn title_content(
         .child(text(
             snapshot.name.clone(),
             TypeStyle::LABEL_L,
-            Rgba::from_color(state.theme.scheme.on_surface),
+            state.theme.scheme.on_surface,
         ))
         .child_opt(document)
 }
@@ -159,7 +154,7 @@ fn title_doc(document: &str, room: f32, theme: &Theme) -> Option<Element<ShellMe
             text(
                 document.to_owned(),
                 TypeStyle::BODY_S,
-                Rgba::from_color(theme.scheme.on_surface_variant),
+                theme.scheme.on_surface_variant,
             )
             .text_overflow(TextOverflow::Fade(metric::bar::TITLE_FADE as u16)),
         )
@@ -194,10 +189,7 @@ pub(super) fn view_focused_title(
             .gap(metric::bar::TITLE_PAD)
             .px(metric::bar::TITLE_PAD)
             .items_center()
-            .child(
-                divider(Orientation::Vertical, DividerStyle::OnGlass, theme)
-                    .h(metric::bar::DIVIDER),
-            )
+            .child(divider(Orientation::Vertical, theme).h(metric::bar::DIVIDER))
             .child(title)
     };
     let doc = |snapshot: &TitleSnapshot| title_doc(&snapshot.document, room, theme);
@@ -207,7 +199,7 @@ pub(super) fn view_focused_title(
         return Some(with_divider(content(&current).id(key)));
     };
 
-    let p = transition.anim.value(now).clamp(0.0, 1.0);
+    let p = transition.anim.sample(now).progress;
     let Some(cur) = &transition.current else {
         let old = transition.outgoing.as_ref()?;
         if transition.is_settled(now) && p <= TITLE_EPSILON {

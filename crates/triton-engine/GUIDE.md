@@ -18,7 +18,7 @@ fn view(_ctx: &mut ViewContext<'_>) -> Element<()> {
     col()
         .p(16.0)
         .gap(8.0)
-        .bg(Rgba::new(0.1, 0.1, 0.12, 1.0))
+        .bg(Rgba::from_rgba(0.1, 0.1, 0.12, 1.0))
         .rounded(20.0)
         .child(text("Hello", FontSpec::ui(14.0), Rgba::WHITE))
         .child(box_().h(4.0).w_full().bg(Rgba::WHITE.with_alpha(0.2)))
@@ -40,7 +40,7 @@ assert!(session.frame().content_size.0 > 0.0);
 | Overlay | `.absolute().inset_xy(x, y)` |
 | Paint | `.bg(color)`, `.bg_gradient(g)` / `.fill(color or gradient)`, `.border(w, color)`, `.rounded(r)`, `.shadow(..)`, `.top_highlight(c)`, `.blur_behind()` (a material, fill plus highlight, border and blur, is the kit's `MaterialExt::material(m, &theme)`) |
 | State layers | `.hover_bg(c)`, `.press_bg(c)`, `.press_scale(s)`: the fills ease in and out over 80 ms and the press scale springs, on the surface's animator (the one-shot `layout_and_paint` shows them at once); a control's M3 hover and press layers are the kit's `StateLayerExt::state_layers(fill, ink)` |
-| Interaction | `.id(key)` + `.on_click(..)`, `.on_secondary_click(..)`, `.on_middle_click(..)`, `.on_drag(..)`, `.on_drag_gesture(..)`, `.on_hover(..)`, `.on_scroll(..)`, `.hoverable()`, `.focusable()` |
+| Interaction | `.id(key)` + `.on_click(..)`, `.on_secondary_click(..)`, `.on_middle_click(..)`, `.on_drag_gesture(..)`, `.on_hover(..)`, `.on_scroll(..)`, `.hoverable()`, `.focusable()` |
 | Keys | `.on_key(..)` (focusable), `.on_surface_key(..)` (surface-wide) |
 | Scrolling | `.scroll_y()`, `.scroll_x()`, `InteractionState::request_scroll_into_view` / `AppCommand::ScrollIntoView`, `ScrollAlign::Center` via the `_aligned` forms |
 | Pointer pass-through | `.input_transparent()` (subtree), `.input_opaque()` (blocks below) |
@@ -67,7 +67,7 @@ fn view(app: &App, ctx: &mut ViewContext<'_>) -> Element<()> {
     // Any Animatable type: f32, (f32, f32), [f32; N], Point, Rgba, Corners, Rect, SubtreeTransform.
     let tint = ctx.anim.animate(
         "panel/tint",
-        if app.open { Rgba::new(0.2, 0.3, 0.6, 1.0) } else { Rgba::new(0.1, 0.1, 0.1, 1.0) },
+        if app.open { Rgba::from_rgba(0.2, 0.3, 0.6, 1.0) } else { Rgba::from_rgba(0.1, 0.1, 0.1, 1.0) },
         Spring::EFFECTS,
     );
     // Eased tweens + stagger for choreography: item i starts 30 ms after item i - 1.
@@ -139,7 +139,7 @@ s.render(|ctx| view(false, ctx)); // still mounted while it animates out
 assert!(s.frame().nodes.iter().any(|n| n.key == Some("toast".into())));
 ```
 
-### Loops, keyframes, shakes
+### Loops and keyframes
 
 ```rust
 use std::f32::consts::TAU;
@@ -149,24 +149,22 @@ use triton_engine::{Easing, HeadlessSession, Keyframes, Repeat, SubtreeTransform
 let mut s = HeadlessSession::<()>::new((100.0, 100.0), 1.0);
 s.render(|ctx| {
     // Phase in 0..1 that wraps every period: spinners, shimmer, wave phase.
-    let spin = ctx.anim.clock("spinner", Duration::from_millis(900));
+    let spin = ctx.anim.phase("spinner", true, Duration::from_millis(900), triton_engine::Spring::SPATIAL);
     // Multi-stop sequences with per-segment easing, repeat and direction.
     let pulse = Keyframes::new(Duration::from_millis(900), 1.0_f32)
         .at(0.15, 1.15, Easing::EASE_OUT)
         .at(0.4, 1.0, Easing::STANDARD)
         .at(1.0, 1.0, Easing::Linear)
         .repeat(Repeat::Forever);
-    let scale = ctx.anim.keyframes("heart", &pulse);
-    // Damped horizontal shake (wrong password).
-    let dx = ctx.anim.shake_offset("pin");
+    let scale = ctx.anim.keyframes_with_trigger("heart", &pulse, 0);
     box_()
         .size(40.0, 40.0)
         .bg(Rgba::WHITE)
-        .transform(SubtreeTransform::rotation(spin * TAU).scaled(scale).translated(dx, 0.0))
+        .transform(SubtreeTransform::rotation(spin * TAU).scaled(scale))
 });
 ```
 
-Restart a sequence by passing a changing trigger to `keyframes_with_trigger(key, &kf, counter)`. Start a shake with `anim.trigger_shake("pin", 8.0)`.
+Restart a sequence by passing a changing trigger to `keyframes_with_trigger(key, &kf, counter)`.
 
 ### Reduced motion
 
@@ -194,7 +192,7 @@ s.render(|ctx| {
             .id("card")
             .size(120.0, 80.0)
             .rounded(16.0)
-            .bg(Rgba::new(0.2, 0.4, 0.9, 1.0))
+            .bg(Rgba::from_rgba(0.2, 0.4, 0.9, 1.0))
             .transform(SubtreeTransform::rotation(tilt).scaled(1.05))
             .child(text("tilted", FontSpec::ui(14.0), Rgba::WHITE)),
     )
@@ -205,115 +203,23 @@ assert!((card.rotation - PI / 12.0).abs() < 1e-4);
 
 The constructors are `translation`, `rotation` and `scaling`; the chainable modifiers are `.translated`, `.rotated`, `.scaled` and `.with_opacity`.
 
-## Gradients
+## Gradients and vector paths
 
-`Gradient::linear(angle)`, `Gradient::radial()` and `Gradient::conic(start_angle)` take positions as fractions of the painted box. Add colors with `.stop(offset, color)` or evenly with `.colors([..])`. Interpolation is premultiplied, so fading to transparent stays clean.
-
-```rust
-use std::f32::consts::FRAC_PI_2;
-use triton_engine::{Gradient, HeadlessSession, Rgba, box_, col};
-
-let mut s = HeadlessSession::<()>::new((200.0, 200.0), 1.0);
-s.render(|_| {
-    col()
-        // top → bottom scrim
-        .child(box_().size(200.0, 60.0).bg_gradient(
-            Gradient::linear(FRAC_PI_2).stop(0.0, Rgba::TRANSPARENT).stop(1.0, Rgba::BLACK.with_alpha(0.6)),
-        ))
-        // off-center spotlight; `.fill()` on a box is the same as bg / bg_gradient
-        .child(box_().size(200.0, 60.0).rounded(16.0).fill(
-            Gradient::radial().center(0.3, 0.4).radius(0.6, 0.8).colors([Rgba::WHITE, Rgba::TRANSPARENT]),
-        ))
-        // hue ring background
-        .child(box_().size(60.0, 60.0).rounded(30.0).fill(Gradient::conic(0.0).colors([
-            Rgba::new(1.0, 0.0, 0.0, 1.0),
-            Rgba::new(0.0, 0.0, 1.0, 1.0),
-            Rgba::new(1.0, 0.0, 0.0, 1.0),
-        ])))
-});
-```
-
-Hover and press colors (`.hover_bg`, `.press_bg`) override a gradient background while active.
-
-## Vector paths
-
-`Path` holds Bézier geometry. The `path(p)` element draws it with `.fill(..)` and/or `.stroke(width, ..)`; **nothing is drawn without at least one of them**. Each paint can be a color or a gradient.
-
-- **Building paths:** `move_to`, `line_to`, `quad_to`, `cubic_to`, `arc_to` (SVG semantics), `close`, plus the shapes `circle`, `ellipse`, `rect`, `rounded_rect`, `polyline`, `polygon`, `arc`, `pie` and `star`. `Path::svg("M..")` parses SVG path data, e.g. icons pasted from Figma or Phosphor.
-- **Sizing:** the element is sized to the geometry's extent from (0, 0). `.view_box(w, h)` makes the path's coordinates a `w × h` canvas that scales to fit the element (SVG `viewBox`), and `.size(..)` overrides the size. `.stretch(w, h)` instead stretches the canvas to the element on each axis with strokes kept at their width, for charts that take whatever width layout gives them (`.w_full()`); it gives the element no size.
-- **Strokes:** `.stroke_cap(LineCap::Round)`, `.stroke_join(LineJoin::Round)`, `.dash(&[on, off], offset)`, `.fill_rule(FillRule::EvenOdd)`.
-- **Cutting:** `.cut(other, gap)` takes another path, and a gap around it, out of the fill, so overlapping shapes stay apart over any background (the lock screen's clock).
+Use `Gradient::linear(angle)` with `.stop(offset, color)` or `.colors([..])`.
+Paths take SVG path data or explicit line, quadratic and cubic commands.
+Use a view box to scale the path to the available space.
 
 ```rust
-use std::f32::consts::PI;
-use std::time::Duration;
-use triton_engine::{
-    Gradient, HeadlessSession, LineCap, Path, Rgba, Spring, SubtreeTransform, box_, path, row,
-};
+use triton_engine::{Element, Gradient, Path, Rgba, path};
 
-let mut s = HeadlessSession::<()>::new((300.0, 100.0), 1.0);
-s.render(|ctx| {
-    // Progress ring: trim(0, p) draws the arc on; animate p with a spring.
-    let p = ctx.anim.animate("battery", 0.72_f32, Spring::SPATIAL);
-    let ring = path(Path::arc(32.0, 32.0, 26.0, -PI / 2.0, 2.0 * PI))
-        .view_box(64.0, 64.0)
-        .stroke(6.0, Gradient::conic(-PI / 2.0).colors([
-            Rgba::new(0.3, 0.8, 0.5, 1.0),
-            Rgba::new(0.2, 0.5, 1.0, 1.0),
-        ]))
-        .stroke_cap(LineCap::Round)
-        .trim(0.0, p);
-
-    // Spinner: a 25 % arc chasing its tail.
-    let phase = ctx.anim.clock("spin", Duration::from_millis(1000));
-    let spinner = path(Path::circle(12.0, 12.0, 9.0))
-        .view_box(24.0, 24.0)
-        .size(24.0, 24.0)
-        .stroke(2.5, Rgba::WHITE)
-        .stroke_cap(LineCap::Round)
-        .trim(0.0, 0.25)
-        .transform(SubtreeTransform::rotation(phase * 2.0 * PI));
-
-    // Marching ants: animate the dash offset.
-    let ants = path(Path::rounded_rect(1.0, 1.0, 98.0, 58.0, 10.0))
-        .stroke(1.5, Rgba::WHITE)
-        .dash(&[6.0, 4.0], phase * 10.0);
-
-    row().gap(12.0).child(ring).child(spinner).child(box_().child(ants))
-});
+let check: Element<()> = path(Path::svg("M4 12L9 17L20 6"))
+    .view_box(24.0, 24.0)
+    .stroke(2.0, Gradient::linear(0.0).colors([Rgba::WHITE, Rgba::TRANSPARENT]));
 ```
 
-### Morphing and motion along a path
-
-```rust
-use std::f32::consts::PI;
-use triton_engine::{HeadlessSession, Path, Rgba, Spring, SubtreeTransform, box_, path};
-
-let play = Path::polygon(&[(6.0, 4.0), (20.0, 12.0), (6.0, 20.0)]);
-let pause = Path::rect(5.0, 4.0, 5.0, 16.0).append(&Path::rect(14.0, 4.0, 5.0, 16.0));
-let track = Path::new().move_to(0.0, 40.0).cubic_to(60.0, -20.0, 140.0, 100.0, 200.0, 40.0);
-
-let mut s = HeadlessSession::<()>::new((220.0, 80.0), 1.0);
-s.render(|ctx| {
-    // Any two paths morph: structure is normalized automatically.
-    let t = ctx.anim.animate("playpause", 1.0_f32, Spring::SPATIAL);
-    let icon = path(play.morph(&pause, t)).view_box(24.0, 24.0).fill(Rgba::WHITE);
-
-    // Place a dot at 40 % along a curve, rotated to the curve's tangent.
-    let (pt, angle) = track.point_at(0.4).unwrap();
-    let dot = box_()
-        .absolute()
-        .inset_xy(pt.x - 4.0, pt.y - 4.0)
-        .size(8.0, 8.0)
-        .rounded(2.0)
-        .bg(Rgba::WHITE)
-        .transform(SubtreeTransform::rotation(angle));
-
-    box_().size(220.0, 80.0).child(icon).child(dot)
-});
-```
-
-Other path ops: `bounds()`, `length()`, `trim(a, b)`, `translated`, `scaled`, `rotated(angle, cx, cy)`, and `map(|p| ..)`.
+For menus, `BuiltFrame::popover` looks up a trigger by key and places
+the measured menu within the usable viewport. For triggers on a separate
+surface, pass their coordinates in the destination space to `Rect::popover`.
 
 ## Performance rules
 
@@ -321,12 +227,12 @@ The engine is cheap when you let its caches work.
 
 - **Paths:**
   - A path is rasterized once and cached by geometry, scale and quarter-pixel phase. Moving, fading, rotating or recoloring it afterwards costs one textured quad per frame.
-  - Changing the geometry, `trim`, dashes or `view_box` re-rasterizes **that path only**. Animating `trim` on a small icon or ring is fine; morphing a full-screen path every frame is not.
+  - Changing the geometry or `view_box` re-rasterizes that path.
   - Prefer `SubtreeTransform::rotation` over `Path::rotated` for spinning things: the transform rotates on the GPU and never re-rasterizes.
 - **Boxes, borders, shadows and gradients** are pure GPU SDF math with no rasterization, so animate them freely.
 - **Text** is shaped once per (string, font, width) and glyphs are cached. Animating `scale` re-rasterizes glyphs at quantized steps only.
 - **Keys are cheap.** Give list rows stable keys so animations and hover follow the data, not the index.
-- **Frames:** don't request them yourself. The `Animator` keeps frames coming only while values move, and `clock`/infinite keyframes keep them coming until they leave the tree.
+- **Frames:** don't request them yourself. The `Animator` keeps frames coming only while values move, and infinite keyframes keep them coming until they leave the tree.
 
 ## Input
 

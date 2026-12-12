@@ -32,7 +32,7 @@ pub(crate) const GREETER_DIR: &str = "/var/lib/triton-greeter";
 const MAGIC_V1: &str = "triton-backdrop 1";
 const MAGIC_V2: &str = "triton-backdrop 2";
 /// What darkens the picture under the date and the clock.
-const NIGHT: Rgba = Rgba::from_color(triton_design::swatch::LOCK_NIGHT);
+const NIGHT: Rgba = triton_design::swatch::LOCK_NIGHT;
 
 /// A wallpaper restored from the kept QOI cache alongside the pixel cover it
 /// was decoded for.
@@ -122,7 +122,7 @@ pub(crate) fn dimmed_image_scaled<M>(
         pic = pic.transform(SubtreeTransform::scaling(scale));
     }
     root.child(layer().clip().child(pic))
-        .child(layer().bg(Rgba::new(0.0, 0.0, 0.0, dim)))
+        .child(layer().bg(Rgba::from_rgba(0.0, 0.0, 0.0, dim)))
         .child(layer().bg_gradient(fade(0.0, 0.3, 0.35)))
         .child(layer().bg_gradient(fade(std::f32::consts::FRAC_PI_2, 0.25, 0.12)))
 }
@@ -430,6 +430,30 @@ pub(crate) fn kept_seed(dir: &Path) -> Option<Color> {
 /// The colours kept in `dir`.
 pub(crate) fn kept_theme(dir: &Path) -> Option<Theme> {
     kept_seed(dir).map(theme_from)
+}
+
+/// Use the first saved accent independently of the wallpaper cache. Lock
+/// screens require a matching choice. A greeter may use any kept wallpaper.
+pub(crate) fn initial(
+    dirs: &[&Path],
+    path: Option<&Path>,
+    require_choice: bool,
+) -> (Option<Theme>, Backdrop) {
+    let accent = dirs.iter().find_map(|dir| kept_theme(dir));
+    if require_choice && path.is_none() {
+        return (accent, Backdrop::None);
+    }
+    let expected = if require_choice { path } else { None };
+    if let Some(kept) = dirs.iter().find_map(|dir| kept_wallpaper(dir, expected)) {
+        return (
+            accent.or_else(|| Some(theme_from(kept.image.seed))),
+            Backdrop::Pending(kept.image.data),
+        );
+    }
+    if let Some((image, theme)) = path.and_then(decode) {
+        return (accent.or(Some(theme)), Backdrop::Pending(image));
+    }
+    (accent, Backdrop::None)
 }
 
 #[cfg(test)]

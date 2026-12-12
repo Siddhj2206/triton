@@ -16,13 +16,10 @@ use crate::state::ShellState;
 use crate::surfaces::panel::quick_settings::QsMessage;
 use triton_design::icon::Icon;
 use triton_design::typography::TypeStyle;
-use triton_engine::ui::ClickHandler;
-use triton_engine::{
-    DragEvent, DragPhase, Element, NodeKey, Rgba, ViewContext, box_, col, row, text,
-};
+
+use triton_engine::{DragEvent, DragPhase, Element, NodeKey, ViewContext, box_, col, row, text};
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, SegmentedItem, SegmentedStyle, SliderOptions, button,
-    segmented, slider,
+    Button, ButtonSize, ButtonTone, SegmentedItem, SegmentedStyle, button, segmented, slider,
 };
 
 pub(super) fn body(
@@ -160,16 +157,11 @@ fn arrangements(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
             }
             let forget = button(
                 &state.theme,
-                ctx.interaction,
-                ctx.anim,
-                Button {
-                    key: NodeKey::named(&format!("settings-arrangement-{at}")),
-                    label: "Forget".to_owned(),
-                    tone: ButtonTone::Text,
-                    size: ButtonSize::S,
-                    on_click: Some(ClickHandler::new(send(SettingsMsg::ForgetArrangement(at)))),
-                    ..Button::default()
-                },
+                ctx.widgets(),
+                Button::new(format!("settings-arrangement-{at}"), "Forget")
+                    .tone(ButtonTone::Text)
+                    .size(ButtonSize::S)
+                    .on_click(send(SettingsMsg::ForgetArrangement(at))),
             );
             Setting::new(title)
                 .glyph(Icon::Monitor)
@@ -247,14 +239,14 @@ fn night_light(
     let span = (high - low) as f32;
     let kelvin = state.prefs.night_temperature.clamp(low, high);
     let warmth = slider(
-        NodeKey::named("settings-night-temperature"),
-        // Further right is warmer.
-        (high - kelvin) as f32 / span,
-        width - 2.0 * m::ROW_PAD,
-        SliderOptions::default(),
+        triton_kit::Slider::new(
+            "settings-night-temperature",
+            // Further right is warmer.
+            (high - kelvin) as f32 / span,
+            width - 2.0 * m::ROW_PAD,
+        ),
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         move |v| {
             let steps = (v.clamp(0.0, 1.0) * span / 100.0).round() as u32;
             ShellMessage::Settings(SettingsMsg::NightTemperature(high - steps * 100))
@@ -278,15 +270,10 @@ fn apply_bar(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMess
     let mut answer = |key: &str, label: &str, tone, msg| {
         button(
             &state.theme,
-            ctx.interaction,
-            ctx.anim,
-            Button {
-                key: NodeKey::named(key),
-                label: label.to_owned(),
-                tone,
-                on_click: Some(ClickHandler::new(display_msg(msg))),
-                ..Button::default()
-            },
+            ctx.widgets(),
+            Button::new(key, label)
+                .tone(tone)
+                .on_click(display_msg(msg)),
         )
     };
     row()
@@ -328,7 +315,7 @@ fn arrangement(
         .h(m::ARRANGE)
         .flex_shrink(0.0)
         .rounded(m::HERO_RADIUS)
-        .bg(Rgba::from_color(s.surface_container_low));
+        .bg(s.surface_container_low);
     for display in shown.iter().filter(|d| d.setup.on) {
         let (x, y, w, h) = display.area();
         let held = display.name == selected.name;
@@ -359,7 +346,7 @@ fn arrangement(
             .justify_center()
             .px(m::HEADING_GAP)
             .rounded(m::ARRANGE_RADIUS)
-            .bg(Rgba::from_color(fill))
+            .bg(fill)
             .child(
                 row()
                     .max_w((w as f32 * fit.scale - 2.0 * m::ROW_PAD).max(0.0))
@@ -387,12 +374,10 @@ fn arrangement(
         &state.theme,
         shown
             .iter()
-            .map(|d| SegmentedItem {
-                icon: None,
-                label: Some(d.name.clone()),
-                on_click: Some(ClickHandler::new(display_msg(DisplayMsg::Select(
-                    d.name.clone(),
-                )))),
+            .map(|d| {
+                SegmentedItem::new()
+                    .label(d.name.clone())
+                    .on_click(display_msg(DisplayMsg::Select(d.name.clone())))
             })
             .collect(),
     );
@@ -443,16 +428,11 @@ fn screen(
         // the orientation row insensitive while auto-rotate is on).
         let held = button(
             &state.theme,
-            ctx.interaction,
-            ctx.anim,
-            Button {
-                key: NodeKey::named("settings-pick-Orientation"),
-                label: setup.transform.label().to_owned(),
-                tone: ButtonTone::Tonal,
-                size: ButtonSize::S,
-                disabled: true,
-                ..Button::default()
-            },
+            ctx.widgets(),
+            Button::new("settings-pick-Orientation", setup.transform.label())
+                .tone(ButtonTone::Tonal)
+                .size(ButtonSize::S)
+                .disabled(true),
         );
         rows.push(
             Setting::new("Orientation")

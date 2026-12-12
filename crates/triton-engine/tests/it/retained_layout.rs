@@ -75,11 +75,18 @@ fn retained_layout_matches_fresh_layout_across_structural_changes() {
         let a = retained.layout_and_paint(
             tree(v),
             avail,
-            1.5,
-            &interaction,
-            &mut triton_engine::Animator::new(),
-            &mut te,
-            &images,
+            &mut triton_engine::ViewContext {
+                now: std::time::Instant::now(),
+                logical_size: (
+                    avail.0.unwrap_or_default() as u32,
+                    avail.1.unwrap_or_default() as u32,
+                ),
+                scale: 1.5,
+                interaction: &interaction,
+                anim: &mut triton_engine::Animator::new(),
+                text: &mut te,
+                images: &images,
+            },
             &mut dl,
         );
         let qa = dl.quad_count();

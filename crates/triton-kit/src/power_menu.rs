@@ -68,18 +68,9 @@ const POWER_INNER: f32 = metric::power::INNER;
 fn power_tone_colors(tone: PowerCellTone, theme: &Theme) -> (Rgba, Rgba) {
     let s = &theme.scheme;
     match tone {
-        PowerCellTone::Primary => (
-            Rgba::from_color(s.primary_container),
-            Rgba::from_color(s.on_primary_container),
-        ),
-        PowerCellTone::Secondary => (
-            Rgba::from_color(s.secondary_container),
-            Rgba::from_color(s.on_secondary_container),
-        ),
-        PowerCellTone::Tertiary => (
-            Rgba::from_color(s.tertiary_container),
-            Rgba::from_color(s.on_tertiary_container),
-        ),
+        PowerCellTone::Primary => (s.primary_container, s.on_primary_container),
+        PowerCellTone::Secondary => (s.secondary_container, s.on_secondary_container),
+        PowerCellTone::Tertiary => (s.tertiary_container, s.on_tertiary_container),
     }
 }
 
@@ -96,8 +87,8 @@ pub fn power_menu<M: 'static>(
 ) -> Element<M> {
     let group_key = key.into();
     let count = items.len();
-    let expanded_bg = Rgba::from_color(theme.scheme.tertiary);
-    let expanded_fg = Rgba::from_color(theme.scheme.on_tertiary);
+    let expanded_bg = theme.scheme.tertiary;
+    let expanded_fg = theme.scheme.on_tertiary;
 
     let cells = items.into_iter().enumerate().map(|(i, item)| {
         let cell_key = group_key.child(("power cell", i));
@@ -110,12 +101,12 @@ pub fn power_menu<M: 'static>(
         let (rest_bg, rest_fg) = power_tone_colors(item.tone, theme);
         // Only a destructive choice changes colour under focus.
         let strong = on && item.tone == PowerCellTone::Tertiary;
-        let bg = anim.color(
+        let bg = anim.animate(
             cell_key.child("power bg"),
             if strong { expanded_bg } else { rest_bg },
             Spring::EFFECTS,
         );
-        let fg = anim.color(
+        let fg = anim.animate(
             cell_key.child("power fg"),
             if strong { expanded_fg } else { rest_fg },
             Spring::EFFECTS,

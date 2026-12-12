@@ -19,7 +19,7 @@ use triton_services::LinkState;
 
 use super::{OobeApp, OobeMsg, OobeStep, WelcomePicker};
 use crate::keys::KeyPress;
-use crate::session::face::rgba;
+
 use crate::session::passwd;
 use crate::session::setup::{
     self, BannerTone, PickerMatch, RAIL_WIDTH, SHEET_WIDTH, STAGE_PAD_X, SearchablePicker,
@@ -159,17 +159,12 @@ fn footer_buttons(app: &OobeApp, ctx: &mut ViewContext<'_>) -> (Vec<Part>, Vec<P
     {
         left.push(button(
             &app.theme,
-            ctx.interaction,
-            ctx.anim,
-            Button {
-                key: NodeKey::named("oobe-back"),
-                label: "Back".to_owned(),
-                lead_icon: Some(Icon::ArrowBack),
-                tone: ButtonTone::Text,
-                size: ButtonSize::M,
-                on_click: Some(ClickHandler::new(|| OobeMsg::Back)),
-                ..Button::default()
-            },
+            ctx.widgets(),
+            Button::new("oobe-back", "Back")
+                .lead_icon(Icon::ArrowBack)
+                .tone(ButtonTone::Text)
+                .size(ButtonSize::M)
+                .on_click(|| OobeMsg::Back),
         ));
     }
 
@@ -177,31 +172,21 @@ fn footer_buttons(app: &OobeApp, ctx: &mut ViewContext<'_>) -> (Vec<Part>, Vec<P
         OobeStep::Wifi | OobeStep::Fingerprint => {
             right.push(button(
                 &app.theme,
-                ctx.interaction,
-                ctx.anim,
-                Button {
-                    key: NodeKey::named("oobe-skip"),
-                    label: "Skip".to_owned(),
-                    tone: ButtonTone::Text,
-                    size: ButtonSize::M,
-                    on_click: Some(ClickHandler::new(|| OobeMsg::Skip)),
-                    ..Button::default()
-                },
+                ctx.widgets(),
+                Button::new("oobe-skip", "Skip")
+                    .tone(ButtonTone::Text)
+                    .size(ButtonSize::M)
+                    .on_click(|| OobeMsg::Skip),
             ));
             right.push(button(
                 &app.theme,
-                ctx.interaction,
-                ctx.anim,
-                Button {
-                    key: NodeKey::named("oobe-next"),
-                    label: "Continue".to_owned(),
-                    trail_icon: Some(Icon::ArrowForward),
-                    tone: ButtonTone::Filled,
-                    size: ButtonSize::L,
-                    disabled: !app.can_advance(),
-                    on_click: Some(ClickHandler::new(|| OobeMsg::Next)),
-                    ..Button::default()
-                },
+                ctx.widgets(),
+                Button::new("oobe-next", "Continue")
+                    .trail_icon(Icon::ArrowForward)
+                    .tone(ButtonTone::Filled)
+                    .size(ButtonSize::L)
+                    .disabled(!app.can_advance())
+                    .on_click(|| OobeMsg::Next),
             ));
         }
         OobeStep::Welcome | OobeStep::Timezone | OobeStep::Account | OobeStep::Security => {
@@ -212,18 +197,13 @@ fn footer_buttons(app: &OobeApp, ctx: &mut ViewContext<'_>) -> (Vec<Part>, Vec<P
             };
             right.push(button(
                 &app.theme,
-                ctx.interaction,
-                ctx.anim,
-                Button {
-                    key: NodeKey::named("oobe-next"),
-                    label: label.to_owned(),
-                    trail_icon: Some(Icon::ArrowForward),
-                    tone: ButtonTone::Filled,
-                    size: ButtonSize::L,
-                    disabled: !app.can_advance(),
-                    on_click: Some(ClickHandler::new(|| OobeMsg::Next)),
-                    ..Button::default()
-                },
+                ctx.widgets(),
+                Button::new("oobe-next", label)
+                    .trail_icon(Icon::ArrowForward)
+                    .tone(ButtonTone::Filled)
+                    .size(ButtonSize::L)
+                    .disabled(!app.can_advance())
+                    .on_click(|| OobeMsg::Next),
             ));
         }
         OobeStep::Finish => {
@@ -233,17 +213,12 @@ fn footer_buttons(app: &OobeApp, ctx: &mut ViewContext<'_>) -> (Vec<Part>, Vec<P
             {
                 right.push(button(
                     &app.theme,
-                    ctx.interaction,
-                    ctx.anim,
-                    Button {
-                        key: NodeKey::named("oobe-done"),
-                        label: format!("Start {}", app.os_name),
-                        lead_icon: Some(Icon::RocketLaunch),
-                        tone: ButtonTone::Filled,
-                        size: ButtonSize::L,
-                        on_click: Some(ClickHandler::new(|| OobeMsg::FinishDone)),
-                        ..Button::default()
-                    },
+                    ctx.widgets(),
+                    Button::new("oobe-done", format!("Start {}", app.os_name))
+                        .lead_icon(Icon::RocketLaunch)
+                        .tone(ButtonTone::Filled)
+                        .size(ButtonSize::L)
+                        .on_click(|| OobeMsg::FinishDone),
                 ));
             }
         }

@@ -22,16 +22,11 @@ pub(super) fn wifi_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
             use triton_kit::MotionExt as _;
             icon_button(
                 &app.theme,
-                ctx.interaction,
-                ctx.anim,
-                IconButton {
-                    key: NodeKey::named("oobe-wifi-scan"),
-                    icon: Icon::Sync,
-                    tone: ButtonTone::Neutral,
-                    size: ButtonSize::S,
-                    on_click: Some(ClickHandler::new(|| OobeMsg::Wifi(WifiMsg::ScanWifi))),
-                    ..IconButton::default()
-                },
+                ctx.widgets(),
+                IconButton::new("oobe-wifi-scan", Icon::Sync)
+                    .tone(ButtonTone::Neutral)
+                    .size(ButtonSize::S)
+                    .on_click(|| OobeMsg::Wifi(WifiMsg::ScanWifi)),
             )
             .cycle_rotate("oobe-wifi-scan-phase", app.wifi.network.scanning, ctx.anim)
         });
@@ -94,23 +89,20 @@ pub(super) fn wifi_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
                     ));
                 }
                 row_items.push(if connected {
-                    icon(
-                        Icon::CheckCircle,
-                        IconStyle::Filled,
-                        SIZE.icon_m,
-                        rgba(s.primary),
-                    )
+                    icon(Icon::CheckCircle, IconStyle::Filled, SIZE.icon_m, s.primary)
                 } else {
                     box_().size(SIZE.icon_m, SIZE.icon_m)
                 });
                 list_row(
-                    NodeKey::named(&format!("oobe-wifi-ap-{idx}")),
-                    ListFill::Container,
-                    selected,
+                    triton_kit::ListRow {
+                        key: Some(NodeKey::named(&format!("oobe-wifi-ap-{idx}"))),
+                        selected,
+                        on_click: Some(ClickHandler::new(move || {
+                            OobeMsg::Wifi(WifiMsg::SelectWifi(ssid.clone()))
+                        })),
+                        below: None,
+                    },
                     &app.theme,
-                    Some(ClickHandler::new(move || {
-                        OobeMsg::Wifi(WifiMsg::SelectWifi(ssid.clone()))
-                    })),
                     row_items,
                 )
             });
@@ -134,9 +126,7 @@ pub(super) fn wifi_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
             .items_center()
             .child(box_().flex_1().child(password_field(
                 &app.theme,
-                ctx.interaction,
-                ctx.anim,
-                ctx.text,
+                ctx.widgets(),
                 &app.wifi.wifi_password,
                 PasswordField {
                     key: NodeKey::named("oobe-wifi-pass"),
@@ -159,17 +149,12 @@ pub(super) fn wifi_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
             )))
             .child(button(
                 &app.theme,
-                ctx.interaction,
-                ctx.anim,
-                Button {
-                    key: NodeKey::named("oobe-wifi-join"),
-                    label: "Connect".to_owned(),
-                    tone: ButtonTone::Tonal,
-                    size: ButtonSize::M,
-                    disabled: app.wifi.wifi_connecting || app.wifi.wifi_password.value.is_empty(),
-                    on_click: Some(ClickHandler::new(|| OobeMsg::Wifi(WifiMsg::ConnectWifi))),
-                    ..Button::default()
-                },
+                ctx.widgets(),
+                Button::new("oobe-wifi-join", "Connect")
+                    .tone(ButtonTone::Tonal)
+                    .size(ButtonSize::M)
+                    .disabled(app.wifi.wifi_connecting || app.wifi.wifi_password.value.is_empty())
+                    .on_click(|| OobeMsg::Wifi(WifiMsg::ConnectWifi)),
             ));
         body = body.child(prompt);
     }

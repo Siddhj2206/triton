@@ -116,7 +116,6 @@ pub(super) fn welcome_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
             text_input(
                 &app.theme,
                 ctx.interaction,
-                ctx.text,
                 &app.welcome.keyboard_test,
                 TextInput {
                     key: NodeKey::named("oobe-kb-test"),

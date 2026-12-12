@@ -1,8 +1,8 @@
 use super::*;
 /// The wave identity button. It emits [`ShellMessage::LauncherClicked`].
 pub(super) fn view_launcher_button(output_name: &str, theme: &Theme) -> Element<ShellMessage> {
-    let bg = Rgba::from_color(theme.scheme.primary);
-    let fg = Rgba::from_color(theme.scheme.on_primary);
+    let bg = theme.scheme.primary;
+    let fg = theme.scheme.on_primary;
     box_()
         .id(NodeKey::named(&format!("bar-launcher-{output_name}")))
         .size(metric::bar::ITEM, metric::bar::ITEM)
@@ -30,11 +30,11 @@ pub(super) fn view_workspaces(
     workspaces.sort_by_key(|w| w.idx);
 
     let ring = match state.prefs.bar_mode {
-        BarMode::Pinned => Rgba::from_color(Material::Mica.fill_adaptive(
+        BarMode::Pinned => Material::Mica.fill_adaptive(
             &theme.scheme,
             theme.variant,
             state.wallpaper.is_bright_backdrop(),
-        )),
+        ),
         BarMode::Autohide | BarMode::Hidden => theme.material_fill(Material::Glass),
     };
 
@@ -78,11 +78,9 @@ pub(super) fn view_workspaces(
         } else {
             theme.scheme.on_surface_variant
         };
-        let fg = ctx.anim.color(
-            key.child("pill fg"),
-            Rgba::from_color(fg_t),
-            Spring::EFFECTS_FAST,
-        );
+        let fg = ctx
+            .anim
+            .animate(key.child("pill fg"), fg_t, Spring::EFFECTS_FAST);
         let pill = box_().id(key).h(h);
         let pill = if named {
             pill.min_w(w)
@@ -130,7 +128,7 @@ pub(super) fn view_workspaces(
             .w(ind_w)
             .h(h)
             .pill(h)
-            .bg(Rgba::from_color(theme.scheme.primary))
+            .bg(theme.scheme.primary)
     });
 
     // Paint the shared indicator behind the buttons. The wheel walks the strip.
@@ -167,12 +165,9 @@ pub(super) fn view_weather(
     let scheme = &theme.scheme;
     let lit = centre_shows(state, output_name, CentreView::Weather);
     let (fill, ink) = if lit {
-        (
-            Rgba::from_color(scheme.secondary_container),
-            Rgba::from_color(scheme.on_secondary_container),
-        )
+        (scheme.secondary_container, scheme.on_secondary_container)
     } else {
-        (Rgba::TRANSPARENT, Rgba::from_color(scheme.on_surface))
+        (Rgba::TRANSPARENT, scheme.on_surface)
     };
     let hover = if lit {
         fill.over(ink, STATE_LAYER.hover)
@@ -212,7 +207,7 @@ pub(super) fn view_weather(
             .rounded(metric::weather::GLYPH * 0.5)
             .items_center()
             .justify_center()
-            .bg(Rgba::from_color(scheme.tertiary_container))
+            .bg(scheme.tertiary_container)
             .child(icon(
                 Icon::Warning,
                 IconStyle::Filled,
@@ -246,13 +241,13 @@ pub(super) fn view_clock(
     let scheme = &theme.scheme;
     let lit = centre_shows(state, output_name, CentreView::Calendar);
     let (fill, on, quiet) = if lit {
-        let ink = Rgba::from_color(scheme.on_secondary_container);
-        (Rgba::from_color(scheme.secondary_container), ink, ink)
+        let ink = scheme.on_secondary_container;
+        (scheme.secondary_container, ink, ink)
     } else {
         (
             Rgba::TRANSPARENT,
-            Rgba::from_color(scheme.on_surface),
-            Rgba::from_color(scheme.on_surface_variant),
+            scheme.on_surface,
+            scheme.on_surface_variant,
         )
     };
     let hover = if lit {
@@ -310,14 +305,13 @@ fn pill_status_for(status: &StatusSummary) -> PillStatus {
 }
 
 fn status_fg(status: PillStatus, theme: &Theme) -> Rgba {
-    let color = match status {
+    match status {
         PillStatus::Primary => theme.scheme.on_primary_container,
         PillStatus::Attention => theme.scheme.on_tertiary_container,
         PillStatus::Urgent => theme.scheme.on_error_container,
         PillStatus::Neutral => theme.scheme.on_surface,
         PillStatus::Open => theme.scheme.on_primary,
-    };
-    Rgba::from_color(color)
+    }
 }
 
 pub(crate) fn volume_icon(percent: u8, muted: bool) -> Icon {
@@ -413,8 +407,10 @@ pub(super) fn view_status_pill(
         pill_status_for(status)
     };
     let pill = status_pill(
-        NodeKey::named(&format!("bar-status-{output_name}")),
-        tone,
+        triton_kit::StatusPill {
+            key: NodeKey::named(&format!("bar-status-{output_name}")),
+            status: tone,
+        },
         theme,
         ctx.anim,
         Some(ClickHandler::new(|| ShellMessage::StatusPillClicked)),
@@ -459,8 +455,10 @@ pub(super) fn view_cast_chip(
     });
     let stoppable = stop.is_some();
     let chip = status_pill(
-        NodeKey::named(&format!("bar-cast-{output_name}")),
-        PillStatus::Urgent,
+        triton_kit::StatusPill {
+            key: NodeKey::named(&format!("bar-cast-{output_name}")),
+            status: PillStatus::Urgent,
+        },
         theme,
         ctx.anim,
         None,
@@ -513,8 +511,10 @@ pub(super) fn view_privacy_chip(
         _ => None,
     };
     Some(status_pill(
-        NodeKey::named(&format!("bar-privacy-{output_name}")),
-        PillStatus::Attention,
+        triton_kit::StatusPill {
+            key: NodeKey::named(&format!("bar-privacy-{output_name}")),
+            status: PillStatus::Attention,
+        },
         theme,
         ctx.anim,
         None,
@@ -532,8 +532,10 @@ pub(super) fn view_mic_chip(
     let ink = status_fg(PillStatus::Attention, theme);
     let glyph = if *muted { Icon::MicOff } else { Icon::Mic };
     Some(status_pill(
-        NodeKey::named(&format!("bar-mic-{output_name}")),
-        PillStatus::Attention,
+        triton_kit::StatusPill {
+            key: NodeKey::named(&format!("bar-mic-{output_name}")),
+            status: PillStatus::Attention,
+        },
         theme,
         ctx.anim,
         None,
@@ -580,12 +582,12 @@ pub(super) fn view_stats_pills(
                     fg
                 } else {
                     match (f.level, f.arrow) {
-                        (Level::Danger, _) => Rgba::from_color(theme.scheme.error),
-                        (Level::Warn, _) => Rgba::from_color(theme.scheme.tertiary),
-                        (_, Some(Arrow::Down)) => Rgba::from_color(theme.scheme.primary),
-                        (_, Some(Arrow::Up)) => Rgba::from_color(theme.scheme.tertiary),
+                        (Level::Danger, _) => theme.scheme.error,
+                        (Level::Warn, _) => theme.scheme.tertiary,
+                        (_, Some(Arrow::Down)) => theme.scheme.primary,
+                        (_, Some(Arrow::Up)) => theme.scheme.tertiary,
                         _ if i == 0 => fg,
-                        _ => Rgba::from_color(theme.scheme.on_surface_variant),
+                        _ => theme.scheme.on_surface_variant,
                     }
                 };
                 let size = if i == 0 && f.arrow.is_none() {
@@ -602,12 +604,14 @@ pub(super) fn view_stats_pills(
                         row()
                             .min_w(widest)
                             .justify_end()
-                            .child(text(f.text, font.clone(), fg)),
+                            .child(text(f.text, font, fg)),
                     )
             });
             let pill = status_pill(
-                NodeKey::named(&format!("bar-stats-{output_name}-{device:?}")),
-                tone,
+                triton_kit::StatusPill {
+                    key: NodeKey::named(&format!("bar-stats-{output_name}-{device:?}")),
+                    status: tone,
+                },
                 theme,
                 ctx.anim,
                 Some(ClickHandler::new(move || {
@@ -631,8 +635,7 @@ pub(super) fn view_tray_button(
     let open = is_open(state, output_name, PanelKind::Tray);
     let button = icon_button(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         IconButton {
             key: NodeKey::named(&format!("bar-tray-{output_name}")),
             icon: Icon::MoreHoriz,
@@ -662,16 +665,14 @@ pub(super) fn view_layout_button(
     let name = state.layouts.get(state.layout)?;
     Some(button(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
-        Button {
-            key: NodeKey::named(&format!("bar-layout-{output_name}")),
-            label: Rules::system().short(name),
-            tone: ButtonTone::Text,
-            size: ButtonSize::S,
-            on_click: Some(ClickHandler::new(|| ShellMessage::NextLayout)),
-            ..Button::default()
-        },
+        ctx.widgets(),
+        Button::new(
+            format!("bar-layout-{output_name}"),
+            Rules::system().short(name),
+        )
+        .tone(ButtonTone::Text)
+        .size(ButtonSize::S)
+        .on_click(|| ShellMessage::NextLayout),
     ))
 }
 
@@ -686,8 +687,7 @@ pub(super) fn view_notification_bell(
     let open = is_open(state, output_name, PanelKind::Notifications);
     let bell = icon_button(
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         IconButton {
             key: NodeKey::named(&format!("bar-bell-{output_name}")),
             icon: if quiet {

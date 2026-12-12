@@ -103,17 +103,11 @@ fn header(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage
     let mut button = |key: &'static str, glyph, msg| {
         icon_button(
             theme,
-            ctx.interaction,
-            ctx.anim,
-            IconButton {
-                key: NodeKey::named(key),
-                icon: glyph,
-                toggled: false,
-                tone: ButtonTone::Veil,
-                size: ButtonSize::M,
-                disabled: false,
-                on_click: Some(ClickHandler::new(message(msg))),
-            },
+            ctx.widgets(),
+            IconButton::new(key, glyph)
+                .tone(ButtonTone::Veil)
+                .size(ButtonSize::M)
+                .on_click(message(msg)),
         )
     };
     let settings = button("qs-settings", Icon::Settings, QsMessage::Settings);
@@ -451,8 +445,7 @@ fn level_icon(glyph: Icon, theme: &Theme) -> Element<ShellMessage> {
 fn mute_button(muted: bool, theme: &Theme, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
     icon_button(
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         IconButton {
             key: NodeKey::named("qs-mute"),
             icon: if muted {
@@ -485,16 +478,14 @@ fn level_row(
         .items_center()
         .child(lead)
         .child(slider(
-            NodeKey::named(key),
-            f32::from(percent).min(max) / max,
-            width,
-            SliderOptions {
-                surface: SliderSurface::OnGlass,
-                ..SliderOptions::default()
-            },
+            triton_kit::Slider::new(
+                NodeKey::named(key),
+                f32::from(percent).min(max) / max,
+                width,
+            )
+            .surface(SliderSurface::OnGlass),
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             move |v| {
                 let percent = (v.clamp(0.0, 1.0) * max).round() as u8;
                 ShellMessage::QuickSettings(msg(percent))

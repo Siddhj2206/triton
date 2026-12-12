@@ -1,7 +1,7 @@
 //! Text entry: the [`TextInputState`] editing model, the [`text_input`] field,
-//! the launcher [`search_field`] with its mode-aware Wave disc, and the
+//! the launcher [`search_field`] with its Wave disc, and the
 //! [`password_field`] with masked dots, reveal toggle, submit disc, Caps Lock
-//! warning, and the wrong-password [`trigger_password_shake`].
+//! warning, and a wrong-password shake.
 //!
 //!
 //! Every field follows the same focus grammar: a `2px` `primary` ring while
@@ -9,13 +9,15 @@
 //! hairline at rest.
 
 use crate::metric;
-use crate::theme::StateLayerExt;
 use crate::{MaterialExt, Theme};
+use std::time::Duration;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::{Material, ShadowToken};
+use triton_design::motion::Easing;
 use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE};
 use triton_design::typography::TypeStyle;
-use triton_engine::TextEngine;
+use triton_engine::Keyframes;
+
 use triton_engine::anim::Animator;
 use triton_engine::style::{Edges, FontSpec, Rgba, SubtreeTransform};
 use triton_engine::ui::{
@@ -23,8 +25,8 @@ use triton_engine::ui::{
     row, text,
 };
 
-use crate::button::{ButtonSize, ButtonTone, Chip, ChipKind, IconButton, chip, icon_button};
-use crate::chrome::{KeycapStyle, keycap};
+use crate::button::{ButtonSize, ButtonTone, IconButton, icon_button};
+use crate::chrome::keycap;
 
 // ── TextInputState ───────────────────────────────────────────────────────────
 
@@ -37,8 +39,7 @@ pub struct TextInputState {
     pub value: String,
     /// Byte offset in `value` (always on a valid UTF-8 char boundary).
     pub cursor: usize,
-    /// Optional IME preedit composition string (hook point for `text-input-v3`).
-    pub preedit: Option<String>,
+
     pub caret_visible: bool,
 }
 
@@ -63,7 +64,7 @@ impl TextInputState {
         Self {
             value,
             cursor,
-            preedit: None,
+
             caret_visible: true,
         }
     }
@@ -220,13 +221,13 @@ fn field_font() -> FontSpec {
 fn field_border(focused: bool, has_error: bool, theme: &Theme) -> (f32, Rgba) {
     let s = &theme.scheme;
     if has_error {
-        (if focused { 2.0 } else { 1.0 }, Rgba::from_color(s.error))
+        (if focused { 2.0 } else { 1.0 }, s.error)
     } else if focused {
-        (2.0, Rgba::from_color(s.primary))
+        (2.0, s.primary)
     } else {
         (
             1.0,
-            Rgba::from_color(s.outline_variant).with_alpha(metric::ink::FIELD_OUTLINE),
+            s.outline_variant.with_alpha(metric::ink::FIELD_OUTLINE),
         )
     }
 }
@@ -237,23 +238,22 @@ fn field_border(focused: bool, has_error: bool, theme: &Theme) -> (f32, Rgba) {
 fn field_text<M>(
     state: &TextInputState,
     shown: &str,
-    caret_byte: usize,
+    font: FontSpec,
     focused: bool,
     theme: &Theme,
-    text_engine: &mut TextEngine,
 ) -> Element<M> {
-    let font = field_font();
     let text_color = if state.value.is_empty() {
-        Rgba::from_color(theme.scheme.on_surface_variant).with_alpha(metric::ink::PLACEHOLDER)
+        theme
+            .scheme
+            .on_surface_variant
+            .with_alpha(metric::ink::PLACEHOLDER)
     } else {
-        Rgba::from_color(theme.scheme.on_surface)
+        theme.scheme.on_surface
     };
-
-    let caret_x = (focused && state.caret_visible)
-        .then(|| text_engine.measure_caret_x(shown, caret_byte, &font));
 
     // A placeholder longer than the field ends in an ellipsis; a typed value
     // scrolls under the clip instead, so its caret stays measurable.
+    let line_height = font.line_height;
     let shown_text = text(shown.to_owned(), font, text_color);
     let shown_text = if state.value.is_empty() {
         shown_text.min_w(0.0).truncate()
@@ -263,24 +263,24 @@ fn field_text<M>(
     let mut strip = box_()
         .flex_1()
         .min_w(0.0)
-        .h(20.0)
+        .h(line_height)
         .items_center()
         .clip()
         .child(shown_text);
 
-    if let Some(caret_x) = caret_x {
-        strip = strip.caret(caret_x + 1.0, 16.0, Rgba::from_color(theme.scheme.primary));
+    if focused && state.caret_visible {
+        strip = strip.caret(
+            state.cursor,
+            metric::field::CARET_HEIGHT,
+            theme.scheme.primary,
+        );
     }
     strip
 }
 
 /// Supporting line under a field (`scheme.error` for errors).
 fn error_text<M>(message: &str, theme: &Theme) -> Element<M> {
-    text(
-        message.to_owned(),
-        TypeStyle::LABEL_XS,
-        Rgba::from_color(theme.scheme.error),
-    )
+    text(message.to_owned(), TypeStyle::LABEL_XS, theme.scheme.error)
 }
 
 // ── text_input ───────────────────────────────────────────────────────────────
@@ -302,6 +302,31 @@ pub struct TextInput<M> {
     /// Keyboard events routed while the field is focused — feed them to
     /// [`TextInputState::apply_key`] in `update`.
     pub on_event: Option<KeyHandler<M>>,
+}
+impl<M> TextInput<M> {
+    pub fn new(key: impl Into<NodeKey>, placeholder: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            placeholder: placeholder.into(),
+            ..Self::default()
+        }
+    }
+    pub fn on_event(mut self, handler: impl Fn(&InputEvent) -> Option<M> + 'static) -> Self {
+        self.on_event = Some(Box::new(handler));
+        self
+    }
+    pub fn lead_icon(mut self, value: Icon) -> Self {
+        self.lead_icon = Some(value);
+        self
+    }
+    pub fn radius(mut self, value: f32) -> Self {
+        self.radius = value;
+        self
+    }
+    pub fn error(mut self, value: impl Into<String>) -> Self {
+        self.error = Some(value.into());
+        self
+    }
 }
 
 impl<M> Default for TextInput<M> {
@@ -341,7 +366,6 @@ impl<M> std::fmt::Debug for TextInput<M> {
 pub fn text_input<M: 'static>(
     theme: &Theme,
     interaction: &InteractionState,
-    text_engine: &mut TextEngine,
     state: &TextInputState,
     spec: TextInput<M>,
 ) -> Element<M> {
@@ -382,20 +406,13 @@ pub fn text_input<M: 'static>(
                 IconStyle::Outlined,
                 SIZE.icon_m,
                 if focused {
-                    Rgba::from_color(theme.scheme.primary)
+                    theme.scheme.primary
                 } else {
-                    Rgba::from_color(theme.scheme.on_surface_variant)
+                    theme.scheme.on_surface_variant
                 },
             )
         }))
-        .child(field_text(
-            state,
-            &shown,
-            state.cursor,
-            focused,
-            theme,
-            text_engine,
-        ));
+        .child(field_text(state, &shown, field_font(), focused, theme));
 
     if let Some(on_event) = spec.on_event {
         field = field.on_key(on_event);
@@ -413,55 +430,14 @@ pub fn text_input<M: 'static>(
 
 // ── search_field ─────────────────────────────────────────────────────────────
 
-/// Which launcher grammar a [`search_field`] is querying — drives the leading
-/// Wave disc glyph and tint.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum SearchMode {
-    /// Free-text app/setting search.
-    #[default]
-    Search,
-    /// `=` math evaluation.
-    Math,
-    /// `>` shell command.
-    Command,
-    /// File-browser query.
-    File,
-}
-
-impl SearchMode {
-    /// The Wave-disc glyph for this mode (Launcher `.hx` grammar).
-    #[must_use]
-    pub fn icon(self) -> Icon {
-        match self {
-            Self::Search => Icon::Search,
-            Self::Math => Icon::Calculate,
-            Self::Command => Icon::Terminal,
-            Self::File => Icon::Folder,
-        }
-    }
-
-    /// Mode-tinted `(container, content)` pair for the Wave disc.
-    fn colors(self, theme: &Theme) -> (Rgba, Rgba) {
-        let s = &theme.scheme;
-        let (bg, fg) = match self {
-            Self::Search => (s.primary_container, s.on_primary_container),
-            Self::Math => (s.tertiary_container, s.on_tertiary_container),
-            Self::Command => (s.secondary_container, s.on_secondary_container),
-            Self::File => (s.surface_container_highest, s.on_surface_variant),
-        };
-        (Rgba::from_color(bg), Rgba::from_color(fg))
-    }
-}
-
 /// Content and behavior of a [`search_field`].
 pub struct SearchField<M> {
     /// Hit-test, focus, and key-routing key.
     pub key: NodeKey,
     /// Ghost text shown while the value is empty.
     pub placeholder: String,
-    /// Mode driving the leading Wave disc glyph + tint.
-    pub mode: SearchMode,
-    /// Right-aligned [`keycap`] hint label (e.g. `"Tab"`), `KeycapStyle::Flat`.
+
+    /// Right-aligned [`keycap`] hint label (e.g. `"Tab"`).
     pub keycap_hint: Option<String>,
     /// Clear affordance shown only while the value is non-empty.
     pub on_clear: Option<ClickHandler<M>>,
@@ -475,7 +451,7 @@ impl<M> Default for SearchField<M> {
         Self {
             key: crate::unkeyed(),
             placeholder: String::new(),
-            mode: SearchMode::Search,
+
             keycap_hint: None,
             on_clear: None,
             on_event: None,
@@ -488,7 +464,6 @@ impl<M> std::fmt::Debug for SearchField<M> {
         f.debug_struct("SearchField")
             .field("key", &self.key)
             .field("placeholder", &self.placeholder)
-            .field("mode", &self.mode)
             .field("keycap_hint", &self.keycap_hint)
             .field("on_clear", &self.on_clear.is_some())
             .field("on_event", &self.on_event.is_some())
@@ -496,20 +471,20 @@ impl<M> std::fmt::Debug for SearchField<M> {
     }
 }
 
-/// The launcher search pill: mode-aware Wave icon disc (the
+/// The launcher search pill: Wave icon disc (the
 /// `.hx` grammar — 9-lobe SDF, never a circle), veil background, `primary`
 /// focus ring, live caret, optional trailing clear button and [`keycap`] hint.
 pub fn search_field<M: 'static>(
     theme: &Theme,
     interaction: &InteractionState,
-    text_engine: &mut TextEngine,
     state: &TextInputState,
     spec: SearchField<M>,
 ) -> Element<M> {
     crate::require_key(spec.key, "search_field");
     let focused = interaction.is_focused(spec.key);
     let (border_w, border_col) = field_border(focused, false, theme);
-    let (disc_bg, disc_fg) = spec.mode.colors(theme);
+    let disc_bg = theme.scheme.primary_container;
+    let disc_fg = theme.scheme.on_primary_container;
 
     let disc = box_()
         .size(metric::search::DISC, metric::search::DISC)
@@ -518,7 +493,7 @@ pub fn search_field<M: 'static>(
         .wave()
         .bg(disc_bg)
         .child(icon(
-            spec.mode.icon(),
+            Icon::Search,
             IconStyle::Outlined,
             SIZE.icon_m,
             disc_fg,
@@ -549,33 +524,22 @@ pub fn search_field<M: 'static>(
         .border(border_w, border_col)
         .focusable()
         .child(disc)
-        .child(field_text(
-            state,
-            &shown,
-            state.cursor,
-            focused,
-            theme,
-            text_engine,
-        ));
+        .child(field_text(state, &shown, field_font(), focused, theme));
 
     if !state.value.is_empty()
         && let Some(on_clear) = spec.on_clear
     {
-        let fg = Rgba::from_color(theme.scheme.on_surface_variant);
-        field = field.child(
-            box_()
-                .id(spec.key.child("search clear"))
-                .size(metric::search::CLEAR, metric::search::CLEAR)
-                .items_center()
-                .justify_center()
-                .pill(metric::search::CLEAR)
-                .state_layers(Rgba::TRANSPARENT, fg)
-                .on_click(on_clear)
-                .child(icon(Icon::Close, IconStyle::Outlined, SIZE.icon_s, fg)),
-        );
+        let fg = theme.scheme.on_surface_variant;
+        field = field.child(crate::button::close_button(
+            spec.key.child("search clear"),
+            metric::search::CLEAR,
+            fg,
+            fg,
+            on_clear,
+        ));
     }
     if let Some(hint) = spec.keycap_hint {
-        field = field.child(keycap(hint, KeycapStyle::Flat, theme));
+        field = field.child(keycap(hint, theme));
     }
     if let Some(on_event) = spec.on_event {
         field = field.on_key(on_event);
@@ -599,17 +563,28 @@ pub struct SearchHeader {
     pub height: f32,
 }
 
+impl Default for SearchHeader {
+    fn default() -> Self {
+        Self {
+            key: crate::unkeyed(),
+            placeholder: String::new(),
+            glyph: Icon::Search,
+            warm: false,
+            height: SIZE.search_field,
+        }
+    }
+}
 /// The top of a keyboard-driven picker: a Wave badge, a bare search field and
 /// whatever filters it carries, right aligned.
 pub fn search_header<M: 'static>(
     theme: &Theme,
     interaction: &InteractionState,
-    text_engine: &mut TextEngine,
     state: &TextInputState,
     spec: SearchHeader,
     filters: impl IntoIterator<Item = Element<M>>,
 ) -> Element<M> {
     let s = &theme.scheme;
+    crate::require_key(spec.key, "search_header");
     let (badge, on_badge) = if spec.warm {
         (s.tertiary, s.on_tertiary)
     } else {
@@ -621,32 +596,21 @@ pub fn search_header<M: 'static>(
         .items_center()
         .justify_center()
         .wave()
-        .bg(Rgba::from_color(badge))
-        .child(icon(
-            spec.glyph,
-            IconStyle::Outlined,
-            SIZE.icon_l,
-            Rgba::from_color(on_badge),
-        ));
+        .bg(badge)
+        .child(icon(spec.glyph, IconStyle::Outlined, SIZE.icon_l, on_badge));
 
-    let font = FontSpec::from(TypeStyle::TITLE_L);
-    let empty = state.value.is_empty();
-    let (shown, color) = if empty {
-        (spec.placeholder, s.on_surface_variant)
+    let shown = if state.value.is_empty() {
+        &spec.placeholder
     } else {
-        (state.value.clone(), s.on_surface)
+        &state.value
     };
-    let line = TypeStyle::TITLE_L.line_height;
-    let mut field = box_().flex_1().min_w(0.0).h(line).clip().child(text(
+    let field = field_text(
+        state,
         shown,
-        font.clone(),
-        Rgba::from_color(color),
-    ));
-    if interaction.is_focused(spec.key) && state.caret_visible {
-        let x = text_engine.measure_caret_x(&state.value, state.cursor, &font);
-        field = field.caret(x + 1.0, line - 2.0, Rgba::from_color(s.primary));
-    }
-
+        FontSpec::from(TypeStyle::TITLE_L),
+        interaction.is_focused(spec.key),
+        theme,
+    );
     row()
         .id(spec.key)
         .focusable()
@@ -662,9 +626,6 @@ pub fn search_header<M: 'static>(
 }
 
 // ── password_field ───────────────────────────────────────────────────────────
-
-/// Wrong-password horizontal shake amplitude (a brisk ~8px nudge, ~300ms).
-pub const PASSWORD_SHAKE_AMPLITUDE: f32 = metric::shake::AMPLITUDE;
 
 /// How a [`password_field`] is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -703,6 +664,8 @@ pub enum CapsHint {
 pub struct PasswordField<M> {
     /// Hit-test, focus, key-routing, and shake key.
     pub key: NodeKey,
+    /// Increment once per rejected password. Zero keeps the field still.
+    pub shake_trigger: u64,
     pub style: PasswordStyle,
     pub status: PasswordStatus,
     /// The answer is being checked: what was sent is dimmed, the eye goes and
@@ -736,6 +699,7 @@ impl<M> Default for PasswordField<M> {
     fn default() -> Self {
         Self {
             key: crate::unkeyed(),
+            shake_trigger: 0,
             style: PasswordStyle::Field,
             status: PasswordStatus::Idle,
             busy: false,
@@ -758,6 +722,7 @@ impl<M> std::fmt::Debug for PasswordField<M> {
             .field("key", &self.key)
             .field("style", &self.style)
             .field("status", &self.status)
+            .field("shake_trigger", &self.shake_trigger)
             .field("busy", &self.busy)
             .field("lead_icon", &self.lead_icon)
             .field("caps_lock", &self.caps_lock)
@@ -772,17 +737,24 @@ impl<M> std::fmt::Debug for PasswordField<M> {
     }
 }
 
-/// Trigger the wrong-password horizontal shake on the [`password_field`]
-/// keyed `key`. Reads back via [`Animator::shake_offset`] inside
-/// `password_field`; a no-op under `reduce_motion`.
-pub fn trigger_password_shake(anim: &mut Animator, key: impl Into<NodeKey>) {
-    anim.trigger_shake(key.into().child("shake"), PASSWORD_SHAKE_AMPLITUDE);
+fn password_shake(anim: &mut Animator, key: NodeKey, failures: u64) -> f32 {
+    if failures == 0 {
+        return 0.0;
+    }
+    let a = metric::shake::AMPLITUDE;
+    let ms = metric::shake::MS as u64;
+    let frames = Keyframes::new(Duration::from_millis(ms), 0.0_f32)
+        .at(0.2, -a, Easing::OUT_STRONG)
+        .at(0.45, a, Easing::OUT_STRONG)
+        .at(0.7, -a * 0.5, Easing::OUT_STRONG)
+        .at(1.0, 0.0, Easing::OUT_STRONG);
+    anim.keyframes_with_trigger(key.child("shake"), &frames, failures)
 }
 
 /// A masked password: one round dot per character, with the caret between
 /// the dots at the cursor while focused. Nothing of the text's shape shows.
 fn masked_dots<M>(state: &TextInputState, focused: bool, theme: &Theme) -> Element<M> {
-    let ink = Rgba::from_color(theme.scheme.on_surface);
+    let ink = theme.scheme.on_surface;
     let dot = || {
         box_()
             .size(metric::field::DOT, metric::field::DOT)
@@ -801,7 +773,7 @@ fn masked_dots<M>(state: &TextInputState, focused: bool, theme: &Theme) -> Eleme
         box_()
             .size(metric::field::CARET, metric::field::CARET_HEIGHT)
             .flex_shrink(0.0)
-            .bg(Rgba::from_color(theme.scheme.primary))
+            .bg(theme.scheme.primary)
     });
     box_()
         .flex_1()
@@ -822,26 +794,19 @@ fn masked_dots<M>(state: &TextInputState, focused: bool, theme: &Theme) -> Eleme
 /// the action — `visibility` while masked, `visibility_off` once revealed)
 /// and the `arrow_forward` submit disc, disabled at M3 alphas while the
 /// password is empty.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "helper packs the field key, two state flags, both click handlers, \
-              theme, interaction and animator — each a distinct caller-owned input"
-)]
 fn password_trailing<M: 'static>(
-    key: NodeKey,
+    spec: &mut PasswordField<M>,
     masked: bool,
     empty: bool,
-    on_toggle_reveal: Option<ClickHandler<M>>,
-    on_submit: Option<ClickHandler<M>>,
     theme: &Theme,
     interaction: &InteractionState,
     anim: &mut Animator,
 ) -> (Option<Element<M>>, Option<Element<M>>) {
-    let eye = on_toggle_reveal.map(|on_click| {
+    let key = spec.key;
+    let eye = spec.on_toggle_reveal.take().map(|on_click| {
         icon_button(
             theme,
-            interaction,
-            anim,
+            triton_engine::WidgetContext { interaction, anim },
             IconButton {
                 key: key.child("eye"),
                 icon: if masked {
@@ -856,11 +821,10 @@ fn password_trailing<M: 'static>(
             },
         )
     });
-    let submit = on_submit.map(|on_click| {
+    let submit = spec.on_submit.take().map(|on_click| {
         icon_button(
             theme,
-            interaction,
-            anim,
+            triton_engine::WidgetContext { interaction, anim },
             IconButton {
                 key: key.child("submit"),
                 icon: Icon::ArrowForward,
@@ -878,33 +842,30 @@ fn password_trailing<M: 'static>(
 /// The warm "Caps Lock" status chip a [`password_field`] shows under itself,
 /// for callers that say it elsewhere.
 pub fn caps_lock_chip<M: 'static>(key: impl Into<NodeKey>, theme: &Theme) -> Element<M> {
-    chip(
+    crate::tag(
+        "Caps Lock",
+        Some(Icon::KeyboardCapslock),
+        crate::PillStatus::Attention,
+        crate::TagSize::M,
         theme,
-        Chip::<M> {
-            key: key.into(),
-            label: "Caps Lock".to_owned(),
-            icon: Some(Icon::KeyboardCapslock),
-            kind: ChipKind::StatusWarm,
-            ..Default::default()
-        },
     )
+    .id(key.into())
 }
 
 /// A password field: `•`-masked text with a live caret, an optional leading
 /// glyph, the eye reveal toggle and the `arrow_forward` submit disc (a
 /// turning ring while `busy`), a Caps Lock [`caps_lock_chip`], optional inline
 /// error text, and the wrong-password shake driven through `anim` (see
-/// [`trigger_password_shake`]). [`PasswordStyle::Field`] is a veil field with
+/// [`PasswordField::shake_trigger`]). [`PasswordStyle::Field`] is a veil field with
 /// the focus ring grammar; [`PasswordStyle::Pill`] is the lock screen's Glass
 /// pill, ringed only by what there is to say.
 pub fn password_field<M: 'static>(
     theme: &Theme,
-    interaction: &InteractionState,
-    anim: &mut Animator,
-    text_engine: &mut TextEngine,
+    ctx: triton_engine::WidgetContext<'_>,
     state: &TextInputState,
-    spec: PasswordField<M>,
+    mut spec: PasswordField<M>,
 ) -> Element<M> {
+    let triton_engine::WidgetContext { interaction, anim } = ctx;
     crate::require_key(spec.key, "password_field");
     let s = &theme.scheme;
     let focused = interaction.is_focused(spec.key);
@@ -921,21 +882,15 @@ pub fn password_field<M: 'static>(
 
     let masked = !spec.revealed;
 
-    let shake = anim.shake_offset(spec.key.child("shake"));
+    let shake = password_shake(anim, spec.key, spec.shake_trigger);
     // The eye stands for what is typed; a pill has none until there is text.
-    let on_toggle_reveal = spec
-        .on_toggle_reveal
-        .filter(|_| !spec.busy && !(pill.is_some() && empty));
-    let (eye, submit) = password_trailing(
-        spec.key,
-        masked,
-        empty,
-        on_toggle_reveal,
-        if spec.busy { None } else { spec.on_submit },
-        theme,
-        interaction,
-        anim,
-    );
+    if spec.busy || (pill.is_some() && empty) {
+        spec.on_toggle_reveal = None;
+    }
+    if spec.busy {
+        spec.on_submit = None;
+    }
+    let (eye, submit) = password_trailing(&mut spec, masked, empty, theme, interaction, anim);
     let submit = if spec.busy {
         Some(
             box_()
@@ -959,23 +914,16 @@ pub fn password_field<M: 'static>(
             _ if !empty && !spec.busy => (IconStyle::Outlined, s.primary),
             _ => (IconStyle::Outlined, s.on_surface_variant),
         };
-        icon(glyph, style, SIZE.icon_l, Rgba::from_color(tone))
+        icon(glyph, style, SIZE.icon_l, tone)
     });
 
     let caret = focused && !spec.busy;
     let mut text_strip = if empty {
-        field_text(
-            state,
-            &spec.placeholder,
-            state.cursor,
-            caret,
-            theme,
-            text_engine,
-        )
+        field_text(state, &spec.placeholder, field_font(), caret, theme)
     } else if masked {
         masked_dots(state, caret, theme)
     } else {
-        field_text(state, &state.value, state.cursor, caret, theme, text_engine)
+        field_text(state, &state.value, field_font(), caret, theme)
     };
     if spec.busy {
         text_strip = text_strip.opacity(metric::field::BUSY_TEXT);
@@ -1013,14 +961,14 @@ pub fn password_field<M: 'static>(
                         .overlay()
                         .rounded(RADII.full)
                         .smoothing(0.0)
-                        .border(metric::field::RING, Rgba::from_color(tone))
+                        .border(metric::field::RING, tone)
                 }))
         }
         None => {
             let (border_w, border_col) =
                 field_border(focused, status != PasswordStatus::Idle, theme);
             let border_col = if status == PasswordStatus::Unrecognised {
-                Rgba::from_color(s.tertiary)
+                s.tertiary
             } else {
                 border_col
             };

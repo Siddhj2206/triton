@@ -16,7 +16,7 @@ fn list_panel(rows: usize) -> impl Fn(&mut triton_engine::ViewContext<'_>) -> El
                 .h(56.0)
                 .p(8.0)
                 .gap(12.0)
-                .bg(Rgba::new(0.2, 0.2, 0.25, 1.0))
+                .bg(Rgba::from_rgba(0.2, 0.2, 0.25, 1.0))
                 .rounded(16.0);
             rowel = rowel.child(
                 col()
@@ -29,7 +29,7 @@ fn list_panel(rows: usize) -> impl Fn(&mut triton_engine::ViewContext<'_>) -> El
                     .child(text(
                         "Subtitle line of some length",
                         FontSpec::ui(12.0),
-                        Rgba::new(0.7, 0.7, 0.7, 1.0),
+                        Rgba::from_rgba(0.7, 0.7, 0.7, 1.0),
                     )),
             );
             list = list.child(rowel);

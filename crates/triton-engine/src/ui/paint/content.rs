@@ -40,7 +40,6 @@ pub(super) fn paint_own<M>(
             ),
         }
     }
-    paint_caret(at, elem, draw_list);
 }
 
 /// An SDF drop shadow, behind the element. A translucent fill (Glass, Thick,
@@ -477,23 +476,18 @@ fn paint_polyline<M>(at: &Placement, elem: &Element<M>, draw_list: &mut DrawList
     }
 }
 
-/// Where `elem`'s caret is drawn, in logical surface px.
-pub(super) fn caret_rect<M>(at: &Placement, elem: &Element<M>) -> Option<Rect> {
-    let (cx_off, ch, _) = elem.visual.caret?;
-    let Placement { placed, tf, .. } = *at;
-    Some(Rect::new(
-        placed.x + cx_off * tf.scale,
-        placed.y + (placed.h - ch * tf.scale) * 0.5,
-        2.0 * tf.scale,
-        ch * tf.scale,
-    ))
-}
-
-/// A text field's caret, inside the element's clip.
-fn paint_caret<M>(at: &Placement, elem: &Element<M>, draw_list: &mut DrawList) {
-    let Some((cx_off, ch, ccol)) = elem.visual.caret else {
-        return;
+/// Resolve the cursor once for both rendering and input-method geometry.
+pub(super) fn paint_caret<M>(
+    pc: &mut PaintCtx<'_>,
+    at: &Placement,
+    elem: &Element<M>,
+    draw_list: &mut DrawList,
+) -> Option<Rect> {
+    let (byte, ch, ccol) = elem.visual.caret?;
+    let ElementContent::Text { text, font, .. } = &elem.children.first()?.content else {
+        return None;
     };
+    let cx_off = pc.text.measure_caret_x(text, byte, font) + 1.0;
     let Placement {
         placed,
         tf,
@@ -522,4 +516,5 @@ fn paint_caret<M>(at: &Placement, elem: &Element<M>, draw_list: &mut DrawList) {
             xf: [0.0; 4],
         },
     );
+    Some(Rect::new(caret_x, caret_y, 2.0 * tf.scale, ch * tf.scale))
 }

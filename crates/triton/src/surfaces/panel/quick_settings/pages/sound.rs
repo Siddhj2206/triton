@@ -20,7 +20,7 @@ fn profile_words(profile: &CardProfile) -> (String, Option<&'static str>) {
 }
 
 /// A card's profiles to choose from, the one in use checked.
-pub(super) fn profile_rows(card: &AudioCard, theme: &Theme, fill: ListFill) -> Rows {
+pub(super) fn profile_rows(card: &AudioCard, theme: &Theme) -> Rows {
     card.profiles
         .iter()
         .map(|profile| {
@@ -42,7 +42,6 @@ pub(super) fn profile_rows(card: &AudioCard, theme: &Theme, fill: ListFill) -> R
                 on,
                 QsMessage::SetCardProfile(card.name.clone(), profile.name.clone()),
                 theme,
-                fill,
             )
         })
         .collect()
@@ -66,14 +65,14 @@ fn port_picker(
     let items = device
         .ports
         .iter()
-        .map(|port| SegmentedItem {
-            icon: None,
-            label: Some(port.label.clone()),
-            on_click: Some(ClickHandler::new(message(QsMessage::SetPort(
-                input,
-                device.id.clone(),
-                port.name.clone(),
-            )))),
+        .map(|port| {
+            SegmentedItem::new()
+                .label(port.label.clone())
+                .on_click(message(QsMessage::SetPort(
+                    input,
+                    device.id.clone(),
+                    port.name.clone(),
+                )))
         })
         .collect();
     let group = segmented(
@@ -119,7 +118,6 @@ pub(crate) fn sound_content(
             Icon::Speaker,
             QsMessage::SelectOutput(device.id.clone()),
             theme,
-            host.fill,
         ));
     }
     let mut body = col().gap(m::GAP);
@@ -144,11 +142,7 @@ pub(crate) fn sound_content(
             if let Some(card) = audio.card_of(output).filter(|c| c.profiles.len() > 1) {
                 body = body
                     .child(section("Profile", host, theme))
-                    .child(list_group(
-                        host.fill,
-                        theme,
-                        profile_rows(card, theme, host.fill),
-                    ));
+                    .child(list_group(host.fill, theme, profile_rows(card, theme)));
             }
         }
     }
@@ -163,7 +157,6 @@ pub(crate) fn sound_content(
                     Icon::Mic,
                     QsMessage::SelectInput(device.id.clone()),
                     theme,
-                    host.fill,
                 )
             })
             .collect();
@@ -187,7 +180,6 @@ fn audio_row(
     glyph: Icon,
     action: QsMessage,
     theme: &Theme,
-    fill: ListFill,
 ) -> Element<ShellMessage> {
     entry(
         NodeKey::named(&format!("{prefix}-{}", device.id)),
@@ -198,7 +190,6 @@ fn audio_row(
         device.is_default,
         action,
         theme,
-        fill,
     )
 }
 
@@ -220,16 +211,14 @@ fn mic_level(state: &ShellState, host: Host, ctx: &mut ViewContext<'_>) -> Eleme
     );
     let width = host.width - SIZE.control_s - m::GAP;
     row().gap(m::GAP).items_center().child(mute).child(slider(
-        NodeKey::named("qs-mic"),
-        f32::from(audio.mic_volume.min(100)) / 100.0,
-        width,
-        SliderOptions {
-            surface: host.slider,
-            ..SliderOptions::default()
-        },
+        triton_kit::Slider::new(
+            NodeKey::named("qs-mic"),
+            f32::from(audio.mic_volume.min(100)) / 100.0,
+            width,
+        )
+        .surface(host.slider),
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         |v| {
             let percent = (v.clamp(0.0, 1.0) * 100.0).round() as u8;
             ShellMessage::QuickSettings(QsMessage::SetMicVolume(percent))

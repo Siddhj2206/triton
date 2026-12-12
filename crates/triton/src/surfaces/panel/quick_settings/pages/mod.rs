@@ -6,13 +6,13 @@ use triton_design::motion::Motion;
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
-use triton_engine::{Element, NodeKey, Rgba, SubtreeTransform, ViewContext, col, icon, row, text};
+use triton_engine::{Element, NodeKey, SubtreeTransform, ViewContext, col, icon, row, text};
 use triton_kit::Theme;
 use triton_kit::{
     Button, ButtonSize, ButtonTone, IconButton, ListFill, PasswordField, ScrollAreaOptions,
-    ScrollExtent, SearchField, SearchMode, SegmentedItem, SegmentedStyle, SliderOptions,
-    SliderSurface, button, empty_state, icon_button, list_group, list_row, list_row_text,
-    password_field, scroll_area, search_field, segmented, slider, switch,
+    ScrollExtent, SegmentedItem, SegmentedStyle, SliderSurface, TextInput, button, empty_state,
+    icon_button, list_group, list_row, list_row_text, password_field, scroll_area, segmented,
+    slider, switch, text_input,
 };
 use triton_kit::{SectionStyle, section_header};
 use triton_services::{
@@ -96,17 +96,12 @@ fn icon_action(
 ) -> Element<ShellMessage> {
     icon_button(
         theme,
-        ctx.interaction,
-        ctx.anim,
-        IconButton {
-            key: NodeKey::named(key),
-            icon: glyph,
-            toggled: false,
-            tone: ButtonTone::Text,
-            size: ButtonSize::S,
-            disabled,
-            on_click: Some(ClickHandler::new(message(action))),
-        },
+        ctx.widgets(),
+        IconButton::new(key, glyph)
+            .tone(ButtonTone::Text)
+            .size(ButtonSize::S)
+            .disabled(disabled)
+            .on_click(message(action)),
     )
 }
 
@@ -139,15 +134,16 @@ fn list(
         return group;
     }
     scroll_area(
-        NodeKey::named(key),
-        ScrollExtent::AtMost(m::LIST_MAX),
-        ScrollAreaOptions {
-            bleed: m::PAD,
-            ..ScrollAreaOptions::default()
+        triton_kit::ScrollArea {
+            key: NodeKey::named(key),
+            extent: ScrollExtent::AtMost(m::LIST_MAX),
+            options: ScrollAreaOptions {
+                bleed: m::PAD,
+                ..ScrollAreaOptions::default()
+            },
         },
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         [group.flex_shrink(0.0)],
     )
 }
@@ -166,13 +162,12 @@ fn entry(
     selected: bool,
     action: QsMessage,
     theme: &Theme,
-    fill: ListFill,
 ) -> Element<ShellMessage> {
-    let color = Rgba::from_color(if selected {
+    let color = if selected {
         theme.scheme.on_secondary_container
     } else {
         theme.scheme.on_surface_variant
-    });
+    };
     let glyph = |g| icon(g, IconStyle::Outlined, SIZE.icon_m, color);
     let mut children = vec![
         glyph(lead),
@@ -184,11 +179,13 @@ fn entry(
     ];
     children.extend(trail.map(glyph));
     list_row(
-        key,
-        fill,
-        selected,
+        triton_kit::ListRow {
+            key: Some(key),
+            selected,
+            on_click: Some(ClickHandler::new(message(action))),
+            below: None,
+        },
         theme,
-        Some(ClickHandler::new(message(action))),
         children,
     )
 }

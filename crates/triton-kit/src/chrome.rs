@@ -15,7 +15,7 @@ use triton_design::typography::TypeStyle;
 use triton_engine::anim::Animator;
 use triton_engine::image::{ImageId, ImageStyle};
 use triton_engine::style::{Edges, FontSpec, Rgba};
-use triton_engine::ui::{ClickHandler, Element, NodeKey, box_, col, icon, image, row, text};
+use triton_engine::ui::{ClickHandler, Element, NodeKey, box_, icon, image, row, text};
 
 // ── Status pill ──────────────────────────────────────────────────────────────
 
@@ -38,7 +38,7 @@ pub enum PillStatus {
 impl PillStatus {
     fn colors(self, theme: &Theme) -> (Rgba, Rgba) {
         let (bg, fg) = match self {
-            Self::Neutral => return (theme.veil(), Rgba::from_color(theme.scheme.on_surface)),
+            Self::Neutral => return (theme.veil(), theme.scheme.on_surface),
             Self::Primary => (
                 theme.scheme.primary_container,
                 theme.scheme.on_primary_container,
@@ -53,7 +53,7 @@ impl PillStatus {
                 theme.scheme.on_error_container,
             ),
         };
-        (Rgba::from_color(bg), Rgba::from_color(fg))
+        (bg, fg)
     }
 }
 
@@ -95,20 +95,24 @@ pub fn tag<M>(
         .child(text(label, font, fg))
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct StatusPill {
+    pub key: NodeKey,
+    pub status: PillStatus,
+}
+
 /// `.stat` bar status pill: a bar-item-high pill (icons + battery cluster). Children are arbitrary rows/icons/text;
 /// passing `on_click` adds the hover/press state layer and hit target.
 pub fn status_pill<M: 'static>(
-    key: impl Into<NodeKey>,
-    status: PillStatus,
+    spec: StatusPill,
     theme: &Theme,
     anim: &mut Animator,
     on_click: Option<ClickHandler<M>>,
     children: impl IntoIterator<Item = Element<M>>,
 ) -> Element<M> {
-    let key = key.into();
+    let StatusPill { key, status } = spec;
     let (bg_t, fg_t) = status.colors(theme);
-    let bg = anim.color(key.child("stat bg"), bg_t, Spring::EFFECTS_FAST);
-    let fg = anim.color(key.child("stat fg"), fg_t, Spring::EFFECTS_FAST);
+    let bg = anim.animate(key.child("stat bg"), bg_t, Spring::EFFECTS_FAST);
 
     let mut el = row()
         .id(key)
@@ -120,6 +124,7 @@ pub fn status_pill<M: 'static>(
         .bg(bg)
         .children(children);
     if let Some(click) = on_click {
+        let fg = anim.animate(key.child("stat fg"), fg_t, Spring::EFFECTS_FAST);
         el = el
             .state_layers(bg, fg)
             .press_scale(PRESS_SCALE)
@@ -137,7 +142,7 @@ pub fn overflow_pill<M: 'static>(
     on_click: impl Fn() -> M + 'static,
 ) -> Element<M> {
     let bg = theme.veil();
-    let fg = Rgba::from_color(theme.scheme.on_surface_variant);
+    let fg = theme.scheme.on_surface_variant;
     row()
         .id(key)
         .h(SIZE.control_s)
@@ -188,11 +193,11 @@ pub fn wave_avatar<M>(initials: impl Into<String>, diameter: f32, theme: &Theme)
         .items_center()
         .justify_center()
         .wave()
-        .bg(Rgba::from_color(theme.scheme.tertiary_container))
+        .bg(theme.scheme.tertiary_container)
         .child(text(
             initials,
             FontSpec::display(diameter * 0.375),
-            Rgba::from_color(theme.scheme.on_tertiary_container),
+            theme.scheme.on_tertiary_container,
         ))
 }
 
@@ -217,7 +222,7 @@ pub enum Badge {
 /// Standalone badge element for callers that position it themselves. Most
 /// hosts want [`badged`], which overlays the top-right corner automatically.
 pub fn badge<M>(kind: Badge, theme: &Theme) -> Element<M> {
-    let tertiary = Rgba::from_color(theme.scheme.tertiary);
+    let tertiary = theme.scheme.tertiary;
     match kind {
         Badge::Dot(ring) => box_()
             .size(metric::badge::DOT, metric::badge::DOT)
@@ -238,11 +243,7 @@ pub fn badge<M>(kind: Badge, theme: &Theme) -> Element<M> {
                 .justify_center()
                 .pill(metric::badge::COUNT)
                 .bg(tertiary)
-                .child(text(
-                    label,
-                    TypeStyle::CAPTION,
-                    Rgba::from_color(theme.scheme.on_tertiary),
-                ))
+                .child(text(label, TypeStyle::CAPTION, theme.scheme.on_tertiary))
         }
     }
 }
@@ -270,55 +271,19 @@ pub fn badged<M>(host: Element<M>, kind: Badge, theme: &Theme) -> Element<M> {
 
 // ── Keycaps & hint bar ───────────────────────────────────────────────────────
 
-/// Visual treatment of a [`keycap`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum KeycapStyle {
-    /// `.t-kbd` flat: JetBrains Mono with an inset 1px border.
-    Flat,
-    /// `.kc` 3-D settings keycap: `surface_container_high` with
-    /// a 2px darker bottom edge strip.
-    Raised,
-}
-
-/// Single keyboard keycap (`.t-kbd` / `.kc u`). Text is `on_surface`; the flat
-/// variant is transparent with an inset border, the raised variant paints a
-/// `surface_container_high` body over a darker 2px bottom strip.
-pub fn keycap<M>(label: impl Into<String>, style: KeycapStyle, theme: &Theme) -> Element<M> {
-    let on_surface = Rgba::from_color(theme.scheme.on_surface);
-    match style {
-        KeycapStyle::Flat => box_()
-            .min_w(metric::keycap::SIZE)
-            .h(metric::keycap::SIZE)
-            .px(metric::keycap::PAD)
-            .items_center()
-            .justify_center()
-            .rounded(metric::keycap::RADIUS)
-            .smoothing(CORNER_SMOOTHING)
-            .border(1.0, on_surface.with_alpha(metric::ink::KEYCAP_OUTLINE))
-            .child(text(label, TypeStyle::KEYCAP, on_surface)),
-        KeycapStyle::Raised => col()
-            .min_w(metric::keycap::SIZE_RAISED)
-            .h(metric::keycap::SIZE_RAISED)
-            .items_stretch()
-            .rounded(metric::keycap::RADIUS)
-            .smoothing(CORNER_SMOOTHING)
-            .bg(Rgba::from_color(theme.scheme.surface_container_high))
-            .child(
-                box_()
-                    .flex_1()
-                    .px(metric::keycap::PAD)
-                    .items_center()
-                    .justify_center()
-                    .child(text(label, TypeStyle::KEYCAP, on_surface)),
-            )
-            .child(
-                box_()
-                    .h(metric::keycap::UNDERSIDE)
-                    .rounded([0.0, 0.0, metric::keycap::RADIUS, metric::keycap::RADIUS])
-                    .smoothing(CORNER_SMOOTHING)
-                    .bg(Rgba::from_color(theme.scheme.outline_variant)),
-            ),
-    }
+/// A keyboard key with an inset border.
+pub fn keycap<M>(label: impl Into<String>, theme: &Theme) -> Element<M> {
+    let on_surface = theme.scheme.on_surface;
+    box_()
+        .min_w(metric::keycap::SIZE)
+        .h(metric::keycap::SIZE)
+        .px(metric::keycap::PAD)
+        .items_center()
+        .justify_center()
+        .rounded(metric::keycap::RADIUS)
+        .smoothing(CORNER_SMOOTHING)
+        .border(1.0, on_surface.with_alpha(metric::ink::KEYCAP_OUTLINE))
+        .child(text(label, TypeStyle::KEYCAP, on_surface))
 }
 
 /// A piece of one key cap: a named key as a glyph, or a word or letter.
@@ -349,8 +314,8 @@ impl KeyHint {
 /// keys do: the main action first, leaving it last, four at most.
 pub fn hint_strip<M>(hints: &[KeyHint], theme: &Theme) -> Element<M> {
     use metric::hints as m;
-    let ink = Rgba::from_color(theme.scheme.on_surface);
-    let quiet = Rgba::from_color(theme.scheme.on_surface_variant);
+    let ink = theme.scheme.on_surface;
+    let quiet = theme.scheme.on_surface_variant;
     let cap = |parts: &[CapPart]| {
         let mut cap = row()
             .h(m::CAP)

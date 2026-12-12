@@ -908,17 +908,12 @@ impl ShellApp for TritonShell {
                         output: output_key,
                     },
                     SurfaceSpec {
-                        namespace: SurfaceRole::Lock.namespace().to_owned(),
-                        layer: SurfaceLayer::Overlay,
-                        anchor: SurfaceAnchor::TOP
-                            | SurfaceAnchor::BOTTOM
-                            | SurfaceAnchor::LEFT
-                            | SurfaceAnchor::RIGHT,
-                        sizing: SurfaceSize::Stretch,
-                        exclusive_zone: -1,
                         keyboard: SurfaceKeyboard::None,
-                        output: Some(output.name.clone()),
-                        ..SurfaceSpec::default()
+                        shaped_input: true,
+                        ..SurfaceSpec::fullscreen_overlay(
+                            SurfaceRole::Lock.namespace(),
+                            &output.name,
+                        )
                     }
                     .lingering(),
                 ));

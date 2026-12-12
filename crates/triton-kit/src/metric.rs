@@ -16,29 +16,15 @@ pub mod badge {
 }
 
 pub mod bar {
-    pub const CHIP_TEXT_MAX: f32 = 120.0;
-    pub const CLOCK_GAP: f32 = 8.0;
-    pub const CLOCK_PAD: f32 = 10.0;
-    pub const CRITICAL_BATTERY: f32 = 5.0;
-    pub const DIVIDER: f32 = 16.0;
-    pub const DOCKED_END: f32 = 4.0;
-    pub const DOCKED_START: f32 = 6.0;
+
     pub const GAP: f32 = 2.0;
-    pub const ISLAND_GAP: f32 = 6.0;
+
     pub const ITEM: f32 = 28.0;
-    pub const LOW_BATTERY: f32 = 20.0;
+
     pub const PAD: f32 = 4.0;
-    pub const SIDE: f32 = 8.0;
+
     pub const STATUS_GAP: f32 = 8.0;
     pub const STATUS_PAD: f32 = 10.0;
-    pub const TITLE_FADE: f32 = 16.0;
-    pub const TITLE_GAP: f32 = 6.0;
-    pub const TITLE_MAX: f32 = 200.0;
-    pub const TITLE_PAD: f32 = 8.0;
-    pub const TOP: f32 = 6.0;
-    pub const WORKSPACE: f32 = 24.0;
-    pub const WORKSPACE_ACTIVE: f32 = 36.0;
-    pub const WORKSPACE_NAME_MAX: f32 = 140.0;
 }
 
 pub mod button {
@@ -65,7 +51,6 @@ pub mod chart {
 }
 
 pub mod chip {
-    pub const DISMISS: f32 = 20.0;
     pub const GAP: f32 = 6.0;
     pub const HEIGHT: f32 = 28.0;
     pub const PAD: f32 = 10.0;
@@ -109,7 +94,7 @@ pub mod field {
 }
 
 pub mod hints {
-    pub const BOTTOM: f32 = 48.0;
+
     pub const CAP: f32 = 20.0;
     pub const CAP_GAP: f32 = 3.0;
     pub const CAP_PAD: f32 = 5.0;
@@ -118,7 +103,7 @@ pub mod hints {
     pub const GLYPH: f32 = 14.0;
     pub const HEIGHT: f32 = 32.0;
     pub const LABEL_GAP: f32 = 6.0;
-    pub const OFFSET: f32 = 12.0;
+
     pub const PAD_LEFT: f32 = 6.0;
     pub const PAD_RIGHT: f32 = 12.0;
 }
@@ -135,8 +120,6 @@ pub mod keycap {
     pub const PAD: f32 = 5.0;
     pub const RADIUS: f32 = 6.0;
     pub const SIZE: f32 = 20.0;
-    pub const SIZE_RAISED: f32 = 24.0;
-    pub const UNDERSIDE: f32 = 2.0;
 }
 
 pub mod list {
@@ -157,7 +140,6 @@ pub mod menu {
     pub const ROW_PAD: f32 = 10.0;
     pub const SEPARATOR_X: f32 = 8.0;
     pub const SEPARATOR_Y: f32 = 4.0;
-    pub const SUBMENU_GAP: f32 = 8.0;
     pub const WIDTH: f32 = 220.0;
 }
 
@@ -177,25 +159,15 @@ pub mod picker {
 pub mod power {
     pub const CELL: f32 = 104.0;
     pub const CONTENT_GAP: f32 = 10.0;
-    pub const DIM_MS: f32 = 200.0;
+
     pub const EXPANDED: f32 = 232.0;
     pub const GAP: f32 = 5.0;
-    pub const HINT_GAP: f32 = 14.0;
+
     pub const HOLD_ALPHA: f32 = 0.15;
     pub const ICON: f32 = 32.0;
     pub const ICON_FOCUSED: f32 = 40.0;
     pub const INNER: f32 = 12.0;
-    pub const NOTE_HEIGHT: f32 = 36.0;
-    pub const NOTE_MAX: f32 = 460.0;
-    pub const NOTE_PAD: f32 = 14.0;
-    pub const PARTS_MS: f32 = 240.0;
-    pub const RING: f32 = 112.0;
-    pub const RING_STROKE: f32 = 6.0;
-    pub const SCRIM_ALPHA: f32 = 0.6;
-    pub const SCRIM_BLUE: f32 = 0.1176;
-    pub const SCRIM_GREEN: f32 = 0.0392;
-    pub const SCRIM_RED: f32 = 0.0;
-    pub const SECTION: f32 = 28.0;
+
     pub const TEXT_GAP: f32 = 8.0;
     pub const TITLE_GAP: f32 = 2.0;
 }
@@ -281,11 +253,12 @@ pub mod tile {
 }
 
 pub mod toast {
+    pub const WIDTH: f32 = 340.0;
     pub const CRITICAL_ALPHA: f32 = 0.78;
     pub const DISMISS: f32 = 20.0;
     pub const GAP: f32 = 10.0;
     pub const GAP_ACTIONS: f32 = 8.0;
-    pub const GAP_STACK: f32 = 8.0;
+
     pub const HEADER_GAP: f32 = 8.0;
     pub const IDENTITY: f32 = 36.0;
     pub const LINE: f32 = 16.0;
@@ -296,9 +269,8 @@ pub mod toast {
     pub const READOUT_GAP: f32 = 10.0;
     pub const ROW_RADIUS: f32 = 16.0;
     pub const ROW_TAIL: f32 = 6.0;
-    pub const SLIDE: f32 = 48.0;
+
     pub const TAIL: f32 = 8.0;
-    pub const WIDTH: f32 = 340.0;
 }
 
 pub mod window_sidebar {

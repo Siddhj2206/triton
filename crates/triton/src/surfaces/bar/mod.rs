@@ -25,16 +25,16 @@ use triton_design::material::{Material, ShadowToken};
 use triton_design::motion::Motion;
 use triton_design::shape::{RADII, SIZE, SPACE};
 use triton_design::typography::TypeStyle;
-use triton_engine::anim::Animated;
+use triton_engine::anim::PresenceTrack;
 use triton_engine::{
-    AppCommand, DragPhase, DropShadow, Edges, Element, FontSpec, ImageStyle, NodeKey, OutputInfo,
-    Rgba, Spring, SubtreeTransform, SurfaceAnchor, SurfaceKeyboard, SurfaceLayer, SurfaceSize,
-    SurfaceSpec, TextOverflow, Transition, ViewContext, box_, icon, image, measure_tree, row, text,
+    AppCommand, DragPhase, Edges, Element, FontSpec, ImageStyle, NodeKey, OutputInfo, Rgba, Spring,
+    SubtreeTransform, SurfaceAnchor, SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec,
+    TextOverflow, Transition, ViewContext, box_, icon, image, measure_tree, row, text,
 };
 use triton_kit::Theme;
 use triton_kit::{
-    Badge, Button, ButtonSize, ButtonTone, DividerStyle, IconButton, Orientation, PillStatus,
-    badged, button, divider, icon_button, island, panel, shadow_gutter, status_pill,
+    Badge, Button, ButtonSize, ButtonTone, IconButton, Orientation, PillStatus, badged, button,
+    divider, icon_button, island, panel, shadow_gutter, status_pill,
 };
 use triton_services::apps;
 
@@ -115,7 +115,7 @@ struct OutputBarState {
     held: bool,
     /// No window wants the bar's place: stay revealed.
     clear: bool,
-    reveal_anim: Animated,
+    reveal_anim: PresenceTrack,
     title: TitleTransition,
 }
 
@@ -126,12 +126,7 @@ impl OutputBarState {
             revealed: false,
             held: false,
             clear: false,
-            reveal_anim: Animated::new(
-                0.0,
-                Motion::ENTER.or_reduced(reduce_motion),
-                REVEAL_EPSILON,
-                now,
-            ),
+            reveal_anim: PresenceTrack::new(false, Motion::ENTER.or_reduced(reduce_motion), now),
             title: TitleTransition::new(reduce_motion, now),
         }
     }
@@ -235,7 +230,7 @@ impl BarController {
             out.pointer_inside = false;
             out.revealed = false;
             out.clear = false;
-            out.reveal_anim.snap(0.0, now);
+            out.reveal_anim.snap(false, now);
             cmds.push(AppCommand::CancelTimer(TimerTag::Bar(
                 BarTimer::Reveal,
                 key,
@@ -273,7 +268,7 @@ impl BarController {
         out.held = held;
         if held {
             out.revealed = true;
-            out.reveal_anim.set_target(1.0, now);
+            out.reveal_anim.set_visible(true, now);
             vec![
                 AppCommand::CancelTimer(TimerTag::Bar(BarTimer::Reveal, output)),
                 AppCommand::CancelTimer(TimerTag::Bar(BarTimer::Hide, output)),
@@ -305,8 +300,7 @@ impl BarController {
         out.clear = clear;
         let show = clear || out.held || out.pointer_inside;
         out.revealed = show;
-        out.reveal_anim
-            .set_target(if show { 1.0 } else { 0.0 }, now);
+        out.reveal_anim.set_visible(show, now);
         vec![
             AppCommand::CancelTimer(TimerTag::Bar(BarTimer::Reveal, output)),
             AppCommand::CancelTimer(TimerTag::Bar(BarTimer::Hide, output)),
@@ -363,7 +357,7 @@ impl BarController {
             id.output,
         ))];
         if out.revealed {
-            out.reveal_anim.set_target(1.0, now);
+            out.reveal_anim.set_visible(true, now);
             cmds.push(AppCommand::Redraw(id));
         } else {
             let delay = if output_has_fullscreen(state, output_name) {
@@ -436,8 +430,7 @@ impl BarController {
             BarTimer::Reveal | BarTimer::Hide => return Vec::new(),
         };
         out.revealed = reveal;
-        out.reveal_anim
-            .set_target(if reveal { 1.0 } else { 0.0 }, now);
+        out.reveal_anim.set_visible(reveal, now);
         vec![AppCommand::Redraw(SurfaceId {
             role: SurfaceRole::Bar,
             output,
@@ -526,7 +519,7 @@ impl BarController {
 
         panel(Material::Mica, RADII.tiled, theme)
             .id(NodeKey::named(&format!("bar-pinned-{output_name}")))
-            .bg(Rgba::from_color(adaptive_fill))
+            .bg(adaptive_fill)
             .w_full()
             .h(SIZE.bar_height)
             .p(Edges::new(
@@ -571,7 +564,7 @@ impl BarController {
         // Measured at the sizes they are going to, then drawn on the way.
         // Islands there when the bar is first drawn come with it.
         let up = NodeKey::named(&format!("bar-up-{output_name}"));
-        let arriving = if ctx.anim.velocity::<f32>(up).is_some() {
+        let arriving = if ctx.anim.has_track::<f32>(up) {
             Arriving::Fade
         } else {
             Arriving::Shown
@@ -760,13 +753,13 @@ impl BarController {
             );
 
         let (revealed, progress) = self.outputs.get(&id.output).map_or((false, 0.0), |out| {
-            (out.revealed, out.reveal_anim.value(ctx.now))
+            (out.revealed, out.reveal_anim.sample(ctx.now).value)
         });
 
         let mut root = box_().w_full().h_full().child(reveal_edge);
 
         if revealed || progress > REVEAL_EPSILON {
-            let gutter = DropShadow::from(ShadowToken::FLOATING).gutter();
+            let gutter = ShadowToken::FLOATING.gutter();
             let translate_y = if state.prefs.reduce_motion {
                 0.0
             } else {

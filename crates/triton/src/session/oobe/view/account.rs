@@ -32,12 +32,12 @@ pub(super) fn account_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
         .child(text(
             preview_name.to_owned(),
             FontSpec::from_type_style(TypeStyle::TITLE_L).weight(Weight::Medium),
-            rgba(s.on_surface),
+            s.on_surface,
         ))
         .child(text(
             preview_user,
             FontSpec::from_type_style(TypeStyle::BODY_S),
-            rgba(s.on_surface_variant),
+            s.on_surface_variant,
         ));
 
     let issue = app.account_issue();
@@ -53,7 +53,6 @@ pub(super) fn account_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
         .child(text_input(
             &app.theme,
             ctx.interaction,
-            ctx.text,
             &app.account.real_name,
             TextInput {
                 key: NodeKey::named("oobe-real-name"),
@@ -69,7 +68,6 @@ pub(super) fn account_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
         .child(text_input(
             &app.theme,
             ctx.interaction,
-            ctx.text,
             &app.account.username,
             TextInput {
                 key: NodeKey::named("oobe-username"),
@@ -84,9 +82,7 @@ pub(super) fn account_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
         ))
         .child(password_field(
             &app.theme,
-            ctx.interaction,
-            ctx.anim,
-            ctx.text,
+            ctx.widgets(),
             &app.account.password,
             PasswordField {
                 key: NodeKey::named("oobe-password"),
@@ -109,9 +105,7 @@ pub(super) fn account_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
         ))
         .child(password_field(
             &app.theme,
-            ctx.interaction,
-            ctx.anim,
-            ctx.text,
+            ctx.widgets(),
             &app.account.confirm,
             PasswordField {
                 key: NodeKey::named("oobe-confirm"),
@@ -145,7 +139,7 @@ pub(super) fn account_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
         form = form.child(text(
             msg.to_owned(),
             FontSpec::from_type_style(TypeStyle::BODY_S),
-            rgba(s.error),
+            s.error,
         ));
     }
 
