@@ -223,13 +223,13 @@ fn field_font() -> FontSpec {
 fn field_border(focused: bool, has_error: bool, theme: &Theme) -> (f32, Rgba) {
     let s = &theme.scheme;
     if has_error {
-        (if focused { 2.0 } else { 1.0 }, Rgba::from_color(s.error))
+        (if focused { 2.0 } else { 1.0 }, s.error)
     } else if focused {
-        (2.0, Rgba::from_color(s.primary))
+        (2.0, s.primary)
     } else {
         (
             1.0,
-            Rgba::from_color(s.outline_variant).with_alpha(metric::ink::FIELD_OUTLINE),
+            s.outline_variant.with_alpha(metric::ink::FIELD_OUTLINE),
         )
     }
 }
@@ -247,9 +247,12 @@ fn field_text<M>(
 ) -> Element<M> {
     let font = field_font();
     let text_color = if state.value.is_empty() {
-        Rgba::from_color(theme.scheme.on_surface_variant).with_alpha(metric::ink::PLACEHOLDER)
+        theme
+            .scheme
+            .on_surface_variant
+            .with_alpha(metric::ink::PLACEHOLDER)
     } else {
-        Rgba::from_color(theme.scheme.on_surface)
+        theme.scheme.on_surface
     };
 
     let caret_x = (focused && state.caret_visible)
@@ -276,7 +279,7 @@ fn field_text<M>(
         strip = strip.caret(
             caret_x + 1.0,
             metric::field::CARET_HEIGHT,
-            Rgba::from_color(theme.scheme.primary),
+            theme.scheme.primary,
         );
     }
     strip
@@ -284,11 +287,7 @@ fn field_text<M>(
 
 /// Supporting line under a field (`scheme.error` for errors).
 fn error_text<M>(message: &str, theme: &Theme) -> Element<M> {
-    text(
-        message.to_owned(),
-        TypeStyle::LABEL_XS,
-        Rgba::from_color(theme.scheme.error),
-    )
+    text(message.to_owned(), TypeStyle::LABEL_XS, theme.scheme.error)
 }
 
 // ── text_input ───────────────────────────────────────────────────────────────
@@ -390,9 +389,9 @@ pub fn text_input<M: 'static>(
                 IconStyle::Outlined,
                 SIZE.icon_m,
                 if focused {
-                    Rgba::from_color(theme.scheme.primary)
+                    theme.scheme.primary
                 } else {
-                    Rgba::from_color(theme.scheme.on_surface_variant)
+                    theme.scheme.on_surface_variant
                 },
             )
         }))
@@ -457,7 +456,7 @@ impl SearchMode {
             Self::Command => (s.secondary_container, s.on_secondary_container),
             Self::File => (s.surface_container_highest, s.on_surface_variant),
         };
-        (Rgba::from_color(bg), Rgba::from_color(fg))
+        (bg, fg)
     }
 }
 
@@ -569,7 +568,7 @@ pub fn search_field<M: 'static>(
     if !state.value.is_empty()
         && let Some(on_clear) = spec.on_clear
     {
-        let fg = Rgba::from_color(theme.scheme.on_surface_variant);
+        let fg = theme.scheme.on_surface_variant;
         field = field.child(
             box_()
                 .id(spec.key.child("search clear"))
@@ -629,13 +628,8 @@ pub fn search_header<M: 'static>(
         .items_center()
         .justify_center()
         .wave()
-        .bg(Rgba::from_color(badge))
-        .child(icon(
-            spec.glyph,
-            IconStyle::Outlined,
-            SIZE.icon_l,
-            Rgba::from_color(on_badge),
-        ));
+        .bg(badge)
+        .child(icon(spec.glyph, IconStyle::Outlined, SIZE.icon_l, on_badge));
 
     let font = FontSpec::from(TypeStyle::TITLE_L);
     let empty = state.value.is_empty();
@@ -645,14 +639,15 @@ pub fn search_header<M: 'static>(
         (state.value.clone(), s.on_surface)
     };
     let line = TypeStyle::TITLE_L.line_height;
-    let mut field = box_().flex_1().min_w(0.0).h(line).clip().child(text(
-        shown,
-        font.clone(),
-        Rgba::from_color(color),
-    ));
+    let mut field = box_()
+        .flex_1()
+        .min_w(0.0)
+        .h(line)
+        .clip()
+        .child(text(shown, font, color));
     if interaction.is_focused(spec.key) && state.caret_visible {
         let x = text_engine.measure_caret_x(&state.value, state.cursor, &font);
-        field = field.caret(x + 1.0, line - 2.0, Rgba::from_color(s.primary));
+        field = field.caret(x + 1.0, line - 2.0, s.primary);
     }
 
     row()
@@ -798,7 +793,7 @@ fn password_shake(anim: &mut Animator, key: NodeKey, failures: u64) -> f32 {
 /// A masked password: one round dot per character, with the caret between
 /// the dots at the cursor while focused. Nothing of the text's shape shows.
 fn masked_dots<M>(state: &TextInputState, focused: bool, theme: &Theme) -> Element<M> {
-    let ink = Rgba::from_color(theme.scheme.on_surface);
+    let ink = theme.scheme.on_surface;
     let dot = || {
         box_()
             .size(metric::field::DOT, metric::field::DOT)
@@ -817,7 +812,7 @@ fn masked_dots<M>(state: &TextInputState, focused: bool, theme: &Theme) -> Eleme
         box_()
             .size(metric::field::CARET, metric::field::CARET_HEIGHT)
             .flex_shrink(0.0)
-            .bg(Rgba::from_color(theme.scheme.primary))
+            .bg(theme.scheme.primary)
     });
     box_()
         .flex_1()
@@ -975,7 +970,7 @@ pub fn password_field<M: 'static>(
             _ if !empty && !spec.busy => (IconStyle::Outlined, s.primary),
             _ => (IconStyle::Outlined, s.on_surface_variant),
         };
-        icon(glyph, style, SIZE.icon_l, Rgba::from_color(tone))
+        icon(glyph, style, SIZE.icon_l, tone)
     });
 
     let caret = focused && !spec.busy;
@@ -1029,14 +1024,14 @@ pub fn password_field<M: 'static>(
                         .overlay()
                         .rounded(RADII.full)
                         .smoothing(0.0)
-                        .border(metric::field::RING, Rgba::from_color(tone))
+                        .border(metric::field::RING, tone)
                 }))
         }
         None => {
             let (border_w, border_col) =
                 field_border(focused, status != PasswordStatus::Idle, theme);
             let border_col = if status == PasswordStatus::Unrecognised {
-                Rgba::from_color(s.tertiary)
+                s.tertiary
             } else {
                 border_col
             };

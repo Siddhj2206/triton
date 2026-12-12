@@ -18,7 +18,7 @@ fn view(_ctx: &mut ViewContext<'_>) -> Element<()> {
     col()
         .p(16.0)
         .gap(8.0)
-        .bg(Rgba::new(0.1, 0.1, 0.12, 1.0))
+        .bg(Rgba::from_rgba(0.1, 0.1, 0.12, 1.0))
         .rounded(20.0)
         .child(text("Hello", FontSpec::ui(14.0), Rgba::WHITE))
         .child(box_().h(4.0).w_full().bg(Rgba::WHITE.with_alpha(0.2)))
@@ -67,7 +67,7 @@ fn view(app: &App, ctx: &mut ViewContext<'_>) -> Element<()> {
     // Any Animatable type: f32, (f32, f32), [f32; N], Point, Rgba, Corners, Rect, SubtreeTransform.
     let tint = ctx.anim.animate(
         "panel/tint",
-        if app.open { Rgba::new(0.2, 0.3, 0.6, 1.0) } else { Rgba::new(0.1, 0.1, 0.1, 1.0) },
+        if app.open { Rgba::from_rgba(0.2, 0.3, 0.6, 1.0) } else { Rgba::from_rgba(0.1, 0.1, 0.1, 1.0) },
         Spring::EFFECTS,
     );
     // Eased tweens + stagger for choreography: item i starts 30 ms after item i - 1.
@@ -139,7 +139,7 @@ s.render(|ctx| view(false, ctx)); // still mounted while it animates out
 assert!(s.frame().nodes.iter().any(|n| n.key == Some("toast".into())));
 ```
 
-### Loops, keyframes, shakes
+### Loops and keyframes
 
 ```rust
 use std::f32::consts::TAU;
@@ -157,16 +157,14 @@ s.render(|ctx| {
         .at(1.0, 1.0, Easing::Linear)
         .repeat(Repeat::Forever);
     let scale = ctx.anim.keyframes("heart", &pulse);
-    // Damped horizontal shake (wrong password).
-    let dx = ctx.anim.shake_offset("pin");
     box_()
         .size(40.0, 40.0)
         .bg(Rgba::WHITE)
-        .transform(SubtreeTransform::rotation(spin * TAU).scaled(scale).translated(dx, 0.0))
+        .transform(SubtreeTransform::rotation(spin * TAU).scaled(scale))
 });
 ```
 
-Restart a sequence by passing a changing trigger to `keyframes_with_trigger(key, &kf, counter)`. Start a shake with `anim.trigger_shake("pin", 8.0)`.
+Restart a sequence by passing a changing trigger to `keyframes_with_trigger(key, &kf, counter)`.
 
 ### Reduced motion
 
@@ -194,7 +192,7 @@ s.render(|ctx| {
             .id("card")
             .size(120.0, 80.0)
             .rounded(16.0)
-            .bg(Rgba::new(0.2, 0.4, 0.9, 1.0))
+            .bg(Rgba::from_rgba(0.2, 0.4, 0.9, 1.0))
             .transform(SubtreeTransform::rotation(tilt).scaled(1.05))
             .child(text("tilted", FontSpec::ui(14.0), Rgba::WHITE)),
     )
@@ -226,9 +224,9 @@ s.render(|_| {
         ))
         // hue ring background
         .child(box_().size(60.0, 60.0).rounded(30.0).fill(Gradient::conic(0.0).colors([
-            Rgba::new(1.0, 0.0, 0.0, 1.0),
-            Rgba::new(0.0, 0.0, 1.0, 1.0),
-            Rgba::new(1.0, 0.0, 0.0, 1.0),
+            Rgba::from_rgba(1.0, 0.0, 0.0, 1.0),
+            Rgba::from_rgba(0.0, 0.0, 1.0, 1.0),
+            Rgba::from_rgba(1.0, 0.0, 0.0, 1.0),
         ])))
 });
 ```
@@ -258,8 +256,8 @@ s.render(|ctx| {
     let ring = path(Path::arc(32.0, 32.0, 26.0, -PI / 2.0, 2.0 * PI))
         .view_box(64.0, 64.0)
         .stroke(6.0, Gradient::conic(-PI / 2.0).colors([
-            Rgba::new(0.3, 0.8, 0.5, 1.0),
-            Rgba::new(0.2, 0.5, 1.0, 1.0),
+            Rgba::from_rgba(0.3, 0.8, 0.5, 1.0),
+            Rgba::from_rgba(0.2, 0.5, 1.0, 1.0),
         ]))
         .stroke_cap(LineCap::Round)
         .trim(0.0, p);

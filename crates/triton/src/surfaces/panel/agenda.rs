@@ -138,12 +138,12 @@ fn on(calendars: &[Calendar], day: Date, zone: &TimeZone, twelve_hour: bool) -> 
 pub(super) fn color(calendar: usize, theme: &Theme) -> Rgba {
     let s = &theme.scheme;
     let colors = [s.primary, s.tertiary, s.signal_info, s.signal_warn];
-    Rgba::from_color(colors[calendar % colors.len()])
+    colors[calendar % colors.len()]
 }
 
 fn event_row(entry: &Entry, theme: &Theme) -> Element<ShellMessage> {
-    let on = Rgba::from_color(theme.scheme.on_surface);
-    let quiet = Rgba::from_color(theme.scheme.on_surface_variant);
+    let on = theme.scheme.on_surface;
+    let quiet = theme.scheme.on_surface_variant;
     let mut time = col().w(m::TIME).flex_shrink(0.0).child(text(
         entry.when.clone(),
         FontSpec::from(TypeStyle::LABEL_L).tabular(),

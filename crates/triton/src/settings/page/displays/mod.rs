@@ -17,9 +17,7 @@ use crate::surfaces::panel::quick_settings::QsMessage;
 use triton_design::icon::Icon;
 use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
-use triton_engine::{
-    DragEvent, DragPhase, Element, NodeKey, Rgba, ViewContext, box_, col, row, text,
-};
+use triton_engine::{DragEvent, DragPhase, Element, NodeKey, ViewContext, box_, col, row, text};
 use triton_kit::{
     Button, ButtonSize, ButtonTone, SegmentedItem, SegmentedStyle, SliderOptions, button,
     segmented, slider,
@@ -327,7 +325,7 @@ fn arrangement(
         .h(m::ARRANGE)
         .flex_shrink(0.0)
         .rounded(m::HERO_RADIUS)
-        .bg(Rgba::from_color(s.surface_container_low));
+        .bg(s.surface_container_low);
     for display in shown.iter().filter(|d| d.setup.on) {
         let (x, y, w, h) = display.area();
         let held = display.name == selected.name;
@@ -358,7 +356,7 @@ fn arrangement(
             .justify_center()
             .px(m::HEADING_GAP)
             .rounded(m::ARRANGE_RADIUS)
-            .bg(Rgba::from_color(fill))
+            .bg(fill)
             .child(
                 row()
                     .max_w((w as f32 * fit.scale - 2.0 * m::ROW_PAD).max(0.0))

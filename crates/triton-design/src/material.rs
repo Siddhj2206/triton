@@ -6,7 +6,8 @@
 //! bright wallpaper ([`Material::fill_adaptive`]). The canvas also asks for Solid
 //! when text drops under 4.5:1 and for Mica on battery saver; neither is built.
 
-use crate::color::{Color, Scheme, Variant, with_alpha};
+use crate::color::{Color, Scheme, Variant};
+use crate::shape::Edges;
 use crate::tokens;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -56,7 +57,7 @@ impl Material {
             Material::Glass | Material::Thick => scheme.surface_container_high,
         };
         match self.spec(variant) {
-            Some(spec) => with_alpha(base, spec.alpha),
+            Some(spec) => base.with_alpha(spec.alpha),
             None => base,
         }
     }
@@ -126,20 +127,31 @@ pub const fn veil_hi(variant: Variant) -> Color {
     }
 }
 
-/// A shadow from the tokens. `spread` is kept because the window outline is a
-/// spread-only shadow.
+/// Shadow geometry and color from the design tokens.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ShadowToken {
-    pub x: f32,
-    pub y: f32,
+    pub offset_x: f32,
+    pub offset_y: f32,
     pub blur: f32,
     pub spread: f32,
     pub color: Color,
 }
 
 impl ShadowToken {
+    /// Minimum transparent gutter (`Edges`) around a caster so the drop shadow
+    /// reaches zero alpha cleanly without clipping against a layer surface edge.
+    #[must_use]
+    pub fn gutter(self) -> Edges {
+        let pad = (self.blur * 2.0 + self.spread).max(0.0);
+        Edges::new(
+            (pad - self.offset_y).max(0.0).ceil(),
+            (pad + self.offset_x).max(0.0).ceil(),
+            (pad + self.offset_y).max(0.0).ceil(),
+            (pad - self.offset_x).max(0.0).ceil(),
+        )
+    }
+
     pub const FLOATING: ShadowToken = tokens::SHADOW_FLOATING;
     pub const FLOATING_LARGE: ShadowToken = tokens::SHADOW_FLOATING_LARGE;
     pub const RAISED: ShadowToken = tokens::SHADOW_RAISED;
-    pub const WINDOW_OUTLINE: ShadowToken = tokens::WINDOW_OUTLINE;
 }

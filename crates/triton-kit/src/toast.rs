@@ -175,15 +175,9 @@ pub fn toast_card<M: 'static>(
     let s = &theme.scheme;
     let critical = matches!(spec.variant, ToastVariant::Critical);
     let (content, muted) = if critical {
-        (
-            Rgba::from_color(s.on_error_container),
-            Rgba::from_color(s.on_error_container),
-        )
+        (s.on_error_container, s.on_error_container)
     } else {
-        (
-            Rgba::from_color(s.on_surface),
-            Rgba::from_color(s.on_surface_variant),
-        )
+        (s.on_surface, s.on_surface_variant)
     };
     let identity_w = if spec.identity.is_some() && !spec.row {
         metric::toast::IDENTITY + metric::toast::GAP
@@ -212,10 +206,10 @@ pub fn toast_card<M: 'static>(
     if critical {
         // Keep Glass's blur + highlight + hairline, swap the tint.
         let alpha = if spec.row { 1.0 } else { CRITICAL_FILL_ALPHA };
-        card = card.bg(Rgba::from_color(s.error_container).with_alpha(alpha));
+        card = card.bg(s.error_container.with_alpha(alpha));
     }
     if spec.selected {
-        card = card.border(metric::selection::RING, Rgba::from_color(s.primary));
+        card = card.border(metric::selection::RING, s.primary);
     }
     if let Some(activate) = spec.on_activate {
         card = card.on_click(activate);

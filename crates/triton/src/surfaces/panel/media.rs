@@ -106,8 +106,8 @@ fn line(value: String, style: TypeStyle, color: Rgba) -> Element<ShellMessage> {
 
 fn header(player: &MediaPlayer, state: &ShellState) -> Element<ShellMessage> {
     let theme = &state.theme;
-    let on = Rgba::from_color(theme.scheme.on_surface);
-    let quiet = Rgba::from_color(theme.scheme.on_surface_variant);
+    let on = theme.scheme.on_surface;
+    let quiet = theme.scheme.on_surface_variant;
     let by: Vec<&str> = [player.artist.as_str(), player.album.as_str()]
         .into_iter()
         .filter(|part| !part.is_empty())
@@ -127,7 +127,7 @@ fn progress(
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
     let theme = &state.theme;
-    let quiet = Rgba::from_color(theme.scheme.on_surface_variant);
+    let quiet = theme.scheme.on_surface_variant;
     let position = state.media.position_us(player, ctx.now);
     let fraction = (position as f64 / player.length_us.max(1) as f64) as f32;
     let seek = NodeKey::named("media-seek");
@@ -209,8 +209,8 @@ fn control(
 /// Play, as a wave bigger than its neighbours.
 fn play_button(player: &MediaPlayer, state: &ShellState) -> Element<ShellMessage> {
     let scheme = &state.theme.scheme;
-    let fill = Rgba::from_color(scheme.primary);
-    let ink = Rgba::from_color(scheme.on_primary);
+    let fill = scheme.primary;
+    let ink = scheme.on_primary;
     let glyph = if player.playing {
         Icon::Pause
     } else {

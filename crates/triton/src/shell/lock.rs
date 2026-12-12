@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use tracing::{error, info, warn};
 use triton_design::motion::Easing;
-use triton_engine::{AppCommand, Element, NodeKey, Rgba, Transition, ViewContext, box_};
+use triton_engine::{AppCommand, Element, NodeKey, Transition, ViewContext, box_};
 use triton_services::{Command, SessionAction};
 
 use super::TritonShell;
@@ -122,7 +122,7 @@ impl TritonShell {
                 depth_scale,
             )
         } else {
-            bridge.bg(Rgba::from_color(self.state.dark_theme().scheme.surface))
+            bridge.bg(self.state.dark_theme().scheme.surface)
         };
         bridge.opacity(opacity)
     }

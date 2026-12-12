@@ -9,7 +9,7 @@ use crate::state::ShellState;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::shape::SIZE;
 use triton_engine::ui::ClickHandler;
-use triton_engine::{Edges, Element, InputEvent, Key, NodeKey, Rgba, ViewContext, col, icon, row};
+use triton_engine::{Edges, Element, InputEvent, Key, NodeKey, ViewContext, col, icon, row};
 use triton_kit::{
     ButtonSize, ButtonTone, IconButton, NavItem, ScrollAreaOptions, ScrollExtent, SearchField,
     SearchMode, SectionStyle, WindowSidebar, empty_state, icon_button, list_group, list_row,
@@ -34,7 +34,7 @@ pub(crate) fn view(
         .id(NodeKey::named("settings"))
         .w_full()
         .h_full()
-        .bg(Rgba::from_color(theme.scheme.surface))
+        .bg(theme.scheme.surface)
         .on_surface_key(move |event: &InputEvent| {
             let press = KeyPress::from_event(event)?;
             Some(ShellMessage::Settings(SettingsMsg::Key(press, narrow)))
@@ -220,7 +220,7 @@ fn results(settings: &State, state: &ShellState) -> Element<ShellMessage> {
                     page.icon(),
                     IconStyle::Outlined,
                     SIZE.icon_m,
-                    Rgba::from_color(theme.scheme.on_surface_variant),
+                    theme.scheme.on_surface_variant,
                 ),
                 list_row_text(hit.title, Some(page.title()), false, theme),
             ],

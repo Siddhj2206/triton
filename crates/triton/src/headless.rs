@@ -48,8 +48,8 @@ pub const DEFAULT_SETTLE_MS: u64 = 800;
 const SNAPSHOT_UNIX_SECS: i64 = 1_760_521_260;
 
 /// Flat backdrops behind `--snap` PNGs.
-const BACKDROP_DARK: Rgba = Rgba::new(0.11, 0.12, 0.15, 1.0);
-const BACKDROP_LIGHT: Rgba = Rgba::new(0.84, 0.86, 0.90, 1.0);
+const BACKDROP_DARK: Rgba = Rgba::from_rgba(0.11, 0.12, 0.15, 1.0);
+const BACKDROP_LIGHT: Rgba = Rgba::from_rgba(0.84, 0.86, 0.90, 1.0);
 
 /// Offscreen dev loop: the fake backend, no Wayland.
 #[derive(Debug, Clone, PartialEq, clap::Args)]

@@ -16,7 +16,6 @@ use triton_kit::{
 
 use super::{InstallerApp, InstallerMsg, Step, confirm_key, hostname_key, passphrase_key};
 use crate::keys::KeyPress;
-use crate::session::face::rgba;
 use crate::session::setup::{
     self, BannerTone, PartitionSlice, RAIL_WIDTH, SHEET_WIDTH, STAGE_PAD_X, SetupShell, SliceTone,
     StepRailItem, format_bytes, info_banner, partition_bar, strength_meter, summary_row,
@@ -130,7 +129,7 @@ fn disk_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
             .child(text(
                 "Scanning storage devices…",
                 FontSpec::from_type_style(TypeStyle::BODY_M),
-                rgba(s.on_surface_variant),
+                s.on_surface_variant,
             ))
     } else if app.disks.is_empty() {
         info_banner(
@@ -205,12 +204,7 @@ fn disk_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
                 fg,
             ));
             row_items.push(if selected {
-                icon(
-                    Icon::CheckCircle,
-                    IconStyle::Filled,
-                    SIZE.icon_m,
-                    rgba(s.primary),
-                )
+                icon(Icon::CheckCircle, IconStyle::Filled, SIZE.icon_m, s.primary)
             } else {
                 box_().size(SIZE.icon_m, SIZE.icon_m)
             });
@@ -269,7 +263,7 @@ fn disk_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
         host_body = host_body.child(text(
             "Use letters, numbers, and hyphens only (cannot start or end with a hyphen).",
             FontSpec::from_type_style(TypeStyle::BODY_S),
-            rgba(s.error),
+            s.error,
         ));
     }
 
@@ -369,9 +363,9 @@ fn encryption_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
                 },
                 SIZE.icon_m,
                 if app.encrypt {
-                    rgba(s.primary)
+                    s.primary
                 } else {
-                    rgba(s.on_surface_variant)
+                    s.on_surface_variant
                 },
             ),
             list_row_text(
@@ -461,13 +455,13 @@ fn encryption_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
             fields = fields.child(text(
                 msg.to_owned(),
                 FontSpec::from_type_style(TypeStyle::BODY_S),
-                rgba(s.error),
+                s.error,
             ));
         }
         fields = fields.child(text(
             "If you lose this passphrase and do not enroll TPM2 on first boot, data on the drive cannot be recovered.",
             FontSpec::from_type_style(TypeStyle::BODY_S),
-            rgba(s.on_surface_variant),
+            s.on_surface_variant,
         ));
         body = body.child(section(
             "Passphrase",
@@ -517,7 +511,7 @@ fn encryption_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
                         IconStyle::Outlined
                     },
                     SIZE.icon_m,
-                    rgba(s.error),
+                    s.error,
                 ),
                 list_row_text(
                     &format!("Erase {} and install {}", disk.path, app.os_name),
@@ -549,7 +543,7 @@ fn encryption_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
                     .child(text(
                         detail,
                         FontSpec::from_type_style(TypeStyle::BODY_S),
-                        rgba(s.on_surface_variant),
+                        s.on_surface_variant,
                     )),
                 &app.theme,
             ))
@@ -613,7 +607,7 @@ fn progress_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
                 .child(text(
                     format!("{}%", app.percent),
                     FontSpec::from_type_style(TypeStyle::HEADLINE_L).weight(Weight::Semibold),
-                    rgba(s.primary),
+                    s.primary,
                 )),
         )
         .child(wavy_progress(
@@ -627,7 +621,7 @@ fn progress_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
         .child(text(
             app.status_message.clone(),
             FontSpec::from_type_style(TypeStyle::BODY_M),
-            rgba(s.on_surface_variant),
+            s.on_surface_variant,
         ));
 
     let stage_rows = ordered_stages.iter().enumerate().map(|(idx, (id, label))| {
@@ -637,29 +631,29 @@ fn progress_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
             (
                 Icon::CheckCircle,
                 IconStyle::Filled,
-                rgba(s.primary),
+                s.primary,
                 Weight::Normal,
             )
         } else if active {
             (
                 Icon::ProgressActivity,
                 IconStyle::Outlined,
-                rgba(s.primary),
+                s.primary,
                 Weight::Semibold,
             )
         } else {
             (
                 Icon::FiberManualRecord,
                 IconStyle::Filled,
-                rgba(s.on_surface_variant).with_alpha(0.45),
+                s.on_surface_variant.with_alpha(0.45),
                 Weight::Normal,
             )
         };
         let glyph_size = if done || active { 18.0 } else { 8.0 };
         let label_ink = if done || active {
-            rgba(s.on_surface)
+            s.on_surface
         } else {
-            rgba(s.on_surface_variant)
+            s.on_surface_variant
         };
         list_row(
             NodeKey::named(&format!("installer-stage-{id}")),
@@ -747,14 +741,14 @@ fn complete_step(
                 .p(Edges::xy(14.0, 12.0))
                 .rounded(RADII.lg)
                 .smoothing(CORNER_SMOOTHING)
-                .bg(rgba(s.surface_container_low))
+                .bg(s.surface_container_low)
                 .child(text(
                     format!(
                         "On first boot, {} will walk you through creating your account and optional security settings.",
                         app.os_name
                     ),
                     FontSpec::from_type_style(TypeStyle::BODY_S),
-                    rgba(s.on_surface_variant),
+                    s.on_surface_variant,
                 )),
         )
 }

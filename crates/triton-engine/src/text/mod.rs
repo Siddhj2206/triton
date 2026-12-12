@@ -1365,7 +1365,7 @@ mod tests {
         for i in 0..70u32 {
             text.begin_frame();
             let c = (i as f32) / 70.0;
-            let g = Gradient::linear(0.0).colors([Rgba::new(c, 0.0, 0.0, 1.0), Rgba::WHITE]);
+            let g = Gradient::linear(0.0).colors([Rgba::from_rgba(c, 0.0, 0.0, 1.0), Rgba::WHITE]);
             let _ = text.gradient_ramp(&g);
         }
         assert!(

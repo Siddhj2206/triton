@@ -6,7 +6,7 @@ use triton_design::motion::Motion;
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
-use triton_engine::{Element, NodeKey, Rgba, SubtreeTransform, ViewContext, col, icon, row, text};
+use triton_engine::{Element, NodeKey, SubtreeTransform, ViewContext, col, icon, row, text};
 use triton_kit::Theme;
 use triton_kit::{
     Button, ButtonSize, ButtonTone, IconButton, ListFill, PasswordField, ScrollAreaOptions,
@@ -249,7 +249,7 @@ fn device_details(
             kind_icon(device.kind),
             IconStyle::Outlined,
             SIZE.icon_m,
-            Rgba::from_color(theme.scheme.on_surface_variant),
+            theme.scheme.on_surface_variant,
         ))
         .child(row().flex_1().min_w(0.0).child(list_row_text(
             &device.name,
@@ -287,7 +287,7 @@ fn device_details(
                     Icon::Sync,
                     IconStyle::Outlined,
                     SIZE.icon_m,
-                    Rgba::from_color(theme.scheme.on_surface_variant),
+                    theme.scheme.on_surface_variant,
                 ),
                 row().flex_1().min_w(0.0).child(list_row_text(
                     "Connect automatically",
@@ -778,11 +778,11 @@ fn entry(
     theme: &Theme,
     fill: ListFill,
 ) -> Element<ShellMessage> {
-    let color = Rgba::from_color(if selected {
+    let color = if selected {
         theme.scheme.on_secondary_container
     } else {
         theme.scheme.on_surface_variant
-    });
+    };
     let glyph = |g| icon(g, IconStyle::Outlined, SIZE.icon_m, color);
     let mut children = vec![
         glyph(lead),
@@ -831,11 +831,11 @@ fn network_row(
         LinkState::Idle => None,
     };
     let connected = ap.state == LinkState::Connected;
-    let color = Rgba::from_color(if connected {
+    let color = if connected {
         theme.scheme.on_secondary_container
     } else {
         theme.scheme.on_surface_variant
-    });
+    };
     let glyph = |g| icon(g, IconStyle::Outlined, SIZE.icon_m, color);
     let trail = if connected {
         Some(Icon::Check)
@@ -903,7 +903,7 @@ fn hotspot_row(
             Icon::Wifi,
             IconStyle::Outlined,
             SIZE.icon_m,
-            Rgba::from_color(theme.scheme.on_surface_variant),
+            theme.scheme.on_surface_variant,
         ),
         row()
             .flex_1()
@@ -1211,18 +1211,18 @@ fn device_row(
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
     let connected = device.state == LinkState::Connected;
-    let color = Rgba::from_color(if connected {
+    let color = if connected {
         theme.scheme.on_secondary_container
     } else {
         theme.scheme.on_surface_variant
-    });
+    };
     let status = device_status(device);
     let lead = if device.failed {
         icon(
             Icon::Error,
             IconStyle::Outlined,
             SIZE.icon_m,
-            Rgba::from_color(theme.scheme.error),
+            theme.scheme.error,
         )
     } else {
         icon(

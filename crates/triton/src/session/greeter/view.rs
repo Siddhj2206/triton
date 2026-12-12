@@ -19,7 +19,7 @@ use triton_kit::{
 
 use super::{GreeterApp, GreeterMsg, Person, field_key, name_key};
 use crate::keys::KeyPress;
-use crate::session::face::{self, INK, at, rgba};
+use crate::session::face::{self, INK, at};
 
 type Part = Element<GreeterMsg>;
 
@@ -32,7 +32,7 @@ pub(super) fn screen(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Part {
     let mut root = box_()
         .id(NodeKey::named("greeter"))
         .size(width, height)
-        .bg(rgba(s.surface))
+        .bg(s.surface)
         .on_surface_key(|event| KeyPress::from_event(event).map(GreeterMsg::Key));
     if app.session_menu || app.power_open {
         root = root.on_click(|| GreeterMsg::CloseMenus);
@@ -186,11 +186,7 @@ fn words(app: &GreeterApp) -> (String, triton_engine::Rgba, Weight) {
         );
     }
     if let Some(error) = &app.error {
-        return (
-            error.clone(),
-            rgba(app.theme.scheme.error),
-            Weight::Semibold,
-        );
+        return (error.clone(), app.theme.scheme.error, Weight::Semibold);
     }
     let hint = if app.is_other() && app.name.value.is_empty() {
         "Type your user name"

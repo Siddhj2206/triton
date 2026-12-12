@@ -2,8 +2,8 @@
 //!
 //! [`Animator`] drives any [`Animatable`] value (scalars, colors, corner radii,
 //! rects, points, transforms, or your own types) with springs or eased tweens,
-//! plus enter/exit [`Presence`], [`Keyframes`] sequences, looping clocks and
-//! damped shakes. Entries not touched for more than 2 frames are pruned, so
+//! plus enter/exit [`Presence`], [`Keyframes`] sequences and looping clocks.
+//! Entries not touched for more than 2 frames are pruned, so
 //! unmounted elements never leak.
 //!
 //! Time is always passed explicitly via [`Animator::begin_frame`], keeping
@@ -39,7 +39,6 @@ mod value;
 
 use std::any::TypeId;
 use std::collections::HashMap;
-use std::f32::consts::TAU;
 use std::time::{Duration, Instant};
 
 use triton_design::motion::{Easing, Motion, Spring};
@@ -54,9 +53,6 @@ use crate::ui::NodeKey;
 const DEFAULT_SCALAR_EPSILON: f32 = 0.01;
 const PIXEL_EPSILON: f32 = 0.5;
 const PRESENCE_EPSILON: f32 = 0.005;
-const SHAKE_DURATION: Duration = Duration::from_millis(300);
-const SHAKE_CYCLES: f32 = 3.0;
-const SHAKE_DECAY: f32 = 12.0;
 const PRUNE_AFTER_FRAMES: u64 = 2;
 
 /// How a value travels to a new target: a [`Motion`] (spring, tween or fade)
@@ -171,31 +167,6 @@ impl PresenceState {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-struct ShakeState {
-    start: Instant,
-    amplitude_px: f32,
-    last_seen: u64,
-}
-
-impl ShakeState {
-    fn offset(&self, now: Instant) -> f32 {
-        let elapsed = now.saturating_duration_since(self.start);
-        if elapsed >= SHAKE_DURATION {
-            return 0.0;
-        }
-        let t = elapsed.as_secs_f32();
-        let dur = SHAKE_DURATION.as_secs_f32();
-        let decay = (-SHAKE_DECAY * t).exp();
-        let wave = (TAU * SHAKE_CYCLES * (t / dur)).sin();
-        self.amplitude_px * decay * wave
-    }
-
-    fn is_active(&self, now: Instant) -> bool {
-        now.saturating_duration_since(self.start) < SHAKE_DURATION && self.amplitude_px.abs() > 0.01
-    }
-}
-
 /// Start time and restart trigger of a keyframe sequence or looping clock.
 #[derive(Debug, Clone, Copy)]
 struct Timeline {
@@ -234,7 +205,6 @@ pub struct Animator {
     generation: u64,
     tracks: HashMap<(NodeKey, TypeId), Track>,
     presences: HashMap<NodeKey, PresenceState>,
-    shakes: HashMap<NodeKey, ShakeState>,
     timelines: HashMap<NodeKey, Timeline>,
     phases: HashMap<NodeKey, PhaseState>,
 }
@@ -256,7 +226,6 @@ impl Animator {
             generation: 0,
             tracks: HashMap::new(),
             presences: HashMap::new(),
-            shakes: HashMap::new(),
             timelines: HashMap::new(),
             phases: HashMap::new(),
         }
@@ -277,7 +246,6 @@ impl Animator {
         let fresh = |last_seen: u64| generation.wrapping_sub(last_seen) <= PRUNE_AFTER_FRAMES;
         self.tracks.retain(|_, e| fresh(e.last_seen));
         self.presences.retain(|_, e| fresh(e.last_seen));
-        self.shakes.retain(|_, e| fresh(e.last_seen));
         self.timelines.retain(|_, e| fresh(e.last_seen));
         self.phases.retain(|_, e| fresh(e.last_seen));
     }
@@ -504,7 +472,7 @@ impl Animator {
         self.animate(key, target, spring)
     }
 
-    // ── presence, keyframes, clocks, shakes ─────────────────────────────────
+    // ── presence, keyframes, clocks ─────────────────────────────────
 
     /// Track mount/unmount presence with distinct `enter` and `exit` transitions.
     ///
@@ -620,37 +588,6 @@ impl Animator {
         tl.end = total.map(|t| tl.start + t);
         tl.last_seen = generation;
         *tl
-    }
-
-    /// Trigger a damped ~300 ms horizontal shake animation on `key`.
-    ///
-    /// Has no effect when `reduce_motion` is enabled.
-    pub fn trigger_shake(&mut self, key: impl Into<NodeKey>, amplitude_px: f32) {
-        if self.reduce_motion {
-            return;
-        }
-        self.shakes.insert(
-            key.into(),
-            ShakeState {
-                start: self.now,
-                amplitude_px,
-                last_seen: self.generation,
-            },
-        );
-    }
-
-    /// Sample the current horizontal shake offset in logical pixels for `key`.
-    ///
-    /// Returns `0.0` when idle, settled, or when `reduce_motion` is enabled.
-    pub fn shake_offset(&mut self, key: impl Into<NodeKey>) -> f32 {
-        if self.reduce_motion {
-            return 0.0;
-        }
-        let Some(entry) = self.shakes.get_mut(&key.into()) else {
-            return 0.0;
-        };
-        entry.last_seen = self.generation;
-        entry.offset(self.now)
     }
 
     // ── general impulses and cyclic phases ──────────────────────────────────
@@ -826,7 +763,7 @@ impl Animator {
             .any(|p| p.last_seen == self.generation && p.is_mounted(now))
     }
 
-    /// Return `true` if any value, presence, keyframe sequence, clock, shake
+    /// Return `true` if any value, presence, keyframe sequence, clock
     /// or continuous-frame request is still active at `self.now`.
     pub fn is_animating(&self) -> bool {
         let now = self.now;
@@ -839,7 +776,6 @@ impl Animator {
                 .values()
                 .any(|t| t.last_seen == self.generation && t.end.is_none_or(|end| now < end))
             || (!self.reduce_motion && self.continuous_active)
-            || (!self.reduce_motion && self.shakes.values().any(|e| e.is_active(now)))
             || (!self.reduce_motion && self.phases.values().any(|e| e.is_active(now)))
     }
 }
@@ -930,8 +866,8 @@ mod tests {
     fn color_and_corners_interpolate_and_settle() {
         let t0 = Instant::now();
         let mut anim = Animator::new();
-        let c_start = Rgba::new(0.1, 0.2, 0.3, 1.0);
-        let c_end = Rgba::new(0.9, 0.8, 0.7, 0.5);
+        let c_start = Rgba::from_rgba(0.1, 0.2, 0.3, 1.0);
+        let c_end = Rgba::from_rgba(0.9, 0.8, 0.7, 0.5);
         let r_start = Corners::all(8.0);
         let r_end = Corners::each(28.0, 28.0, 12.0, 12.0);
 
@@ -1081,53 +1017,6 @@ mod tests {
         assert!(!p_gone.mounted);
         assert!(p_gone.progress <= PRESENCE_EPSILON);
         assert!(!anim.is_animating());
-    }
-
-    #[test]
-    fn shake_oscillates_decays_and_respects_reduce_motion() {
-        let t0 = Instant::now();
-        let mut anim = Animator::new();
-
-        step(&mut anim, t0, false);
-        anim.trigger_shake("pw", 12.0);
-        assert!(anim.is_animating());
-        anim.end_frame();
-
-        // Quarter-cycle (~25ms) should produce positive offset; ~75ms negative.
-        let t_pos = t0 + Duration::from_millis(25);
-        step(&mut anim, t_pos, false);
-        let off_pos = anim.shake_offset("pw");
-        anim.end_frame();
-        assert!(
-            off_pos > 1.0,
-            "expected positive shake offset, got {off_pos}"
-        );
-        assert!(anim.is_animating());
-
-        let t_neg = t0 + Duration::from_millis(75);
-        step(&mut anim, t_neg, false);
-        let off_neg = anim.shake_offset("pw");
-        anim.end_frame();
-        assert!(
-            off_neg < -0.5,
-            "expected negative shake offset, got {off_neg}"
-        );
-
-        // After 300ms it decays to 0.0 and stops animating.
-        let t_done = t0 + Duration::from_millis(310);
-        step(&mut anim, t_done, false);
-        let off_done = anim.shake_offset("pw");
-        anim.end_frame();
-        assert!((off_done - 0.0).abs() < 1e-6);
-        assert!(!anim.is_animating());
-
-        // Under reduce_motion, shake is disabled.
-        let t_rm = t_done + Duration::from_millis(16);
-        step(&mut anim, t_rm, true);
-        anim.trigger_shake("pw2", 12.0);
-        assert!((anim.shake_offset("pw2") - 0.0).abs() < 1e-6);
-        assert!(!anim.is_animating());
-        anim.end_frame();
     }
 
     #[test]

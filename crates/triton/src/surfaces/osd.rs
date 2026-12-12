@@ -21,9 +21,9 @@ use triton_design::motion::Spring;
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::{
-    DropShadow, Edges, Element, ImageId, ImageStyle, NodeKey, Rgba, SubtreeTransform,
-    SurfaceAnchor, SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, box_, col,
-    icon, image, measure_tree, row, text,
+    Edges, Element, ImageId, ImageStyle, NodeKey, Rgba, SubtreeTransform, SurfaceAnchor,
+    SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, box_, col, icon, image,
+    measure_tree, row, text,
 };
 use triton_kit::Theme;
 use triton_kit::{
@@ -273,7 +273,7 @@ pub fn view(
 
     // The shadow gutter is deeper than the gap to the screen edge, so it hangs
     // off the bottom of the surface and the pill itself sits `osd::BOTTOM` up.
-    let gutter = DropShadow::from(ShadowToken::FLOATING).gutter();
+    let gutter = ShadowToken::FLOATING.gutter();
     let pill = shadow_gutter(
         panel(Material::Glass, RADII.full, theme)
             .w(width)
@@ -324,15 +324,9 @@ struct Content {
 fn disc(glyph: Icon, tone: Disc, theme: &Theme) -> Element<ShellMessage> {
     let s = &theme.scheme;
     let (fill, ink) = match tone {
-        Disc::Quiet => (theme.veil(), Rgba::from_color(s.on_surface)),
-        Disc::Off => (
-            Rgba::from_color(s.tertiary_container),
-            Rgba::from_color(s.on_tertiary_container),
-        ),
-        Disc::Warning => (
-            Rgba::from_color(s.error_container),
-            Rgba::from_color(s.on_error_container),
-        ),
+        Disc::Quiet => (theme.veil(), s.on_surface),
+        Disc::Off => (s.tertiary_container, s.on_tertiary_container),
+        Disc::Warning => (s.error_container, s.on_error_container),
     };
     let size = metric::osd::DISC;
     let shape = box_()
@@ -470,7 +464,7 @@ fn workspace_content(label: &str, theme: &Theme) -> Content {
             .items_center()
             .justify_center()
             .wave()
-            .bg(Rgba::from_color(fill))
+            .bg(fill)
     };
     let side = || {
         wave(
@@ -670,7 +664,7 @@ fn track_content(
             glyph,
             IconStyle::Filled,
             SIZE.icon_m,
-            Rgba::from_color(theme.scheme.on_surface),
+            theme.scheme.on_surface,
         ));
     Content {
         // The glyph has air inside its box, which makes up the difference.

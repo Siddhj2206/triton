@@ -36,31 +36,27 @@ impl Theme {
 
     /// Fill color for a Triton material (`Solid`, `Mica`, `Glass`, `Thick`).
     pub fn material_fill(&self, material: Material) -> Rgba {
-        Rgba::from_color(material.fill(&self.scheme, self.variant))
+        material.fill(&self.scheme, self.variant)
     }
 
     /// 1px inner top highlight for `Glass` and `Thick` materials.
     pub fn material_highlight(&self, material: Material) -> Option<Rgba> {
-        material
-            .floats()
-            .then(|| Rgba::from_color(material::highlight(self.variant)))
+        material.floats().then(|| material::highlight(self.variant))
     }
 
     /// Standard subtle outer/inner hairline outline for floating surfaces.
     pub fn material_border(&self, material: Material) -> Option<Rgba> {
-        material
-            .floats()
-            .then(|| Rgba::from_color(material::border(self.variant)))
+        material.floats().then(|| material::border(self.variant))
     }
 
     /// Veil fill for controls sitting on Glass or Thick Glass.
     pub fn veil(&self) -> Rgba {
-        Rgba::from_color(material::veil(self.variant))
+        material::veil(self.variant)
     }
 
     /// Emphasized veil fill (hover / pressed).
     pub fn veil_hi(&self) -> Rgba {
-        Rgba::from_color(material::veil_hi(self.variant))
+        material::veil_hi(self.variant)
     }
 }
 

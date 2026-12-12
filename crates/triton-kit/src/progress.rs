@@ -54,8 +54,8 @@ impl Line {
             width,
             height: height.max(LINEAR_AMPLITUDE.mul_add(2.0, stroke + 2.0)),
             stroke,
-            active: Rgba::from_color(theme.scheme.primary),
-            track: Rgba::from_color(theme.scheme.secondary_container),
+            active: theme.scheme.primary,
+            track: theme.scheme.secondary_container,
         }
     }
 
@@ -326,13 +326,13 @@ pub fn wavy_ring<M>(
     if progress < 1.0 && to > from {
         root = root.child(stroked(
             arc_points(center, wave_r, from, to),
-            Rgba::from_color(theme.scheme.secondary_container),
+            theme.scheme.secondary_container,
         ));
     }
     if progress > f32::EPSILON {
         root = root.child(stroked(
             wave::wavy_ring(center, wave_r * 2.0, progress, phase(anim)),
-            Rgba::from_color(theme.scheme.primary),
+            theme.scheme.primary,
         ));
     }
     root
@@ -375,7 +375,7 @@ pub fn level_meter<M>(
         }
     };
 
-    let fill = Rgba::from_color(theme.scheme.primary);
+    let fill = theme.scheme.primary;
     row()
         .w(w)
         .h(h)

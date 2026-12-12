@@ -42,16 +42,16 @@ pub enum GradientShape {
 ///
 /// // Top-to-bottom scrim.
 /// let scrim = Gradient::linear(FRAC_PI_2)
-///     .stop(0.0, Rgba::new(0.0, 0.0, 0.0, 0.0))
-///     .stop(1.0, Rgba::new(0.0, 0.0, 0.0, 0.6));
+///     .stop(0.0, Rgba::from_rgba(0.0, 0.0, 0.0, 0.0))
+///     .stop(1.0, Rgba::from_rgba(0.0, 0.0, 0.0, 0.6));
 /// // Evenly spaced colors, centred spotlight.
 /// let glow = Gradient::radial().colors([Rgba::WHITE, Rgba::TRANSPARENT]);
 /// // Rainbow ring.
 /// let hue = Gradient::conic(0.0).colors([
-///     Rgba::new(1.0, 0.0, 0.0, 1.0),
-///     Rgba::new(0.0, 1.0, 0.0, 1.0),
-///     Rgba::new(0.0, 0.0, 1.0, 1.0),
-///     Rgba::new(1.0, 0.0, 0.0, 1.0),
+///     Rgba::from_rgba(1.0, 0.0, 0.0, 1.0),
+///     Rgba::from_rgba(0.0, 1.0, 0.0, 1.0),
+///     Rgba::from_rgba(0.0, 0.0, 1.0, 1.0),
+///     Rgba::from_rgba(1.0, 0.0, 0.0, 1.0),
 /// ]);
 /// # let _ = (scrim, glow, hue);
 /// ```
@@ -242,7 +242,7 @@ impl Paint {
     #[must_use]
     pub fn with_opacity(self, opacity: f32) -> Self {
         match self {
-            Paint::Solid(c) => Paint::Solid(Rgba::new(c.r, c.g, c.b, c.a * opacity)),
+            Paint::Solid(c) => Paint::Solid(Rgba::from_rgba(c.r, c.g, c.b, c.a * opacity)),
             Paint::Gradient(g) => Paint::Gradient(g.with_opacity(opacity)),
         }
     }

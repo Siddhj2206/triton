@@ -11,7 +11,7 @@ use crate::state::ShellState;
 use crate::surfaces::panel::quick_settings::{QsMessage, sound_content};
 use triton_design::icon::Icon;
 use triton_engine::ui::ClickHandler;
-use triton_engine::{Element, NodeKey, Rgba, Spring, ViewContext, box_, row};
+use triton_engine::{Element, NodeKey, Spring, ViewContext, box_, row};
 use triton_kit::{Button, ButtonSize, ButtonTone, SliderOptions, button, slider, switch};
 use triton_services::{AudioStream, Command};
 
@@ -283,13 +283,13 @@ fn meter(
         .h(height)
         .pill(height)
         .clip()
-        .bg(Rgba::from_color(scheme.secondary_container))
+        .bg(scheme.secondary_container)
         .child(
             box_()
                 .w(fill.clamp(0.0, width))
                 .h(height)
                 .pill(height)
-                .bg(Rgba::from_color(scheme.primary)),
+                .bg(scheme.primary),
         )
 }
 

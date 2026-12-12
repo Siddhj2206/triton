@@ -258,8 +258,8 @@ fn countdown(
 /// The content itself, on a veil.
 fn stage(clip: &ClipEntry, unmasked: bool, state: &ShellState) -> Element<ShellMessage> {
     let theme = &state.theme;
-    let on = Rgba::from_color(theme.scheme.on_surface);
-    let quiet = Rgba::from_color(theme.scheme.on_surface_variant);
+    let on = theme.scheme.on_surface;
+    let quiet = theme.scheme.on_surface_variant;
     let stage = col()
         .w_full()
         .flex_1()
@@ -389,18 +389,11 @@ fn preview(
                     text(
                         entry::title(clip),
                         TypeStyle::LABEL_L,
-                        Rgba::from_color(theme.scheme.on_surface),
+                        theme.scheme.on_surface,
                     )
                     .truncate(),
                 )
-                .child(
-                    text(
-                        from,
-                        TypeStyle::BODY_S,
-                        Rgba::from_color(theme.scheme.on_surface_variant),
-                    )
-                    .truncate(),
-                ),
+                .child(text(from, TypeStyle::BODY_S, theme.scheme.on_surface_variant).truncate()),
         )
         .child(
             row()
@@ -432,13 +425,13 @@ fn message_column(title: &str, body: &str, theme: &Theme) -> Element<ShellMessag
         .child(text(
             title.to_owned(),
             TypeStyle::HEADLINE_M,
-            Rgba::from_color(theme.scheme.on_surface),
+            theme.scheme.on_surface,
         ))
         .child(
             text(
                 body.to_owned(),
                 TypeStyle::BODY_M,
-                Rgba::from_color(theme.scheme.on_surface_variant),
+                theme.scheme.on_surface_variant,
             )
             .max_w(PREVIEW_WIDTH - 2.0 * m::PAD),
         )

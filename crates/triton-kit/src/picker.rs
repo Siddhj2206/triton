@@ -42,7 +42,7 @@ pub struct PickerRow<M> {
 pub fn picker_row<M: 'static>(theme: &Theme, spec: PickerRow<M>) -> Element<M> {
     let (ink, _) = row_inks(spec.selected, theme);
     let fill = if spec.selected {
-        Rgba::from_color(theme.scheme.secondary_container)
+        theme.scheme.secondary_container
     } else {
         Rgba::TRANSPARENT
     };

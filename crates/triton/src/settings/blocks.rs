@@ -9,7 +9,7 @@ use crate::surfaces::panel::quick_settings::{Host, QsMessage};
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::shape::SIZE;
 use triton_engine::ui::ClickHandler;
-use triton_engine::{Edges, Element, NodeKey, Rgba, ViewContext, col, icon, row};
+use triton_engine::{Edges, Element, NodeKey, ViewContext, col, icon, row};
 use triton_kit::{
     Button, ButtonSize, ButtonTone, IconButton, ListFill, SectionStyle, SegmentedItem,
     SegmentedStyle, SliderOptions, StateLayerExt, button, empty_state, icon_button, list_group,
@@ -105,9 +105,9 @@ impl Setting {
         }
         // The group's fill, unless picked; set here so the state layers lie on it.
         let fill = if self.selected {
-            Rgba::from_color(theme.scheme.secondary_container)
+            theme.scheme.secondary_container
         } else {
-            Rgba::from_color(theme.scheme.surface_container)
+            theme.scheme.surface_container
         };
         if self.selected || self.click.is_some() {
             el = el.bg(fill);
@@ -392,7 +392,7 @@ pub(super) fn chevron(state: &ShellState) -> Message {
         Icon::ChevronRight,
         IconStyle::Outlined,
         SIZE.icon_m,
-        Rgba::from_color(state.theme.scheme.on_surface_variant),
+        state.theme.scheme.on_surface_variant,
     )
     .flex_shrink(0.0)
 }
@@ -407,7 +407,7 @@ pub(super) fn disclosure_chevron(open: bool, state: &ShellState) -> Message {
         },
         IconStyle::Outlined,
         SIZE.icon_m,
-        Rgba::from_color(state.theme.scheme.on_surface_variant),
+        state.theme.scheme.on_surface_variant,
     )
     .flex_shrink(0.0)
 }

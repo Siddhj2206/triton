@@ -23,7 +23,6 @@ use super::{
     wifi_pass_key,
 };
 use crate::keys::KeyPress;
-use crate::session::face::rgba;
 use crate::session::passwd;
 use crate::session::setup::{
     self, BannerTone, PickerMatch, RAIL_WIDTH, SHEET_WIDTH, STAGE_PAD_X, SearchablePicker,
@@ -368,12 +367,7 @@ fn wifi_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
                     ));
                 }
                 row_items.push(if connected {
-                    icon(
-                        Icon::CheckCircle,
-                        IconStyle::Filled,
-                        SIZE.icon_m,
-                        rgba(s.primary),
-                    )
+                    icon(Icon::CheckCircle, IconStyle::Filled, SIZE.icon_m, s.primary)
                 } else {
                     box_().size(SIZE.icon_m, SIZE.icon_m)
                 });
@@ -455,7 +449,7 @@ fn timezone_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
                 Icon::Schedule,
                 IconStyle::Outlined,
                 SIZE.icon_m,
-                rgba(s.on_surface),
+                s.on_surface,
             ),
             list_row_text(
                 "Set time automatically",
@@ -499,12 +493,7 @@ fn timezone_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
         let z = (*zone).clone();
         let (fg, _) = row_inks(selected, &app.theme);
         let check = if selected {
-            icon(
-                Icon::CheckCircle,
-                IconStyle::Filled,
-                SIZE.icon_m,
-                rgba(s.primary),
-            )
+            icon(Icon::CheckCircle, IconStyle::Filled, SIZE.icon_m, s.primary)
         } else {
             box_().size(SIZE.icon_m, SIZE.icon_m)
         };
@@ -590,12 +579,12 @@ fn account_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
         .child(text(
             preview_name.to_owned(),
             FontSpec::from_type_style(TypeStyle::TITLE_L).weight(Weight::Medium),
-            rgba(s.on_surface),
+            s.on_surface,
         ))
         .child(text(
             preview_user,
             FontSpec::from_type_style(TypeStyle::BODY_S),
-            rgba(s.on_surface_variant),
+            s.on_surface_variant,
         ));
 
     let issue = app.account_issue();
@@ -695,7 +684,7 @@ fn account_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
         form = form.child(text(
             msg.to_owned(),
             FontSpec::from_type_style(TypeStyle::BODY_S),
-            rgba(s.error),
+            s.error,
         ));
     }
 
@@ -761,7 +750,7 @@ fn fingerprint_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
                 IconStyle::Outlined
             },
             44.0,
-            rgba(s.primary),
+            s.primary,
         ));
 
     let mut enroll_card = card(&app.theme)
@@ -784,7 +773,7 @@ fn fingerprint_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
         .child(text(
             status_text,
             FontSpec::from_type_style(TypeStyle::TITLE_M).weight(Weight::Medium),
-            rgba(s.on_surface),
+            s.on_surface,
         ));
 
     if app.mock && !done {
@@ -849,7 +838,7 @@ fn security_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
             &app.theme,
             Some(ClickHandler::new(|| OobeMsg::ToggleTpm2)),
             [
-                icon(Icon::Key, IconStyle::Outlined, SIZE.icon_m, rgba(s.primary)),
+                icon(Icon::Key, IconStyle::Outlined, SIZE.icon_m, s.primary),
                 list_row_text(
                     "TPM2 automatic unlock",
                     Some("Bind LUKS2 unlock to your TPM2 chip (PCR 7) at startup."),
@@ -877,12 +866,7 @@ fn security_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
             &app.theme,
             Some(ClickHandler::new(|| OobeMsg::ToggleSecureBoot)),
             [
-                icon(
-                    Icon::Lock,
-                    IconStyle::Outlined,
-                    SIZE.icon_m,
-                    rgba(s.primary),
-                ),
+                icon(Icon::Lock, IconStyle::Outlined, SIZE.icon_m, s.primary),
                 list_row_text(
                     "Enroll Secure Boot keys",
                     Some("Enroll signing keys into firmware (requires Setup Mode)."),
@@ -965,7 +949,7 @@ fn finish_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
                     format!("Finalizing {} setup…", app.os_name)
                 },
                 FontSpec::from_type_style(TypeStyle::BODY_M),
-                rgba(s.on_surface_variant),
+                s.on_surface_variant,
             ));
     }
 

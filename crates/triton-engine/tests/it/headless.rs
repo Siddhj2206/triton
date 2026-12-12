@@ -15,7 +15,7 @@ use triton_engine::{
 };
 
 /// A translucent fill, as a blurred material has.
-const GLASS: Rgba = Rgba::new(0.2, 0.2, 0.25, 0.6);
+const GLASS: Rgba = Rgba::from_rgba(0.2, 0.2, 0.25, 0.6);
 
 #[derive(Debug, Clone, PartialEq)]
 enum Msg {
@@ -50,7 +50,7 @@ fn node_info_records_all_kinds_paths_clips_opacity_and_tree_json() {
                     offset_y: 8.0,
                     blur: 16.0,
                     spread: 0.0,
-                    color: Rgba::new(0.0, 0.0, 0.0, 0.4),
+                    color: Rgba::from_rgba(0.0, 0.0, 0.0, 0.4),
                 })
                 .child(
                     // Unkeyed wrapper between "panel" and "label" to verify key paths skip unkeyed nodes.
@@ -396,13 +396,13 @@ fn offscreen_gpu_renders_sdf_quad_shadow_text_and_valid_png() {
                 .w(140.0)
                 .h(80.0)
                 .rounded(16.0)
-                .bg(Rgba::new(0.2, 0.5, 0.9, 1.0))
+                .bg(Rgba::from_rgba(0.2, 0.5, 0.9, 1.0))
                 .shadow(DropShadow {
                     offset_x: 0.0,
                     offset_y: 8.0,
                     blur: 12.0,
                     spread: 0.0,
-                    color: Rgba::new(0.0, 0.0, 0.0, 0.6),
+                    color: Rgba::from_rgba(0.0, 0.0, 0.0, 0.6),
                 })
                 .items_center()
                 .justify_center()
@@ -701,7 +701,7 @@ fn smooth_corner_shadow_decays_cleanly_without_clamped_square_halo() {
                         offset_y: 12.0,
                         blur: 32.0,
                         spread: 0.0,
-                        color: Rgba::new(0.0, 0.0, 0.0, 0.55),
+                        color: Rgba::from_rgba(0.0, 0.0, 0.0, 0.55),
                     }),
             )
     });
@@ -737,7 +737,7 @@ fn input_rects_deduplicate_inside_scrollable_card_and_cull_offscreen_draw_work()
                 row()
                     .w(280.0)
                     .h(40.0)
-                    .bg(Rgba::new(0.2, 0.2, 0.25, 1.0))
+                    .bg(Rgba::from_rgba(0.2, 0.2, 0.25, 1.0))
                     .child(text(format!("Row {i}"), FontSpec::ui(14.0), Rgba::WHITE)),
             );
         }
@@ -745,7 +745,7 @@ fn input_rects_deduplicate_inside_scrollable_card_and_cull_offscreen_draw_work()
             .w(340.0)
             .h(200.0)
             .p(Edges::all(16.0))
-            .bg(Rgba::new(0.1, 0.1, 0.14, 1.0))
+            .bg(Rgba::from_rgba(0.1, 0.1, 0.14, 1.0))
             .child(sc.scroll_y())
     };
 
@@ -802,8 +802,8 @@ fn a_hover_fill_eases_in_and_a_press_shrinks_on_a_spring() {
     use std::time::Duration;
     use triton_engine::draw::DrawBatch;
     use triton_engine::{HeadlessSession, InputEvent, Rgba, box_};
-    let idle = Rgba::new(0.0, 0.0, 0.0, 1.0);
-    let hover = Rgba::new(1.0, 1.0, 1.0, 1.0);
+    let idle = Rgba::from_rgba(0.0, 0.0, 0.0, 1.0);
+    let hover = Rgba::from_rgba(1.0, 1.0, 1.0, 1.0);
     let view = || {
         box_()
             .id("b")

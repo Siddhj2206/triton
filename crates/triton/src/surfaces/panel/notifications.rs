@@ -7,7 +7,7 @@ use crate::metric::notification_center as m;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
-use triton_engine::{Edges, Element, Key, NodeKey, Rgba, ViewContext, box_, col, icon, row, text};
+use triton_engine::{Edges, Element, Key, NodeKey, ViewContext, box_, col, icon, row, text};
 use triton_kit::{
     Button, ButtonSize, ButtonTone, Chip, ChipKind, IconButton, ScrollAreaOptions, SegmentedItem,
     SegmentedStyle, button, chip, icon_button, scroll_area, segmented,
@@ -275,7 +275,7 @@ fn group_header(
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
     let theme = &state.theme;
-    let quiet = Rgba::from_color(theme.scheme.on_surface_variant);
+    let quiet = theme.scheme.on_surface_variant;
     let disc = box_()
         .size(m::DISC, m::DISC)
         .flex_shrink(0.0)
@@ -287,7 +287,7 @@ fn group_header(
             Icon::Notifications,
             IconStyle::Outlined,
             SIZE.icon_m,
-            Rgba::from_color(theme.scheme.on_surface),
+            theme.scheme.on_surface,
         ));
     let mut header = row()
         .h(SIZE.control_m)

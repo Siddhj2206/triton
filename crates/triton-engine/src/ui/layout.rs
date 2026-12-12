@@ -257,7 +257,7 @@ impl TextMeasureContext {
     fn new(text: &str, font: &FontSpec, wrap: bool) -> Self {
         Self {
             text: text.to_owned(),
-            font: font.clone(),
+            font: *font,
             wrap,
             natural: None,
         }

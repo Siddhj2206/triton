@@ -27,7 +27,7 @@ use triton_design::icon::{Icon, IconStyle};
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
-use triton_engine::{Element, InputEvent, NodeKey, Rgba, ViewContext, col, icon, text};
+use triton_engine::{Element, InputEvent, NodeKey, ViewContext, col, icon, text};
 use triton_kit::{
     Button, ButtonSize, ButtonTone, ConfirmDialog, ListFill, SearchField, SearchMode,
     SegmentedItem, SegmentedStyle, SliderOptions, TextInput, button, confirm_dialog, list_group,
@@ -555,7 +555,7 @@ fn app_picker_panel(editor: &RuleEditor, state: &ShellState, ctx: &mut ViewConte
                         Icon::WebAsset,
                         IconStyle::Outlined,
                         SIZE.icon_s,
-                        Rgba::from_color(theme.scheme.on_surface_variant),
+                        theme.scheme.on_surface_variant,
                     ),
                     list_row_text(&name, Some(&sub), selected, theme),
                 ],

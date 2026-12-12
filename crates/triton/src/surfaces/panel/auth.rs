@@ -5,7 +5,7 @@ use crate::metric::launcher;
 use triton_design::icon::Icon;
 use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
-use triton_engine::{Element, NodeKey, Rgba, ViewContext, box_, row, text};
+use triton_engine::{Element, NodeKey, ViewContext, box_, row, text};
 use triton_kit::{
     Button, ButtonTone, DialogCard, PasswordField, TextInputAction, TextInputState, button,
     dialog_card, password_field,
@@ -165,7 +165,7 @@ fn dialog(
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
     let s = &state.theme.scheme;
-    let muted = Rgba::from_color(s.on_surface_variant);
+    let muted = s.on_surface_variant;
     // Only polkit asks who you are.
     let (title, who) = if let Some(title) = &request.title {
         (title.as_str(), None)
@@ -210,7 +210,7 @@ fn dialog(
             Some(row().w_full().justify_center().child(text(
                 code.clone(),
                 TypeStyle::HEADLINE_L,
-                Rgba::from_color(s.on_surface),
+                s.on_surface,
             )))
         }
         PromptKind::Confirm(None) => None,

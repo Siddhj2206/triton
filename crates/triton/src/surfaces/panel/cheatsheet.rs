@@ -10,7 +10,7 @@ use triton_design::material::Material;
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
-use triton_engine::{Edges, Element, Key, NodeKey, Rgba, ViewContext, col, icon, row, text};
+use triton_engine::{Edges, Element, Key, NodeKey, ViewContext, col, icon, row, text};
 use triton_kit::{
     Button, ButtonSize, ButtonTone, CapPart, KeyHint, KeycapStyle, ScrollAreaOptions, ScrollExtent,
     SearchField, SearchMode, TextInputState, Theme, button, keycap, panel, scroll_area,
@@ -228,12 +228,7 @@ fn tab(
         .rounded(m::TAB / 2.0)
         .smoothing(0.0)
         .hover_bg(theme.veil_hi())
-        .child(icon(
-            glyph,
-            IconStyle::Outlined,
-            SIZE.icon_s,
-            Rgba::from_color(sub),
-        ))
+        .child(icon(glyph, IconStyle::Outlined, SIZE.icon_s, sub))
         .child(
             row()
                 .flex_1()
@@ -243,7 +238,7 @@ fn tab(
         .child(text(count.to_string(), TypeStyle::CAPTION, sub))
         .on_click(send(msg));
     if selected {
-        tab = tab.bg(Rgba::from_color(s.secondary_container));
+        tab = tab.bg(s.secondary_container);
     }
     tab
 }
@@ -388,7 +383,7 @@ fn shared_modifiers(combos: &[Vec<String>]) -> Option<(&[String], Vec<&String>)>
 
 /// A group's heading and its lines, in two columns read down each.
 fn section(category: Category, lines: &[Line], theme: &Theme) -> Element<ShellMessage> {
-    let primary = Rgba::from_color(theme.scheme.primary);
+    let primary = theme.scheme.primary;
     let heading = row()
         .gap(m::GAP)
         .px(m::ROW_PAD)
@@ -431,7 +426,7 @@ fn section(category: Category, lines: &[Line], theme: &Theme) -> Element<ShellMe
 }
 
 fn empty(theme: &Theme) -> Element<ShellMessage> {
-    let sub = Rgba::from_color(theme.scheme.on_surface_variant);
+    let sub = theme.scheme.on_surface_variant;
     col()
         .flex_1()
         .w_full()

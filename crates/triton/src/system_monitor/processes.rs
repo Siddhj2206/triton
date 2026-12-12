@@ -12,9 +12,7 @@ use crate::metric::system_monitor as m;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
-use triton_engine::{
-    Edges, Element, FontSpec, NodeKey, Rgba, ViewContext, box_, col, icon, row, text,
-};
+use triton_engine::{Edges, Element, FontSpec, NodeKey, ViewContext, box_, col, icon, row, text};
 use triton_kit::Theme;
 use triton_kit::{
     Button, ButtonSize, ButtonTone, Chip, ChipKind, ScrollAreaOptions, ScrollExtent, SearchField,
@@ -251,7 +249,7 @@ fn process_row(
                 sub
             };
             (
-                text(cell(p, column), figures.clone(), color).truncate(),
+                text(cell(p, column), figures, color).truncate(),
                 Some(width),
             )
         }))
@@ -351,8 +349,8 @@ fn detail(
 ) -> Element<ShellMessage> {
     let theme = &state.theme;
     let s = &theme.scheme;
-    let strong = Rgba::from_color(s.on_surface);
-    let muted = Rgba::from_color(s.on_surface_variant);
+    let strong = s.on_surface;
+    let muted = s.on_surface_variant;
     let pid = p.pid;
     let paused = p.state == ProcState::Stopped;
     let mut act = |key: &str, label: &str, glyph: Icon, tone, msg: MonitorMsg| {
@@ -477,7 +475,7 @@ fn detail(
         .p(Edges::all(m::CARD_PAD))
         .gap(m::SMALL_GAP)
         .rounded(RADII.lg)
-        .bg(Rgba::from_color(s.surface_container_low))
+        .bg(s.surface_container_low)
         .child(heading)
         .child(command)
         .child(grid)
@@ -491,7 +489,7 @@ pub(super) fn page(
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
     let theme = &state.theme;
-    let muted = Rgba::from_color(theme.scheme.on_surface_variant);
+    let muted = theme.scheme.on_surface_variant;
     let search = search_field(
         theme,
         ctx.interaction,

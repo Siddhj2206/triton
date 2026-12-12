@@ -187,7 +187,7 @@ fn menu_paints_glass_panel_with_concentric_pill_rows() {
                 &mut text,
                 &mut dl,
             );
-            let hover = Rgba::from_color(theme.scheme.primary).with_alpha(0.16);
+            let hover = theme.scheme.primary.with_alpha(0.16);
             let row_q = quads(&dl)
                 .into_iter()
                 .find(|q| fill_is(q, hover.to_array()))
@@ -275,7 +275,7 @@ fn menu_input_opaque_blocks_clicks_on_padded_area() {
                 .absolute()
                 .inset_all(0.0)
                 .id(NodeKey::named("under"))
-                .bg(Rgba::new(0.2, 0.4, 0.8, 1.0))
+                .bg(Rgba::from_rgba(0.2, 0.4, 0.8, 1.0))
                 .on_click(|| Msg::Under),
         )
         .child(
@@ -364,7 +364,7 @@ fn menu_paints_shortcut_column_icons_separator_and_submenu_indicator() {
     );
 
     // Danger content paints in `error` (label glyph color).
-    let error = Rgba::from_color(theme.scheme.error).to_array();
+    let error = theme.scheme.error.to_array();
     let danger_glyph = dl
         .batches
         .iter()
@@ -574,7 +574,7 @@ fn toast_critical_fill_and_content_differ_from_standard() {
             .into_iter()
             .find(|q| q.misc[0] == KIND_TOP_HIGHLIGHT)
             .expect("critical card quad");
-        let want = Rgba::from_color(theme.scheme.error_container).with_alpha(0.78);
+        let want = theme.scheme.error_container.with_alpha(0.78);
         assert_eq!(card.fill, want.to_array(), "error_container @ .78 fill");
         assert_ne!(
             card.fill,
@@ -584,7 +584,7 @@ fn toast_critical_fill_and_content_differ_from_standard() {
             "critical is visually distinct from Standard"
         );
         // Content paints `on_error_container`.
-        let oec = Rgba::from_color(theme.scheme.on_error_container).to_array();
+        let oec = theme.scheme.on_error_container.to_array();
         assert!(
             dl.batches.iter().any(|b| match b {
                 DrawBatch::Glyphs { instances, .. } => {
@@ -841,7 +841,9 @@ fn menu_rows_outside_a_panel_light_the_keyboard_row_and_lead_on_in_place() {
         &mut dl,
     );
 
-    let hover = Rgba::from_color(theme.scheme.primary)
+    let hover = theme
+        .scheme
+        .primary
         .with_alpha(metric::menu::HOVER_ALPHA)
         .to_array();
     let lit: Vec<_> = quads(&dl)

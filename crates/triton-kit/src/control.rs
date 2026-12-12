@@ -95,7 +95,7 @@ pub fn switch<M: 'static>(
     let t = checked_progress(key, checked, anim);
     let halo_a = state_layer_alpha(key, disabled, interaction, anim);
 
-    let on_surface = Rgba::from_color(theme.scheme.on_surface);
+    let on_surface = theme.scheme.on_surface;
     let (off_bg, on_bg, off_border, off_thumb, on_thumb) = if disabled {
         let dim = on_surface.with_alpha(STATE_LAYER.disabled_container);
         (
@@ -103,15 +103,15 @@ pub fn switch<M: 'static>(
             dim,
             dim,
             on_surface.with_alpha(STATE_LAYER.disabled_content),
-            Rgba::from_color(theme.scheme.surface),
+            theme.scheme.surface,
         )
     } else {
         (
-            Rgba::from_color(theme.scheme.surface_container_highest),
-            Rgba::from_color(theme.scheme.primary),
-            Rgba::from_color(theme.scheme.outline),
-            Rgba::from_color(theme.scheme.outline),
-            Rgba::from_color(theme.scheme.on_primary),
+            theme.scheme.surface_container_highest,
+            theme.scheme.primary,
+            theme.scheme.outline,
+            theme.scheme.outline,
+            theme.scheme.on_primary,
         )
     };
     let on_border = on_bg;
@@ -127,12 +127,12 @@ pub fn switch<M: 'static>(
     let thumb_x = thumb_cx - thumb_d * 0.5;
     let thumb_y = thumb_cy - thumb_d * 0.5;
 
-    let layer_col = on_surface.lerp(Rgba::from_color(theme.scheme.primary), t);
+    let layer_col = on_surface.lerp(theme.scheme.primary, t);
     let check_alpha = ((t - 0.55) / 0.45).clamp(0.0, 1.0);
     let check_col = if disabled {
         on_surface.with_alpha(STATE_LAYER.disabled_content)
     } else {
-        Rgba::from_color(theme.scheme.primary)
+        theme.scheme.primary
     };
 
     let mut thumb = box_()
@@ -306,8 +306,8 @@ pub fn slider<M: 'static>(
     };
     let halo_a = state_layer_alpha(key, options.disabled, interaction, anim);
 
-    let on_surface = Rgba::from_color(theme.scheme.on_surface);
-    let primary = Rgba::from_color(theme.scheme.primary);
+    let on_surface = theme.scheme.on_surface;
+    let primary = theme.scheme.primary;
     let (active_col, inactive_col, handle_col, halo_col) = if options.disabled {
         let content = on_surface.with_alpha(STATE_LAYER.disabled_content);
         (
@@ -318,7 +318,7 @@ pub fn slider<M: 'static>(
         )
     } else {
         let inactive = match options.surface {
-            SliderSurface::Standard => Rgba::from_color(theme.scheme.surface_container_highest),
+            SliderSurface::Standard => theme.scheme.surface_container_highest,
             SliderSurface::OnGlass => on_surface.with_alpha(STATE_LAYER.drag),
         };
         (primary, inactive, primary, primary)
@@ -362,11 +362,11 @@ pub fn slider<M: 'static>(
     if let SliderMode::Stepped { steps } = options.mode {
         let (dot_on, dot_off) = if options.disabled {
             (
-                Rgba::from_color(theme.scheme.surface),
+                theme.scheme.surface,
                 on_surface.with_alpha(STATE_LAYER.disabled_content),
             )
         } else {
-            (Rgba::from_color(theme.scheme.on_primary), primary)
+            (theme.scheme.on_primary, primary)
         };
         root = root.children(stop_dots(steps, t, total_w, height * 0.5, dot_on, dot_off));
     }

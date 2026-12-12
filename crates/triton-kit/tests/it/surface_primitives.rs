@@ -16,7 +16,7 @@ use triton_engine::draw::{
     ScissorRect,
 };
 use triton_engine::image::ImageStore;
-use triton_engine::style::{DropShadow, Edges, Rect, Rgba};
+use triton_engine::style::{Edges, Rect, Rgba};
 use triton_engine::ui::{
     BuiltFrame, Element, InputEvent, InteractionState, NodeKey, box_, col, layout_and_paint, row,
 };
@@ -232,7 +232,7 @@ fn island_is_glass_pill_with_floating_shadow_and_gutter() {
         &mut dl,
     );
     // gutter: FLOATING blur40 → pad 80; y offset 16 → top 64, bottom 96.
-    let g = DropShadow::from(ShadowToken::FLOATING).gutter();
+    let g = ShadowToken::FLOATING.gutter();
     let h = SIZE.bar_height + g.top + g.bottom;
     assert!(
         (frame.content_size.1 - h).abs() < EPS,
@@ -269,10 +269,7 @@ fn card_uses_container_low_radius_and_padding() {
     );
     let qs = quads(&dl);
     let card_q = qs[0].2;
-    assert_eq!(
-        card_q.fill,
-        Rgba::from_color(theme.scheme.surface_container_low).to_array()
-    );
+    assert_eq!(card_q.fill, theme.scheme.surface_container_low.to_array());
     assert!((card_q.radii[0] - metric::card::RADIUS).abs() < EPS);
     // Child sits inside the card padding.
     let pad = metric::card::PAD;
@@ -496,10 +493,7 @@ fn destructive_button_tone_uses_error_container() {
         &mut dl,
     );
     let qs = quads(&dl);
-    assert_eq!(
-        qs[0].2.fill,
-        Rgba::from_color(theme.scheme.error_container).to_array()
-    );
+    assert_eq!(qs[0].2.fill, theme.scheme.error_container.to_array());
 }
 
 // ── divider ──────────────────────────────────────────────────────────────────
@@ -521,15 +515,14 @@ fn divider_is_1px_outline_variant_hairline() {
         &mut dl,
     );
     let qs = quads(&dl);
-    assert_eq!(
-        qs[0].2.fill,
-        Rgba::from_color(theme.scheme.outline_variant).to_array()
-    );
+    assert_eq!(qs[0].2.fill, theme.scheme.outline_variant.to_array());
     assert!((qs[0].2.dst[3] - 1.75).abs() < EPS, "1px @1.75x");
     assert!((qs[0].2.dst[2] - 350.0).abs() < EPS, "w_full");
     assert_eq!(
         qs[1].2.fill,
-        Rgba::from_color(theme.scheme.on_surface)
+        theme
+            .scheme
+            .on_surface
             .with_alpha(STATE_LAYER.disabled_container)
             .to_array(),
         "on-glass dark hairline"
@@ -627,10 +620,7 @@ fn list_group_assigns_outer_inner_and_single_corners() {
                     "row {i} corner {c}"
                 );
             }
-            assert_eq!(
-                q.fill,
-                Rgba::from_color(theme.scheme.surface_container).to_array()
-            );
+            assert_eq!(q.fill, theme.scheme.surface_container.to_array());
         }
     }
     // Single-item group → all outer.
@@ -684,7 +674,7 @@ fn list_group_veil_and_selected_fill() {
     let qs = quads(&dl);
     assert_eq!(
         qs[0].2.fill,
-        Rgba::from_color(theme.scheme.secondary_container).to_array(),
+        theme.scheme.secondary_container.to_array(),
         "selected wins over Veil"
     );
     assert_rgba(qs[1].2.fill, theme.veil().to_array(), "Veil row fill");
@@ -779,12 +769,11 @@ fn a_filling_scroll_area_takes_what_its_column_has_left() {
         &mut anim,
         (0..2).map(|_| box_().w(160.0).h(40.0).bg(Rgba::WHITE)),
     );
-    let column = col().h(300.0).w(160.0).child(short).child(
-        box_()
-            .h(10.0)
-            .w_full()
-            .bg(Rgba::from_color(theme.scheme.primary)),
-    );
+    let column = col()
+        .h(300.0)
+        .w(160.0)
+        .child(short)
+        .child(box_().h(10.0).w_full().bg(theme.scheme.primary));
     paint(
         column,
         (160.0, 300.0),
@@ -793,7 +782,7 @@ fn a_filling_scroll_area_takes_what_its_column_has_left() {
         &mut text,
         &mut dl,
     );
-    let primary = Rgba::from_color(theme.scheme.primary).to_array();
+    let primary = theme.scheme.primary.to_array();
     let marker = quads(&dl)
         .into_iter()
         .find(|q| q.2.fill == primary)
@@ -1020,12 +1009,12 @@ fn glass_and_thick_panels_collect_blur_and_input_rects_while_solid_only_collects
 fn selected_rows_share_one_set_of_inks() {
     let theme = Theme::dark();
     let (title, sub) = triton_kit::row_inks(true, &theme);
-    let on = Rgba::from_color(theme.scheme.on_secondary_container);
+    let on = theme.scheme.on_secondary_container;
     assert_eq!(title, on);
     assert_eq!(sub, on.with_alpha(metric::ink::SECONDARY));
     let (title, sub) = triton_kit::row_inks(false, &theme);
-    assert_eq!(title, Rgba::from_color(theme.scheme.on_surface));
-    assert_eq!(sub, Rgba::from_color(theme.scheme.on_surface_variant));
+    assert_eq!(title, theme.scheme.on_surface);
+    assert_eq!(sub, theme.scheme.on_surface_variant);
 }
 
 // ── table ─────────────────────────────────────────────────────────────────────
@@ -1072,7 +1061,7 @@ fn a_table_lines_figures_up_under_their_heads_and_picks_a_row() {
     );
     let qs = quads(&dl);
     // The row sits under the two-line head, at its height, picked.
-    let fill = Rgba::from_color(theme.scheme.secondary_container).to_array();
+    let fill = theme.scheme.secondary_container.to_array();
     let row_q = qs.iter().find(|q| q.2.fill == fill).expect("picked row");
     assert!((row_q.2.dst[1] - metric::table::HEADER).abs() < EPS);
     assert!((row_q.2.dst[3] - metric::table::ROW).abs() < EPS);
@@ -1218,7 +1207,7 @@ fn a_window_sidebar_lists_its_pages_and_lights_the_one_shown() {
         &mut dl,
     );
 
-    let lit = Rgba::from_color(theme.scheme.secondary_container).to_array();
+    let lit = theme.scheme.secondary_container.to_array();
     let pills: Vec<_> = quads(&dl)
         .into_iter()
         .filter(|q| q.2.misc[0] == KIND_FILL && q.2.fill == lit)

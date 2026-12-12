@@ -171,7 +171,7 @@ pub(crate) fn art(player: &MediaPlayer, size: f32, state: &ShellState) -> Elemen
             .flex_shrink(0.0)
             .items_center()
             .justify_center()
-            .bg(Rgba::from_color(scheme.tertiary_container))
+            .bg(scheme.tertiary_container)
             .wave()
             .child(icon(
                 Icon::MusicNote,
@@ -256,13 +256,13 @@ pub(crate) fn pill(
     // Lit while the centre panel shows the player.
     let lit = bar::centre_shows(state, output, CentreView::Music);
     let (fill, ink, quiet) = if lit {
-        let ink = Rgba::from_color(theme.scheme.on_secondary_container);
-        (Rgba::from_color(theme.scheme.secondary_container), ink, ink)
+        let ink = theme.scheme.on_secondary_container;
+        (theme.scheme.secondary_container, ink, ink)
     } else {
         (
             Rgba::TRANSPARENT,
-            Rgba::from_color(theme.scheme.on_surface),
-            Rgba::from_color(theme.scheme.on_surface_variant),
+            theme.scheme.on_surface,
+            theme.scheme.on_surface_variant,
         )
     };
     let mut info = bar::anchors(row(), crate::surfaces::panel::PanelKind::Centre, output)

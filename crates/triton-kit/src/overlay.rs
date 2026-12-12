@@ -7,7 +7,7 @@ use triton_design::icon::{Icon, IconStyle};
 use triton_design::material::Material;
 use triton_design::shape::{SIZE, nested};
 use triton_design::typography::TypeStyle;
-use triton_engine::style::{Edges, Rgba};
+use triton_engine::style::Edges;
 use triton_engine::ui::{ClickHandler, Element, NodeKey, box_, icon, row, text};
 
 use crate::surface::{DividerStyle, Orientation, divider, panel};
@@ -188,16 +188,13 @@ fn menu_row<M: 'static>(
     let is_open = has_submenu && open_submenu == Some(key);
 
     let (label_c, detail_c) = if disabled {
-        let muted = Rgba::from_color(s.on_surface).with_alpha(STATE_LAYER.disabled_content);
+        let muted = s.on_surface.with_alpha(STATE_LAYER.disabled_content);
         (muted, muted)
     } else if danger {
-        let error = Rgba::from_color(s.error);
+        let error = s.error;
         (error, error)
     } else {
-        (
-            Rgba::from_color(s.on_surface),
-            Rgba::from_color(s.on_surface_variant),
-        )
+        (s.on_surface, s.on_surface_variant)
     };
 
     let mut el = row()
@@ -219,7 +216,7 @@ fn menu_row<M: 'static>(
         .child_opt(shortcut.map(|sc| text(sc, TypeStyle::MONO, detail_c)))
         .child_opt(trail.map(|glyph| icon(glyph, IconStyle::Outlined, SIZE.icon_m, detail_c)));
 
-    let hover = Rgba::from_color(s.primary).with_alpha(MENU_HOVER_ALPHA);
+    let hover = s.primary.with_alpha(MENU_HOVER_ALPHA);
     if highlighted && !disabled {
         el = el.bg(hover);
     }
@@ -230,7 +227,7 @@ fn menu_row<M: 'static>(
         el = el
             .input_opaque()
             .hover_bg(hover)
-            .press_bg(Rgba::from_color(s.primary).with_alpha(MENU_PRESS_ALPHA));
+            .press_bg(s.primary.with_alpha(MENU_PRESS_ALPHA));
         if let Some(click) = on_click {
             el = el.on_click(click);
         }

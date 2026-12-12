@@ -74,10 +74,25 @@ fn row_and_col_layout_scales_from_logical_to_physical_pixels() {
                     .w(220.0)
                     .h(40.0)
                     .gap(12.0)
-                    .child(box_().w(60.0).h(40.0).bg(Rgba::new(1.0, 0.0, 0.0, 1.0)))
-                    .child(box_().w(80.0).h(40.0).bg(Rgba::new(0.0, 1.0, 0.0, 1.0))),
+                    .child(
+                        box_()
+                            .w(60.0)
+                            .h(40.0)
+                            .bg(Rgba::from_rgba(1.0, 0.0, 0.0, 1.0)),
+                    )
+                    .child(
+                        box_()
+                            .w(80.0)
+                            .h(40.0)
+                            .bg(Rgba::from_rgba(0.0, 1.0, 0.0, 1.0)),
+                    ),
             )
-            .child(box_().w(220.0).h(50.0).bg(Rgba::new(0.0, 0.0, 1.0, 1.0)))
+            .child(
+                box_()
+                    .w(220.0)
+                    .h(50.0)
+                    .bg(Rgba::from_rgba(0.0, 0.0, 1.0, 1.0)),
+            )
     };
 
     // Expected logical rectangles:
@@ -133,7 +148,7 @@ fn drop_shadow_emits_kind_2_quad_with_expanded_bounds_before_fill() {
         offset_y: 8.0,
         blur: 12.0,
         spread: 2.0,
-        color: Rgba::new(0.0, 0.0, 0.0, 0.35),
+        color: Rgba::from_rgba(0.0, 0.0, 0.0, 0.35),
     };
     let scale = 1.5_f32;
 
@@ -318,7 +333,7 @@ fn scroll_area_emits_scissor_rect_and_offsets_children_by_scroll() {
             .w(160.0)
             .h(100.0)
             .scroll_y()
-            .bg(Rgba::new(0.1, 0.1, 0.1, 1.0))
+            .bg(Rgba::from_rgba(0.1, 0.1, 0.1, 1.0))
             .children((0..4).map(|_| box_().w(160.0).h(40.0).bg(Rgba::WHITE))),
     );
 
@@ -412,9 +427,9 @@ fn hit_testing_hover_press_state_transitions_and_state_fills() {
     let mut draw_list = DrawList::default();
     let mut interaction = InteractionState::default();
 
-    let idle_col = Rgba::new(0.2, 0.2, 0.2, 1.0);
-    let hover_col = Rgba::new(0.4, 0.4, 0.4, 1.0);
-    let press_col = Rgba::new(0.8, 0.2, 0.2, 1.0);
+    let idle_col = Rgba::from_rgba(0.2, 0.2, 0.2, 1.0);
+    let hover_col = Rgba::from_rgba(0.4, 0.4, 0.4, 1.0);
+    let press_col = Rgba::from_rgba(0.8, 0.2, 0.2, 1.0);
     let btn_key = NodeKey::named("action");
 
     let build = || -> Element<Msg> {
@@ -540,7 +555,7 @@ fn drop_shadow_cutout_flag_and_gutter_margins() {
         offset_y: 8.0,
         blur: 14.0,
         spread: 1.0,
-        color: Rgba::new(0.0, 0.0, 0.0, 0.35),
+        color: Rgba::from_rgba(0.0, 0.0, 0.0, 0.35),
     };
 
     // Gutter covers blur*2 + spread plus directional offsets, never negative.
@@ -558,7 +573,7 @@ fn drop_shadow_cutout_flag_and_gutter_margins() {
         offset_y: -100.0,
         blur: 4.0,
         spread: 0.0,
-        color: Rgba::new(0.0, 0.0, 0.0, 0.5),
+        color: Rgba::from_rgba(0.0, 0.0, 0.0, 0.5),
     };
     let eg = extreme.gutter();
     assert_approx(eg.left, 0.0, "extreme gutter left clamped");
@@ -581,7 +596,7 @@ fn drop_shadow_cutout_flag_and_gutter_margins() {
                 .w(80.0)
                 .h(60.0)
                 .rounded(12.0)
-                .bg(Rgba::new(0.2, 0.2, 0.2, 0.72))
+                .bg(Rgba::from_rgba(0.2, 0.2, 0.2, 0.72))
                 .shadow(shadow),
         )
         .child(
@@ -589,7 +604,7 @@ fn drop_shadow_cutout_flag_and_gutter_margins() {
                 .w(80.0)
                 .h(60.0)
                 .rounded(12.0)
-                .bg(Rgba::new(0.2, 0.2, 0.2, 1.0))
+                .bg(Rgba::from_rgba(0.2, 0.2, 0.2, 1.0))
                 .shadow(shadow),
         );
 
@@ -638,7 +653,7 @@ fn wave_element_emits_kind_wave_quad() {
             box_()
                 .w(48.0)
                 .h(48.0)
-                .bg(Rgba::new(0.2, 0.5, 1.0, 1.0))
+                .bg(Rgba::from_rgba(0.2, 0.5, 1.0, 1.0))
                 .wave_animated(1.25, 0.04),
         );
 
@@ -733,7 +748,7 @@ fn edge_fade_propagates_to_child_quads_and_glyphs() {
         col()
             .w(200.0)
             .h(80.0)
-            .bg(Rgba::new(0.1, 0.1, 0.1, 1.0))
+            .bg(Rgba::from_rgba(0.1, 0.1, 0.1, 1.0))
             .edge_fade(fade_edges)
             .child(box_().w(100.0).h(20.0).bg(Rgba::WHITE))
             .child(text("Hello", FontSpec::ui(14.0), Rgba::WHITE)),
@@ -1263,13 +1278,13 @@ fn styled_scroll_tree() -> Element<()> {
             .w(160.0)
             .h(100.0)
             .scroll_y()
-            .bg(Rgba::new(0.1, 0.1, 0.1, 1.0))
+            .bg(Rgba::from_rgba(0.1, 0.1, 0.1, 1.0))
             .scrollbar_style(ScrollbarStyle {
                 width: 10.0,
                 margin: 4.0,
                 track_inset: 8.0,
                 min_thumb: 24.0,
-                color: Rgba::new(1.0, 0.0, 0.0, 0.75),
+                color: Rgba::from_rgba(1.0, 0.0, 0.0, 0.75),
             })
             .children((0..4).map(|_| box_().w(160.0).h(40.0).bg(Rgba::WHITE))),
     )
@@ -1325,7 +1340,7 @@ fn scroll_area_default_scrollbar_matches_legacy_geometry() {
                 .w(160.0)
                 .h(100.0)
                 .scroll_y()
-                .bg(Rgba::new(0.1, 0.1, 0.1, 1.0))
+                .bg(Rgba::from_rgba(0.1, 0.1, 0.1, 1.0))
                 .children((0..4).map(|_| box_().w(160.0).h(40.0).bg(Rgba::WHITE))),
         ),
         (Some(200.0), Some(140.0)),
@@ -1359,7 +1374,7 @@ fn scroll_area_hides_thumb_when_scrollbar_width_is_zero() {
                 .w(160.0)
                 .h(100.0)
                 .scroll_y()
-                .bg(Rgba::new(0.1, 0.1, 0.1, 1.0))
+                .bg(Rgba::from_rgba(0.1, 0.1, 0.1, 1.0))
                 .scrollbar_style(ScrollbarStyle {
                     width: 0.0,
                     ..ScrollbarStyle::default()
@@ -1521,7 +1536,7 @@ fn input_opaque_blocks_click_and_scroll_to_elements_beneath() {
                 .inset_xy(0.0, 0.0)
                 .w(200.0)
                 .h(200.0)
-                .bg(Rgba::new(0.2, 0.2, 0.2, 0.9))
+                .bg(Rgba::from_rgba(0.2, 0.2, 0.2, 0.9))
                 .input_opaque(),
         ]),
     );
@@ -1595,7 +1610,7 @@ fn input_opaque_does_not_block_elements_painted_after_it() {
                 .inset_xy(0.0, 0.0)
                 .w(200.0)
                 .h(200.0)
-                .bg(Rgba::new(0.2, 0.2, 0.2, 0.9))
+                .bg(Rgba::from_rgba(0.2, 0.2, 0.2, 0.9))
                 .input_opaque(),
             box_()
                 .id("on-top-btn")
@@ -1652,12 +1667,12 @@ fn polyline_emits_capsule_quads_for_wavy_line_ring_and_single_point() {
             .w(120.0)
             .h(100.0)
             .child(
-                polyline(line_pts, 4.0, Rgba::new(0.4, 0.6, 1.0, 1.0))
+                polyline(line_pts, 4.0, Rgba::from_rgba(0.4, 0.6, 1.0, 1.0))
                     .w(60.0)
                     .h(16.0),
             )
             .child(
-                polyline(ring_pts, 3.0, Rgba::new(1.0, 0.5, 0.2, 1.0))
+                polyline(ring_pts, 3.0, Rgba::from_rgba(1.0, 0.5, 0.2, 1.0))
                     .w(40.0)
                     .h(40.0),
             )
@@ -1988,7 +2003,7 @@ fn new_pixels_under_the_same_image_id_damage_only_where_it_is_drawn() {
     let view = || {
         triton_engine::ui::col()
             .size(200.0, 200.0)
-            .bg(Rgba::new(0.1, 0.1, 0.1, 1.0))
+            .bg(Rgba::from_rgba(0.1, 0.1, 0.1, 1.0))
             .child(image::<()>(id, ImageStyle::default()).size(20.0, 20.0))
     };
     let mut before = DrawList::default();

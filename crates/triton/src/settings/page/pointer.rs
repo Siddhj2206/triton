@@ -7,7 +7,7 @@ use crate::settings::blocks::{Elements, Setting, choice, group, send, toggle};
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
 use triton_design::{Material, TypeStyle};
-use triton_engine::{Element, NodeKey, Rgba, ScrollDelta, ViewContext, box_, col, text};
+use triton_engine::{Element, NodeKey, ScrollDelta, ViewContext, box_, col, text};
 use triton_kit::{SliderOptions, slider};
 
 type Message = Element<ShellMessage>;
@@ -82,16 +82,12 @@ fn test_area(state: &ShellState) -> Message {
         .justify_center()
         .rounded(m::PREVIEW_RADIUS)
         .bg(state.theme.material_fill(Material::Glass))
-        .hover_bg(Rgba::from_color(s.surface_container_highest))
+        .hover_bg(s.surface_container_highest)
         .on_click(move || test(Hit::Primary))
         .on_secondary_click(move || test(Hit::Secondary))
         .on_middle_click(move || test(Hit::Middle))
         .on_scroll(move |_: ScrollDelta| Some(test(Hit::Scroll)))
-        .child(text(
-            felt,
-            TypeStyle::BODY_L,
-            Rgba::from_color(s.on_surface),
-        ));
+        .child(text(felt, TypeStyle::BODY_L, s.on_surface));
     col().p(m::ROW_PAD).child(area)
 }
 

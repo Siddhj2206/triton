@@ -102,29 +102,14 @@ impl ButtonSize {
 fn tone_colors(tone: ButtonTone, theme: &Theme) -> (Rgba, Rgba) {
     let s = &theme.scheme;
     match tone {
-        ButtonTone::Filled => (Rgba::from_color(s.primary), Rgba::from_color(s.on_primary)),
-        ButtonTone::Tonal => (
-            Rgba::from_color(s.secondary_container),
-            Rgba::from_color(s.on_secondary_container),
-        ),
-        ButtonTone::Outlined | ButtonTone::Text => (Rgba::TRANSPARENT, Rgba::from_color(s.primary)),
-        ButtonTone::Neutral => (
-            Rgba::from_color(s.surface_container_highest),
-            Rgba::from_color(s.on_surface_variant),
-        ),
-        ButtonTone::Veil => (theme.veil(), Rgba::from_color(s.on_surface)),
-        ButtonTone::Destructive => (
-            Rgba::from_color(s.error_container),
-            Rgba::from_color(s.on_error_container),
-        ),
-        ButtonTone::Accept => (
-            Rgba::from_color(s.tertiary),
-            Rgba::from_color(s.on_tertiary),
-        ),
-        ButtonTone::Inverse => (
-            Rgba::from_color(s.on_error_container),
-            Rgba::from_color(s.error_container),
-        ),
+        ButtonTone::Filled => (s.primary, s.on_primary),
+        ButtonTone::Tonal => (s.secondary_container, s.on_secondary_container),
+        ButtonTone::Outlined | ButtonTone::Text => (Rgba::TRANSPARENT, s.primary),
+        ButtonTone::Neutral => (s.surface_container_highest, s.on_surface_variant),
+        ButtonTone::Veil => (theme.veil(), s.on_surface),
+        ButtonTone::Destructive => (s.error_container, s.on_error_container),
+        ButtonTone::Accept => (s.tertiary, s.on_tertiary),
+        ButtonTone::Inverse => (s.on_error_container, s.error_container),
     }
 }
 
@@ -134,9 +119,7 @@ fn tone_colors(tone: ButtonTone, theme: &Theme) -> (Rgba, Rgba) {
 fn icon_tone_colors(tone: ButtonTone, theme: &Theme) -> (Rgba, Rgba) {
     let s = &theme.scheme;
     match tone {
-        ButtonTone::Outlined | ButtonTone::Text => {
-            (Rgba::TRANSPARENT, Rgba::from_color(s.on_surface_variant))
-        }
+        ButtonTone::Outlined | ButtonTone::Text => (Rgba::TRANSPARENT, s.on_surface_variant),
         _ => tone_colors(tone, theme),
     }
 }
@@ -144,7 +127,7 @@ fn icon_tone_colors(tone: ButtonTone, theme: &Theme) -> (Rgba, Rgba) {
 /// M3 disabled treatment: `on_surface` at the state-layer alphas. Outlined and
 /// Text keep a transparent container; Outlined keeps its hairline.
 fn disabled_colors(tone: ButtonTone, theme: &Theme) -> (Option<Rgba>, Rgba, Option<Rgba>) {
-    let on_surface = Rgba::from_color(theme.scheme.on_surface);
+    let on_surface = theme.scheme.on_surface;
     let content = on_surface.with_alpha(STATE_LAYER.disabled_content);
     let container = match tone {
         ButtonTone::Outlined | ButtonTone::Text => None,
@@ -207,8 +190,7 @@ pub fn button<M: 'static>(
         (container.unwrap_or(Rgba::TRANSPARENT), content, outline)
     } else {
         let (bg, fg) = tone_colors(spec.tone, theme);
-        let outline =
-            (spec.tone == ButtonTone::Outlined).then(|| Rgba::from_color(theme.scheme.outline));
+        let outline = (spec.tone == ButtonTone::Outlined).then_some(theme.scheme.outline);
         (bg, fg, outline)
     };
 
@@ -326,15 +308,10 @@ pub fn icon_button<M: 'static>(
         let (container, content, outline) = disabled_colors(spec.tone, theme);
         (container.unwrap_or(Rgba::TRANSPARENT), content, outline)
     } else if spec.toggled {
-        (
-            Rgba::from_color(theme.scheme.primary),
-            Rgba::from_color(theme.scheme.on_primary),
-            None,
-        )
+        (theme.scheme.primary, theme.scheme.on_primary, None)
     } else {
         let (bg, fg) = icon_tone_colors(spec.tone, theme);
-        let outline =
-            (spec.tone == ButtonTone::Outlined).then(|| Rgba::from_color(theme.scheme.outline));
+        let outline = (spec.tone == ButtonTone::Outlined).then_some(theme.scheme.outline);
         (bg, fg, outline)
     };
 
@@ -433,32 +410,14 @@ pub fn chip<M: 'static>(theme: &Theme, spec: Chip<M>) -> Element<M> {
     let selectable =
         matches!(spec.kind, ChipKind::Filter | ChipKind::Tag) && spec.on_click.is_some();
     let (bg, fg, outlined) = match spec.kind {
-        ChipKind::Filter | ChipKind::Tag if spec.selected => (
-            Rgba::from_color(s.secondary_container),
-            Rgba::from_color(s.on_secondary_container),
-            false,
-        ),
-        ChipKind::Filter => (
-            Rgba::TRANSPARENT,
-            Rgba::from_color(s.on_surface_variant),
-            true,
-        ),
-        ChipKind::Tag => (Rgba::TRANSPARENT, Rgba::from_color(s.on_surface), true),
-        ChipKind::StatusNeutral => (
-            Rgba::from_color(s.surface_container_high),
-            Rgba::from_color(s.on_surface),
-            false,
-        ),
-        ChipKind::StatusWarm => (
-            Rgba::from_color(s.tertiary_container),
-            Rgba::from_color(s.on_tertiary_container),
-            false,
-        ),
-        ChipKind::StatusError => (
-            Rgba::from_color(s.error_container),
-            Rgba::from_color(s.on_error_container),
-            false,
-        ),
+        ChipKind::Filter | ChipKind::Tag if spec.selected => {
+            (s.secondary_container, s.on_secondary_container, false)
+        }
+        ChipKind::Filter => (Rgba::TRANSPARENT, s.on_surface_variant, true),
+        ChipKind::Tag => (Rgba::TRANSPARENT, s.on_surface, true),
+        ChipKind::StatusNeutral => (s.surface_container_high, s.on_surface, false),
+        ChipKind::StatusWarm => (s.tertiary_container, s.on_tertiary_container, false),
+        ChipKind::StatusError => (s.error_container, s.on_error_container, false),
     };
 
     // A selected filter chip leads with the check mark (`.t-chip.on` + board
@@ -497,7 +456,7 @@ pub fn chip<M: 'static>(theme: &Theme, spec: Chip<M>) -> Element<M> {
         } else {
             s.outline
         };
-        el = el.border(1.0, Rgba::from_color(line));
+        el = el.border(1.0, line);
     }
     if selectable {
         el = el.state_layers(bg, fg).press_scale(PRESS_SCALE);
@@ -567,16 +526,12 @@ pub fn toggle_tile<M: 'static>(
     let h = metric::tile::HEIGHT;
     let (target_bg, target_fg, target_sub) = if spec.on {
         (
-            Rgba::from_color(s.primary),
-            Rgba::from_color(s.on_primary),
-            Rgba::from_color(s.on_primary).with_alpha(metric::ink::SECONDARY),
+            s.primary,
+            s.on_primary,
+            s.on_primary.with_alpha(metric::ink::SECONDARY),
         )
     } else {
-        (
-            theme.veil(),
-            Rgba::from_color(s.on_surface),
-            Rgba::from_color(s.on_surface_variant),
-        )
+        (theme.veil(), s.on_surface, s.on_surface_variant)
     };
     let corners = anim.corners(
         spec.key.child("tile corner"),
@@ -689,7 +644,7 @@ impl SegmentedStyle {
     fn cell_fill(self, theme: &Theme) -> Rgba {
         match self {
             Self::Veil | Self::LargeVeil => theme.veil(),
-            _ => Rgba::from_color(theme.scheme.surface_container_high),
+            _ => theme.scheme.surface_container_high,
         }
     }
 }
@@ -730,9 +685,9 @@ pub fn segmented<M: 'static>(
         let cell_key = group_key.child(("seg cell", i));
         let on = selected == Some(i);
         let (bg, fg) = if on {
-            (Rgba::from_color(s.primary), Rgba::from_color(s.on_primary))
+            (s.primary, s.on_primary)
         } else {
-            (style.cell_fill(theme), Rgba::from_color(s.on_surface))
+            (style.cell_fill(theme), s.on_surface)
         };
         let mut cell = row()
             .id(cell_key)
@@ -793,9 +748,9 @@ pub fn segmented_animated<M: 'static>(
         let cell_key = group_key.child(("seg cell", i));
         let on = selected == Some(i);
         let (target_bg, target_fg) = if on {
-            (Rgba::from_color(s.primary), Rgba::from_color(s.on_primary))
+            (s.primary, s.on_primary)
         } else {
-            (style.cell_fill(theme), Rgba::from_color(s.on_surface))
+            (style.cell_fill(theme), s.on_surface)
         };
         let target_corners = if on {
             Corners::all(h * 0.5)

@@ -27,9 +27,9 @@ use triton_design::shape::{RADII, SIZE, SPACE};
 use triton_design::typography::TypeStyle;
 use triton_engine::anim::Animated;
 use triton_engine::{
-    AppCommand, DragPhase, DropShadow, Edges, Element, FontSpec, ImageStyle, NodeKey, OutputInfo,
-    Rgba, Spring, SubtreeTransform, SurfaceAnchor, SurfaceKeyboard, SurfaceLayer, SurfaceSize,
-    SurfaceSpec, TextOverflow, Transition, ViewContext, box_, icon, image, measure_tree, row, text,
+    AppCommand, DragPhase, Edges, Element, FontSpec, ImageStyle, NodeKey, OutputInfo, Rgba, Spring,
+    SubtreeTransform, SurfaceAnchor, SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec,
+    TextOverflow, Transition, ViewContext, box_, icon, image, measure_tree, row, text,
 };
 use triton_kit::Theme;
 use triton_kit::{
@@ -616,7 +616,7 @@ impl BarController {
 
         panel(Material::Mica, RADII.tiled, theme)
             .id(NodeKey::named(&format!("bar-pinned-{output_name}")))
-            .bg(Rgba::from_color(adaptive_fill))
+            .bg(adaptive_fill)
             .w_full()
             .h(SIZE.bar_height)
             .p(Edges::new(
@@ -856,7 +856,7 @@ impl BarController {
         let mut root = box_().w_full().h_full().child(reveal_edge);
 
         if revealed || progress > REVEAL_EPSILON {
-            let gutter = DropShadow::from(ShadowToken::FLOATING).gutter();
+            let gutter = ShadowToken::FLOATING.gutter();
             let translate_y = if state.prefs.reduce_motion {
                 0.0
             } else {
@@ -1239,8 +1239,8 @@ fn focused_window_for_output<'a>(
 
 /// The wave identity button. It emits [`ShellMessage::LauncherClicked`].
 fn view_launcher_button(output_name: &str, theme: &Theme) -> Element<ShellMessage> {
-    let bg = Rgba::from_color(theme.scheme.primary);
-    let fg = Rgba::from_color(theme.scheme.on_primary);
+    let bg = theme.scheme.primary;
+    let fg = theme.scheme.on_primary;
     box_()
         .id(NodeKey::named(&format!("bar-launcher-{output_name}")))
         .size(metric::bar::ITEM, metric::bar::ITEM)
@@ -1268,11 +1268,11 @@ fn view_workspaces(
     workspaces.sort_by_key(|w| w.idx);
 
     let ring = match state.prefs.bar_mode {
-        BarMode::Pinned => Rgba::from_color(Material::Mica.fill_adaptive(
+        BarMode::Pinned => Material::Mica.fill_adaptive(
             &theme.scheme,
             theme.variant,
             state.wallpaper.is_bright_backdrop(),
-        )),
+        ),
         BarMode::Autohide | BarMode::Hidden => theme.material_fill(Material::Glass),
     };
 
@@ -1316,11 +1316,9 @@ fn view_workspaces(
         } else {
             theme.scheme.on_surface_variant
         };
-        let fg = ctx.anim.color(
-            key.child("pill fg"),
-            Rgba::from_color(fg_t),
-            Spring::EFFECTS_FAST,
-        );
+        let fg = ctx
+            .anim
+            .color(key.child("pill fg"), fg_t, Spring::EFFECTS_FAST);
         let pill = box_().id(key).h(h);
         let pill = if named {
             pill.min_w(w)
@@ -1368,7 +1366,7 @@ fn view_workspaces(
             .w(ind_w)
             .h(h)
             .pill(h)
-            .bg(Rgba::from_color(theme.scheme.primary))
+            .bg(theme.scheme.primary)
     });
 
     // Paint the shared indicator behind the buttons. The wheel walks the strip.
@@ -1396,7 +1394,7 @@ fn window_icon_by_app(app_id: Option<&str>, state: &ShellState) -> Element<Shell
             Icon::WebAsset,
             IconStyle::Filled,
             SIZE.icon_m,
-            Rgba::from_color(state.theme.scheme.primary),
+            state.theme.scheme.primary,
         ),
     }
 }
@@ -1436,7 +1434,7 @@ fn title_content(
         .child(text(
             snapshot.name.clone(),
             TypeStyle::LABEL_L,
-            Rgba::from_color(state.theme.scheme.on_surface),
+            state.theme.scheme.on_surface,
         ))
         .child_opt(document)
 }
@@ -1447,7 +1445,7 @@ fn title_doc(document: &str, room: f32, theme: &Theme) -> Option<Element<ShellMe
             text(
                 document.to_owned(),
                 TypeStyle::BODY_S,
-                Rgba::from_color(theme.scheme.on_surface_variant),
+                theme.scheme.on_surface_variant,
             )
             .text_overflow(TextOverflow::Fade(metric::bar::TITLE_FADE as u16)),
         )
@@ -1577,12 +1575,9 @@ fn view_weather(
     let scheme = &theme.scheme;
     let lit = centre_shows(state, output_name, CentreView::Weather);
     let (fill, ink) = if lit {
-        (
-            Rgba::from_color(scheme.secondary_container),
-            Rgba::from_color(scheme.on_secondary_container),
-        )
+        (scheme.secondary_container, scheme.on_secondary_container)
     } else {
-        (Rgba::TRANSPARENT, Rgba::from_color(scheme.on_surface))
+        (Rgba::TRANSPARENT, scheme.on_surface)
     };
     let hover = if lit {
         fill.over(ink, STATE_LAYER.hover)
@@ -1622,7 +1617,7 @@ fn view_weather(
             .rounded(metric::weather::GLYPH * 0.5)
             .items_center()
             .justify_center()
-            .bg(Rgba::from_color(scheme.tertiary_container))
+            .bg(scheme.tertiary_container)
             .child(icon(
                 Icon::Warning,
                 IconStyle::Filled,
@@ -1656,13 +1651,13 @@ fn view_clock(
     let scheme = &theme.scheme;
     let lit = centre_shows(state, output_name, CentreView::Calendar);
     let (fill, on, quiet) = if lit {
-        let ink = Rgba::from_color(scheme.on_secondary_container);
-        (Rgba::from_color(scheme.secondary_container), ink, ink)
+        let ink = scheme.on_secondary_container;
+        (scheme.secondary_container, ink, ink)
     } else {
         (
             Rgba::TRANSPARENT,
-            Rgba::from_color(scheme.on_surface),
-            Rgba::from_color(scheme.on_surface_variant),
+            scheme.on_surface,
+            scheme.on_surface_variant,
         )
     };
     let hover = if lit {
@@ -1720,14 +1715,13 @@ fn pill_status_for(status: &StatusSummary) -> PillStatus {
 }
 
 fn status_fg(status: PillStatus, theme: &Theme) -> Rgba {
-    let color = match status {
+    match status {
         PillStatus::Primary => theme.scheme.on_primary_container,
         PillStatus::Attention => theme.scheme.on_tertiary_container,
         PillStatus::Urgent => theme.scheme.on_error_container,
         PillStatus::Neutral => theme.scheme.on_surface,
         PillStatus::Open => theme.scheme.on_primary,
-    };
-    Rgba::from_color(color)
+    }
 }
 
 pub(crate) fn volume_icon(percent: u8, muted: bool) -> Icon {
@@ -1990,12 +1984,12 @@ fn view_stats_pills(
                     fg
                 } else {
                     match (f.level, f.arrow) {
-                        (Level::Danger, _) => Rgba::from_color(theme.scheme.error),
-                        (Level::Warn, _) => Rgba::from_color(theme.scheme.tertiary),
-                        (_, Some(Arrow::Down)) => Rgba::from_color(theme.scheme.primary),
-                        (_, Some(Arrow::Up)) => Rgba::from_color(theme.scheme.tertiary),
+                        (Level::Danger, _) => theme.scheme.error,
+                        (Level::Warn, _) => theme.scheme.tertiary,
+                        (_, Some(Arrow::Down)) => theme.scheme.primary,
+                        (_, Some(Arrow::Up)) => theme.scheme.tertiary,
                         _ if i == 0 => fg,
-                        _ => Rgba::from_color(theme.scheme.on_surface_variant),
+                        _ => theme.scheme.on_surface_variant,
                     }
                 };
                 let size = if i == 0 && f.arrow.is_none() {
@@ -2012,7 +2006,7 @@ fn view_stats_pills(
                         row()
                             .min_w(widest)
                             .justify_end()
-                            .child(text(f.text, font.clone(), fg)),
+                            .child(text(f.text, font, fg)),
                     )
             });
             let pill = status_pill(

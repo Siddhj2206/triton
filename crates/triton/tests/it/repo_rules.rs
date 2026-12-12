@@ -359,9 +359,14 @@ fn surfaces_take_design_values_from_tokens() {
         for file in files {
             let text = fs::read_to_string(&file).unwrap_or_default();
             let rel = file.strip_prefix(&src).unwrap_or(&file).to_string_lossy();
-            let literal_colour = ["Rgba::new(", "Rgba::rgb(", "Rgba::from_hex("]
-                .iter()
-                .any(|c| text.contains(c));
+            let literal_colour = [
+                "Rgba::from_rgba(",
+                "Rgba::from_rgb(",
+                "Color::from_rgba(",
+                "Color::from_rgb(",
+            ]
+            .iter()
+            .any(|c| text.contains(c));
             assert!(
                 !literal_colour || LITERAL_COLOURS.contains(&rel.as_ref()),
                 "{krate}/src/{rel}: a literal colour; take it from the scheme, a material or a \

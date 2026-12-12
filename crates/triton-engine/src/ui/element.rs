@@ -68,7 +68,7 @@ impl Default for ScrollbarStyle {
             margin: 2.0,
             track_inset: 6.0,
             min_thumb: 24.0,
-            color: Rgba::new(1.0, 1.0, 1.0, 0.24),
+            color: Rgba::from_rgba(1.0, 1.0, 1.0, 0.24),
         }
     }
 }
@@ -751,8 +751,8 @@ impl<M> Element<M> {
         self
     }
 
-    pub fn shadow(mut self, shadow: impl Into<DropShadow>) -> Self {
-        self.visual.shadow = Some(shadow.into());
+    pub fn shadow(mut self, shadow: DropShadow) -> Self {
+        self.visual.shadow = Some(shadow);
         self
     }
 
@@ -1069,8 +1069,8 @@ fn path_natural_size(path: &Path, view_box: Option<(f32, f32)>) -> (f32, f32) {
 /// let ring: Element<()> = path(Path::arc(32.0, 32.0, 26.0, -PI / 2.0, 2.0 * PI))
 ///     .view_box(64.0, 64.0)
 ///     .stroke(6.0, Gradient::conic(-PI / 2.0).colors([
-///         Rgba::new(0.4, 0.6, 1.0, 1.0),
-///         Rgba::new(0.8, 0.4, 1.0, 1.0),
+///         Rgba::from_rgba(0.4, 0.6, 1.0, 1.0),
+///         Rgba::from_rgba(0.8, 0.4, 1.0, 1.0),
 ///     ]))
 ///     .stroke_cap(LineCap::Round)
 ///     .trim(0.0, 0.7);

@@ -9,9 +9,9 @@ use triton_engine::{
     Path, Rgba, SubtreeTransform, box_, col, path, row, text,
 };
 
-const RED: Rgba = Rgba::new(1.0, 0.0, 0.0, 1.0);
-const BLUE: Rgba = Rgba::new(0.0, 0.0, 1.0, 1.0);
-const GREEN: Rgba = Rgba::new(0.0, 1.0, 0.0, 1.0);
+const RED: Rgba = Rgba::from_rgba(1.0, 0.0, 0.0, 1.0);
+const BLUE: Rgba = Rgba::from_rgba(0.0, 0.0, 1.0, 1.0);
+const GREEN: Rgba = Rgba::from_rgba(0.0, 1.0, 0.0, 1.0);
 
 struct Shot {
     w: u32,
@@ -118,11 +118,9 @@ fn linear_and_radial_gradient_backgrounds() {
                     .size(100.0, 100.0)
                     .bg_gradient(Gradient::linear(0.0).colors([RED, BLUE])),
             )
-            .child(
-                box_()
-                    .size(100.0, 100.0)
-                    .fill(Gradient::radial().colors([Rgba::WHITE, Rgba::new(1.0, 1.0, 1.0, 0.0)])),
-            )
+            .child(box_().size(100.0, 100.0).fill(
+                Gradient::radial().colors([Rgba::WHITE, Rgba::from_rgba(1.0, 1.0, 1.0, 0.0)]),
+            ))
     });
     let shot = shoot("gradients", &mut s);
     let l = shot.px(2, 50);

@@ -11,7 +11,7 @@ use triton_design::icon::{Icon, IconStyle};
 use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
-use triton_engine::{Edges, Element, NodeKey, Rgba, ViewContext, box_, col, icon, row, text};
+use triton_engine::{Edges, Element, NodeKey, ViewContext, box_, col, icon, row, text};
 use triton_kit::{ButtonSize, ButtonTone, StateLayerExt};
 
 pub(super) fn body(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
@@ -229,12 +229,12 @@ fn bar_choice(
     } else {
         (scheme.surface_container_high, scheme.on_surface)
     };
-    let (fill, ink) = (Rgba::from_color(fill), Rgba::from_color(ink));
-    let primary = Rgba::from_color(scheme.primary);
+    let (fill, ink) = (fill, ink);
+    let primary = scheme.primary;
     let mut screen = col()
         .h(m::OPTION_PREVIEW)
         .rounded(m::PREVIEW_RADIUS)
-        .bg(Rgba::from_color(scheme.surface_container_lowest));
+        .bg(scheme.surface_container_lowest);
     screen = match mode {
         BarMode::Pinned => screen.child(box_().w_full().h(m::STRIP).bg(primary)),
         BarMode::Autohide => screen.p(Edges::all(m::HEADING_GAP)).items_center().child(
