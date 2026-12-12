@@ -25,8 +25,7 @@ fn small(
 ) -> Message {
     button(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         Button::new(key, label)
             .tone(tone)
             .size(ButtonSize::S)

@@ -33,12 +33,13 @@ pub(crate) fn wifi_content(
         );
     }
     trailing.push(switch(
-        NodeKey::named("qs-wifi-switch"),
-        net.wifi_enabled,
-        false,
+        triton_kit::Switch {
+            key: NodeKey::named("qs-wifi-switch"),
+            checked: net.wifi_enabled,
+            disabled: false,
+        },
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         message(QsMessage::ToggleWifi),
     ));
 
@@ -78,13 +79,12 @@ pub(crate) fn wifi_content(
                 false,
                 QsMessage::OpenPortal,
                 theme,
-                host.fill,
             ));
         }
         for ap in &net.access_points {
             let join = view.join.as_ref().filter(|j| j.ssid == ap.ssid);
             let open = view.network.as_ref() == Some(&ap.ssid);
-            rows.push(network_row(ap, state, open, host.fill, ctx));
+            rows.push(network_row(ap, state, open, ctx));
             // One in use or being joined can always be stopped; a saved one
             // can be changed without joining it.
             if ap.state != LinkState::Idle || (ap.saved && open) {
@@ -124,7 +124,6 @@ fn network_row(
     ap: &AccessPoint,
     state: &ShellState,
     open: bool,
-    fill: ListFill,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
     let theme = &state.theme;
@@ -138,11 +137,11 @@ fn network_row(
         LinkState::Idle => None,
     };
     let connected = ap.state == LinkState::Connected;
-    let color = Rgba::from_color(if connected {
+    let color = if connected {
         theme.scheme.on_secondary_container
     } else {
         theme.scheme.on_surface_variant
-    });
+    };
     let glyph = |g| icon(g, IconStyle::Outlined, SIZE.icon_m, color);
     let trail = if connected {
         Some(Icon::Check)
@@ -166,8 +165,7 @@ fn network_row(
         };
         children.push(icon_button(
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             IconButton::new(format!("qs-net-options-{}", ap.ssid), which)
                 .tone(ButtonTone::Text)
                 .size(ButtonSize::S)
@@ -175,13 +173,15 @@ fn network_row(
         ));
     }
     list_row(
-        NodeKey::named(&format!("qs-net-{}", ap.ssid)),
-        fill,
-        connected,
+        triton_kit::ListRow {
+            key: Some(NodeKey::named(&format!("qs-net-{}", ap.ssid))),
+            selected: connected,
+            on_click: Some(ClickHandler::new(message(QsMessage::SelectNetwork(
+                ap.ssid.clone(),
+            )))),
+            below: None,
+        },
         theme,
-        Some(ClickHandler::new(message(QsMessage::SelectNetwork(
-            ap.ssid.clone(),
-        )))),
         children,
     )
 }
@@ -203,7 +203,7 @@ fn hotspot_row(
             Icon::Wifi,
             IconStyle::Outlined,
             SIZE.icon_m,
-            Rgba::from_color(theme.scheme.on_surface_variant),
+            theme.scheme.on_surface_variant,
         ),
         row()
             .flex_1()
@@ -213,8 +213,7 @@ fn hotspot_row(
     if let Some(name) = name {
         children.push(icon_button(
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             IconButton::new("qs-hotspot-share", Icon::QrCode)
                 .tone(ButtonTone::Text)
                 .size(ButtonSize::S)
@@ -222,23 +221,26 @@ fn hotspot_row(
         ));
     }
     children.push(switch(
-        NodeKey::named("qs-hotspot-switch"),
-        on,
-        false,
+        triton_kit::Switch {
+            key: NodeKey::named("qs-hotspot-switch"),
+            checked: on,
+            disabled: false,
+        },
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         message(QsMessage::SetHotspot(!on)),
     ));
     list_group(
         host.fill,
         theme,
         vec![list_row(
-            NodeKey::named("qs-hotspot"),
-            host.fill,
-            false,
+            triton_kit::ListRow {
+                key: Some(NodeKey::named("qs-hotspot")),
+                selected: false,
+                on_click: Some(ClickHandler::new(message(QsMessage::SetHotspot(!on)))),
+                below: None,
+            },
             theme,
-            Some(ClickHandler::new(message(QsMessage::SetHotspot(!on)))),
             children,
         )],
     )
@@ -259,8 +261,7 @@ fn share_card(
     );
     let done = button(
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         Button::new("qs-share-done", "Done")
             .tone(ButtonTone::Veil)
             .size(ButtonSize::S)
@@ -336,12 +337,13 @@ fn network_actions(
             theme.scheme.on_surface,
         )))
         .child(switch(
-            NodeKey::named(&format!("qs-wifi-auto-{}", ap.ssid)),
-            auto,
-            false,
+            triton_kit::Switch {
+                key: NodeKey::named(&format!("qs-wifi-auto-{}", ap.ssid)),
+                checked: auto,
+                disabled: false,
+            },
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             message(toggle),
         ));
     let buttons = network_buttons(ap, theme, ctx);
@@ -367,8 +369,7 @@ fn network_buttons(
     let mut action = |key: String, label: &str, msg| {
         button(
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             Button::new(&key, label)
                 .tone(ButtonTone::Text)
                 .size(ButtonSize::S)
@@ -416,9 +417,7 @@ fn join_row(
 ) -> Element<ShellMessage> {
     let field = password_field(
         theme,
-        ctx.interaction,
-        ctx.anim,
-        ctx.text,
+        ctx.widgets(),
         &join.input,
         PasswordField {
             shake_trigger: join.failures,
@@ -440,7 +439,6 @@ fn join_row(
         text_input(
             theme,
             ctx.interaction,
-            ctx.text,
             identity,
             TextInput {
                 key: identity_key(),

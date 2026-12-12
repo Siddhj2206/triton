@@ -127,7 +127,6 @@ fn header(
     search_header(
         theme,
         ctx.interaction,
-        ctx.text,
         &view.query,
         SearchHeader {
             key: search_key(),
@@ -157,23 +156,15 @@ fn calc(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<
             text(
                 results::term(&view.query.value).to_owned(),
                 TypeStyle::BODY_M,
-                Rgba::from_color(theme.scheme.on_surface_variant),
+                theme.scheme.on_surface_variant,
             )
             .truncate(),
         )
-        .child(
-            text(
-                answer,
-                TypeStyle::DISPLAY,
-                Rgba::from_color(theme.scheme.on_surface),
-            )
-            .truncate(),
-        );
+        .child(text(answer, TypeStyle::DISPLAY, theme.scheme.on_surface).truncate());
     let copy = state.system.clipboard.is_some().then(|| {
         button(
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             Button::new("launcher-copy", "Copy")
                 .lead_icon(Icon::ContentCopy)
                 .tone(ButtonTone::Filled)
@@ -235,15 +226,16 @@ fn list_body(
         list.push(item.child_opt(header).child(line));
     }
     let results = scroll_area(
-        NodeKey::named("launcher-list"),
-        ScrollExtent::Fill,
-        ScrollAreaOptions {
-            bleed: m::PAD,
-            ..ScrollAreaOptions::default()
+        triton_kit::ScrollArea {
+            key: NodeKey::named("launcher-list"),
+            extent: ScrollExtent::Fill,
+            options: ScrollAreaOptions {
+                bleed: m::PAD,
+                ..ScrollAreaOptions::default()
+            },
         },
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         list,
     );
     body.child_opt(hit).child(
@@ -283,8 +275,7 @@ fn action_button(
 ) -> Element<ShellMessage> {
     button(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         Button {
             key: NodeKey::named(&format!("launcher-action-{row_index}-{action}")),
             label: label.to_owned(),
@@ -333,7 +324,7 @@ fn top_hit(
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
     let theme = &state.theme;
-    let ink = Rgba::from_color(theme.scheme.on_primary_container);
+    let ink = theme.scheme.on_primary_container;
     let mut card = col()
         .id(NodeKey::named(&format!("launcher-result-{at}")))
         .w(m::TOP_HIT)
@@ -342,16 +333,13 @@ fn top_hit(
         .gap(m::GAP)
         .rounded(RADII.lg)
         .clip()
-        .bg(Rgba::from_color(theme.scheme.primary_container))
+        .bg(theme.scheme.primary_container)
         .on_click(send(LauncherMsg::Run { row: at, action: 0 }))
         .child(text("TOP HIT", TypeStyle::LABEL_S, ink))
         .child(result_icon(result, m::TOP_DISC, ink, state))
         .child(text(result.title.clone(), TypeStyle::HEADLINE_M, ink));
     if selected {
-        card = card.border(
-            metric::selection::RING,
-            Rgba::from_color(theme.scheme.primary),
-        );
+        card = card.border(metric::selection::RING, theme.scheme.primary);
     }
     if let Some(chosen) = chosen {
         return card.child(

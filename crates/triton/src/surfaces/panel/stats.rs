@@ -54,11 +54,11 @@ pub enum StatsMsg {
 }
 
 fn tone(level: Level, theme: &Theme) -> Rgba {
-    Rgba::from_color(match level {
+    match level {
         Level::Calm => theme.scheme.primary,
         Level::Warn => theme.scheme.tertiary,
         Level::Danger => theme.scheme.error,
-    })
+    }
 }
 
 fn inner_width() -> f32 {
@@ -129,12 +129,9 @@ fn tiles(stats: &Stats, view: &State, state: &ShellState) -> Element<ShellMessag
         let (figure, level, values) = summary(device, stats, state);
         // On glass the resting tile is a veil, as Quick Settings' are.
         let (bg, fg) = if chosen {
-            (
-                Rgba::from_color(s.primary_container),
-                Rgba::from_color(s.on_primary_container),
-            )
+            (s.primary_container, s.on_primary_container)
         } else {
-            (theme.veil(), Rgba::from_color(s.on_surface))
+            (theme.veil(), s.on_surface)
         };
         let line = if chosen { fg } else { tone(level, theme) };
         let key = NodeKey::named(&format!("stats-tile-{device:?}"));
@@ -382,7 +379,7 @@ fn threads(stats: &Stats, theme: &Theme) -> Option<Element<ShellMessage>> {
     }
     let count = list.len() as f32;
     let width = ((graph_width() - m::THREAD_GAP * (count - 1.0)) / count).max(2.0);
-    let track = Rgba::from_color(theme.scheme.surface_container_highest);
+    let track = theme.scheme.surface_container_highest;
     let bars = list.iter().map(|&share| {
         let fill = m::THREADS * f32::from(share.min(1000)) / 1000.0;
         col()
@@ -409,16 +406,16 @@ fn pane_view(
     theme: &Theme,
 ) -> Element<ShellMessage> {
     let s = &theme.scheme;
-    let strong = Rgba::from_color(s.on_surface);
-    let muted = Rgba::from_color(s.on_surface_variant);
+    let strong = s.on_surface;
+    let muted = s.on_surface_variant;
     let figures = FontSpec::from(TypeStyle::LABEL_L).tabular();
     let colors = [
         tone(pane.level, theme),
-        Rgba::from_color(if pane.level == Level::Calm {
+        if pane.level == Level::Calm {
             s.tertiary
         } else {
             s.primary
-        }),
+        },
     ];
     // What the lines are, and what they read now, beside the name.
     let legend = col()
@@ -435,7 +432,7 @@ fn pane_view(
                         .bg(color),
                 )
                 .child(text(line.label, TypeStyle::BODY_S, muted))
-                .child(text(line.figure.clone(), figures.clone(), strong))
+                .child(text(line.figure.clone(), figures, strong))
         }));
     let heading = row()
         .w_full()
@@ -485,7 +482,7 @@ fn pane_view(
                         .min_w(0.0)
                         .child(text(label, TypeStyle::BODY_S, muted).truncate()),
                 )
-                .child(text(value, figures.clone(), strong))
+                .child(text(value, figures, strong))
         }));
     col()
         .w_full()
@@ -572,17 +569,19 @@ fn programs(stats: &Stats, view: &State, state: &ShellState) -> Option<Element<S
             .gap(m::LINE_GAP)
             .items_center()
             .child(text(p.name.clone(), TypeStyle::BODY_M, fg).truncate())
-            .child(text(pid.to_string(), figures.clone(), muted));
+            .child(text(pid.to_string(), figures, muted));
         let cells = std::iter::once((name, None))
             .chain(columns.iter().map(|&(_, d)| {
                 let color = if d == sorted_by { fg } else { muted };
-                (text(cell(p, d), figures.clone(), color), Some(m::COLUMN))
+                (text(cell(p, d), figures, color), Some(m::COLUMN))
             }))
             .collect();
         table_row(
-            NodeKey::named(&format!("stats-proc-{pid}")),
-            TableDensity::Compact,
-            picked,
+            triton_kit::TableRow {
+                key: NodeKey::named(&format!("stats-proc-{pid}")),
+                density: TableDensity::Compact,
+                selected: picked,
+            },
             theme,
             Some(ClickHandler::new(move || {
                 ShellMessage::Stats(StatsMsg::Select(pid))
@@ -601,7 +600,7 @@ fn programs(stats: &Stats, view: &State, state: &ShellState) -> Option<Element<S
 
 pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Card {
     let theme = &state.theme;
-    let muted = Rgba::from_color(theme.scheme.on_surface_variant);
+    let muted = theme.scheme.on_surface_variant;
     let mut body = col()
         .id(NodeKey::named("stats-panel"))
         .w(m::WIDTH)
@@ -658,8 +657,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
                 )
                 .child(button(
                     theme,
-                    ctx.interaction,
-                    ctx.anim,
+                    ctx.widgets(),
                     Button {
                         key: NodeKey::named("stats-end"),
                         label: "End process".to_owned(),
@@ -682,8 +680,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
     };
     let open = button(
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         Button::new("stats-monitor", "System monitor")
             .tone(ButtonTone::Veil)
             .on_click(|| ShellMessage::Stats(StatsMsg::Monitor)),

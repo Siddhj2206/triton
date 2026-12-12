@@ -25,7 +25,7 @@ use triton_kit::{
 
 use crate::keys::KeyPress;
 use crate::metric::settings as sm;
-use crate::session::face::{self, rgba};
+use crate::session::face;
 use crate::theme::backdrop::{self, Backdrop};
 
 /// Floating setup window dimensions (clamped to smaller outputs), scaled from
@@ -146,7 +146,7 @@ fn setup_pane<M: Clone + 'static>(
     let mut title_row = row().w_full().items_center().gap(8.0).child(text(
         shell.os_name.to_owned(),
         FontSpec::from_type_style(TypeStyle::TITLE_L).weight(Weight::Semibold),
-        rgba(s.on_surface),
+        s.on_surface,
     ));
     if shell.mock {
         title_row = title_row.child(tag("Mock", None, PillStatus::Attention, TagSize::S, theme));
@@ -160,7 +160,7 @@ fn setup_pane<M: Clone + 'static>(
         .child(text(
             shell.brand_tag.to_owned(),
             FontSpec::from_type_style(TypeStyle::BODY_S),
-            rgba(s.on_surface_variant),
+            s.on_surface_variant,
         ));
 
     let mut nav_items: Vec<Element<M>> = vec![
@@ -180,14 +180,14 @@ fn setup_pane<M: Clone + 'static>(
                 Icon::CheckCircle,
                 IconStyle::Filled,
                 SIZE.icon_s,
-                rgba(s.primary),
+                s.primary,
             ))
         } else {
             item.detail.map(|detail| {
                 text(
                     detail,
                     FontSpec::from_type_style(TypeStyle::LABEL_S),
-                    rgba(s.on_surface_variant),
+                    s.on_surface_variant,
                 )
             })
         };
@@ -206,16 +206,17 @@ fn setup_pane<M: Clone + 'static>(
     }));
 
     let nav_list = scroll_area(
-        NodeKey::named(root_key).child("rail-scroll"),
-        ScrollExtent::Fill,
-        ScrollAreaOptions {
-            gap: 4.0,
-            bleed: 14.0,
-            ..ScrollAreaOptions::default()
+        triton_kit::ScrollArea {
+            key: NodeKey::named(root_key).child("rail-scroll"),
+            extent: ScrollExtent::Fill,
+            options: ScrollAreaOptions {
+                gap: 4.0,
+                bleed: 14.0,
+                ..ScrollAreaOptions::default()
+            },
         },
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         nav_items,
     );
 
@@ -225,7 +226,7 @@ fn setup_pane<M: Clone + 'static>(
         .flex_shrink(0.0)
         .p(Edges::all(16.0))
         .gap(8.0)
-        .bg(rgba(s.surface_container_low))
+        .bg(s.surface_container_low)
         .child(brand_head)
         .child(nav_list);
 
@@ -243,16 +244,17 @@ fn setup_pane<M: Clone + 'static>(
     stage_items.push(shell.body);
 
     let body_scroll = scroll_area(
-        NodeKey::named(root_key).child("body-scroll"),
-        ScrollExtent::Fill,
-        ScrollAreaOptions {
-            gap: 16.0,
-            bleed: STAGE_PAD_X,
-            ..ScrollAreaOptions::default()
+        triton_kit::ScrollArea {
+            key: NodeKey::named(root_key).child("body-scroll"),
+            extent: ScrollExtent::Fill,
+            options: ScrollAreaOptions {
+                gap: 16.0,
+                bleed: STAGE_PAD_X,
+                ..ScrollAreaOptions::default()
+            },
         },
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         stage_items,
     );
 
@@ -260,7 +262,7 @@ fn setup_pane<M: Clone + 'static>(
         .flex_1()
         .min_w(0.0)
         .h_full()
-        .bg(rgba(s.surface))
+        .bg(s.surface)
         .p(Edges::new(STAGE_PAD_Y, STAGE_PAD_X, 22.0, STAGE_PAD_X))
         .gap(20.0)
         .child(page_heading(shell.title, Some(shell.subtitle), theme))
@@ -281,7 +283,7 @@ fn setup_pane<M: Clone + 'static>(
                 box_()
                     .w_full()
                     .h(1.0)
-                    .bg(rgba(s.outline_variant).with_alpha(0.30)),
+                    .bg(s.outline_variant.with_alpha(0.30)),
             )
             .child(footer);
     }
@@ -305,7 +307,7 @@ pub(crate) fn setup_window<M: Clone + 'static>(
     box_()
         .id(NodeKey::named(root_key))
         .size(width, height)
-        .bg(rgba(s.surface))
+        .bg(s.surface)
         .on_surface_key(move |event| KeyPress::from_event(event).map(&on_key))
         .child(pane)
 }
@@ -330,7 +332,7 @@ pub(crate) fn setup_screen<M: Clone + 'static>(
     let root = box_()
         .id(NodeKey::named(root_key))
         .size(width, height)
-        .bg(rgba(s.surface))
+        .bg(s.surface)
         .on_surface_key(move |event| KeyPress::from_event(event).map(&on_key));
 
     let root = backdrop.dimmed(root, 0.50, width, height);
@@ -339,7 +341,7 @@ pub(crate) fn setup_screen<M: Clone + 'static>(
         .size(sheet_w, sheet_h)
         .clip()
         .shadow(ShadowToken::FLOATING)
-        .border(1.0, rgba(s.outline_variant).with_alpha(0.42))
+        .border(1.0, s.outline_variant.with_alpha(0.42))
         .child(pane);
 
     let centered = box_()
@@ -389,8 +391,7 @@ pub(crate) fn searchable_picker<M: 'static>(
     let s = &theme.scheme;
     let toggle = button(
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         Button::new(spec.button_key, if spec.open { "Done" } else { "Change" })
             .tone(ButtonTone::Tonal)
             .size(ButtonSize::S)
@@ -406,7 +407,7 @@ pub(crate) fn searchable_picker<M: 'static>(
             spec.icon,
             IconStyle::Outlined,
             SIZE.icon_m,
-            rgba(s.on_surface),
+            s.on_surface,
         ))
         .child(row().flex_1().min_w(0.0).child(list_row_text(
             spec.label,
@@ -422,7 +423,6 @@ pub(crate) fn searchable_picker<M: 'static>(
         let field = search_field(
             theme,
             ctx.interaction,
-            ctx.text,
             spec.query,
             SearchField {
                 key: spec.search_key,
@@ -436,24 +436,21 @@ pub(crate) fn searchable_picker<M: 'static>(
             text(
                 "No matches",
                 FontSpec::from_type_style(TypeStyle::BODY_S),
-                rgba(s.on_surface_variant),
+                s.on_surface_variant,
             )
         } else {
             let rows = spec.matches.into_iter().take(6).map(|m| {
-                let trailing = m.selected.then(|| {
-                    icon(
-                        Icon::CheckCircle,
-                        IconStyle::Filled,
-                        SIZE.icon_m,
-                        rgba(s.primary),
-                    )
-                });
+                let trailing = m
+                    .selected
+                    .then(|| icon(Icon::CheckCircle, IconStyle::Filled, SIZE.icon_m, s.primary));
                 list_row(
-                    m.key,
-                    ListFill::Raised,
-                    m.selected,
+                    triton_kit::ListRow {
+                        key: Some(m.key),
+                        selected: m.selected,
+                        on_click: Some(m.on_click),
+                        below: None,
+                    },
                     theme,
-                    Some(m.on_click),
                     [list_row_text(
                         &m.label,
                         m.supporting.as_deref(),
@@ -487,18 +484,20 @@ pub fn summary_row<M: 'static>(
 ) -> Element<M> {
     let s = &theme.scheme;
     list_row(
-        key,
-        ListFill::Container,
-        false,
+        triton_kit::ListRow {
+            key: Some(key),
+            selected: false,
+            on_click: None,
+            below: None,
+        },
         theme,
-        None,
         [
-            icon(row_icon, IconStyle::Outlined, SIZE.icon_m, rgba(s.primary)),
+            icon(row_icon, IconStyle::Outlined, SIZE.icon_m, s.primary),
             list_row_text(label, None, false, theme),
             text(
                 value.to_owned(),
                 FontSpec::from_type_style(TypeStyle::BODY_M).weight(Weight::Medium),
-                rgba(s.on_surface),
+                s.on_surface,
             ),
         ],
     )
@@ -514,9 +513,9 @@ pub fn info_banner<M>(
 ) -> Element<M> {
     let s = &theme.scheme;
     let (bg, fg) = match tone {
-        BannerTone::Info => (rgba(s.secondary_container), rgba(s.on_secondary_container)),
-        BannerTone::Warning => (rgba(s.tertiary_container), rgba(s.on_tertiary_container)),
-        BannerTone::Error => (rgba(s.error_container), rgba(s.on_error_container)),
+        BannerTone::Info => (s.secondary_container, s.on_secondary_container),
+        BannerTone::Warning => (s.tertiary_container, s.on_tertiary_container),
+        BannerTone::Error => (s.error_container, s.on_error_container),
     };
     let mut copy = col().gap(2.0).flex_1().min_w(0.0).child(text(
         title.to_owned(),
@@ -562,10 +561,10 @@ pub enum SliceTone {
 pub fn partition_bar<M>(theme: &Theme, slices: &[PartitionSlice], total_bytes: u64) -> Element<M> {
     let s = &theme.scheme;
     let color_for = |tone: SliceTone| match tone {
-        SliceTone::Primary => rgba(s.primary),
-        SliceTone::Secondary => rgba(s.secondary),
-        SliceTone::Tertiary => rgba(s.tertiary),
-        SliceTone::Neutral => rgba(s.surface_container_highest),
+        SliceTone::Primary => s.primary,
+        SliceTone::Secondary => s.secondary,
+        SliceTone::Tertiary => s.tertiary,
+        SliceTone::Neutral => s.surface_container_highest,
     };
 
     let denom = total_bytes.max(1) as f32;
@@ -575,7 +574,7 @@ pub fn partition_bar<M>(theme: &Theme, slices: &[PartitionSlice], total_bytes: u
             box_()
                 .flex_grow(1.0)
                 .h_full()
-                .bg(rgba(s.surface_container_highest)),
+                .bg(s.surface_container_highest),
         ]
     } else {
         slices
@@ -593,14 +592,14 @@ pub fn partition_bar<M>(theme: &Theme, slices: &[PartitionSlice], total_bytes: u
         .gap(slice_gap)
         .rounded(RADII.full)
         .clip()
-        .bg(rgba(s.surface_container_high))
+        .bg(s.surface_container_high)
         .children(bar_slices);
 
     let legend: Element<M> = if slices.is_empty() {
         text(
             "Empty / unpartitioned drive",
             FontSpec::from_type_style(TypeStyle::BODY_S),
-            rgba(s.on_surface_variant),
+            s.on_surface_variant,
         )
     } else {
         let mut legend_rows = col().w_full().gap(4.0);
@@ -618,7 +617,7 @@ pub fn partition_bar<M>(theme: &Theme, slices: &[PartitionSlice], total_bytes: u
                     .child(text(
                         format!("{} ({})", slice.label, format_bytes(slice.bytes)),
                         FontSpec::from_type_style(TypeStyle::BODY_S),
-                        rgba(s.on_surface_variant),
+                        s.on_surface_variant,
                     ))
             });
             legend_rows =
@@ -667,16 +666,16 @@ pub fn strength_meter<M>(theme: &Theme, password: &str) -> Element<M> {
     let s = &theme.scheme;
     let (score, label) = password_strength(password);
     let active_color = match score {
-        0 => rgba(s.surface_container_highest),
-        1 => rgba(s.error),
-        2 => rgba(s.tertiary),
-        _ => rgba(s.primary),
+        0 => s.surface_container_highest,
+        1 => s.error,
+        2 => s.tertiary,
+        _ => s.primary,
     };
     let bars = (1..=4).map(|idx| {
         let fill = if idx <= score {
             active_color
         } else {
-            rgba(s.surface_container_highest)
+            s.surface_container_highest
         };
         box_().flex_grow(1.0).h(4.0).rounded(RADII.full).bg(fill)
     });
@@ -689,7 +688,7 @@ pub fn strength_meter<M>(theme: &Theme, password: &str) -> Element<M> {
             label.to_owned(),
             FontSpec::from_type_style(TypeStyle::LABEL_S).weight(Weight::Medium),
             if score == 0 {
-                rgba(s.on_surface_variant)
+                s.on_surface_variant
             } else {
                 active_color
             },

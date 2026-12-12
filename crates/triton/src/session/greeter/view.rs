@@ -19,7 +19,7 @@ use triton_kit::{
 
 use super::{GreeterApp, GreeterMsg, Person, field_key, name_key};
 use crate::keys::KeyPress;
-use crate::session::face::{self, INK, at, rgba};
+use crate::session::face::{self, INK, at};
 
 type Part = Element<GreeterMsg>;
 
@@ -32,7 +32,7 @@ pub(super) fn screen(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Part {
     let mut root = box_()
         .id(NodeKey::named("greeter"))
         .size(width, height)
-        .bg(rgba(s.surface))
+        .bg(s.surface)
         .on_surface_key(|event| KeyPress::from_event(event).map(GreeterMsg::Key));
     if app.session_menu || app.power_open {
         root = root.on_click(|| GreeterMsg::CloseMenus);
@@ -114,7 +114,6 @@ fn who(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Part {
     let input = text_input(
         &app.theme,
         ctx.interaction,
-        ctx.text,
         &app.name,
         TextInput {
             key: name_key(),
@@ -151,9 +150,7 @@ fn pill(app: &GreeterApp, ctx: &mut ViewContext<'_>) -> Part {
     };
     password_field(
         &app.theme,
-        ctx.interaction,
-        ctx.anim,
-        ctx.text,
+        ctx.widgets(),
         state,
         PasswordField {
             shake_trigger: app.failures.into(),
@@ -186,11 +183,7 @@ fn words(app: &GreeterApp) -> (String, triton_engine::Rgba, Weight) {
         );
     }
     if let Some(error) = &app.error {
-        return (
-            error.clone(),
-            rgba(app.theme.scheme.error),
-            Weight::Semibold,
-        );
+        return (error.clone(), app.theme.scheme.error, Weight::Semibold);
     }
     let hint = if app.is_other() && app.name.value.is_empty() {
         "Type your user name"
@@ -225,8 +218,7 @@ fn person(app: &GreeterApp, index: usize, ctx: &mut ViewContext<'_>) -> Part {
     };
     button(
         &app.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         Button::new(format!("greeter-person-{index}"), name)
             .lead_icon(glyph)
             .tone(ButtonTone::Veil)
@@ -247,20 +239,18 @@ fn sessions(app: &GreeterApp, width: f32) -> Part {
         Icon::ExpandMore
     };
     let glyph = |which| icon(which, IconStyle::Outlined, SIZE.icon_s, INK);
-    let picker = row()
-        .id(NodeKey::named("greeter-session"))
-        .h(m::STATUS_HEIGHT)
-        .px(g::CHOICE_PAD)
-        .gap(m::STATUS_ITEM_GAP)
-        .items_center()
-        .rounded(m::STATUS_HEIGHT / 2.0)
-        .smoothing(0.0)
-        .hover_bg(app.theme.veil_hi())
-        .child(glyph(Icon::Monitor))
-        .child(text(name.to_owned(), TypeStyle::LABEL_L, INK))
-        .child(glyph(arrow))
-        .press_scale(triton_design::motion::PRESS_SCALE)
-        .on_click(|| GreeterMsg::SessionMenu);
+    let picker = face::backdrop_button(
+        row()
+            .px(g::CHOICE_PAD)
+            .gap(m::STATUS_ITEM_GAP)
+            .child(glyph(Icon::Monitor))
+            .child(text(name.to_owned(), TypeStyle::LABEL_L, INK))
+            .child(glyph(arrow)),
+        "greeter-session",
+        m::STATUS_HEIGHT,
+        app.theme.veil_hi(),
+        GreeterMsg::SessionMenu,
+    );
     let mut corner = col()
         .w(width - m::EDGE)
         .items_end()

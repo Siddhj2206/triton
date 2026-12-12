@@ -12,9 +12,7 @@ use crate::metric::system_monitor as m;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::shape::{RADII, SIZE};
 use triton_design::typography::TypeStyle;
-use triton_engine::{
-    Edges, Element, FontSpec, NodeKey, Rgba, ViewContext, box_, col, icon, row, text,
-};
+use triton_engine::{Edges, Element, FontSpec, NodeKey, ViewContext, box_, col, icon, row, text};
 use triton_kit::Theme;
 use triton_kit::{
     Button, ButtonSize, ButtonTone, Chip, ScrollAreaOptions, ScrollExtent, SearchField, SortDir,
@@ -251,15 +249,17 @@ fn process_row(
                 sub
             };
             (
-                text(cell(p, column), figures.clone(), color).truncate(),
+                text(cell(p, column), figures, color).truncate(),
                 Some(width),
             )
         }))
         .collect();
     table_row(
-        NodeKey::named(&format!("monitor-row-{pid}")),
-        TableDensity::Regular,
-        picked,
+        triton_kit::TableRow {
+            key: NodeKey::named(&format!("monitor-row-{pid}")),
+            density: TableDensity::Regular,
+            selected: picked,
+        },
         &state.theme,
         Some(ClickHandler::new(send(MonitorMsg::Select(pid)))),
         cells,
@@ -351,15 +351,14 @@ fn detail(
 ) -> Element<ShellMessage> {
     let theme = &state.theme;
     let s = &theme.scheme;
-    let strong = Rgba::from_color(s.on_surface);
-    let muted = Rgba::from_color(s.on_surface_variant);
+    let strong = s.on_surface;
+    let muted = s.on_surface_variant;
     let pid = p.pid;
     let paused = p.state == ProcState::Stopped;
     let mut act = |key: &str, label: &str, glyph: Icon, tone, msg: MonitorMsg| {
         button(
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             Button::new(key, label)
                 .lead_icon(glyph)
                 .tone(tone)
@@ -473,7 +472,7 @@ fn detail(
         .p(Edges::all(m::CARD_PAD))
         .gap(m::SMALL_GAP)
         .rounded(RADII.lg)
-        .bg(Rgba::from_color(s.surface_container_low))
+        .bg(s.surface_container_low)
         .child(heading)
         .child(command)
         .child(grid)
@@ -487,11 +486,10 @@ pub(super) fn page(
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
     let theme = &state.theme;
-    let muted = Rgba::from_color(theme.scheme.on_surface_variant);
+    let muted = theme.scheme.on_surface_variant;
     let search = search_field(
         theme,
         ctx.interaction,
-        ctx.text,
         &view.query,
         SearchField {
             key: search_key(),
@@ -584,15 +582,16 @@ pub(super) fn page(
             );
         }
         scroll_area(
-            list_key,
-            ScrollExtent::Fill,
-            ScrollAreaOptions {
-                bleed: m::PAD,
-                ..ScrollAreaOptions::default()
+            triton_kit::ScrollArea {
+                key: list_key,
+                extent: ScrollExtent::Fill,
+                options: ScrollAreaOptions {
+                    bleed: m::PAD,
+                    ..ScrollAreaOptions::default()
+                },
             },
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             items,
         )
     };

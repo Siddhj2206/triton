@@ -18,11 +18,11 @@ use crate::state::ShellState;
 use crate::weather::{age, condition, degrees, imperial, stale, wind};
 
 fn on(theme: &Theme) -> Rgba {
-    Rgba::from_color(theme.scheme.on_surface)
+    theme.scheme.on_surface
 }
 
 fn quiet(theme: &Theme) -> Rgba {
-    Rgba::from_color(theme.scheme.on_surface_variant)
+    theme.scheme.on_surface_variant
 }
 
 fn updated(weather: &Weather, now: Timestamp) -> String {
@@ -232,10 +232,7 @@ fn day_row(
     let long = (f32::from(day.high - day.low) / span * width).max(m::RANGE);
     // The gradient is the whole scale's, so a day shows its stretch of it.
     // The ends of the temperature range bar, cold to warm.
-    let (cold, warm) = (
-        Rgba::from_color(swatch::WEATHER_COLD),
-        Rgba::from_color(swatch::WEATHER_WARM),
-    );
+    let (cold, warm) = (swatch::WEATHER_COLD, swatch::WEATHER_WARM);
     let shade = |at: f32| cold.lerp(warm, (at / width).clamp(0.0, 1.0));
     let bar = box_()
         .w(width)

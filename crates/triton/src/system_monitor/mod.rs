@@ -12,8 +12,7 @@ use crate::metric::system_monitor as m;
 use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
 use triton_engine::{
-    Edges, Element, InputEvent, Key, NodeKey, Rgba, SurfaceSpec, ViewContext, WindowSpec, col, row,
-    text,
+    Edges, Element, InputEvent, Key, NodeKey, SurfaceSpec, ViewContext, WindowSpec, col, row, text,
 };
 use triton_kit::{TextInputAction, TextInputState};
 use triton_services::{Command, Process, Signal};
@@ -321,7 +320,7 @@ fn sidebar(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Eleme
         .child(text(
             "System Monitor",
             TypeStyle::TITLE_M,
-            Rgba::from_color(theme.scheme.on_surface),
+            theme.scheme.on_surface,
         ));
     let current = view.page.resolved(state);
     let items: Vec<Element<ShellMessage>> = pages(state)
@@ -358,7 +357,7 @@ pub(crate) fn view(
         .id(NodeKey::named("system-monitor"))
         .w_full()
         .h_full()
-        .bg(Rgba::from_color(theme.scheme.surface))
+        .bg(theme.scheme.surface)
         .on_surface_key(move |event: &InputEvent| {
             let press = KeyPress::from_event(event)?;
             Some(ShellMessage::Monitor(MonitorMsg::Key(press)))

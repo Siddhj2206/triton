@@ -3,11 +3,11 @@
 use crate::metric::settings as m;
 use crate::pointer::{CLICK_METHODS, Change, Device, Hit, Pointer, SCROLL_MAX, SCROLL_MIN};
 use crate::settings::SettingsMsg;
-use crate::settings::blocks::{Elements, Setting, choice, group, send, toggle};
+use crate::settings::blocks::{Elements, Setting, choice, group, send, switch_row, toggle};
 use crate::shell::ShellMessage;
 use crate::state::ShellState;
 use triton_design::{Material, TypeStyle};
-use triton_engine::{Element, NodeKey, Rgba, ScrollDelta, ViewContext, box_, col, text};
+use triton_engine::{Element, NodeKey, ScrollDelta, ViewContext, box_, col, text};
 use triton_kit::slider;
 
 type Message = Element<ShellMessage>;
@@ -31,8 +31,7 @@ fn speed(
             width - 2.0 * m::ROW_PAD,
         ),
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         move |v| {
             let tenths = (v.clamp(0.0, 1.0) * 20.0).round() as i8 - 10;
             ShellMessage::Settings(msg(device, Change::Speed(tenths)))
@@ -57,8 +56,7 @@ fn scroll_speed(
             width - 2.0 * m::ROW_PAD,
         ),
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         move |v| {
             let tenths = (v.clamp(0.0, 1.0) * span).round() as u8 + SCROLL_MIN;
             ShellMessage::Settings(msg(device, Change::ScrollSpeed(tenths)))
@@ -84,32 +82,13 @@ fn test_area(state: &ShellState) -> Message {
         .justify_center()
         .rounded(m::PREVIEW_RADIUS)
         .bg(state.theme.material_fill(Material::Glass))
-        .hover_bg(Rgba::from_color(s.surface_container_highest))
+        .hover_bg(s.surface_container_highest)
         .on_click(move || test(Hit::Primary))
         .on_secondary_click(move || test(Hit::Secondary))
         .on_middle_click(move || test(Hit::Middle))
         .on_scroll(move |_: ScrollDelta| Some(test(Hit::Scroll)))
-        .child(text(
-            felt,
-            TypeStyle::BODY_L,
-            Rgba::from_color(s.on_surface),
-        ));
+        .child(text(felt, TypeStyle::BODY_L, s.on_surface));
     col().p(m::ROW_PAD).child(area)
-}
-
-fn switch_row(
-    key: &'static str,
-    title: &str,
-    device: Device,
-    on: bool,
-    with: fn(bool) -> Change,
-    state: &ShellState,
-    ctx: &mut ViewContext<'_>,
-) -> Message {
-    let flip = send(msg(device, with(!on)));
-    Setting::new(title)
-        .control(toggle(key, on, flip, state, ctx))
-        .build(state)
 }
 
 pub(super) fn body(state: &ShellState, width: f32, ctx: &mut ViewContext<'_>) -> Elements {
@@ -158,18 +137,18 @@ pub(super) fn body(state: &ShellState, width: f32, ctx: &mut ViewContext<'_>) ->
         switch_row(
             "settings-mouse-accel",
             "Acceleration",
-            Device::Mouse,
+            None,
             mouse.acceleration,
-            Change::Acceleration,
+            msg(Device::Mouse, Change::Acceleration(!mouse.acceleration)),
             state,
             ctx,
         ),
         switch_row(
             "settings-mouse-natural",
             "Natural scrolling",
-            Device::Mouse,
+            None,
             mouse.natural_scroll,
-            Change::NaturalScroll,
+            msg(Device::Mouse, Change::NaturalScroll(!mouse.natural_scroll)),
             state,
             ctx,
         ),
@@ -179,9 +158,9 @@ pub(super) fn body(state: &ShellState, width: f32, ctx: &mut ViewContext<'_>) ->
         switch_row(
             "settings-touchpad-enabled",
             "Touchpad",
-            Device::Touchpad,
+            None,
             touchpad.enabled,
-            Change::Enabled,
+            msg(Device::Touchpad, Change::Enabled(!touchpad.enabled)),
             state,
             ctx,
         ),
@@ -231,7 +210,15 @@ pub(super) fn body(state: &ShellState, width: f32, ctx: &mut ViewContext<'_>) ->
     ];
     for (key, title, on, with) in switches {
         let device = Device::Touchpad;
-        touch_rows.push(switch_row(key, title, device, on, with, state, ctx));
+        touch_rows.push(switch_row(
+            key,
+            title,
+            None,
+            on,
+            msg(device, with(!on)),
+            state,
+            ctx,
+        ));
     }
     let methods = CLICK_METHODS.map(|(id, label)| {
         let pick = msg(Device::Touchpad, Change::ClickMethod(id));

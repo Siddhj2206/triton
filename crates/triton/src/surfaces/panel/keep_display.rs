@@ -35,8 +35,7 @@ fn dialog(
     let mut answer = |key: &str, label: &str, tone, msg| {
         button(
             &state.theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             Button::new(key, label).tone(tone).on_click(send(msg)),
         )
     };

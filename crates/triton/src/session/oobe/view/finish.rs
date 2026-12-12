@@ -23,7 +23,7 @@ pub(super) fn finish_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
                     format!("Finalizing {} setup…", app.os_name)
                 },
                 FontSpec::from_type_style(TypeStyle::BODY_M),
-                rgba(s.on_surface_variant),
+                s.on_surface_variant,
             ));
     }
 

@@ -43,12 +43,13 @@ pub(super) fn body(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
     for app in &state.notice_apps.apps {
         let mut line = |what: &str, subtitle: Option<&str>, on: bool, msg| {
             let control = switch(
-                NodeKey::named(&format!("settings-notice-{what}-{}", app.name)),
-                on,
-                false,
+                triton_kit::Switch {
+                    key: NodeKey::named(&format!("settings-notice-{what}-{}", app.name)),
+                    checked: on,
+                    disabled: false,
+                },
                 &state.theme,
-                ctx.interaction,
-                ctx.anim,
+                ctx.widgets(),
                 send(msg),
             );
             let row = Setting::new(what).control(control);

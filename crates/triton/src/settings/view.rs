@@ -9,7 +9,7 @@ use crate::state::ShellState;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::shape::SIZE;
 use triton_engine::ui::ClickHandler;
-use triton_engine::{Edges, Element, InputEvent, Key, NodeKey, Rgba, ViewContext, col, icon, row};
+use triton_engine::{Edges, Element, InputEvent, Key, NodeKey, ViewContext, col, icon, row};
 use triton_kit::{
     ButtonSize, ButtonTone, IconButton, NavItem, ScrollAreaOptions, ScrollExtent, SearchField,
     SectionStyle, WindowSidebar, empty_state, icon_button, list_group, list_row, list_row_text,
@@ -33,7 +33,7 @@ pub(crate) fn view(
         .id(NodeKey::named("settings"))
         .w_full()
         .h_full()
-        .bg(Rgba::from_color(theme.scheme.surface))
+        .bg(theme.scheme.surface)
         .on_surface_key(move |event: &InputEvent| {
             let press = KeyPress::from_event(event)?;
             Some(ShellMessage::Settings(SettingsMsg::Key(press, narrow)))
@@ -64,7 +64,6 @@ fn sidebar(
     let field = search_field(
         theme,
         ctx.interaction,
-        ctx.text,
         &settings.query,
         SearchField {
             key: search_key(),
@@ -137,8 +136,7 @@ fn pane_view(
     if narrow {
         column = column.child(row().child(icon_button(
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             IconButton {
                 key: NodeKey::named("settings-back"),
                 icon: Icon::ArrowBack,
@@ -173,15 +171,16 @@ fn pane_view(
 
     // Each page keeps its own place.
     scroll_area(
-        NodeKey::named(&key),
-        ScrollExtent::Fixed(height),
-        ScrollAreaOptions {
-            padding: Edges::all(m::PAD),
-            ..ScrollAreaOptions::default()
+        triton_kit::ScrollArea {
+            key: NodeKey::named(&key),
+            extent: ScrollExtent::Fixed(height),
+            options: ScrollAreaOptions {
+                padding: Edges::all(m::PAD),
+                ..ScrollAreaOptions::default()
+            },
         },
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         [row()
             .w_full()
             .flex_shrink(0.0)
@@ -206,19 +205,21 @@ fn results(settings: &State, state: &ShellState) -> Element<ShellMessage> {
     let rows = found.into_iter().map(|hit| {
         let page = hit.page;
         list_row(
-            NodeKey::named(&format!("settings-hit-{}", hit.title)),
-            triton_kit::ListFill::Container,
-            false,
+            triton_kit::ListRow {
+                key: Some(NodeKey::named(&format!("settings-hit-{}", hit.title))),
+                selected: false,
+                on_click: Some(ClickHandler::new(move || {
+                    ShellMessage::Settings(SettingsMsg::Show(page))
+                })),
+                below: None,
+            },
             theme,
-            Some(ClickHandler::new(move || {
-                ShellMessage::Settings(SettingsMsg::Show(page))
-            })),
             [
                 icon(
                     page.icon(),
                     IconStyle::Outlined,
                     SIZE.icon_m,
-                    Rgba::from_color(theme.scheme.on_surface_variant),
+                    theme.scheme.on_surface_variant,
                 ),
                 list_row_text(hit.title, Some(page.title()), false, theme),
             ],

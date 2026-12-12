@@ -19,7 +19,7 @@ use crate::ui::{Chord, Element, InteractionState, Modifiers};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SurfaceSize {
     /// Automatically size the Wayland layer surface to match the rendered UI tree's
-    /// natural Taffy dimensions (measured before configure and on every frame).
+    /// natural Taffy dimensions (measured on the first frame and every subsequent frame).
     FitContent {
         /// Optional maximum logical bounds (width, height).
         max_w: Option<u32>,
@@ -276,6 +276,21 @@ pub struct ViewContext<'a> {
     /// CPU-side image registry; views can inspect [`ImageStore::dimensions`]
     /// to size elements from source pixel dimensions.
     pub images: &'a ImageStore,
+}
+
+/// The interaction and animation state borrowed by interactive widgets.
+pub struct WidgetContext<'a> {
+    pub interaction: &'a InteractionState,
+    pub anim: &'a mut Animator,
+}
+
+impl ViewContext<'_> {
+    pub fn widgets(&mut self) -> WidgetContext<'_> {
+        WidgetContext {
+            interaction: self.interaction,
+            anim: self.anim,
+        }
+    }
 }
 
 impl fmt::Debug for ViewContext<'_> {

@@ -14,7 +14,7 @@ use triton_design::typography::TypeStyle;
 use triton_engine::anim::Animator;
 use triton_engine::style::{Corners, DropShadow, Edges, Rgba};
 use triton_engine::ui::{
-    ClickHandler, Element, InteractionState, NodeKey, ScrollbarStyle, box_, col, icon, row, text,
+    ClickHandler, Element, NodeKey, ScrollbarStyle, box_, col, icon, row, text,
 };
 
 // ── Panels & islands ─────────────────────────────────────────────────────────
@@ -72,7 +72,7 @@ pub fn shadow_gutter<M>(element: Element<M>) -> Element<M> {
 /// or `surface_container_high` fills (`.t-card .t-li`).
 pub fn card<M>(theme: &Theme) -> Element<M> {
     col()
-        .bg(Rgba::from_color(theme.scheme.surface_container_low))
+        .bg(theme.scheme.surface_container_low)
         .rounded(metric::card::RADIUS)
         .smoothing(CORNER_SMOOTHING)
         .p(Edges::all(metric::card::PAD))
@@ -89,7 +89,7 @@ pub fn scrim<M>() -> Element<M> {
         .w_full()
         .h_full()
         .input_opaque()
-        .bg(Rgba::from_color(Color::BLACK).with_alpha(metric::ink::SCRIM))
+        .bg(Color::BLACK.with_alpha(metric::ink::SCRIM))
 }
 
 /// Content of a [`dialog_card`].
@@ -145,47 +145,31 @@ pub fn dialog_card<M: 'static>(theme: &Theme, spec: DialogCard<M>) -> Element<M>
             .items_center()
             .justify_center()
             .wave()
-            .bg(Rgba::from_color(s.tertiary_container))
+            .bg(s.tertiary_container)
             .child(icon(
                 glyph,
                 IconStyle::Filled,
                 SIZE.icon_l,
-                Rgba::from_color(s.on_tertiary_container),
+                s.on_tertiary_container,
             ))
     });
     let title = col()
         .flex_1()
         .min_w(0.0)
-        .child(
-            text(
-                spec.title,
-                TypeStyle::HEADLINE_M,
-                Rgba::from_color(s.on_surface),
-            )
-            .text_wrap(),
-        )
-        .child_opt(spec.subtitle.map(|line| {
-            text(
-                line,
-                TypeStyle::BODY_S,
-                Rgba::from_color(s.on_surface_variant),
-            )
-            .truncate()
-        }));
+        .child(text(spec.title, TypeStyle::HEADLINE_M, s.on_surface).text_wrap())
+        .child_opt(
+            spec.subtitle
+                .map(|line| text(line, TypeStyle::BODY_S, s.on_surface_variant).truncate()),
+        );
     let header = row()
         .w_full()
         .gap(metric::dialog::HEADER_GAP)
         .items_center()
         .child_opt(disc)
         .child(title);
-    let body = spec.body.map(|body| {
-        text(
-            body,
-            TypeStyle::BODY_M,
-            Rgba::from_color(s.on_surface_variant),
-        )
-        .text_wrap()
-    });
+    let body = spec
+        .body
+        .map(|body| text(body, TypeStyle::BODY_M, s.on_surface_variant).text_wrap());
     let actions = (!spec.actions.is_empty()).then(|| {
         row()
             .w_full()
@@ -248,16 +232,15 @@ pub struct ConfirmDialog<M> {
 /// confirm button (destructive or filled), with optional scrim-click dismiss.
 pub fn confirm_dialog<M: 'static>(
     theme: &Theme,
-    interaction: &InteractionState,
-    anim: &mut Animator,
+    ctx: triton_engine::WidgetContext<'_>,
     spec: ConfirmDialog<M>,
 ) -> Element<M> {
+    let triton_engine::WidgetContext { interaction, anim } = ctx;
     crate::require_key(spec.key, "confirm_dialog");
     let actions = vec![
         crate::button(
             theme,
-            interaction,
-            anim,
+            triton_engine::WidgetContext { interaction, anim },
             crate::Button {
                 key: spec.key.child("cancel"),
                 label: spec.cancel_label,
@@ -268,8 +251,7 @@ pub fn confirm_dialog<M: 'static>(
         ),
         crate::button(
             theme,
-            interaction,
-            anim,
+            triton_engine::WidgetContext { interaction, anim },
             crate::Button {
                 key: spec.key.child("confirm"),
                 label: spec.confirm_label,
@@ -310,8 +292,10 @@ pub enum Orientation {
 
 /// A one-pixel hairline on a translucent surface.
 pub fn divider<M>(orientation: Orientation, theme: &Theme) -> Element<M> {
-    let color =
-        Rgba::from_color(theme.scheme.on_surface).with_alpha(STATE_LAYER.disabled_container);
+    let color = theme
+        .scheme
+        .on_surface
+        .with_alpha(STATE_LAYER.disabled_container);
     let el = match orientation {
         Orientation::Horizontal => box_().w_full().h(1.0),
         Orientation::Vertical => box_().w(1.0).h_full(),
@@ -329,7 +313,7 @@ pub fn empty_state<M>(
     subtitle: Option<&str>,
     theme: &Theme,
 ) -> Element<M> {
-    let onv = Rgba::from_color(theme.scheme.on_surface_variant);
+    let onv = theme.scheme.on_surface_variant;
     col()
         .flex_1()
         .min_h(metric::empty::MIN_HEIGHT)
@@ -389,8 +373,8 @@ pub enum ListFill {
 impl ListFill {
     fn color(self, theme: &Theme) -> Rgba {
         match self {
-            Self::Container => Rgba::from_color(theme.scheme.surface_container),
-            Self::Raised => Rgba::from_color(theme.scheme.surface_container_high),
+            Self::Container => theme.scheme.surface_container,
+            Self::Raised => theme.scheme.surface_container_high,
             Self::Veil => theme.veil(),
         }
     }
@@ -457,48 +441,58 @@ pub fn list_group<M>(
             row.visual.radii = Corners(list_corners(i, count));
             if row.visual.fill.is_none() {
                 row.visual.fill = Some(fill_color);
+                if row.handlers.on_click.is_some() && row.visual.hover_fill.is_none() {
+                    row = row.state_layers(fill_color, theme.scheme.on_surface);
+                }
             }
             row
         }))
 }
 
-/// `.t-li` list row: `SIZE.list_row_min` tall, centered items.
-///
-/// Standalone it gets only-child corners; inside [`list_group`] its
-/// radii are reassigned by position. `fill` must be the group's: the row
-/// paints it and lays its state layers over it, so the group's own fill
-/// (which is only for rows that have none) never applies. `selected` paints the
-/// `secondary_container`/`on_secondary_container` `.on` state; `on_click` adds
-/// the interactive state layer.
+/// Content and interaction for one grouped row. The group supplies its
+/// background and state layers unless selection overrides them.
+#[derive(Debug)]
+pub struct ListRow<M> {
+    pub key: Option<NodeKey>,
+    pub selected: bool,
+    pub on_click: Option<ClickHandler<M>>,
+    pub below: Option<Element<M>>,
+}
+
 pub fn list_row<M: 'static>(
-    key: impl Into<NodeKey>,
-    fill: ListFill,
-    selected: bool,
+    spec: ListRow<M>,
     theme: &Theme,
-    on_click: Option<ClickHandler<M>>,
     children: impl IntoIterator<Item = Element<M>>,
 ) -> Element<M> {
-    let bg = if selected {
-        Rgba::from_color(theme.scheme.secondary_container)
-    } else {
-        fill.color(theme)
-    };
-    let (fg, _) = row_inks(selected, theme);
-
-    let mut el = row()
-        .id(key)
+    let line = row()
         .min_h(SIZE.list_row_min)
-        .px(metric::list::PAD_X)
         .py(metric::list::PAD_Y)
         .gap(metric::list::GAP)
         .items_center()
-        .rounded(Corners(list_corners(0, 1)))
-        .smoothing(CORNER_SMOOTHING)
-        .bg(bg)
         .children(children);
-
-    if let Some(click) = on_click {
-        el = el.state_layers(bg, fg).on_click(click);
+    let mut el = if let Some(below) = spec.below {
+        col().child(line).child(
+            col()
+                .p(Edges::new(0., 0., metric::list::PAD_X, 0.))
+                .child(below),
+        )
+    } else {
+        line
+    };
+    el = el
+        .px(metric::list::PAD_X)
+        .rounded(Corners(list_corners(0, 1)))
+        .smoothing(CORNER_SMOOTHING);
+    el.key = spec.key;
+    if spec.selected {
+        let bg = theme.scheme.secondary_container;
+        el = el.bg(bg);
+        if spec.on_click.is_some() {
+            el = el.state_layers(bg, theme.scheme.on_secondary_container);
+        }
+    }
+    if let Some(click) = spec.on_click {
+        el = el.on_click(click);
     }
     el
 }
@@ -508,13 +502,10 @@ pub fn list_row<M: 'static>(
 pub fn row_inks(selected: bool, theme: &Theme) -> (Rgba, Rgba) {
     let s = &theme.scheme;
     if selected {
-        let ink = Rgba::from_color(s.on_secondary_container);
+        let ink = s.on_secondary_container;
         (ink, ink.with_alpha(metric::ink::SECONDARY))
     } else {
-        (
-            Rgba::from_color(s.on_surface),
-            Rgba::from_color(s.on_surface_variant),
-        )
+        (s.on_surface, s.on_surface_variant)
     }
 }
 
@@ -565,6 +556,13 @@ pub struct ScrollAreaOptions {
     pub bleed: f32,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct ScrollArea {
+    pub key: NodeKey,
+    pub extent: ScrollExtent,
+    pub options: ScrollAreaOptions,
+}
+
 /// Clipped vertical scroll container with wheel scrolling, an optional edge
 /// fade, and the board scrollbar: a thin `on_surface@.5` thumb at rest that
 /// widens to `@.75` while the pointer is over the viewport
@@ -573,15 +571,17 @@ pub struct ScrollAreaOptions {
 /// The morph runs through `anim` (`Spring::EFFECTS`), so `reduce_motion`
 /// degrades it to the standard 120ms fade automatically.
 pub fn scroll_area<M>(
-    key: impl Into<NodeKey>,
-    extent: ScrollExtent,
-    options: ScrollAreaOptions,
+    spec: ScrollArea,
     theme: &Theme,
-    interaction: &InteractionState,
-    anim: &mut Animator,
+    ctx: triton_engine::WidgetContext<'_>,
     children: impl IntoIterator<Item = Element<M>>,
 ) -> Element<M> {
-    let key = key.into();
+    let triton_engine::WidgetContext { interaction, anim } = ctx;
+    let ScrollArea {
+        key,
+        extent,
+        options,
+    } = spec;
     let active = interaction.is_scroll_hovered(key)
         || interaction.is_scrollbar_dragging(key)
         || interaction.is_dragging(key);
@@ -595,8 +595,8 @@ pub fn scroll_area<M>(
         },
         Spring::EFFECTS,
     );
-    let base = Rgba::from_color(theme.scheme.on_surface);
-    let color = anim.color(
+    let base = theme.scheme.on_surface;
+    let color = anim.animate(
         key.child("sb color"),
         base.with_alpha(if active {
             metric::scrollbar::THUMB_ACTIVE

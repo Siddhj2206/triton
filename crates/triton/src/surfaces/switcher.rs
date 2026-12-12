@@ -208,12 +208,9 @@ fn tile(window: &WindowInfo, selected: bool, state: &ShellState) -> Element<Shel
     let theme = &state.theme;
     let s = &theme.scheme;
     let (fill, ink) = if selected {
-        (
-            Rgba::from_color(s.primary_container),
-            Rgba::from_color(s.on_primary_container),
-        )
+        (s.primary_container, s.on_primary_container)
     } else {
-        (theme.veil(), Rgba::from_color(s.on_surface))
+        (theme.veil(), s.on_surface)
     };
     let picture = icon_key(window, state).and_then(|key| state.pictures.get(&key));
     let glyph = match picture {
@@ -222,7 +219,7 @@ fn tile(window: &WindowInfo, selected: bool, state: &ShellState) -> Element<Shel
             Icon::WebAsset,
             IconStyle::Filled,
             m::ICON,
-            Rgba::from_color(s.on_surface_variant),
+            s.on_surface_variant,
         ),
     };
     let id = window.id;
@@ -232,7 +229,7 @@ fn tile(window: &WindowInfo, selected: bool, state: &ShellState) -> Element<Shel
         .items_center()
         .justify_center()
         .rounded(m::THUMB_RADIUS)
-        .bg(Rgba::from_color(s.surface_container_lowest))
+        .bg(s.surface_container_lowest)
         .child(glyph);
     if window.is_floating {
         thumb = thumb.child(
@@ -240,12 +237,8 @@ fn tile(window: &WindowInfo, selected: bool, state: &ShellState) -> Element<Shel
                 row()
                     .px(SPACE[1])
                     .rounded(m::THUMB_RADIUS)
-                    .bg(Rgba::from_color(s.surface_container_highest))
-                    .child(text(
-                        "Floating",
-                        TypeStyle::LABEL_S,
-                        Rgba::from_color(s.on_surface),
-                    )),
+                    .bg(s.surface_container_highest)
+                    .child(text("Floating", TypeStyle::LABEL_S, s.on_surface)),
             ),
         );
     }
@@ -260,7 +253,7 @@ fn tile(window: &WindowInfo, selected: bool, state: &ShellState) -> Element<Shel
             .child(text(content, style, color).truncate())
     };
     let ring = if selected {
-        Rgba::from_color(s.primary)
+        s.primary
     } else {
         Rgba::TRANSPARENT
     };

@@ -74,6 +74,13 @@ fn state_layer_alpha(
 
 // ── Switch ───────────────────────────────────────────────────────────────────
 
+#[derive(Debug, Clone, Copy)]
+pub struct Switch {
+    pub key: NodeKey,
+    pub checked: bool,
+    pub disabled: bool,
+}
+
 /// Material 3 switch on a `SIZE.switch` pill track.
 ///
 /// `Components.dc.html` `.t-switch`: off = `surface_container_highest` + 2px
@@ -82,20 +89,22 @@ fn state_layer_alpha(
 /// thumb slide/diameter and the M3 hover/press state layer behind the
 /// thumb all animate through `anim` — no per-widget animation state needed.
 pub fn switch<M: 'static>(
-    key: impl Into<NodeKey>,
-    checked: bool,
-    disabled: bool,
+    spec: Switch,
     theme: &Theme,
-    interaction: &InteractionState,
-    anim: &mut Animator,
+    ctx: triton_engine::WidgetContext<'_>,
     on_toggle: impl Fn() -> M + 'static,
 ) -> Element<M> {
-    let key = key.into();
+    let triton_engine::WidgetContext { interaction, anim } = ctx;
+    let Switch {
+        key,
+        checked,
+        disabled,
+    } = spec;
     let (track_w, track_h) = SIZE.switch;
     let t = checked_progress(key, checked, anim);
     let halo_a = state_layer_alpha(key, disabled, interaction, anim);
 
-    let on_surface = Rgba::from_color(theme.scheme.on_surface);
+    let on_surface = theme.scheme.on_surface;
     let (off_bg, on_bg, off_border, off_thumb, on_thumb) = if disabled {
         let dim = on_surface.with_alpha(STATE_LAYER.disabled_container);
         (
@@ -103,15 +112,15 @@ pub fn switch<M: 'static>(
             dim,
             dim,
             on_surface.with_alpha(STATE_LAYER.disabled_content),
-            Rgba::from_color(theme.scheme.surface),
+            theme.scheme.surface,
         )
     } else {
         (
-            Rgba::from_color(theme.scheme.surface_container_highest),
-            Rgba::from_color(theme.scheme.primary),
-            Rgba::from_color(theme.scheme.outline),
-            Rgba::from_color(theme.scheme.outline),
-            Rgba::from_color(theme.scheme.on_primary),
+            theme.scheme.surface_container_highest,
+            theme.scheme.primary,
+            theme.scheme.outline,
+            theme.scheme.outline,
+            theme.scheme.on_primary,
         )
     };
     let on_border = on_bg;
@@ -127,12 +136,12 @@ pub fn switch<M: 'static>(
     let thumb_x = thumb_cx - thumb_d * 0.5;
     let thumb_y = thumb_cy - thumb_d * 0.5;
 
-    let layer_col = on_surface.lerp(Rgba::from_color(theme.scheme.primary), t);
+    let layer_col = on_surface.lerp(theme.scheme.primary, t);
     let check_alpha = ((t - 0.55) / 0.45).clamp(0.0, 1.0);
     let check_col = if disabled {
         on_surface.with_alpha(STATE_LAYER.disabled_content)
     } else {
-        Rgba::from_color(theme.scheme.primary)
+        theme.scheme.primary
     };
 
     let mut thumb = box_()
@@ -287,10 +296,10 @@ fn stop_dots<M>(
 pub fn slider<M: 'static>(
     spec: Slider,
     theme: &Theme,
-    interaction: &InteractionState,
-    anim: &mut Animator,
+    ctx: triton_engine::WidgetContext<'_>,
     on_change: impl Fn(f32) -> M + 'static,
 ) -> Element<M> {
+    let triton_engine::WidgetContext { interaction, anim } = ctx;
     let Slider {
         key,
         value,
@@ -325,10 +334,10 @@ pub fn slider<M: 'static>(
     };
     let halo_a = state_layer_alpha(key, false, interaction, anim);
 
-    let on_surface = Rgba::from_color(theme.scheme.on_surface);
-    let primary = Rgba::from_color(theme.scheme.primary);
+    let on_surface = theme.scheme.on_surface;
+    let primary = theme.scheme.primary;
     let inactive_col = match options.surface {
-        SliderSurface::Standard => Rgba::from_color(theme.scheme.surface_container_highest),
+        SliderSurface::Standard => theme.scheme.surface_container_highest,
         SliderSurface::OnGlass => on_surface.with_alpha(STATE_LAYER.drag),
     };
 
@@ -339,8 +348,15 @@ pub fn slider<M: 'static>(
 
     let mut root = box_().id(key).size(total_w, height);
 
-    root = root.on_drag(move |px, _py, rect| {
-        on_change(snapped((px - rect.x) / rect.w.max(1.0), options.mode))
+    root = root.on_drag_gesture(move |event| {
+        matches!(
+            event.phase,
+            triton_engine::DragPhase::Start | triton_engine::DragPhase::Move
+        )
+        .then(|| {
+            let (px, rect) = (event.pos.0, event.rect);
+            on_change(snapped((px - rect.x) / rect.w.max(1.0), options.mode))
+        })
     });
 
     root = root.child_opt(state_halo(handle_cx, height * 0.5, primary, halo_a));
@@ -367,7 +383,7 @@ pub fn slider<M: 'static>(
     }
 
     if let SliderMode::Stepped { steps } = options.mode {
-        let (dot_on, dot_off) = (Rgba::from_color(theme.scheme.on_primary), primary);
+        let (dot_on, dot_off) = (theme.scheme.on_primary, primary);
         root = root.children(stop_dots(steps, t, total_w, height * 0.5, dot_on, dot_off));
     }
 

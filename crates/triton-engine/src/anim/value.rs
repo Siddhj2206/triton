@@ -117,7 +117,7 @@ impl Animatable for Rgba {
         out[..4].copy_from_slice(&self.to_array());
     }
     fn read(ch: &[f32]) -> Self {
-        Rgba::new(
+        Rgba::from_rgba(
             ch[0].clamp(0.0, 1.0),
             ch[1].clamp(0.0, 1.0),
             ch[2].clamp(0.0, 1.0),
