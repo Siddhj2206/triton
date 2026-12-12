@@ -17,9 +17,9 @@ use triton_engine::{
 };
 use triton_kit::Theme;
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, Chip, ChipKind, ScrollAreaOptions, ScrollExtent, SearchField,
-    SearchMode, SortDir, TableColumn, TableDensity, button, chip, row_inks, scroll_area,
-    search_field, table_header, table_row,
+    Button, ButtonSize, ButtonTone, Chip, ScrollAreaOptions, ScrollExtent, SearchField, SortDir,
+    TableColumn, TableDensity, button, chip, row_inks, scroll_area, search_field, table_header,
+    table_row,
 };
 use triton_services::sysmon::ProcState;
 use triton_services::{Process, ProcessDetail, Signal};
@@ -274,7 +274,7 @@ fn filters(view: &State, theme: &Theme) -> [Element<ShellMessage>; 2] {
                 key: NodeKey::named("monitor-tree"),
                 label: "Tree".to_owned(),
                 icon: Some(Icon::AccountTree),
-                kind: ChipKind::Filter,
+
                 selected: view.tree,
                 on_click: Some(ClickHandler::new(send(MonitorMsg::Tree(!view.tree)))),
                 ..Chip::default()
@@ -285,7 +285,7 @@ fn filters(view: &State, theme: &Theme) -> [Element<ShellMessage>; 2] {
             Chip {
                 key: NodeKey::named("monitor-everyone"),
                 label: "All users".to_owned(),
-                kind: ChipKind::Filter,
+
                 selected: view.everyone,
                 on_click: Some(ClickHandler::new(send(MonitorMsg::Everyone(
                     !view.everyone,
@@ -360,15 +360,11 @@ fn detail(
             theme,
             ctx.interaction,
             ctx.anim,
-            Button {
-                key: NodeKey::named(key),
-                label: label.to_owned(),
-                lead_icon: Some(glyph),
-                tone,
-                size: ButtonSize::S,
-                on_click: Some(ClickHandler::new(send(msg))),
-                ..Button::default()
-            },
+            Button::new(key, label)
+                .lead_icon(glyph)
+                .tone(tone)
+                .size(ButtonSize::S)
+                .on_click(send(msg)),
         )
     };
     let signal = |signal, tree| MonitorMsg::Signal { pid, signal, tree };
@@ -427,10 +423,10 @@ fn detail(
             ctx.anim,
             levels
                 .iter()
-                .map(|&(label, nice)| triton_kit::SegmentedItem {
-                    icon: None,
-                    label: Some(label.to_owned()),
-                    on_click: Some(ClickHandler::new(send(MonitorMsg::Priority { pid, nice }))),
+                .map(|&(label, nice)| {
+                    triton_kit::SegmentedItem::new()
+                        .label(label)
+                        .on_click(send(MonitorMsg::Priority { pid, nice }))
                 })
                 .collect(),
         ));
@@ -500,7 +496,6 @@ pub(super) fn page(
         SearchField {
             key: search_key(),
             placeholder: "Search by name, command, user or PID".to_owned(),
-            mode: SearchMode::Search,
             keycap_hint: None,
             on_clear: None,
             on_event: None,

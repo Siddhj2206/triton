@@ -25,9 +25,9 @@ use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
 use triton_engine::{Element, InputEvent, NodeKey, ViewContext, col, row, text};
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, ConfirmDialog, KeycapStyle, ListFill, SearchField, SearchMode,
-    SegmentedItem, SegmentedStyle, TextInput, TextInputState, button, confirm_dialog, keycap,
-    list_group, list_row, list_row_text, search_field, segmented, text_input,
+    Button, ButtonSize, ButtonTone, ConfirmDialog, ListFill, SearchField, SegmentedItem,
+    SegmentedStyle, TextInput, TextInputState, button, confirm_dialog, keycap, list_group,
+    list_row, list_row_text, search_field, segmented, text_input,
 };
 
 type Message = Element<ShellMessage>;
@@ -63,14 +63,9 @@ fn msg(msg: ShortcutMsg) -> impl Fn() -> ShellMessage + 'static {
     send(SettingsMsg::Shortcut(msg))
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "button helper forwards spec fields cleanly"
-)]
 fn action_btn(
     key: &str,
-    label: &str,
-    lead_icon: Option<Icon>,
+    (label, lead_icon): (&str, Option<Icon>),
     tone: ButtonTone,
     disabled: bool,
     on: ShortcutMsg,
@@ -111,7 +106,6 @@ fn search_box(
         SearchField {
             key: NodeKey::named(key),
             placeholder: hint.to_owned(),
-            mode: SearchMode::Search,
             keycap_hint: None,
             on_clear: clear.map(|c| ClickHandler::new(msg(c))),
             on_event: Some(Box::new(move |event: &InputEvent| {
@@ -156,7 +150,7 @@ fn keycaps(key: &str, state: &ShellState) -> Message {
     row().gap(4.0).items_center().children(
         key_labels(key)
             .into_iter()
-            .map(|label| keycap(label, KeycapStyle::Flat, &state.theme)),
+            .map(|label| keycap(label, &state.theme)),
     )
 }
 
@@ -251,8 +245,7 @@ pub(super) fn subpage_header(
         };
         let save = action_btn(
             "settings-shortcut-save",
-            "Save",
-            None,
+            ("Save", None),
             ButtonTone::Filled,
             !draft.can_save(),
             ShortcutMsg::Save,
@@ -271,8 +264,7 @@ pub(super) fn subpage_header(
     if let Some(cat) = draft.category {
         let add = action_btn(
             "settings-shortcut-cat-add",
-            "Add",
-            Some(Icon::Add),
+            ("Add", Some(Icon::Add)),
             ButtonTone::Tonal,
             false,
             ShortcutMsg::Add,
@@ -431,8 +423,7 @@ fn overview_body(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>
                 .subtitle("Restore Triton's default keybindings")
                 .control(action_btn(
                     "settings-shortcut-reset-all",
-                    "Reset all…",
-                    None,
+                    ("Reset all…", None),
                     ButtonTone::Tonal,
                     false,
                     ShortcutMsg::RequestResetAll,
@@ -588,8 +579,7 @@ fn editor_body(
     let record_btn = if recording {
         action_btn(
             "settings-shortcut-record-cancel",
-            "Cancel",
-            None,
+            ("Cancel", None),
             ButtonTone::Tonal,
             false,
             ShortcutMsg::StopRecording,
@@ -599,12 +589,14 @@ fn editor_body(
     } else {
         action_btn(
             "settings-shortcut-record",
-            if form.key.is_some() {
-                "Change"
-            } else {
-                "Set shortcut"
-            },
-            None,
+            (
+                if form.key.is_some() {
+                    "Change"
+                } else {
+                    "Set shortcut"
+                },
+                None,
+            ),
             ButtonTone::Tonal,
             false,
             ShortcutMsg::Record,
@@ -652,8 +644,7 @@ fn editor_body(
                 "Replacing will reassign this shortcut.".to_owned(),
                 Some(action_btn(
                     "settings-shortcut-conflict-replace",
-                    "Replace",
-                    None,
+                    ("Replace", None),
                     ButtonTone::Filled,
                     false,
                     ShortcutMsg::Replace,
@@ -698,8 +689,7 @@ fn editor_body(
         .subtitle(action_summary)
         .control(action_btn(
             "settings-shortcut-action-toggle",
-            if form.action_open { "Done" } else { "Change" },
-            None,
+            (if form.action_open { "Done" } else { "Change" }, None),
             ButtonTone::Tonal,
             false,
             ShortcutMsg::ToggleActionPicker,
@@ -721,10 +711,10 @@ fn editor_body(
             &state.theme,
             kinds
                 .into_iter()
-                .map(|(kind, label)| SegmentedItem {
-                    icon: None,
-                    label: Some(label.to_owned()),
-                    on_click: Some(ClickHandler::new(msg(ShortcutMsg::Kind(kind)))),
+                .map(|(kind, label)| {
+                    SegmentedItem::new()
+                        .label(label)
+                        .on_click(msg(ShortcutMsg::Kind(kind)))
                 })
                 .collect(),
         );
@@ -832,10 +822,10 @@ fn editor_body(
             &state.theme,
             repeat_opts
                 .into_iter()
-                .map(|(val, label)| SegmentedItem {
-                    icon: None,
-                    label: Some(label.to_owned()),
-                    on_click: Some(ClickHandler::new(msg(ShortcutMsg::Repeat(val)))),
+                .map(|(val, label)| {
+                    SegmentedItem::new()
+                        .label(label)
+                        .on_click(msg(ShortcutMsg::Repeat(val)))
                 })
                 .collect(),
         );
@@ -856,10 +846,10 @@ fn editor_body(
             &state.theme,
             cooldown_opts
                 .into_iter()
-                .map(|(val, label)| SegmentedItem {
-                    icon: None,
-                    label: Some(label.to_owned()),
-                    on_click: Some(ClickHandler::new(msg(ShortcutMsg::Cooldown(val)))),
+                .map(|(val, label)| {
+                    SegmentedItem::new()
+                        .label(label)
+                        .on_click(msg(ShortcutMsg::Cooldown(val)))
                 })
                 .collect(),
         );
@@ -880,8 +870,7 @@ fn editor_body(
                     .glyph(Icon::RestartAlt)
                     .control(action_btn(
                         "settings-shortcut-reset-one",
-                        "Reset",
-                        None,
+                        ("Reset", None),
                         ButtonTone::Tonal,
                         false,
                         ShortcutMsg::Reset(reset_key),
@@ -896,8 +885,7 @@ fn editor_body(
                 .glyph(Icon::Delete)
                 .control(action_btn(
                     "settings-shortcut-remove",
-                    "Remove",
-                    None,
+                    ("Remove", None),
                     ButtonTone::Destructive,
                     false,
                     ShortcutMsg::Remove(orig_key.clone()),

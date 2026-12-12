@@ -10,9 +10,8 @@ use triton_design::motion::Motion;
 use triton_design::shape::SPACE;
 use triton_design::typography::TypeStyle;
 use triton_engine::{
-    Edges, Element, ImageStyle, InputEvent, Key, NodeKey, Rgba, SubtreeTransform, SurfaceAnchor,
-    SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, box_, col, icon, image,
-    row, text,
+    Edges, Element, ImageStyle, InputEvent, Key, NodeKey, Rgba, SubtreeTransform, SurfaceSpec,
+    ViewContext, box_, col, icon, image, row, text,
 };
 use triton_kit::StateLayerExt;
 use triton_kit::{Badge, CapPart, KeyHint, badge, hint_strip, panel, shadow_gutter};
@@ -69,20 +68,8 @@ pub enum SwitcherMsg {
 }
 
 pub(crate) fn surface_spec(output: &str) -> SurfaceSpec {
-    SurfaceSpec {
-        namespace: crate::state::SurfaceRole::Switcher.namespace().to_owned(),
-        layer: SurfaceLayer::Overlay,
-        anchor: SurfaceAnchor::TOP
-            | SurfaceAnchor::BOTTOM
-            | SurfaceAnchor::LEFT
-            | SurfaceAnchor::RIGHT,
-        keyboard: SurfaceKeyboard::Exclusive,
-        exclusive_zone: -1,
-        sizing: SurfaceSize::Stretch,
-        shaped_input: false,
-        output: Some(output.to_owned()),
-        ..SurfaceSpec::default().lingering()
-    }
+    SurfaceSpec::fullscreen_overlay(crate::state::SurfaceRole::Switcher.namespace(), output)
+        .lingering()
 }
 
 /// How many cards fit across `output_width`, and the first of those shown, so

@@ -44,6 +44,8 @@ impl Default for CupsTools {
 impl CupsTools {
     async fn lpstat(&self, args: &[&str]) -> Option<String> {
         let out = tokio::process::Command::new(&self.lpstat)
+            .kill_on_drop(true)
+            .stdin(std::process::Stdio::null())
             .args(args)
             .env("LC_ALL", "C")
             .output()
@@ -60,15 +62,24 @@ impl CupsTools {
         if !running.contains("scheduler is running") {
             return None;
         }
-        let default = self.lpstat(&["-d"]).await.unwrap_or_default();
-        let accepting = self.lpstat(&["-a"]).await.unwrap_or_default();
-        let printers = self.lpstat(&["-l", "-p"]).await.unwrap_or_default();
-        let jobs = self.lpstat(&["-o"]).await.unwrap_or_default();
-        Some(parse(&printers, &default, &accepting, &jobs))
+        let (default, accepting, printers, jobs) = tokio::join!(
+            self.lpstat(&["-d"]),
+            self.lpstat(&["-a"]),
+            self.lpstat(&["-l", "-p"]),
+            self.lpstat(&["-o"])
+        );
+        Some(parse(
+            &printers.unwrap_or_default(),
+            &default.unwrap_or_default(),
+            &accepting.unwrap_or_default(),
+            &jobs.unwrap_or_default(),
+        ))
     }
 
     async fn test_page(&self, printer: &str) -> bool {
         let status = tokio::process::Command::new(&self.lp)
+            .kill_on_drop(true)
+            .stdin(std::process::Stdio::null())
             .args(["-d", printer, "-t", "Test page", TEST_PAGE])
             .env("LC_ALL", "C")
             .output()

@@ -5,11 +5,11 @@
 // zbus names every parameter it is handed, and its macro reads the unused ones.
 
 use std::collections::HashMap;
-use std::os::unix::fs::MetadataExt as _;
+
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use futures_util::StreamExt;
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
@@ -99,22 +99,24 @@ struct Agent {
     turn: tokio::sync::Mutex<()>,
 }
 
-fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
-    shared.lock().unwrap_or_else(PoisonError::into_inner)
-}
+use crate::lock;
 
 fn truncate(text: &str) -> String {
     text.chars().take(MAX_TEXT).collect()
 }
 
-/// Our own user id, without asking libc.
-fn own_uid() -> Option<u32> {
-    std::fs::metadata("/proc/self").ok().map(|m| m.uid())
-}
-
 /// The login name of `uid`, through the system's name services.
 async fn user_name(uid: u32) -> Option<String> {
+    // Keep NSS fallback for accounts provided by homed or a directory.
+    if let Ok(Some(name)) = tokio::task::spawn_blocking(move || {
+        crate::sysmon::procs::users(std::path::Path::new("/etc/passwd")).remove(&uid)
+    })
+    .await
+    {
+        return Some(name);
+    }
     let output = tokio::process::Command::new("getent")
+        .kill_on_drop(true)
         .args(["passwd", &uid.to_string()])
         .output()
         .await
@@ -131,7 +133,7 @@ fn choose(identities: &[Identity]) -> Option<u32> {
         .filter(|(kind, _)| kind == "unix-user")
         .filter_map(|(_, details)| details.get("uid")?.downcast_ref::<u32>().ok())
         .collect();
-    own_uid()
+    Some(rustix::process::getuid().as_raw())
         .filter(|uid| users.contains(uid))
         .or_else(|| users.first().copied())
 }

@@ -86,7 +86,7 @@ pub(super) fn body(settings: &State, state: &ShellState, ctx: &mut ViewContext<'
     let name = Setting::new("Name").below(name).build(state);
 
     let mut faces = Elements::new();
-    for chunk in state.faces.chunks(8) {
+    for chunk in state.catalog.faces.chunks(8) {
         let mut faces_row = row().gap(m::HEADING_GAP);
         for face in chunk {
             let path = face.display().to_string();

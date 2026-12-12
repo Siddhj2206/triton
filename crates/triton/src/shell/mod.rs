@@ -184,15 +184,15 @@ struct Files {
     lock_pid: Option<PathBuf>,
 }
 
-/// Main Triton desktop shell application implementing [`ShellApp`].
 #[derive(Debug)]
-pub struct TritonShell {
-    state: ShellState,
-    bar: BarController,
+struct OutputRegistry {
     name_to_key: HashMap<String, OutputKey>,
     key_to_name: HashMap<OutputKey, String>,
     next_output_key: u32,
-    wallpapers: WallpaperSet,
+}
+
+#[derive(Debug)]
+struct RuntimeHandles {
     event_sender: Option<EventSender<ShellEvent>>,
     /// Decode pictures off the event loop, started with the first one.
     decoders: Option<crate::pictures::Decoders>,
@@ -207,12 +207,27 @@ pub struct TritonShell {
     services: Option<ServiceHandle>,
     /// No machine behind the controls: the shell answers its own commands.
     simulated_services: bool,
+}
+
+#[derive(Debug)]
+struct LockSession {
     /// How to start the lock screen, if this shell may.
     locker: Option<LockerCommand>,
     lock: locker::Watch,
     /// Full-screen dim veil shown while locking and faded out on unlock,
     /// matching the power menu's transition so locking never hard-cuts.
     lock_veil: bool,
+}
+
+/// Main Triton desktop shell application implementing [`ShellApp`].
+#[derive(Debug)]
+pub struct TritonShell {
+    state: ShellState,
+    bar: BarController,
+    registry: OutputRegistry,
+    wallpapers: WallpaperSet,
+    runtime: RuntimeHandles,
+    locking: LockSession,
     /// What was asked of the loop before it ran (a lock screen to retry),
     /// handed to it at the start.
     at_start: Vec<AppCommand<SurfaceId, TimerTag>>,
@@ -276,20 +291,26 @@ impl TritonShell {
         let mut shell = Self {
             state,
             bar: BarController::default(),
-            name_to_key: HashMap::new(),
-            key_to_name: HashMap::new(),
-            next_output_key: 1,
+            registry: OutputRegistry {
+                name_to_key: HashMap::new(),
+                key_to_name: HashMap::new(),
+                next_output_key: 1,
+            },
             wallpapers: WallpaperSet::default(),
-            event_sender: None,
-            decoders: None,
-            shelf_stop: None,
-            writes: writes::Writes::default(),
-            niri_sink: None,
-            services: None,
-            simulated_services: backend == BackendMode::Fake,
-            locker: None,
-            lock: locker::Watch::default(),
-            lock_veil: false,
+            runtime: RuntimeHandles {
+                event_sender: None,
+                decoders: None,
+                shelf_stop: None,
+                writes: writes::Writes::default(),
+                niri_sink: None,
+                services: None,
+                simulated_services: backend == BackendMode::Fake,
+            },
+            locking: LockSession {
+                locker: None,
+                lock: locker::Watch::default(),
+                lock_veil: false,
+            },
             at_start: Vec::new(),
             was_day: None,
             recorded: Recorder::default(),
@@ -372,18 +393,18 @@ impl TritonShell {
     /// Inject the niri action sink used to dispatch compositor actions
     /// off the UI thread under `--real-services`.
     pub fn set_niri_action_sink(&mut self, sink: NiriActionSender) {
-        self.niri_sink = Some(sink);
+        self.runtime.niri_sink = Some(sink);
     }
 
     /// Current niri action sink, if live compositor integration is active.
     pub fn niri_action_sink(&self) -> Option<&NiriActionSender> {
-        self.niri_sink.as_ref()
+        self.runtime.niri_sink.as_ref()
     }
 
     /// Connect the live system services. Ignored on the fake backend.
     pub fn set_services(&mut self, services: ServiceHandle) {
         if self.state.backend == BackendMode::RealServices {
-            self.services = Some(services);
+            self.runtime.services = Some(services);
             // Asked before the services were there.
             self.use_locale_units();
             if self
@@ -408,8 +429,8 @@ impl TritonShell {
     /// Run against pretend hardware, whatever the backend. The nested dev
     /// session uses this so a toggle there never reaches the real machine.
     pub fn simulate_services(&mut self) {
-        self.simulated_services = true;
-        self.services = None;
+        self.runtime.simulated_services = true;
+        self.runtime.services = None;
         self.state.system = triton_services::fake::state();
         self.state
             .media
@@ -417,7 +438,7 @@ impl TritonShell {
     }
 
     pub fn simulates_services(&self) -> bool {
-        self.simulated_services
+        self.runtime.simulated_services
     }
 
     /// Remember launch counts in `path`, so frequent apps rank first.
@@ -500,8 +521,8 @@ impl TritonShell {
     /// Install the external event sender so wallpapers and pictures can be
     /// decoded off-thread and delivered back as [`ShellEvent`]s.
     pub fn set_event_sender(&mut self, sender: EventSender<ShellEvent>) {
-        self.writes = writes::Writes::spawn(sender.clone());
-        self.event_sender = Some(sender);
+        self.runtime.writes = writes::Writes::spawn(sender.clone());
+        self.runtime.event_sender = Some(sender);
     }
 
     /// Borrow the wallpaper registry (decoded cache + per-output fades).
@@ -511,7 +532,7 @@ impl TritonShell {
 
     /// Resolve an [`OutputKey`] back to its compositor output name.
     pub fn output_name(&self, key: OutputKey) -> Option<&str> {
-        self.key_to_name.get(&key).map(String::as_str)
+        self.registry.key_to_name.get(&key).map(String::as_str)
     }
 
     /// Resolve a [`SurfaceId`] to its `(SurfaceRole, OutputName)` pair.
@@ -566,7 +587,7 @@ impl TritonShell {
 
     /// The surface of `role` bound to the output called `output`.
     fn surface_id(&self, role: SurfaceRole, output: &str) -> Option<SurfaceId> {
-        let &output = self.name_to_key.get(output)?;
+        let &output = self.registry.name_to_key.get(output)?;
         Some(SurfaceId { role, output })
     }
 
@@ -797,7 +818,7 @@ impl ShellApp for TritonShell {
     fn surfaces(&self) -> Vec<(Self::SurfaceId, SurfaceSpec)> {
         let mut specs = Vec::new();
         for output in &self.state.outputs {
-            let Some(&output_key) = self.name_to_key.get(&output.name) else {
+            let Some(&output_key) = self.registry.name_to_key.get(&output.name) else {
                 continue;
             };
             specs.push((
@@ -876,9 +897,9 @@ impl ShellApp for TritonShell {
             }
         }
 
-        if self.lock_veil {
+        if self.locking.lock_veil {
             for output in &self.state.outputs {
-                let Some(&output_key) = self.name_to_key.get(&output.name) else {
+                let Some(&output_key) = self.registry.name_to_key.get(&output.name) else {
                     continue;
                 };
                 specs.push((
@@ -887,17 +908,12 @@ impl ShellApp for TritonShell {
                         output: output_key,
                     },
                     SurfaceSpec {
-                        namespace: SurfaceRole::Lock.namespace().to_owned(),
-                        layer: SurfaceLayer::Overlay,
-                        anchor: SurfaceAnchor::TOP
-                            | SurfaceAnchor::BOTTOM
-                            | SurfaceAnchor::LEFT
-                            | SurfaceAnchor::RIGHT,
-                        sizing: SurfaceSize::Stretch,
-                        exclusive_zone: -1,
                         keyboard: SurfaceKeyboard::None,
-                        output: Some(output.name.clone()),
-                        ..SurfaceSpec::default()
+                        shaped_input: true,
+                        ..SurfaceSpec::fullscreen_overlay(
+                            SurfaceRole::Lock.namespace(),
+                            &output.name,
+                        )
                     }
                     .lingering(),
                 ));

@@ -21,8 +21,8 @@ use triton_engine::ui::{
 use triton_kit::Theme;
 use triton_kit::metric;
 use triton_kit::{
-    PasswordField, PasswordStatus, PasswordStyle, SearchField, SearchMode, TextInput,
-    TextInputAction, TextInputState, password_field, search_field, text_input,
+    PasswordField, PasswordStatus, PasswordStyle, SearchField, TextInput, TextInputAction,
+    TextInputState, password_field, search_field, text_input,
 };
 
 const EPS: f32 = 1e-3;
@@ -406,49 +406,31 @@ fn wave_disc(dl: &DrawList, scale: f32) -> Option<QuadInstance> {
 }
 
 #[test]
-fn search_field_paints_mode_aware_wave_disc() {
+fn search_field_paints_wave_disc() {
     let mut text = TextEngine::new();
     let interaction = InteractionState::default();
     let theme = Theme::dark();
 
-    // Mode → glyph mapping is part of the launcher grammar.
-    assert_eq!(SearchMode::Search.icon(), Icon::Search);
-    assert_eq!(SearchMode::Math.icon(), Icon::Calculate);
-    assert_eq!(SearchMode::Command.icon(), Icon::Terminal);
-    assert_eq!(SearchMode::File.icon(), Icon::Folder);
-
     for scale in [1.0_f32, 1.75] {
-        for (mode, expected) in [
-            (SearchMode::Search, theme.scheme.primary_container),
-            (SearchMode::Math, theme.scheme.tertiary_container),
-            (SearchMode::Command, theme.scheme.secondary_container),
-            (SearchMode::File, theme.scheme.surface_container_highest),
-        ] {
-            let state = TextInputState::default();
-            let mut dl = DrawList::default();
-            paint(
-                search_field(
-                    &theme,
-                    &interaction,
-                    &mut text,
-                    &state,
-                    SearchField::<Msg> { mode, ..sf_spec() },
-                ),
-                (420.0, 80.0),
-                scale,
-                &interaction,
-                &mut text,
-                &mut dl,
-            );
-            let disc = wave_disc(&dl, scale).unwrap_or_else(|| panic!("wave disc {mode:?}"));
-            // 9-lobe wave: radii slot 2 carries the lobe count.
-            assert_eq!(disc.radii[2], 9.0, "9 lobes @ {scale}x");
-            assert_rgba(
-                disc.fill,
-                Rgba::from_color(expected).to_array(),
-                "disc tint",
-            );
-        }
+        let expected = theme.scheme.primary_container;
+        let state = TextInputState::default();
+        let mut dl = DrawList::default();
+        paint(
+            search_field(&theme, &interaction, &mut text, &state, sf_spec()),
+            (420.0, 80.0),
+            scale,
+            &interaction,
+            &mut text,
+            &mut dl,
+        );
+        let disc = wave_disc(&dl, scale).expect("wave disc");
+        // 9-lobe wave: radii slot 2 carries the lobe count.
+        assert_eq!(disc.radii[2], 9.0, "9 lobes @ {scale}x");
+        assert_rgba(
+            disc.fill,
+            Rgba::from_color(expected).to_array(),
+            "disc tint",
+        );
     }
 }
 
@@ -922,8 +904,8 @@ fn password_field_caps_lock_chip() {
     );
     let chip_quad = quads(&dl)
         .into_iter()
-        .find(|q| rgba_eq(q.fill, warm) && (q.dst[3] - metric::chip::HEIGHT).abs() < 0.5)
-        .expect("StatusWarm caps-lock chip");
+        .find(|q| rgba_eq(q.fill, warm) && (q.dst[3] - metric::tag::M).abs() < 0.5)
+        .expect("warm caps-lock tag");
     assert!(chip_quad.dst[1] > PASSWORD_H, "chip sits below the field");
 
     // Explicit override forces the chip even when caps lock is off.
@@ -945,7 +927,7 @@ fn password_field_caps_lock_chip() {
     assert!(
         quads(&dl)
             .iter()
-            .any(|q| rgba_eq(q.fill, warm) && (q.dst[3] - metric::chip::HEIGHT).abs() < 0.5),
+            .any(|q| rgba_eq(q.fill, warm) && (q.dst[3] - metric::tag::M).abs() < 0.5),
         "override shows the chip"
     );
 }

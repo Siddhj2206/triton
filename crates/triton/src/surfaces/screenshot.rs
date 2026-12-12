@@ -177,15 +177,10 @@ fn round(
         &state.theme,
         ctx.interaction,
         ctx.anim,
-        IconButton {
-            key: key(which),
-            icon,
-            toggled: false,
-            tone: ButtonTone::Veil,
-            size,
-            disabled: false,
-            on_click: Some(send(message)),
-        },
+        IconButton::new(key(which), icon)
+            .tone(ButtonTone::Veil)
+            .size(size)
+            .on_click(send(message)),
     )
 }
 
@@ -245,13 +240,9 @@ fn actions(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessag
         &state.theme,
         ctx.interaction,
         ctx.anim,
-        Button {
-            key: key("open"),
-            label: "Open".to_owned(),
-            lead_icon: Some(Icon::OpenInNew),
-            on_click: Some(send(ShotMsg::Open)),
-            ..Button::default()
-        },
+        Button::new(key("open"), "Open")
+            .lead_icon(Icon::OpenInNew)
+            .on_click(send(ShotMsg::Open)),
     )
     .flex_grow(1.0);
     row()

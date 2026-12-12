@@ -210,7 +210,7 @@ pub fn dialog_card<M: 'static>(theme: &Theme, spec: DialogCard<M>) -> Element<M>
 ///
 /// Clicking the scrim outside the dialog fires `on_dismiss` when provided;
 /// the dialog card itself is `input_opaque` so clicks inside it never dismiss.
-pub fn modal_overlay<M: 'static>(
+pub(crate) fn modal_overlay<M: 'static>(
     scrim_key: NodeKey,
     on_dismiss: Option<ClickHandler<M>>,
     dialog: Element<M>,
@@ -308,23 +308,10 @@ pub enum Orientation {
     Vertical,
 }
 
-/// Hairline tone for a [`divider`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DividerStyle {
-    /// `outline_variant` — the standard 1px divider on solid surfaces.
-    Standard,
-    /// Subtle hairline that stays visible on Glass/Thick fills.
-    OnGlass,
-}
-
-/// 1px [`divider`](Orientation) in `outline_variant` (or the on-glass variant).
-pub fn divider<M>(orientation: Orientation, style: DividerStyle, theme: &Theme) -> Element<M> {
-    let color = match style {
-        DividerStyle::Standard => Rgba::from_color(theme.scheme.outline_variant),
-        DividerStyle::OnGlass => {
-            Rgba::from_color(theme.scheme.on_surface).with_alpha(STATE_LAYER.disabled_container)
-        }
-    };
+/// A one-pixel hairline on a translucent surface.
+pub fn divider<M>(orientation: Orientation, theme: &Theme) -> Element<M> {
+    let color =
+        Rgba::from_color(theme.scheme.on_surface).with_alpha(STATE_LAYER.disabled_container);
     let el = match orientation {
         Orientation::Horizontal => box_().w_full().h(1.0),
         Orientation::Vertical => box_().w(1.0).h_full(),

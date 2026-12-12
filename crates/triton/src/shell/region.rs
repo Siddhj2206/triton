@@ -37,8 +37,8 @@ impl TritonShell {
         let Some(dir) = xdg::config_home() else {
             return;
         };
-        let Some(events) = self.event_sender.clone() else {
-            self.state.locales = Locales::read(&dir);
+        let Some(events) = self.runtime.event_sender.clone() else {
+            self.state.catalog.locales = Locales::read(&dir);
             return;
         };
         let spawned = std::thread::Builder::new()
@@ -54,11 +54,11 @@ impl TritonShell {
     /// What the Users, Date & Time, Region and Sound pages read as they open.
     pub(super) fn read_system_page(&mut self, page: Page) {
         match page {
-            Page::Users => self.state.faces = faces(),
-            Page::DateTime => self.state.zones = schedule::zones(),
+            Page::Users => self.state.catalog.faces = faces(),
+            Page::DateTime => self.state.catalog.zones = schedule::zones(),
             Page::Region => self.read_locales(),
             Page::Sound => {
-                self.state.alerts = alert::installed();
+                self.state.catalog.alerts = alert::installed();
                 self.state.alert = xdg::data_home().and_then(|dir| alert::chosen(&dir));
             }
             _ => {}
@@ -150,13 +150,13 @@ impl TritonShell {
         if let Some(open) = &mut self.state.settings {
             open.list = None;
         }
-        self.state.locales.language = language;
-        self.state.locales.formats = formats;
+        self.state.catalog.locales.language = language;
+        self.state.catalog.locales.formats = formats;
         self.save_locales(now)
     }
 
     pub(super) fn set_measure(&mut self, measure: Measure, now: Instant) -> Commands {
-        self.state.locales.measure = measure;
+        self.state.catalog.locales.measure = measure;
         self.save_locales(now)
     }
 
@@ -164,13 +164,13 @@ impl TritonShell {
     fn save_locales(&mut self, now: Instant) -> Commands {
         if self.state.backend == BackendMode::RealServices
             && let Some(dir) = xdg::config_home()
-            && !self.state.locales.save(&dir)
+            && !self.state.catalog.locales.save(&dir)
         {
             return self.system_note("Could not save the language", now);
         }
         // The shell's own units follow now, answered by `Event::Imperial`.
         self.tell(Command::ReadMeasurement(Some(
-            self.state.locales.measurement(),
+            self.state.catalog.locales.measurement(),
         )));
         redraw()
     }

@@ -87,7 +87,7 @@ pub enum LockError {
 type Check = Box<dyn FnMut(Secret)>;
 type Watch = Box<dyn FnMut()>;
 type PlayerCommand = Box<dyn FnMut(Command)>;
-type PowerAction = Box<dyn FnMut(SessionAction)>;
+type PowerHandler = Box<dyn FnMut(SessionAction)>;
 type Commands = Vec<AppCommand<u32, NextMinute>>;
 
 /// The lock screen's state, one surface of it on every output.
@@ -137,7 +137,7 @@ pub struct LockApp {
     layouts: Vec<String>,
     layout: usize,
     power_open: bool,
-    power: Option<PowerAction>,
+    power: Option<PowerHandler>,
     reduce_motion: bool,
 }
 
@@ -534,36 +534,19 @@ fn open_as_kept(app: &mut LockApp) {
     let Some(dir) = triton_services::xdg::state_home().map(|state| state.join("triton")) else {
         return;
     };
-    if let Some(theme) = backdrop::kept_theme(&dir) {
+    let path = wallpaper_library::load_choice(&dir.join("wallpaper"));
+    let (theme, image) = backdrop::initial(&[&dir], path.as_deref(), true);
+    if let Some(theme) = theme {
         app.theme = theme;
         app.theme_kept = true;
     }
-    let Some(path) = wallpaper_library::load_choice(&dir.join("wallpaper")) else {
-        return;
-    };
-    if let Some(kept) = backdrop::kept_wallpaper(&dir, Some(&path)) {
-        if !app.theme_kept {
-            app.theme = backdrop::theme_from(kept.image.seed);
-            app.theme_kept = true;
-        }
-        app.backdrop = Backdrop::Pending(kept.image.data);
-        return;
-    }
-    // Cache was missing or stale: decode synchronously before frame 1 so the
-    // lock screen never flashes a blank surface or the default theme.
-    if let Some((image, theme)) = backdrop::decode(&path) {
-        if !app.theme_kept {
-            app.theme = theme;
-            app.theme_kept = true;
-        }
-        app.backdrop = Backdrop::Pending(image);
-    }
+    app.backdrop = image;
 }
 
 /// What the status row shows, from services that only watch.
 fn watch_status(app: &mut LockApp, events: EventSender<LockEvent>) {
     let config = triton_services::Config {
-        status_only: true,
+        mode: triton_services::Mode::StatusOnly,
         ..triton_services::Config::default()
     };
     let updates = events.clone();
@@ -620,13 +603,14 @@ fn watch_notes(file: PathBuf, events: EventSender<LockEvent>) {
 
 /// Sleep, restart or shut down, through logind.
 fn act_on_machine(action: SessionAction) {
-    let verb = match action {
-        SessionAction::Suspend => "suspend",
-        SessionAction::Restart => "reboot",
-        SessionAction::PowerOff => "poweroff",
+    use super::PowerAction;
+    match action {
+        SessionAction::Suspend => PowerAction::Suspend,
+        SessionAction::Restart => PowerAction::Restart,
+        SessionAction::PowerOff => PowerAction::ShutDown,
         SessionAction::Lock | SessionAction::LogOut => return,
-    };
-    crate::util::run::detached("triton-lock-power", "systemctl", [verb]);
+    }
+    .run(false);
 }
 
 /// Lock the session and stay until the password is given. With `fake_auth`

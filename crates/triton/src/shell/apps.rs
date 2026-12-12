@@ -38,10 +38,10 @@ impl TritonShell {
             return;
         };
         let lists = defaults::lists(&config, &xdg::data_dirs());
-        self.state.default_apps = Kind::ALL
+        self.state.catalog.default_apps = Kind::ALL
             .map(|kind| (kind, defaults::chosen(kind, &lists)))
             .to_vec();
-        self.state.autostart = defaults::autostart(&config);
+        self.state.catalog.autostart = defaults::autostart(&config);
     }
 
     pub(super) fn choose_app(&mut self, choice: AppChoice, now: Instant) -> Commands {

@@ -68,7 +68,7 @@ impl TritonShell {
         if self.state.backend != BackendMode::RealServices {
             return;
         }
-        let Some(sender) = self.event_sender.clone() else {
+        let Some(sender) = self.runtime.event_sender.clone() else {
             return;
         };
         let in_use = self.choice().on(self.state.target_output_name()).cloned();
@@ -151,7 +151,7 @@ impl TritonShell {
             .outputs
             .iter()
             .filter(|o| self.state.wallpaper.path_for(&o.name).is_none())
-            .filter_map(|o| self.name_to_key.get(&o.name).copied())
+            .filter_map(|o| self.registry.name_to_key.get(&o.name).copied())
             .collect();
         self.wallpapers.retain_outputs(|key| !unset.contains(key));
         self.refresh_wallpaper_targets(now);
@@ -258,7 +258,7 @@ impl TritonShell {
             if let Some((ow, oh)) = px {
                 max_cover = (max_cover.0.max(ow), max_cover.1.max(oh));
             }
-            let Some(&key) = self.name_to_key.get(&o.name) else {
+            let Some(&key) = self.registry.name_to_key.get(&o.name) else {
                 continue;
             };
             let Some(path) = self.state.wallpaper.path_for(&o.name).cloned() else {
@@ -291,7 +291,7 @@ impl TritonShell {
         &mut self,
         path_covers: &std::collections::HashMap<PathBuf, (u32, u32)>,
     ) {
-        let Some(sender) = self.event_sender.clone() else {
+        let Some(sender) = self.runtime.event_sender.clone() else {
             return;
         };
         self.wallpapers.prune_pending_decodes();
@@ -318,7 +318,7 @@ impl TritonShell {
         let target_key = self
             .state
             .target_output_name()
-            .and_then(|name| self.name_to_key.get(name).copied());
+            .and_then(|name| self.registry.name_to_key.get(name).copied());
         let desired_image = target_key
             .and_then(|key| self.wallpapers.desired_path(key))
             .and_then(|path| self.wallpapers.image_for_path(&path));

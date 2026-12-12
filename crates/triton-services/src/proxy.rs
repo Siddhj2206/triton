@@ -148,9 +148,16 @@ pub(crate) async fn read() -> std::io::Result<Proxy> {
     gsettings::list(SCHEMA).await.map(|l| parse(&l))
 }
 
-pub(crate) async fn write(proxy: &Proxy) -> std::io::Result<()> {
-    for [schema, key, value] in writes(proxy) {
-        gsettings::set(&schema, &key, &value).await?;
+fn changes(old: &Proxy, new: &Proxy) -> impl Iterator<Item = [String; 3]> {
+    writes(new)
+        .into_iter()
+        .zip(writes(old))
+        .filter_map(|(new, old)| (new != old).then_some(new))
+}
+
+pub(crate) async fn write(old: &Proxy, proxy: &Proxy) -> std::io::Result<()> {
+    for [schema, key, value] in changes(old, proxy) {
+        gsettings::write(&schema, &key, &value).await?;
     }
     Ok(())
 }
@@ -174,6 +181,17 @@ org.gnome.system.proxy.socks host ''
 org.gnome.system.proxy.socks port 0
 ";
 
+    #[test]
+    fn changes_only_the_edited_port() {
+        let old = parse(LISTING);
+        assert_eq!(changes(&old, &old).count(), 0);
+        let mut new = old.clone();
+        new.http = "proxy.example.com:9000".into();
+        assert_eq!(
+            changes(&old, &new).collect::<Vec<_>>(),
+            [["org.gnome.system.proxy.http", "port", "9000"]]
+        );
+    }
     #[test]
     fn reads_what_gnome_keeps() {
         let proxy = parse(LISTING);

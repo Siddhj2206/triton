@@ -19,8 +19,8 @@ use triton_engine::{
 };
 use triton_kit::Theme;
 use triton_kit::{
-    Button, ButtonTone, DividerStyle, Orientation, SortDir, TableColumn, TableDensity, area_chart,
-    button, chart_card, divider, row_inks, table_header, table_row,
+    Button, ButtonTone, Orientation, SortDir, TableColumn, TableDensity, area_chart, button,
+    chart_card, divider, row_inks, table_header, table_row,
 };
 use triton_services::{Process, Stats};
 
@@ -594,11 +594,7 @@ fn programs(stats: &Stats, view: &State, state: &ShellState) -> Option<Element<S
         col()
             .w_full()
             .gap(m::LINE_GAP)
-            .child(divider(
-                Orientation::Horizontal,
-                DividerStyle::OnGlass,
-                theme,
-            ))
+            .child(divider(Orientation::Horizontal, theme))
             .child(col().w_full().child(header).children(rows)),
     )
 }
@@ -688,13 +684,9 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         theme,
         ctx.interaction,
         ctx.anim,
-        Button {
-            key: NodeKey::named("stats-monitor"),
-            label: "System monitor".to_owned(),
-            tone: ButtonTone::Veil,
-            on_click: Some(ClickHandler::new(|| ShellMessage::Stats(StatsMsg::Monitor))),
-            ..Button::default()
-        },
+        Button::new("stats-monitor", "System monitor")
+            .tone(ButtonTone::Veil)
+            .on_click(|| ShellMessage::Stats(StatsMsg::Monitor)),
     );
     let element = body.child(footer.child(open));
     Card {

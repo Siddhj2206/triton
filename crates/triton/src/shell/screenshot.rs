@@ -49,7 +49,7 @@ impl TritonShell {
     }
 
     fn read_screenshot(&self, path: PathBuf, shot: &mut Shot) {
-        let Some(sender) = self.event_sender.clone() else {
+        let Some(sender) = self.runtime.event_sender.clone() else {
             shot.details = ShotDetails::read(&path);
             return;
         };
@@ -130,7 +130,7 @@ impl TritonShell {
         if self.state.backend != BackendMode::RealServices {
             return;
         }
-        let events = self.event_sender.clone();
+        let events = self.runtime.event_sender.clone();
         let remove = move || {
             if let Err(err) = std::fs::remove_file(&path) {
                 warn!(path = %path.display(), %err, "failed to delete the screenshot");

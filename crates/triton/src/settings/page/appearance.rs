@@ -12,7 +12,7 @@ use triton_design::color::{Color, Variant, luminance};
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
-use triton_engine::ui::ClickHandler;
+
 use triton_engine::{
     Edges, Element, ImageStyle, NodeKey, Rgba, ViewContext, box_, col, icon, image, row, text,
 };
@@ -39,10 +39,11 @@ pub(super) fn body(
         theme,
         modes
             .into_iter()
-            .map(|(variant, glyph, label)| SegmentedItem {
-                icon: Some(glyph),
-                label: Some(label.to_owned()),
-                on_click: Some(ClickHandler::new(send(SettingsMsg::Variant(variant)))),
+            .map(|(variant, glyph, label)| {
+                SegmentedItem::new()
+                    .icon(glyph)
+                    .label(label)
+                    .on_click(send(SettingsMsg::Variant(variant)))
             })
             .collect(),
     );
@@ -109,15 +110,15 @@ fn themes(
 ) -> Element<ShellMessage> {
     let (cursor, _) = &state.cursor;
     // What is in use is shown even if it is not among those found.
-    let unlisted = (!state.themes.cursors.contains(cursor)).then_some(cursor);
+    let unlisted = (!state.catalog.themes.cursors.contains(cursor)).then_some(cursor);
     let cursors = unlisted
         .into_iter()
-        .chain(&state.themes.cursors)
+        .chain(&state.catalog.themes.cursors)
         .map(|name| {
             let msg = SettingsMsg::CursorTheme(name.clone());
             (name.clone(), name == cursor, msg)
         });
-    let icons = state.themes.icons.iter().map(|name| {
+    let icons = state.catalog.themes.icons.iter().map(|name| {
         let msg = SettingsMsg::IconTheme(name.clone());
         (name.clone(), Some(name) == state.icon_theme.as_ref(), msg)
     });
@@ -151,15 +152,11 @@ fn hero(width: f32, state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<Sh
         theme,
         ctx.interaction,
         ctx.anim,
-        Button {
-            key: NodeKey::named("settings-wallpaper"),
-            label: "Change wallpaper".to_owned(),
-            lead_icon: Some(Icon::Wallpaper),
-            tone: ButtonTone::Tonal,
-            size: ButtonSize::S,
-            on_click: Some(ClickHandler::new(send(SettingsMsg::ChooseWallpaper))),
-            ..Button::default()
-        },
+        Button::new("settings-wallpaper", "Change wallpaper")
+            .lead_icon(Icon::Wallpaper)
+            .tone(ButtonTone::Tonal)
+            .size(ButtonSize::S)
+            .on_click(send(SettingsMsg::ChooseWallpaper)),
     );
     box_()
         .w(width)

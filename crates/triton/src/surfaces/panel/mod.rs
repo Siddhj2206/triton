@@ -32,8 +32,8 @@ use triton_design::motion::Motion;
 use triton_design::motion::Spring;
 use triton_design::shape::{RADII, SIZE};
 use triton_engine::{
-    Edges, Element, InputEvent, NodeKey, Rgba, SubtreeTransform, SurfaceAnchor, SurfaceKeyboard,
-    SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, box_, col, row,
+    Edges, Element, InputEvent, NodeKey, Rgba, SubtreeTransform, SurfaceSpec, ViewContext, box_,
+    col, row,
 };
 use triton_kit::MaterialExt;
 use triton_kit::{KeyHint, hint_strip};
@@ -407,19 +407,8 @@ fn leaves_the_bar(panel: &Panel, mode: BarMode) -> bool {
 /// Full-output overlay for `panel`.
 pub(crate) fn surface_spec(panel: &Panel, bar: BarMode) -> SurfaceSpec {
     SurfaceSpec {
-        namespace: panel.kind().namespace().to_owned(),
-        layer: SurfaceLayer::Overlay,
-        anchor: SurfaceAnchor::TOP
-            | SurfaceAnchor::BOTTOM
-            | SurfaceAnchor::LEFT
-            | SurfaceAnchor::RIGHT,
-        keyboard: SurfaceKeyboard::Exclusive,
-        exclusive_zone: -1,
-        sizing: SurfaceSize::Stretch,
-        // The bar's strip is left out of the input region.
         shaped_input: leaves_the_bar(panel, bar),
-        output: Some(panel.output.clone()),
-        ..SurfaceSpec::default().lingering()
+        ..SurfaceSpec::fullscreen_overlay(panel.kind().namespace(), &panel.output).lingering()
     }
 }
 

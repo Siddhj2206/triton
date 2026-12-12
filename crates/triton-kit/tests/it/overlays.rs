@@ -120,7 +120,6 @@ fn menu_paints_glass_panel_with_concentric_pill_rows() {
             let spec = Menu {
                 key: NodeKey::named("ctx"),
                 width: 260.0,
-                open_submenu: None,
                 entries: vec![
                     MenuEntry::Item(item("open", "Open")),
                     MenuEntry::Item(item("copy", "Copy path")),
@@ -174,7 +173,6 @@ fn menu_paints_glass_panel_with_concentric_pill_rows() {
                     Menu {
                         key: NodeKey::named("ctx"),
                         width: 260.0,
-                        open_submenu: None,
                         entries: vec![
                             MenuEntry::Item(item("open", "Open")),
                             MenuEntry::Item(item("copy", "Copy path")),
@@ -217,7 +215,6 @@ fn menu_item_click_activates_and_disabled_suppresses() {
     let spec = Menu {
         key: NodeKey::named("ctx"),
         width: 260.0,
-        open_submenu: None,
         entries: vec![
             MenuEntry::Item(MenuItem {
                 on_click: Some(ClickHandler::new(|| Msg::Activate("open"))),
@@ -284,7 +281,6 @@ fn menu_input_opaque_blocks_clicks_on_padded_area() {
                 Menu {
                     key: NodeKey::named("ctx"),
                     width: 200.0,
-                    open_submenu: None,
                     entries: vec![MenuEntry::Item(item("open", "Open"))],
                 },
             )
@@ -307,35 +303,27 @@ fn menu_input_opaque_blocks_clicks_on_padded_area() {
 }
 
 #[test]
-fn menu_paints_shortcut_column_icons_separator_and_submenu_indicator() {
+fn menu_paints_icons_separator_and_navigation_indicator() {
     let mut text = TextEngine::new();
     let mut dl = DrawList::default();
     let theme = Theme::dark();
     let spec = Menu {
         key: NodeKey::named("ctx"),
         width: 260.0,
-        open_submenu: None,
         entries: vec![
             MenuEntry::Item(MenuItem {
                 icon: Some(triton_design::icon::Icon::FolderOpen),
-                shortcut: Some("Enter".to_owned()),
                 ..item("open", "Open")
             }),
             MenuEntry::Item(MenuItem {
                 icon: Some(triton_design::icon::Icon::OpenInNew),
-                submenu: Some(Box::new(Menu {
-                    key: NodeKey::named("sub"),
-                    width: 200.0,
-                    open_submenu: None,
-                    entries: vec![MenuEntry::Item(item("editor", "Text Editor"))],
-                })),
+                leads_on: true,
                 ..item("open_with", "Open with")
             }),
             MenuEntry::Separator,
             MenuEntry::Item(MenuItem {
                 icon: Some(triton_design::icon::Icon::Delete),
                 danger: true,
-                shortcut: Some("Del".to_owned()),
                 ..item("trash", "Move to Trash")
             }),
         ],
@@ -349,9 +337,9 @@ fn menu_paints_shortcut_column_icons_separator_and_submenu_indicator() {
         &mut dl,
     );
 
-    // Labels (Open/Open with/Move to Trash), shortcut text (Enter/Del), four
+    // Labels (Open/Open with/Move to Trash), four
     // icon glyphs (folder_open, open_in_new, chevron_right, delete).
-    assert!(glyph_count(&dl) >= 10, "labels + shortcuts + icons paint");
+    assert!(glyph_count(&dl) >= 10, "labels and icons paint");
 
     // The separator emits a 1px hairline in the on-glass divider tone.
     let hairline = quads(&dl)
@@ -376,103 +364,6 @@ fn menu_paints_shortcut_column_icons_separator_and_submenu_indicator() {
         })
         .expect("danger item uses error-colored glyphs");
     assert!(danger_glyph.dst[2] > 0.0);
-}
-
-#[test]
-fn menu_open_submenu_renders_second_glass_panel_beside_it() {
-    let mut text = TextEngine::new();
-    for scale in [1.0_f32, 1.75] {
-        let mut dl = DrawList::default();
-        let theme = Theme::dark();
-        let spec = Menu {
-            key: NodeKey::named("ctx"),
-            width: 260.0,
-            open_submenu: Some(NodeKey::named("open_with")),
-            entries: vec![
-                MenuEntry::Item(item("open", "Open")),
-                MenuEntry::Item(MenuItem {
-                    submenu: Some(Box::new(Menu {
-                        key: NodeKey::named("sub"),
-                        width: 200.0,
-                        open_submenu: None,
-                        entries: vec![
-                            MenuEntry::Item(item("editor", "Text Editor")),
-                            MenuEntry::Item(item("console", "Console")),
-                        ],
-                    })),
-                    ..item("open_with", "Open with")
-                }),
-            ],
-        };
-        let frame = paint::<Msg>(
-            menu(&theme, spec),
-            (600.0, 400.0),
-            scale,
-            &InteractionState::default(),
-            &mut text,
-            &mut dl,
-        );
-
-        // Two Glass panels → two blur regions and two material quads.
-        assert_eq!(frame.blur_rects.len(), 2, "parent + submenu blur");
-        let panels: Vec<QuadInstance> = quads(&dl)
-            .into_iter()
-            .filter(|q| q.misc[0] == KIND_TOP_HIGHLIGHT)
-            .collect();
-        assert_eq!(panels.len(), 2, "two glass panels");
-
-        // The submenu floats just right of the parent panel's edge.
-        let parent = frame.blur_rects[0].rect;
-        let sub = frame.blur_rects[1].rect;
-        assert!(
-            sub.x >= parent.x + parent.w,
-            "submenu right of parent: sub.x={} parent right={}",
-            sub.x,
-            parent.x + parent.w
-        );
-        assert!(glyph_count(&dl) >= 5, "submenu labels paint");
-    }
-}
-
-#[test]
-fn menu_open_submenu_parent_row_keeps_full_width() {
-    let mut text = TextEngine::new();
-    let mut dl = DrawList::default();
-    let theme = Theme::dark();
-    let spec = Menu {
-        key: NodeKey::named("ctx"),
-        width: 260.0,
-        open_submenu: Some(NodeKey::named("open_with")),
-        entries: vec![
-            MenuEntry::Item(item("open", "Open")),
-            MenuEntry::Item(MenuItem {
-                submenu: Some(Box::new(Menu {
-                    key: NodeKey::named("sub"),
-                    width: 200.0,
-                    open_submenu: None,
-                    entries: vec![MenuEntry::Item(item("editor", "Text Editor"))],
-                })),
-                ..item("open_with", "Open with")
-            }),
-        ],
-    };
-    let frame = paint::<Msg>(
-        menu(&theme, spec),
-        (600.0, 400.0),
-        1.0,
-        &InteractionState::default(),
-        &mut text,
-        &mut dl,
-    );
-    let parent = hit_rect(&frame, NodeKey::named("open_with"));
-    let sibling = hit_rect(&frame, NodeKey::named("open"));
-    // The row carrying an open submenu must not collapse to content width.
-    assert!(
-        (parent.w - sibling.w).abs() < EPS,
-        "submenu parent row w={} vs sibling w={}",
-        parent.w,
-        sibling.w
-    );
 }
 
 // ── toast_card ───────────────────────────────────────────────────────────────
@@ -833,7 +724,7 @@ fn menu_rows_outside_a_panel_light_the_keyboard_row_and_lead_on_in_place() {
     let frame = paint(
         triton_engine::ui::col()
             .w(240.0)
-            .children(menu_rows(&theme, 240.0, None, entries)),
+            .children(menu_rows(&theme, entries)),
         (400.0, 300.0),
         1.0,
         &interaction,

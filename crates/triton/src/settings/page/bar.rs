@@ -10,7 +10,7 @@ use std::time::Duration;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
-use triton_engine::ui::ClickHandler;
+
 use triton_engine::{Edges, Element, NodeKey, Rgba, ViewContext, box_, col, icon, row, text};
 use triton_kit::{ButtonSize, ButtonTone, StateLayerExt};
 
@@ -86,15 +86,13 @@ fn bar_items(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMess
                 &state.theme,
                 ctx.interaction,
                 ctx.anim,
-                triton_kit::IconButton {
-                    key: NodeKey::named(&format!("settings-bar-raise-{}", item.name())),
-                    icon: Icon::ExpandLess,
-                    toggled: false,
-                    tone: ButtonTone::Text,
-                    size: ButtonSize::S,
-                    disabled: false,
-                    on_click: Some(ClickHandler::new(send(SettingsMsg::BarRaise(item)))),
-                },
+                triton_kit::IconButton::new(
+                    format!("settings-bar-raise-{}", item.name()),
+                    Icon::ExpandLess,
+                )
+                .tone(ButtonTone::Text)
+                .size(ButtonSize::S)
+                .on_click(send(SettingsMsg::BarRaise(item))),
             )
         });
         let control = row()
@@ -126,15 +124,13 @@ fn qs_tiles(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessa
                 &state.theme,
                 ctx.interaction,
                 ctx.anim,
-                triton_kit::IconButton {
-                    key: NodeKey::named(&format!("settings-qs-raise-{}", tile.name())),
-                    icon: Icon::ExpandLess,
-                    toggled: false,
-                    tone: ButtonTone::Text,
-                    size: ButtonSize::S,
-                    disabled: false,
-                    on_click: Some(ClickHandler::new(send(SettingsMsg::QsTileRaise(tile)))),
-                },
+                triton_kit::IconButton::new(
+                    format!("settings-qs-raise-{}", tile.name()),
+                    Icon::ExpandLess,
+                )
+                .tone(ButtonTone::Text)
+                .size(ButtonSize::S)
+                .on_click(send(SettingsMsg::QsTileRaise(tile))),
             )
         });
         let flip = toggle(

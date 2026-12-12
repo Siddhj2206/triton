@@ -91,13 +91,7 @@ fn dialog(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Elemen
             &state.theme,
             ctx.interaction,
             ctx.anim,
-            Button {
-                key: NodeKey::named(key),
-                label: label.to_owned(),
-                tone,
-                on_click: Some(send(msg)),
-                ..Button::default()
-            },
+            Button::new(key, label).tone(tone).on_click(send(msg)),
         )
     };
     let actions = vec![

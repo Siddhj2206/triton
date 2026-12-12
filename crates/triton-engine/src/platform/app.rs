@@ -193,6 +193,21 @@ impl Default for SurfaceSpec {
 }
 
 impl SurfaceSpec {
+    /// Cover one output, including space reserved by panels.
+    pub fn fullscreen_overlay(namespace: impl Into<String>, output: impl Into<String>) -> Self {
+        Self {
+            namespace: namespace.into(),
+            output: Some(output.into()),
+            layer: Layer::Overlay,
+            anchor: Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
+            sizing: SurfaceSize::Stretch,
+            exclusive_zone: -1,
+            keyboard: KeyboardInteractivity::Exclusive,
+            shaped_input: false,
+            ..Self::default()
+        }
+    }
+
     /// A session-lock surface on `output` (`None` = the first output). See
     /// [`SurfaceKind::Lock`].
     pub fn lock(namespace: impl Into<String>, output: Option<String>) -> Self {
