@@ -16,8 +16,7 @@ use tracing::{error, warn};
 use triton_design::color::Variant;
 use triton_engine::{
     AppCommand, Element, EngineError, EventSender, ImageData, ImageStore, Key, NodeKey, OutputInfo,
-    ShellApp, SurfaceAnchor, SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext,
-    event_channel, run_with_events,
+    ShellApp, SurfaceSpec, ViewContext, event_channel, run_with_events,
 };
 use triton_kit::Theme;
 use triton_kit::{TextInputAction, TextInputState};
@@ -135,8 +134,7 @@ pub struct GreeterApp {
     session_menu: bool,
     power_open: bool,
     /// Outputs by a number that stays theirs; the first takes the keyboard.
-    outputs: Vec<(u32, String)>,
-    next_output: u32,
+    outputs: super::OutputList,
     clock: Clock,
     theme: Theme,
     /// The colours are the shell's, kept for the login screen, and stay.
@@ -191,8 +189,7 @@ impl GreeterApp {
             session: 0,
             session_menu: false,
             power_open: false,
-            outputs: Vec::new(),
-            next_output: 0,
+            outputs: super::OutputList::default(),
             clock,
             theme: Theme::dark(),
             theme_kept: false,
@@ -386,8 +383,8 @@ impl GreeterApp {
             field_key()
         };
         self.outputs
-            .first()
-            .map(|&(id, _)| AppCommand::Focus(id, key))
+            .primary()
+            .map(|id| AppCommand::Focus(id, key))
             .into_iter()
             .collect()
     }
@@ -399,31 +396,7 @@ impl ShellApp for GreeterApp {
     type Timer = NextMinute;
 
     fn surfaces(&self) -> Vec<(u32, SurfaceSpec)> {
-        self.outputs
-            .iter()
-            .enumerate()
-            .map(|(at, (id, name))| {
-                let spec = SurfaceSpec {
-                    namespace: NAMESPACE.to_owned(),
-                    layer: SurfaceLayer::Top,
-                    anchor: SurfaceAnchor::TOP
-                        | SurfaceAnchor::BOTTOM
-                        | SurfaceAnchor::LEFT
-                        | SurfaceAnchor::RIGHT,
-                    keyboard: if at == 0 {
-                        SurfaceKeyboard::Exclusive
-                    } else {
-                        SurfaceKeyboard::None
-                    },
-                    exclusive_zone: -1,
-                    sizing: SurfaceSize::Stretch,
-                    shaped_input: false,
-                    output: Some(name.clone()),
-                    ..SurfaceSpec::default()
-                };
-                (*id, spec)
-            })
-            .collect()
+        self.outputs.surface_specs(NAMESPACE)
     }
 
     fn view(&self, _id: u32, ctx: &mut ViewContext<'_>) -> Element<GreeterMsg> {
@@ -442,8 +415,8 @@ impl ShellApp for GreeterApp {
                 if self.name_key(&press) {
                     let mut cmds: Commands = self
                         .outputs
-                        .first()
-                        .map(|&(id, _)| AppCommand::Focus(id, field_key()))
+                        .primary()
+                        .map(|id| AppCommand::Focus(id, field_key()))
                         .into_iter()
                         .collect();
                     cmds.push(AppCommand::RedrawAll);
@@ -499,14 +472,7 @@ impl ShellApp for GreeterApp {
     }
 
     fn on_outputs_changed(&mut self, outputs: &[OutputInfo], _now: Instant) -> Commands {
-        self.outputs
-            .retain(|(_, name)| outputs.iter().any(|o| o.name == *name));
-        for output in outputs {
-            if self.outputs.iter().all(|(_, name)| *name != output.name) {
-                self.outputs.push((self.next_output, output.name.clone()));
-                self.next_output += 1;
-            }
-        }
+        self.outputs.reconcile(outputs);
         let mut cmds = self.focus();
         cmds.push(AppCommand::RedrawAll);
         cmds

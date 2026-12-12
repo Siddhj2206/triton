@@ -15,8 +15,7 @@ use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE};
 use triton_design::typography::{TypeStyle, Weight};
 use triton_engine::ui::ClickHandler;
 use triton_engine::{
-    Edges, Element, FontSpec, InputEvent, NodeKey, SurfaceAnchor, SurfaceKeyboard, SurfaceLayer,
-    SurfaceSize, SurfaceSpec, ViewContext, box_, col, icon, row, text,
+    Edges, Element, FontSpec, InputEvent, NodeKey, ViewContext, box_, col, icon, row, text,
 };
 use triton_kit::{
     Button, ButtonSize, ButtonTone, ListFill, NavItem, PillStatus, ScrollAreaOptions, ScrollExtent,
@@ -103,36 +102,6 @@ pub fn run_power_action(action: PowerAction, mock: bool) {
         return;
     }
     crate::util::run::detached("triton-setup-power", "systemctl", [action.verb()]);
-}
-
-/// Fullscreen layer-shell specs across all outputs: first output takes
-/// exclusive keyboard focus, secondary outputs render the matching backdrop.
-pub fn surface_specs(namespace: &str, outputs: &[(u32, String)]) -> Vec<(u32, SurfaceSpec)> {
-    outputs
-        .iter()
-        .enumerate()
-        .map(|(index, (id, name))| {
-            let spec = SurfaceSpec {
-                layer: SurfaceLayer::Top,
-                anchor: SurfaceAnchor::TOP
-                    | SurfaceAnchor::BOTTOM
-                    | SurfaceAnchor::LEFT
-                    | SurfaceAnchor::RIGHT,
-                sizing: SurfaceSize::Stretch,
-                keyboard: if index == 0 {
-                    SurfaceKeyboard::Exclusive
-                } else {
-                    SurfaceKeyboard::None
-                },
-                namespace: namespace.to_owned(),
-                exclusive_zone: -1,
-                shaped_input: false,
-                output: Some(name.clone()),
-                ..SurfaceSpec::default()
-            };
-            (*id, spec)
-        })
-        .collect()
 }
 
 /// Load the kept greeter theme when available, falling back to Triton's

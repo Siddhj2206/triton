@@ -26,10 +26,10 @@ use crate::cli;
 use crate::clock::Clock;
 use crate::displays;
 use crate::ipc::PanelCommand;
-use crate::session::greeter::{GreeterApp, GreeterMsg};
-use crate::session::installer::{InstallerApp, InstallerMsg};
-use crate::session::lock::{LockApp, LockMsg};
-use crate::session::oobe::{OobeApp, OobeMsg};
+use crate::session::greeter::GreeterApp;
+use crate::session::installer::InstallerApp;
+use crate::session::lock::LockApp;
+use crate::session::oobe::OobeApp;
 use crate::settings::Page;
 use crate::shell::{SurfaceId, TritonShell};
 use crate::state::{BackendMode, BarMode, FAKE_OUTPUT, ShellEvent, SurfaceRole, variant_as_str};
@@ -289,8 +289,15 @@ pub fn run(args: &HeadlessArgs) -> Result<HeadlessReport, HeadlessError> {
         }
 
         for &role in &surfaces {
-            if let Some(snap) = own_app(role) {
-                snap(args, variant, single_target, renderer.as_mut(), &mut report)?;
+            let snapshot = StandaloneSnapshot {
+                args,
+                variant,
+                single: single_target,
+                renderer: renderer.as_mut(),
+                report: &mut report,
+                role,
+            };
+            if snapshot.render_if_standalone()? {
                 continue;
             }
             if role == SurfaceRole::Panel(PanelKind::Auth) {
@@ -380,27 +387,6 @@ fn try_displays(app: &mut TritonShell, now: Instant) {
     });
 }
 
-/// How an app other than the shell is snapshotted.
-type SnapApp = fn(
-    &HeadlessArgs,
-    Variant,
-    bool,
-    Option<&mut HeadlessRenderer>,
-    &mut HeadlessReport,
-) -> Result<(), HeadlessError>;
-
-/// The login screen and the lock are apps of their own.
-fn own_app(role: SurfaceRole) -> Option<SnapApp> {
-    match role {
-        SurfaceRole::Greeter => Some(snap_greeter),
-        SurfaceRole::Lock => Some(snap_lock),
-        SurfaceRole::Installer => Some(snap_installer),
-        SurfaceRole::Oobe => Some(snap_oobe),
-        _ => None,
-    }
-}
-
-/// The password prompt appears only when something asks.
 /// Two minutes of made-up readings, so the graphs have lines.
 fn read_machine(app: &mut TritonShell, data: Dataset, now: Instant) {
     let mut stats = worst_case::stats(data);
@@ -445,202 +431,81 @@ fn ask_password(app: &mut TritonShell, now: Instant) {
     let _ = app.handle_event(ShellEvent::Service(event), now);
 }
 
-/// Snapshot the lock screen, a few characters typed, over a sample picture.
-/// It is always dark.
-fn snap_lock(
-    args: &HeadlessArgs,
+struct StandaloneSnapshot<'a> {
+    args: &'a HeadlessArgs,
     variant: Variant,
     single: bool,
-    renderer: Option<&mut HeadlessRenderer>,
-    report: &mut HeadlessReport,
-) -> Result<(), HeadlessError> {
-    let stem = format!("{}-{}", SurfaceRole::Lock.as_str(), variant_as_str(variant));
-    let target = Target {
-        stem: &stem,
-        single,
-    };
-    let target = &target;
-    let mut session = HeadlessSession::<LockMsg>::new(session_size(args), args.scale);
-    let now = session.now();
-    let clock = Clock::fixed(SNAPSHOT_UNIX_SECS, 0, 0, now);
-    let mut app = LockApp::sample(clock, now, args.data);
-    let sizing = SurfaceSize::Stretch;
-    session.render_surface(&mut app, 0, sizing);
-    if let Some(path) = &args.script {
-        let script = Script::from_json(&fs::read_to_string(path)?)?;
-        let cell = RefCell::new(&mut app);
-        let outcome = session.run_script(
-            &script,
-            |ctx| cell.borrow().view(0, ctx),
-            |msg, now| {
-                cell.borrow_mut().update(0, msg, now);
-            },
-        )?;
-        report.events_dispatched += outcome.events_dispatched;
+    renderer: Option<&'a mut HeadlessRenderer>,
+    report: &'a mut HeadlessReport,
+    role: SurfaceRole,
+}
+
+impl StandaloneSnapshot<'_> {
+    fn render_if_standalone(self) -> Result<bool, HeadlessError> {
+        let args = self.args;
+        let clock = |now| Clock::fixed(SNAPSHOT_UNIX_SECS, 0, 0, now);
+        let step = args.setup_step.as_deref();
+        match self.role {
+            SurfaceRole::Greeter => self.render(|now| GreeterApp::sample(clock(now), args.data)),
+            SurfaceRole::Lock => self.render(|now| LockApp::sample(clock(now), now, args.data)),
+            SurfaceRole::Installer => self.render(|_| InstallerApp::sample_at(step)),
+            SurfaceRole::Oobe => self.render(|_| OobeApp::sample_at(step)),
+            _ => return Ok(false),
+        }?;
+        Ok(true)
+    }
+
+    fn render<A: ShellApp<SurfaceId = u32>>(
+        self,
+        build: impl FnOnce(Instant) -> A,
+    ) -> Result<(), HeadlessError> {
+        let Self {
+            args,
+            variant,
+            single,
+            renderer,
+            report,
+            role,
+        } = self;
+        let stem = format!("{}-{}", role.as_str(), variant_as_str(variant));
+        let target = Target {
+            stem: &stem,
+            single,
+        };
+        let mut session = HeadlessSession::<A::Message>::new(session_size(args), args.scale);
+        let mut app = build(session.now());
+        let sizing = SurfaceSize::Stretch;
         session.render_surface(&mut app, 0, sizing);
+        if let Some(path) = &args.script {
+            let script = Script::from_json(&fs::read_to_string(path)?)?;
+            let cell = RefCell::new(&mut app);
+            let outcome = session.run_script(
+                &script,
+                |ctx| cell.borrow().view(0, ctx),
+                |msg, now| {
+                    cell.borrow_mut().update(0, msg, now);
+                },
+            )?;
+            report.events_dispatched += outcome.events_dispatched;
+        }
+        if args.script.is_some() || role != SurfaceRole::Lock {
+            session.render_surface(&mut app, 0, sizing);
+        }
+        session.advance(Duration::from_millis(args.settle_ms));
+        session.render_surface(&mut app, 0, sizing);
+        if let (Some(base), Some(renderer)) = (&args.snap, renderer) {
+            let out = prepare(base, "png", &target)?;
+            renderer.snap_png_with_backdrop(&mut session, backdrop(args, Variant::Dark), &out)?;
+            report.snapshots.push(out);
+        }
+        if let Some(base) = &args.tree {
+            write_tree(base, &target, &session.tree_json(), report)?;
+        }
+        if args.audit {
+            audit_surface(&stem, &session, report);
+        }
+        Ok(())
     }
-    session.advance(Duration::from_millis(args.settle_ms));
-    session.render_surface(&mut app, 0, sizing);
-    if let (Some(base), Some(renderer)) = (&args.snap, renderer) {
-        let out = prepare(base, "png", target)?;
-        renderer.snap_png_with_backdrop(&mut session, backdrop(args, Variant::Dark), &out)?;
-        report.snapshots.push(out);
-    }
-    if let Some(base) = &args.tree {
-        write_tree(base, target, &session.tree_json(), report)?;
-    }
-    if args.audit {
-        audit_surface(&stem, &session, report);
-    }
-    Ok(())
-}
-
-/// Snapshot the login screen with made-up people. It is always dark.
-fn snap_greeter(
-    args: &HeadlessArgs,
-    variant: Variant,
-    single: bool,
-    renderer: Option<&mut HeadlessRenderer>,
-    report: &mut HeadlessReport,
-) -> Result<(), HeadlessError> {
-    let stem = format!(
-        "{}-{}",
-        SurfaceRole::Greeter.as_str(),
-        variant_as_str(variant)
-    );
-    let target = Target {
-        stem: &stem,
-        single,
-    };
-    let target = &target;
-    let mut session = HeadlessSession::<GreeterMsg>::new(session_size(args), args.scale);
-    let clock = Clock::fixed(SNAPSHOT_UNIX_SECS, 0, 0, session.now());
-    let mut app = GreeterApp::sample(clock, args.data);
-    let sizing = SurfaceSize::Stretch;
-    session.render_surface(&mut app, 0, sizing);
-    if let Some(path) = &args.script {
-        let script = Script::from_json(&fs::read_to_string(path)?)?;
-        let cell = RefCell::new(&mut app);
-        let outcome = session.run_script(
-            &script,
-            |ctx| cell.borrow().view(0, ctx),
-            |msg, now| {
-                cell.borrow_mut().update(0, msg, now);
-            },
-        )?;
-        report.events_dispatched += outcome.events_dispatched;
-    }
-    session.render_surface(&mut app, 0, sizing);
-    session.advance(Duration::from_millis(args.settle_ms));
-    session.render_surface(&mut app, 0, sizing);
-    if let (Some(base), Some(renderer)) = (&args.snap, renderer) {
-        let out = prepare(base, "png", target)?;
-        renderer.snap_png_with_backdrop(&mut session, backdrop(args, Variant::Dark), &out)?;
-        report.snapshots.push(out);
-    }
-    if let Some(base) = &args.tree {
-        write_tree(base, target, &session.tree_json(), report)?;
-    }
-    if args.audit {
-        audit_surface(&stem, &session, report);
-    }
-    Ok(())
-}
-
-/// Snapshot Mercury's Live ISO installer.
-fn snap_installer(
-    args: &HeadlessArgs,
-    variant: Variant,
-    single: bool,
-    renderer: Option<&mut HeadlessRenderer>,
-    report: &mut HeadlessReport,
-) -> Result<(), HeadlessError> {
-    let stem = format!(
-        "{}-{}",
-        SurfaceRole::Installer.as_str(),
-        variant_as_str(variant)
-    );
-    let target = Target {
-        stem: &stem,
-        single,
-    };
-    let mut session = HeadlessSession::<InstallerMsg>::new(session_size(args), args.scale);
-    let mut app = InstallerApp::sample_at(args.setup_step.as_deref());
-    let sizing = SurfaceSize::Stretch;
-    session.render_surface(&mut app, 0, sizing);
-    if let Some(path) = &args.script {
-        let script = Script::from_json(&fs::read_to_string(path)?)?;
-        let cell = RefCell::new(&mut app);
-        let outcome = session.run_script(
-            &script,
-            |ctx| cell.borrow().view(0, ctx),
-            |msg, now| {
-                cell.borrow_mut().update(0, msg, now);
-            },
-        )?;
-        report.events_dispatched += outcome.events_dispatched;
-    }
-    session.render_surface(&mut app, 0, sizing);
-    session.advance(Duration::from_millis(args.settle_ms));
-    session.render_surface(&mut app, 0, sizing);
-    if let (Some(base), Some(renderer)) = (&args.snap, renderer) {
-        let out = prepare(base, "png", &target)?;
-        renderer.snap_png_with_backdrop(&mut session, backdrop(args, Variant::Dark), &out)?;
-        report.snapshots.push(out);
-    }
-    if let Some(base) = &args.tree {
-        write_tree(base, &target, &session.tree_json(), report)?;
-    }
-    if args.audit {
-        audit_surface(&stem, &session, report);
-    }
-    Ok(())
-}
-
-/// Snapshot Mercury's First-Boot OOBE.
-fn snap_oobe(
-    args: &HeadlessArgs,
-    variant: Variant,
-    single: bool,
-    renderer: Option<&mut HeadlessRenderer>,
-    report: &mut HeadlessReport,
-) -> Result<(), HeadlessError> {
-    let stem = format!("{}-{}", SurfaceRole::Oobe.as_str(), variant_as_str(variant));
-    let target = Target {
-        stem: &stem,
-        single,
-    };
-    let mut session = HeadlessSession::<OobeMsg>::new(session_size(args), args.scale);
-    let mut app = OobeApp::sample_at(args.setup_step.as_deref());
-    let sizing = SurfaceSize::Stretch;
-    session.render_surface(&mut app, 0, sizing);
-    if let Some(path) = &args.script {
-        let script = Script::from_json(&fs::read_to_string(path)?)?;
-        let cell = RefCell::new(&mut app);
-        let outcome = session.run_script(
-            &script,
-            |ctx| cell.borrow().view(0, ctx),
-            |msg, now| {
-                cell.borrow_mut().update(0, msg, now);
-            },
-        )?;
-        report.events_dispatched += outcome.events_dispatched;
-    }
-    session.render_surface(&mut app, 0, sizing);
-    session.advance(Duration::from_millis(args.settle_ms));
-    session.render_surface(&mut app, 0, sizing);
-    if let (Some(base), Some(renderer)) = (&args.snap, renderer) {
-        let out = prepare(base, "png", &target)?;
-        renderer.snap_png_with_backdrop(&mut session, backdrop(args, Variant::Dark), &out)?;
-        report.snapshots.push(out);
-    }
-    if let Some(base) = &args.tree {
-        write_tree(base, &target, &session.tree_json(), report)?;
-    }
-    if args.audit {
-        audit_surface(&stem, &session, report);
-    }
-    Ok(())
 }
 
 /// Replay `--script` against surface `id`, returning the commands its

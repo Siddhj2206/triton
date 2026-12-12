@@ -94,8 +94,7 @@ type Commands = Vec<AppCommand<u32, NextMinute>>;
 pub struct LockApp {
     user: User,
     /// Outputs by a number that stays theirs.
-    outputs: Vec<(u32, String)>,
-    next_output: u32,
+    outputs: super::OutputList,
     input: TextInputState,
     revealed: bool,
     failures: u32,
@@ -162,8 +161,7 @@ impl LockApp {
     pub fn new(user: User, clock: Clock, check: Check) -> Self {
         Self {
             user,
-            outputs: Vec::new(),
-            next_output: 0,
+            outputs: super::OutputList::default(),
             input: TextInputState::default(),
             revealed: false,
             failures: 0,
@@ -420,6 +418,7 @@ impl LockApp {
 
     fn focus_fields(&self) -> Commands {
         self.outputs
+            .entries
             .iter()
             .map(|&(id, _)| AppCommand::Focus(id, field_key()))
             .collect()
@@ -442,6 +441,7 @@ impl ShellApp for LockApp {
             return Vec::new();
         }
         self.outputs
+            .entries
             .iter()
             .map(|(id, name)| {
                 (
@@ -491,14 +491,7 @@ impl ShellApp for LockApp {
     }
 
     fn on_outputs_changed(&mut self, outputs: &[OutputInfo], _now: Instant) -> Commands {
-        self.outputs
-            .retain(|(_, name)| outputs.iter().any(|o| o.name == *name));
-        for output in outputs {
-            if self.outputs.iter().all(|(_, name)| *name != output.name) {
-                self.outputs.push((self.next_output, output.name.clone()));
-                self.next_output += 1;
-            }
-        }
+        self.outputs.reconcile(outputs);
         let mut cmds = self.focus_fields();
         cmds.push(AppCommand::RedrawAll);
         cmds
