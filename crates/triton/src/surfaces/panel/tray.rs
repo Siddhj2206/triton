@@ -351,9 +351,7 @@ fn menu(view: &State, state: &ShellState) -> Element<ShellMessage> {
         .enumerate()
         .map(|(i, entry)| menu_entry(entry, view.selected == Some(i) && choosable(entry)))
         .collect();
-    col()
-        .w_full()
-        .children(menu_rows(&state.theme, m::WIDTH, None, entries))
+    col().w_full().children(menu_rows(&state.theme, entries))
 }
 
 /// Whose menu this is, and the way back to the apps.
@@ -364,15 +362,10 @@ fn heading(app: &str, state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<
         theme,
         ctx.interaction,
         ctx.anim,
-        IconButton {
-            key: NodeKey::named("tray-back"),
-            icon: Icon::ArrowBack,
-            toggled: false,
-            tone: ButtonTone::Text,
-            size: ButtonSize::S,
-            disabled: false,
-            on_click: Some(ClickHandler::new(|| send(TrayMsg::Back))),
-        },
+        IconButton::new("tray-back", Icon::ArrowBack)
+            .tone(ButtonTone::Text)
+            .size(ButtonSize::S)
+            .on_click(|| send(TrayMsg::Back)),
     );
     row()
         .w_full()

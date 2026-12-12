@@ -99,9 +99,7 @@ use crate::platform::egl::{Egl, EglSurface};
 use crate::platform::wl_egl::{EglWindow, WlEgl};
 use crate::text::TextEngine;
 use crate::timer::TimerScheduler;
-use crate::ui::{
-    BlurRect, BuiltFrame, InputEvent, InteractionState, Key, LayoutTree, Modifiers, measure_tree,
-};
+use crate::ui::{BlurRect, BuiltFrame, InputEvent, InteractionState, Key, LayoutTree, Modifiers};
 
 /// Re-exported layer-shell enums for safe consumer use without importing SCTK directly.
 pub use smithay_client_toolkit::shell::wlr_layer::{

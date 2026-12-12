@@ -1,8 +1,8 @@
 //! Laid-out frame: hit targets, semantic node snapshot, and input dispatch.
 
 use super::{
-    BlurRect, ClickHandler, DragEvent, DragGestureHandler, DragHandler, DragPhase, HoverHandler,
-    InputEvent, InteractionState, KeyHandler, NodeKey, PointerButton, ScrollDelta, ScrollHandler,
+    BlurRect, ClickHandler, DragEvent, DragGestureHandler, DragPhase, HoverHandler, InputEvent,
+    InteractionState, KeyHandler, NodeKey, PointerButton, ScrollDelta, ScrollHandler,
     ScrollbarStyle,
 };
 use crate::style::Rect;
@@ -41,7 +41,6 @@ pub struct HitEntry<M> {
     pub on_click: Option<ClickHandler<M>>,
     pub on_secondary_click: Option<ClickHandler<M>>,
     pub on_middle_click: Option<ClickHandler<M>>,
-    pub on_drag: Option<DragHandler<M>>,
     pub on_drag_gesture: Option<DragGestureHandler<M>>,
     pub on_key: Option<KeyHandler<M>>,
     pub on_surface_key: Option<KeyHandler<M>>,
@@ -75,7 +74,7 @@ impl<M> HitEntry<M> {
 
 impl<M> HitEntry<M> {
     fn is_draggable(&self) -> bool {
-        self.on_drag.is_some() || self.on_drag_gesture.is_some()
+        self.on_drag_gesture.is_some()
     }
 
     /// Takes part in the primary-button press / hover / focus hit test.
@@ -221,6 +220,15 @@ impl<M> Default for BuiltFrame<M> {
 }
 
 impl<M> BuiltFrame<M> {
+    /// Anchor to the topmost matching trigger in this surface.
+    pub fn popover(&self, trigger: NodeKey, size: (f32, f32), viewport: Rect) -> Option<Rect> {
+        self.hits
+            .iter()
+            .rev()
+            .find(|hit| hit.key == Some(trigger))
+            .map(|hit| hit.rect.popover(size, viewport))
+    }
+
     /// Store the offsets this paint resolved for
     /// [`InteractionState::request_scroll_into_view`] and clear the requests,
     /// except those in [`Self::scroll_deferred`].
@@ -364,9 +372,6 @@ impl<M> BuiltFrame<M> {
                 }
                 if let Some(drag_key) = interaction.dragging {
                     if let Some(entry) = self.drag_entry(drag_key) {
-                        if let Some(on_drag) = &entry.on_drag {
-                            msgs.push(on_drag(x, y, entry.rect));
-                        }
                         if let Some(on_gesture) = &entry.on_drag_gesture
                             && let Some(m) = on_gesture(DragEvent {
                                 phase: DragPhase::Move,
@@ -473,9 +478,6 @@ impl<M> BuiltFrame<M> {
                     interaction.dragging = entry.key;
                     interaction.pressed = entry.key;
                     interaction.drag_origin = Some((x, y));
-                    if let Some(on_drag) = &entry.on_drag {
-                        msgs.push(on_drag(x, y, entry.rect));
-                    }
                     if let Some(on_gesture) = &entry.on_drag_gesture
                         && let Some(m) = on_gesture(DragEvent {
                             phase: DragPhase::Start,

@@ -5,8 +5,8 @@
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
 use triton_engine::{
-    Element, FontSpec, Gradient, HeadlessRenderer, HeadlessSession, InputEvent, LineCap, LineJoin,
-    Path, Rgba, SubtreeTransform, box_, col, path, row, text,
+    Element, FontSpec, Gradient, HeadlessRenderer, HeadlessSession, InputEvent, LineJoin, Path,
+    Rgba, SubtreeTransform, box_, col, path, row, text,
 };
 
 const RED: Rgba = Rgba::from_rgba(1.0, 0.0, 0.0, 1.0);
@@ -109,7 +109,7 @@ fn rotation_carries_children_and_text() {
 }
 
 #[test]
-fn linear_and_radial_gradient_backgrounds() {
+fn linear_and_vertical_gradient_backgrounds() {
     let mut s = HeadlessSession::<()>::new((200.0, 100.0), 1.0);
     s.render(|_| {
         row()
@@ -118,9 +118,12 @@ fn linear_and_radial_gradient_backgrounds() {
                     .size(100.0, 100.0)
                     .bg_gradient(Gradient::linear(0.0).colors([RED, BLUE])),
             )
-            .child(box_().size(100.0, 100.0).fill(
-                Gradient::radial().colors([Rgba::WHITE, Rgba::from_rgba(1.0, 1.0, 1.0, 0.0)]),
-            ))
+            .child(
+                box_().size(100.0, 100.0).fill(
+                    Gradient::linear(-FRAC_PI_2)
+                        .colors([Rgba::WHITE, Rgba::from_rgba(1.0, 1.0, 1.0, 0.0)]),
+                ),
+            )
     });
     let shot = shoot("gradients", &mut s);
     let l = shot.px(2, 50);
@@ -132,28 +135,24 @@ fn linear_and_radial_gradient_backgrounds() {
         (110..145).contains(&m[0]) && (110..145).contains(&m[2]),
         "midpoint mix: {m:?}"
     );
-    // Radial: opaque center, transparent at the inscribed edge and corners.
-    assert!(shot.px(150, 50)[3] > 245);
+    assert!(shot.px(150, 97)[3] > 245);
     assert!(shot.px(150, 2)[3] < 15);
-    assert_eq!(shot.px(199, 0)[3], 0);
 }
 
 #[test]
-fn path_fill_stroke_trim_and_view_box() {
+fn path_fill_stroke_and_view_box() {
     let mut s = HeadlessSession::<()>::new((240.0, 80.0), 2.0);
     s.render(|_| {
         row()
             .gap(0.0)
             // Filled circle; the element is sized to the geometry's extent
             // from the origin (70×70).
-            .child(path::<()>(Path::circle(40.0, 40.0, 30.0)).fill(RED))
-            // Half-trimmed ring stroke with round caps.
+            .child(path::<()>(Path::svg("M70 40A30 30 0 1 1 10 40A30 30 0 1 1 70 40Z")).fill(RED))
             .child(
-                path(Path::arc(40.0, 40.0, 30.0, -FRAC_PI_2, 2.0 * PI))
+                path(Path::svg("M40 10A30 30 0 0 1 40 70"))
                     .view_box(80.0, 80.0)
                     .stroke(8.0, BLUE)
-                    .stroke_cap(LineCap::Round)
-                    .trim(0.0, 0.5),
+,
             )
             // A 24×24 SVG check scaled up to 80×80 with a gradient fill.
             .child(
@@ -197,17 +196,18 @@ fn dashed_and_joined_strokes_and_rotated_path() {
     s.render(|_| {
         row()
             .child(
-                path::<()>(Path::new().move_to(0.0, 50.0).line_to(100.0, 50.0))
+                path::<()>(Path::svg("M0 50H20 M40 50H60"))
                     .size(100.0, 100.0)
-                    .stroke(10.0, RED)
-                    .dash(&[20.0, 20.0], 0.0),
+                    .stroke(10.0, RED),
             )
             .child(
-                path(Path::star(50.0, 50.0, 5, 40.0, 18.0))
-                    .size(100.0, 100.0)
-                    .stroke(4.0, BLUE)
-                    .stroke_join(LineJoin::Round)
-                    .transform(SubtreeTransform::rotation(PI / 5.0)),
+                path(Path::svg(
+                    "M50 10L61 35L88 38L67 56L74 82L50 68L26 82L33 56L12 38L39 35Z",
+                ))
+                .size(100.0, 100.0)
+                .stroke(4.0, BLUE)
+                .stroke_join(LineJoin::Round)
+                .transform(SubtreeTransform::rotation(PI / 5.0)),
             )
     });
     let shot = shoot("dash_star", &mut s);
@@ -226,7 +226,7 @@ fn moving_a_path_reuses_its_cached_mask() {
     let view = |dx: f32| {
         move |_: &mut triton_engine::ViewContext<'_>| -> Element<()> {
             box_().size(200.0, 100.0).child(
-                path(Path::star(30.0, 30.0, 6, 28.0, 12.0))
+                path(Path::svg("M30 2L58 30L30 58L2 30Z"))
                     .fill(RED)
                     .transform(SubtreeTransform::translation(dx, 0.0)),
             )
@@ -256,9 +256,10 @@ fn a_cut_leaves_a_clear_gap_around_the_other_shape() {
     let mut s = HeadlessSession::<()>::new((100.0, 100.0), 1.0);
     s.render(|_| {
         // A red square with a circle and a gap of 5 taken out of its middle.
-        path::<()>(Path::rect(0.0, 0.0, 80.0, 80.0))
-            .fill(RED)
-            .cut(Path::circle(40.0, 40.0, 10.0), 5.0)
+        path::<()>(Path::svg("M0 0H80V80H0Z")).fill(RED).cut(
+            Path::svg("M50 40A10 10 0 1 1 30 40A10 10 0 1 1 50 40Z"),
+            5.0,
+        )
     });
     let shot = shoot("cut", &mut s);
     assert_eq!(shot.px(40, 40)[3], 0, "the shape itself is gone");
@@ -276,7 +277,7 @@ fn a_stretched_path_fills_its_box_and_keeps_its_stroke() {
             .w_full()
             .h(40.0)
             .child(
-                path::<()>(Path::rect(0.0, 0.0, 5.0, 10.0))
+                path::<()>(Path::svg("M0 0H5V10H0Z"))
                     .stretch(10.0, 10.0)
                     .absolute()
                     .inset_xy(0.0, 0.0)
@@ -310,7 +311,7 @@ fn text_and_path_masks_draw_from_their_own_atlases() {
     s.render(|_| {
         row()
             .gap(0.0)
-            .child(path::<()>(Path::circle(20.0, 20.0, 16.0)).fill(RED))
+            .child(path::<()>(Path::svg("M36 20A16 16 0 1 1 4 20A16 16 0 1 1 36 20Z")).fill(RED))
             .child(text("Triton", FontSpec::ui(16.0), Rgba::WHITE))
     });
     let kinds: Vec<AtlasKind> = s

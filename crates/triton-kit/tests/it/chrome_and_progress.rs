@@ -21,9 +21,9 @@ use triton_engine::ui::{
 use triton_kit::Theme;
 use triton_kit::metric;
 use triton_kit::{
-    Badge, CapPart, KeyHint, KeycapStyle, MeterMode, PillStatus, Progress, TagSize, badge, badged,
-    hint_strip, keycap, level_meter, overflow_pill, status_pill, tag, wave_avatar,
-    wave_avatar_image, wavy_progress, wavy_ring,
+    Badge, CapPart, KeyHint, PillStatus, Progress, TagSize, badge, badged, hint_strip, keycap,
+    level_meter, overflow_pill, status_pill, tag, wave_avatar, wave_avatar_image, wavy_progress,
+    wavy_ring,
 };
 
 const EPS: f32 = 1e-3;
@@ -416,7 +416,7 @@ fn keycap_flat_is_small_and_bordered() {
         let mut dl = DrawList::default();
         let theme = Theme::dark();
         paint::<Msg>(
-            keycap("K", KeycapStyle::Flat, &theme),
+            keycap("K", &theme),
             (80.0, 40.0),
             scale,
             &InteractionState::default(),
@@ -435,51 +435,6 @@ fn keycap_flat_is_small_and_bordered() {
         assert!(q.border[3] > 0.0, "border painted");
         assert!(glyph_count(&dl) >= 1, "key label");
     }
-}
-
-#[test]
-fn keycap_raised_has_darker_bottom_edge() {
-    let mut text = TextEngine::new();
-    let mut dl = DrawList::default();
-    let theme = Theme::dark();
-    paint::<Msg>(
-        keycap("Ctrl", KeycapStyle::Raised, &theme),
-        (120.0, 60.0),
-        1.0,
-        &InteractionState::default(),
-        &mut text,
-        &mut dl,
-    );
-    let qs = quads(&dl);
-    let body = qs
-        .iter()
-        .find(|q| fill_is(q, theme.scheme.surface_container_high.to_array()))
-        .expect("surface_container_high body");
-    assert!(
-        body.dst[2] >= metric::keycap::SIZE_RAISED - EPS,
-        "min width"
-    );
-    assert!(
-        (body.dst[3] - metric::keycap::SIZE_RAISED).abs() < EPS,
-        "height"
-    );
-    let radius = metric::keycap::RADIUS;
-    assert!(
-        body.radii.iter().all(|&r| (r - radius).abs() < EPS),
-        "radius"
-    );
-    // 2px darker strip hugging the bottom edge.
-    let strip = qs
-        .iter()
-        .find(|q| (q.dst[3] - 2.0).abs() < EPS)
-        .expect("2px bottom strip");
-    assert!(strip.fill[3] > 0.2, "darker strip visible");
-    let strip_bottom = strip.dst[1] + strip.dst[3];
-    let body_bottom = body.dst[1] + body.dst[3];
-    assert!(
-        (strip_bottom - body_bottom).abs() < EPS,
-        "strip hugs bottom edge"
-    );
 }
 
 // ── hint_strip ───────────────────────────────────────────────────────────────
@@ -732,16 +687,10 @@ fn level_meter_paints_three_bars_anchored_bottom() {
     let mut text = TextEngine::new();
     let mut anim = Animator::new();
     let theme = Theme::dark();
-    anim.begin_frame(Instant::now(), false);
+    anim.begin_frame(Instant::now(), true);
     let mut dl = DrawList::default();
     paint::<Msg>(
-        level_meter(
-            "eq",
-            MeterMode::Levels([0.2, 0.6, 1.0]),
-            (24.0, 16.0),
-            &theme,
-            &mut anim,
-        ),
+        level_meter("eq", (24.0, 16.0), &theme, &mut anim),
         (80.0, 40.0),
         1.0,
         &InteractionState::default(),
@@ -774,14 +723,9 @@ fn level_meter_paints_three_bars_anchored_bottom() {
     for &(b, _) in &visible_heights {
         assert!((b - bottom).abs() < EPS, "bottom aligned");
     }
-    // Ordered visible heights 0.2 < 0.6 < 1.0 (first-seen springs start at target).
-    assert!(
-        visible_heights[0].1 < visible_heights[1].1 && visible_heights[1].1 < visible_heights[2].1
-    );
-    assert!(
-        (visible_heights[2].1 - 16.0).abs() < EPS,
-        "level 1.0 fills height"
-    );
+    for ((_, h), ratio) in visible_heights.iter().zip([0.4, 0.65, 0.5]) {
+        assert!((h - 16.0 * ratio).abs() < EPS);
+    }
 }
 
 fn capsules_or_fills(dl: &DrawList) -> Vec<QuadInstance> {
@@ -806,7 +750,7 @@ fn level_meter_playing_animates_and_freezes_under_reduce_motion() {
         let mut dl = DrawList::default();
         anim.begin_frame(t0 + Duration::from_millis(ms), false);
         paint::<Msg>(
-            level_meter("eq", MeterMode::Playing, (24.0, 16.0), &theme, &mut anim),
+            level_meter("eq", (24.0, 16.0), &theme, &mut anim),
             (80.0, 40.0),
             1.0,
             &InteractionState::default(),
@@ -826,7 +770,7 @@ fn level_meter_playing_animates_and_freezes_under_reduce_motion() {
         let mut dl = DrawList::default();
         anim.begin_frame(t0 + Duration::from_millis(ms), true);
         paint::<Msg>(
-            level_meter("eq", MeterMode::Playing, (24.0, 16.0), &theme, &mut anim),
+            level_meter("eq", (24.0, 16.0), &theme, &mut anim),
             (80.0, 40.0),
             1.0,
             &InteractionState::default(),
@@ -839,7 +783,7 @@ fn level_meter_playing_animates_and_freezes_under_reduce_motion() {
         let mut dl = DrawList::default();
         anim.begin_frame(t0 + Duration::from_millis(ms), true);
         paint::<Msg>(
-            level_meter("eq", MeterMode::Playing, (24.0, 16.0), &theme, &mut anim),
+            level_meter("eq", (24.0, 16.0), &theme, &mut anim),
             (80.0, 40.0),
             1.0,
             &InteractionState::default(),
@@ -888,7 +832,7 @@ fn clock_driven_indicators_drive_is_animating() {
 
     anim.begin_frame(t0 + Duration::from_millis(32), false);
     paint::<Msg>(
-        level_meter("eq", MeterMode::Playing, (24.0, 16.0), &theme, &mut anim),
+        level_meter("eq", (24.0, 16.0), &theme, &mut anim),
         (80.0, 40.0),
         1.0,
         &interaction,
@@ -928,7 +872,7 @@ fn clock_driven_indicators_drive_is_animating() {
     for ms in [80u64, 300, 500] {
         anim.begin_frame(t0 + Duration::from_millis(ms), true);
         paint::<Msg>(
-            level_meter("eq", MeterMode::Playing, (24.0, 16.0), &theme, &mut anim),
+            level_meter("eq", (24.0, 16.0), &theme, &mut anim),
             (80.0, 40.0),
             1.0,
             &interaction,

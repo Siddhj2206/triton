@@ -8,11 +8,10 @@ use crate::shell::ShellMessage;
 use crate::state::ShellState;
 use triton_design::icon::Icon;
 use triton_design::typography::TypeStyle;
-use triton_engine::ui::ClickHandler;
+
 use triton_engine::{Element, InputEvent, Key, NodeKey, ViewContext, col, row, text};
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, SearchField, SearchMode, TextInputAction, TextInputState,
-    button, search_field,
+    Button, ButtonSize, ButtonTone, TextInput, TextInputAction, TextInputState, button, text_input,
 };
 use triton_services::{CalendarState, ClipContent, calendar_link};
 
@@ -106,14 +105,10 @@ fn small(
         &state.theme,
         ctx.interaction,
         ctx.anim,
-        Button {
-            key: NodeKey::named(key),
-            label: label.to_owned(),
-            tone,
-            size: ButtonSize::S,
-            on_click: Some(ClickHandler::new(send(calendar(msg)))),
-            ..Button::default()
-        },
+        Button::new(key, label)
+            .tone(tone)
+            .size(ButtonSize::S)
+            .on_click(send(calendar(msg))),
     )
 }
 
@@ -152,17 +147,16 @@ pub(super) fn links(
         );
     }
 
-    let field = search_field(
+    let field = text_input(
         &state.theme,
         ctx.interaction,
-        ctx.text,
         &draft.link,
-        SearchField {
+        TextInput {
             key: NodeKey::named("settings-calendar-link"),
             placeholder: "Calendar link (.ics)".to_owned(),
-            mode: SearchMode::Command,
-            keycap_hint: None,
-            on_clear: None,
+            lead_icon: None,
+            radius: triton_design::shape::RADII.full,
+            error: None,
             on_event: Some(Box::new(|event: &InputEvent| {
                 let press = KeyPress::from_event(event)?;
                 Some(ShellMessage::Settings(calendar(CalendarMsg::Typed(press))))

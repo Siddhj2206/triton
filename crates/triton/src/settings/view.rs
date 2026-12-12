@@ -12,9 +12,8 @@ use triton_engine::ui::ClickHandler;
 use triton_engine::{Edges, Element, InputEvent, Key, NodeKey, ViewContext, col, icon, row};
 use triton_kit::{
     ButtonSize, ButtonTone, IconButton, NavItem, ScrollAreaOptions, ScrollExtent, SearchField,
-    SearchMode, SectionStyle, WindowSidebar, empty_state, icon_button, list_group, list_row,
-    list_row_text, nav_item, page_heading, scroll_area, search_field, section_header,
-    window_sidebar,
+    SectionStyle, WindowSidebar, empty_state, icon_button, list_group, list_row, list_row_text,
+    nav_item, page_heading, scroll_area, search_field, section_header, window_sidebar,
 };
 
 pub(crate) fn nav_key(page: Page) -> NodeKey {
@@ -65,12 +64,10 @@ fn sidebar(
     let field = search_field(
         theme,
         ctx.interaction,
-        ctx.text,
         &settings.query,
         SearchField {
             key: search_key(),
             placeholder: "Search settings".to_owned(),
-            mode: SearchMode::Search,
             keycap_hint: None,
             on_clear: None,
             on_event: None,

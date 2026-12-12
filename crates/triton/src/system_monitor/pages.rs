@@ -779,15 +779,11 @@ fn system(state: &ShellState, width: f32, ctx: &mut ViewContext<'_>) -> Vec<Elem
             theme,
             ctx.interaction,
             ctx.anim,
-            Button {
-                key: NodeKey::named("monitor-copy-report"),
-                label: "Copy".to_owned(),
-                lead_icon: Some(Icon::ContentCopy),
-                tone: ButtonTone::Tonal,
-                size: ButtonSize::S,
-                on_click: Some(ClickHandler::new(send(MonitorMsg::Copy(copy)))),
-                ..Button::default()
-            },
+            Button::new("monitor-copy-report", "Copy")
+                .lead_icon(Icon::ContentCopy)
+                .tone(ButtonTone::Tonal)
+                .size(ButtonSize::S)
+                .on_click(send(MonitorMsg::Copy(copy))),
         ));
     let rows = lines
         .into_iter()

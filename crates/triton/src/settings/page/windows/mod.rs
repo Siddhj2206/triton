@@ -29,9 +29,9 @@ use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
 use triton_engine::{Element, InputEvent, NodeKey, ViewContext, col, icon, text};
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, ConfirmDialog, ListFill, SearchField, SearchMode,
-    SegmentedItem, SegmentedStyle, SliderOptions, TextInput, button, confirm_dialog, list_group,
-    list_row, list_row_text, search_field, segmented, slider, switch, text_input,
+    Button, ButtonSize, ButtonTone, ConfirmDialog, ListFill, SearchField, SegmentedItem,
+    SegmentedStyle, TextInput, button, confirm_dialog, list_group, list_row, list_row_text,
+    search_field, segmented, slider, text_input,
 };
 use triton_services::apps::{App, find_by_app_id};
 
@@ -68,15 +68,11 @@ fn rule_btn(
         &state.theme,
         ctx.interaction,
         ctx.anim,
-        Button {
-            key: NodeKey::named(key),
-            label: label.to_owned(),
-            tone,
-            size: ButtonSize::S,
-            disabled,
-            on_click: Some(ClickHandler::new(rule_msg(on))),
-            ..Button::default()
-        },
+        Button::new(key, label)
+            .tone(tone)
+            .size(ButtonSize::S)
+            .disabled(disabled)
+            .on_click(rule_msg(on)),
     )
 }
 
@@ -87,15 +83,7 @@ fn rule_switch(
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
 ) -> Message {
-    switch(
-        NodeKey::named(key),
-        on,
-        false,
-        &state.theme,
-        ctx.interaction,
-        ctx.anim,
-        rule_msg(on_toggle),
-    )
+    crate::settings::blocks::toggle(key, on, rule_msg(on_toggle), state, ctx)
 }
 
 fn field_input(
@@ -109,7 +97,6 @@ fn field_input(
     text_input(
         &state.theme,
         ctx.interaction,
-        ctx.text,
         value,
         TextInput {
             key: NodeKey::named(key),
@@ -182,10 +169,6 @@ fn with(layout: &Layout, change: impl FnOnce(&mut Values)) -> SettingsMsg {
 }
 
 /// A slider over whole pixels.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "a page view takes the window context positionally, like a kit widget"
-)]
 fn pixels(
     key: &str,
     title: &str,
@@ -193,17 +176,17 @@ fn pixels(
     (low, high): (u16, u16),
     layout: &Layout,
     set: fn(&mut Values, u16),
-    width: f32,
-    state: &ShellState,
-    ctx: &mut ViewContext<'_>,
+    page: crate::settings::blocks::PageCtx<'_, '_>,
 ) -> Message {
+    let crate::settings::blocks::PageCtx { width, state, ctx } = page;
     let span = f32::from(high - low);
     let layout = layout.clone();
     let control = slider(
-        NodeKey::named(key),
-        f32::from(held.clamp(low, high) - low) / span,
-        width - 2.0 * m::ROW_PAD,
-        SliderOptions::default(),
+        triton_kit::Slider::new(
+            NodeKey::named(key),
+            f32::from(held.clamp(low, high) - low) / span,
+            width - 2.0 * m::ROW_PAD,
+        ),
         &state.theme,
         ctx.interaction,
         ctx.anim,
@@ -264,9 +247,7 @@ pub(super) fn body(
             (0, 48),
             layout,
             |v, n| v.gaps = Some(n),
-            width,
-            state,
-            ctx,
+            crate::settings::blocks::PageCtx { width, state, ctx },
         ),
         pixels(
             "settings-radius",
@@ -275,9 +256,7 @@ pub(super) fn body(
             (0, 32),
             layout,
             |v, n| v.radius = Some(n),
-            width,
-            state,
-            ctx,
+            crate::settings::blocks::PageCtx { width, state, ctx },
         ),
         Setting::new("New window width")
             .below(choice("settings-column", columns, state))
@@ -316,9 +295,7 @@ pub(super) fn body(
                 (1, 12),
                 layout,
                 set_width,
-                width,
-                state,
-                ctx,
+                crate::settings::blocks::PageCtx { width, state, ctx },
             ));
         }
         page.push(group("", rows, state));
@@ -487,12 +464,10 @@ fn app_picker_panel(editor: &RuleEditor, state: &ShellState, ctx: &mut ViewConte
     let search = search_field(
         theme,
         ctx.interaction,
-        ctx.text,
         &editor.app_filter,
         SearchField {
             key: NodeKey::named("rule-app-filter"),
             placeholder: "Search apps or pick an open window".to_owned(),
-            mode: SearchMode::Search,
             keycap_hint: None,
             on_clear: Some(ClickHandler::new(rule_msg(WindowRuleMsg::ClearAppFilter))),
             on_event: Some(Box::new(|event: &InputEvent| {
@@ -758,10 +733,10 @@ fn rule_editor_body(
             theme,
             scopes
                 .into_iter()
-                .map(|(label, scope)| SegmentedItem {
-                    icon: None,
-                    label: Some(label.to_owned()),
-                    on_click: Some(ClickHandler::new(rule_msg(WindowRuleMsg::SetScope(scope)))),
+                .map(|(label, scope)| {
+                    SegmentedItem::new()
+                        .label(label)
+                        .on_click(rule_msg(WindowRuleMsg::SetScope(scope)))
                 })
                 .collect(),
         );
@@ -791,10 +766,10 @@ fn rule_editor_body(
         theme,
         opens
             .into_iter()
-            .map(|(label, mode)| SegmentedItem {
-                icon: None,
-                label: Some(label.to_owned()),
-                on_click: Some(ClickHandler::new(rule_msg(WindowRuleMsg::SetOpens(mode)))),
+            .map(|(label, mode)| {
+                SegmentedItem::new()
+                    .label(label)
+                    .on_click(rule_msg(WindowRuleMsg::SetOpens(mode)))
             })
             .collect(),
     );
@@ -828,10 +803,10 @@ fn rule_editor_body(
         theme,
         widths
             .into_iter()
-            .map(|(label, value)| SegmentedItem {
-                icon: None,
-                label: Some(label.to_owned()),
-                on_click: Some(ClickHandler::new(rule_msg(WindowRuleMsg::SetWidth(value)))),
+            .map(|(label, value)| {
+                SegmentedItem::new()
+                    .label(label)
+                    .on_click(rule_msg(WindowRuleMsg::SetWidth(value)))
             })
             .collect(),
     );
@@ -845,10 +820,7 @@ fn rule_editor_body(
         let span = f32::from(FIXED_WIDTH_MAX - FIXED_WIDTH_MIN);
         let frac = f32::from(px.clamp(FIXED_WIDTH_MIN, FIXED_WIDTH_MAX) - FIXED_WIDTH_MIN) / span;
         let width_slider = slider(
-            NodeKey::named("rule-field-width-px"),
-            frac,
-            slider_width,
-            SliderOptions::default(),
+            triton_kit::Slider::new(NodeKey::named("rule-field-width-px"), frac, slider_width),
             theme,
             ctx.interaction,
             ctx.anim,
@@ -882,10 +854,7 @@ fn rule_editor_body(
             let frac =
                 f32::from(px.clamp(FIXED_HEIGHT_MIN, FIXED_HEIGHT_MAX) - FIXED_HEIGHT_MIN) / span;
             let height_slider = slider(
-                NodeKey::named("rule-field-height-px"),
-                frac,
-                slider_width,
-                SliderOptions::default(),
+                triton_kit::Slider::new(NodeKey::named("rule-field-height-px"), frac, slider_width),
                 theme,
                 ctx.interaction,
                 ctx.anim,
@@ -931,10 +900,11 @@ fn rule_editor_body(
     ));
     if let Some(radius) = rule.radius {
         let radius_slider = slider(
-            NodeKey::named("rule-field-radius-px"),
-            f32::from(radius.min(32)) / 32.0,
-            slider_width,
-            SliderOptions::default(),
+            triton_kit::Slider::new(
+                NodeKey::named("rule-field-radius-px"),
+                f32::from(radius.min(32)) / 32.0,
+                slider_width,
+            ),
             theme,
             ctx.interaction,
             ctx.anim,
@@ -962,10 +932,7 @@ fn rule_editor_body(
     if let Some(percent) = rule.opacity {
         let frac = f32::from(percent.clamp(20, 100) - 20) / 80.0;
         let opacity_slider = slider(
-            NodeKey::named("rule-field-opacity-pct"),
-            frac,
-            slider_width,
-            SliderOptions::default(),
+            triton_kit::Slider::new(NodeKey::named("rule-field-opacity-pct"), frac, slider_width),
             theme,
             ctx.interaction,
             ctx.anim,

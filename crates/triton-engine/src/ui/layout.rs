@@ -24,8 +24,7 @@ pub struct LayoutTree {
     root: Option<NodeId>,
     /// Reused child-id stack for reconciliation (no per-container allocation).
     scratch: Vec<NodeId>,
-    /// Solves that panicked and were laid out again from a fresh tree.
-    recovered: u32,
+
     /// Record [`crate::ui::NodeInfo`] semantic snapshots during paint (headless
     /// inspection / tests). The live Wayland runtime turns this off so a frame
     /// allocates no per-node key paths or text copies.
@@ -54,7 +53,7 @@ impl LayoutTree {
             tree: TaffyTree::new(),
             root: None,
             scratch: Vec::new(),
-            recovered: 0,
+
             record_nodes: true,
         }
     }
@@ -78,25 +77,7 @@ impl LayoutTree {
         self.tree.total_node_count()
     }
 
-    /// How many solves panicked and were laid out again from a fresh tree.
-    /// Always zero unless the retained tree has a bug; tests assert on it.
-    pub fn recovered_panics(&self) -> u32 {
-        self.recovered
-    }
-
-    /// Reconcile `root` into the retained tree and solve layout.
-    ///
-    /// Reusing Taffy nodes is only safe while Taffy's per-node state stays
-    /// valid. Two guards keep a frame from crashing the shell when it doesn't:
-    ///
-    /// - A frame that removes an absolutely placed node, or moves a node in or
-    ///   out of absolute placement, starts from a fresh tree. Taffy keeps each containing block's list of the absolute boxes
-    ///   it placed ("hoisted children") and refreshes it only when it lays that
-    ///   block out again, which it skips for a cached, empty or hidden block;
-    ///   its rounding pass then indexes the removed node (`ce1a455`). Panels
-    ///   opening and closing are the frames that do this, so the cost is rare.
-    /// - A solve that panics anyway is retried once on a fresh tree, so a
-    ///   retention bug costs one frame's cache instead of the session.
+    /// Reconcile the view and solve only the dirty parts of the tree.
     fn solve<M>(
         &mut self,
         root: &Element<M>,
@@ -111,32 +92,15 @@ impl LayoutTree {
                 .1
                 .map_or(AvailableSpace::MaxContent, AvailableSpace::Definite),
         };
-        let retained = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let mut pass = Reconcile {
-                ids: std::mem::take(&mut self.scratch),
-                hoisting_changed: false,
-            };
-            let mut root_id = reconcile(&mut self.tree, self.root, root, &mut pass);
-            self.scratch = pass.ids;
-            if pass.hoisting_changed {
-                self.tree.clear();
-                root_id = build_fresh(&mut self.tree, root);
-            }
-            // A root that could not be reused was removed by `reconcile`.
-            self.root = Some(root_id);
-            compute(&mut self.tree, root_id, avail, text);
-            root_id
-        }));
-        retained.unwrap_or_else(|_| {
-            tracing::error!("retained layout panicked; laying this frame out from a fresh tree");
-            self.recovered += 1;
-            self.tree = TaffyTree::new();
-            self.scratch.clear();
-            let root_id = build_fresh(&mut self.tree, root);
-            self.root = Some(root_id);
-            compute(&mut self.tree, root_id, avail, text);
-            root_id
-        })
+        let mut pass = Reconcile {
+            ids: std::mem::take(&mut self.scratch),
+            position_changes: 0,
+        };
+        let root_id = reconcile(&mut self.tree, self.root, root, &mut pass);
+        self.scratch = pass.ids;
+        self.root = Some(root_id);
+        compute(&mut self.tree, root_id, avail, text);
+        root_id
     }
 
     /// Natural logical size of `root` (see [`measure_tree`]).
@@ -154,21 +118,18 @@ impl LayoutTree {
     /// Lay out and paint `root` into `draw_list` (see [`layout_and_paint`]).
     /// Hover and press fills and the press scale ease through `anim`, the
     /// surface's animator.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "the one-shot entry point takes every per-frame input the retained tree takes"
-    )]
     pub fn layout_and_paint<M>(
         &mut self,
         root: Element<M>,
         available: (Option<f32>, Option<f32>),
-        scale: f32,
-        interaction: &InteractionState,
-        anim: &mut Animator,
-        text: &mut TextEngine,
-        images: &ImageStore,
+        ctx: &mut crate::ViewContext<'_>,
         draw_list: &mut DrawList,
     ) -> BuiltFrame<M> {
+        let scale = ctx.scale;
+        let interaction = ctx.interaction;
+        let anim = &mut *ctx.anim;
+        let text = &mut *ctx.text;
+        let images = ctx.images;
         draw_list.clear();
         let root_id = self.solve(&root, available, text);
         let root_layout = self.tree.layout(root_id).expect("root layout");
@@ -218,10 +179,6 @@ pub fn measure_tree<M>(
 ///
 /// `images` is the CPU-side [`ImageStore`]; image elements resolve source
 /// pixel dimensions from it for `Cover`/`Contain`/`Fill` fitting.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "the one-shot entry point takes every per-frame input the retained tree takes"
-)]
 pub fn layout_and_paint<M>(
     root: Element<M>,
     available: (Option<f32>, Option<f32>),
@@ -235,11 +192,18 @@ pub fn layout_and_paint<M>(
     LayoutTree::new().layout_and_paint(
         root,
         available,
-        scale,
-        interaction,
-        &mut Animator::new(),
-        text,
-        images,
+        &mut crate::ViewContext {
+            now: std::time::Instant::now(),
+            logical_size: (
+                available.0.unwrap_or_default() as u32,
+                available.1.unwrap_or_default() as u32,
+            ),
+            scale,
+            interaction,
+            anim: &mut Animator::new(),
+            text,
+            images,
+        },
         draw_list,
     )
 }
@@ -281,7 +245,7 @@ struct Reconcile {
     ids: Vec<NodeId>,
     /// An absolutely placed node was removed, or a node moved in or out of
     /// absolute placement (see [`LayoutTree::solve`]).
-    hoisting_changed: bool,
+    position_changes: usize,
 }
 
 /// Layout-relevant leaf kind of an element; a node is reused only when the
@@ -322,6 +286,7 @@ fn reconcile<M>(
     elem: &Element<M>,
     pass: &mut Reconcile,
 ) -> NodeId {
+    let before = pass.position_changes;
     let want = leaf_kind(elem);
     let reusable = existing.filter(|&n| {
         let have = node_kind(tree, n);
@@ -337,7 +302,7 @@ fn reconcile<M>(
     if let Ok(style) = tree.style(node)
         && *style != elem.layout
     {
-        pass.hoisting_changed |= style.position != elem.layout.position;
+        pass.position_changes += usize::from(style.position != elem.layout.position);
         let _ = tree.set_style(node, elem.layout.clone());
     }
     match &elem.content {
@@ -390,6 +355,18 @@ fn reconcile<M>(
             }
         }
     }
+    // Taffy can skip an empty or hidden containing block during layout,
+    // leaving deleted absolute children in its rounding list. Replace just
+    // that block, reattaching its live children with their caches intact.
+    if pass.position_changes != before
+        && tree.hoisted_children(node).is_ok_and(|ids| !ids.is_empty())
+    {
+        let children = tree.children(node).expect("retained container");
+        tree.remove(node).expect("retained container");
+        return tree
+            .new_with_children(elem.layout.clone(), &children)
+            .expect("new containing block");
+    }
     node
 }
 
@@ -419,9 +396,10 @@ fn remove_subtree(tree: &mut TaffyTree<TextMeasureContext>, node: NodeId, pass: 
         if let Ok(children) = tree.children(n) {
             stack.extend(children);
         }
-        pass.hoisting_changed |= tree
-            .style(n)
-            .is_ok_and(|s| s.position == Position::Absolute);
+        pass.position_changes += usize::from(
+            tree.style(n)
+                .is_ok_and(|s| s.position == Position::Absolute),
+        );
         let _ = tree.remove(n);
     }
 }

@@ -16,11 +16,10 @@ use crate::state::ShellState;
 use crate::surfaces::panel::quick_settings::QsMessage;
 use triton_design::icon::Icon;
 use triton_design::typography::TypeStyle;
-use triton_engine::ui::ClickHandler;
+
 use triton_engine::{DragEvent, DragPhase, Element, NodeKey, ViewContext, box_, col, row, text};
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, SegmentedItem, SegmentedStyle, SliderOptions, button,
-    segmented, slider,
+    Button, ButtonSize, ButtonTone, SegmentedItem, SegmentedStyle, button, segmented, slider,
 };
 
 pub(super) fn body(
@@ -96,7 +95,7 @@ fn color_profile(
         held.is_none(),
         SettingsMsg::ColorProfile(screen.clone(), None),
     )];
-    for (path, name, _) in &state.icc_profiles {
+    for (path, name, _) in &state.catalog.icc_profiles {
         let pick = SettingsMsg::ColorProfile(screen.clone(), Some(path.clone()));
         options.push((name.clone(), held == Some(path), pick));
     }
@@ -112,6 +111,7 @@ fn color_profile(
     );
     let calibrated = held.map(|path| {
         state
+            .catalog
             .icc_profiles
             .iter()
             .any(|(p, _, curves)| p == path && *curves)
@@ -159,14 +159,10 @@ fn arrangements(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
                 &state.theme,
                 ctx.interaction,
                 ctx.anim,
-                Button {
-                    key: NodeKey::named(&format!("settings-arrangement-{at}")),
-                    label: "Forget".to_owned(),
-                    tone: ButtonTone::Text,
-                    size: ButtonSize::S,
-                    on_click: Some(ClickHandler::new(send(SettingsMsg::ForgetArrangement(at)))),
-                    ..Button::default()
-                },
+                Button::new(format!("settings-arrangement-{at}"), "Forget")
+                    .tone(ButtonTone::Text)
+                    .size(ButtonSize::S)
+                    .on_click(send(SettingsMsg::ForgetArrangement(at))),
             );
             Setting::new(title)
                 .glyph(Icon::Monitor)
@@ -244,11 +240,12 @@ fn night_light(
     let span = (high - low) as f32;
     let kelvin = state.prefs.night_temperature.clamp(low, high);
     let warmth = slider(
-        NodeKey::named("settings-night-temperature"),
-        // Further right is warmer.
-        (high - kelvin) as f32 / span,
-        width - 2.0 * m::ROW_PAD,
-        SliderOptions::default(),
+        triton_kit::Slider::new(
+            "settings-night-temperature",
+            // Further right is warmer.
+            (high - kelvin) as f32 / span,
+            width - 2.0 * m::ROW_PAD,
+        ),
         &state.theme,
         ctx.interaction,
         ctx.anim,
@@ -277,13 +274,9 @@ fn apply_bar(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMess
             &state.theme,
             ctx.interaction,
             ctx.anim,
-            Button {
-                key: NodeKey::named(key),
-                label: label.to_owned(),
-                tone,
-                on_click: Some(ClickHandler::new(display_msg(msg))),
-                ..Button::default()
-            },
+            Button::new(key, label)
+                .tone(tone)
+                .on_click(display_msg(msg)),
         )
     };
     row()
@@ -384,12 +377,10 @@ fn arrangement(
         &state.theme,
         shown
             .iter()
-            .map(|d| SegmentedItem {
-                icon: None,
-                label: Some(d.name.clone()),
-                on_click: Some(ClickHandler::new(display_msg(DisplayMsg::Select(
-                    d.name.clone(),
-                )))),
+            .map(|d| {
+                SegmentedItem::new()
+                    .label(d.name.clone())
+                    .on_click(display_msg(DisplayMsg::Select(d.name.clone())))
             })
             .collect(),
     );
@@ -442,14 +433,10 @@ fn screen(
             &state.theme,
             ctx.interaction,
             ctx.anim,
-            Button {
-                key: NodeKey::named("settings-pick-Orientation"),
-                label: setup.transform.label().to_owned(),
-                tone: ButtonTone::Tonal,
-                size: ButtonSize::S,
-                disabled: true,
-                ..Button::default()
-            },
+            Button::new("settings-pick-Orientation", setup.transform.label())
+                .tone(ButtonTone::Tonal)
+                .size(ButtonSize::S)
+                .disabled(true),
         );
         rows.push(
             Setting::new("Orientation")

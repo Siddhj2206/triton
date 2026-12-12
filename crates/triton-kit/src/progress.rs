@@ -338,24 +338,12 @@ pub fn wavy_ring<M>(
     root
 }
 
-/// Drive mode for [`level_meter`].
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum MeterMode {
-    /// Spring toward the given `0.0..=1.0` levels per bar (e.g. real capture
-    /// or playback volume fed in per frame).
-    Levels([f32; 3]),
-    /// Free-running playback animation from the animator clock (media is
-    /// playing but no per-sample levels are wired); holds three static
-    /// gentle bars under `reduce_motion`.
-    Playing,
-}
-
 /// 3-bar animated audio equalizer: rounded vertical `primary` bars anchored
 /// to the bottom edge, heights spring-smoothed through `anim` per bar
 /// (`key`-derived channels) — for the media pill's live-level indicator.
 pub fn level_meter<M>(
     key: impl Into<NodeKey>,
-    mode: MeterMode,
+
     size: (f32, f32),
     theme: &Theme,
     anim: &mut Animator,
@@ -364,15 +352,12 @@ pub fn level_meter<M>(
     let (w, h) = size;
     let gap = 3.0;
     let bar_w = ((w - 2.0 * gap) / 3.0).max(2.0);
-    let targets = match mode {
-        MeterMode::Levels(levels) => levels.map(|v| v.clamp(0.0, 1.0)),
-        MeterMode::Playing if anim.reduce_motion() => [0.4, 0.65, 0.5],
-        MeterMode::Playing => {
-            anim.request_continuous_frame();
-            let t = anim.elapsed_secs();
-            [0.3, 1.0, 2.0]
-                .map(|i| 0.3 + 0.55 * (0.5 + 0.5 * (t * (2.4 + i * 1.1) + i * 2.1).sin()))
-        }
+    let targets = if anim.reduce_motion() {
+        [0.4, 0.65, 0.5]
+    } else {
+        anim.request_continuous_frame();
+        let t = anim.elapsed_secs();
+        [0.3, 1.0, 2.0].map(|i| 0.3 + 0.55 * (0.5 + 0.5 * (t * (2.4 + i * 1.1) + i * 2.1).sin()))
     };
 
     let fill = theme.scheme.primary;

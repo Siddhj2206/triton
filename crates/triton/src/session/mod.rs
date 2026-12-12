@@ -11,9 +11,28 @@ pub(crate) mod passwd;
 pub mod ready;
 pub(crate) mod setup;
 
-use triton_engine::{
-    OutputInfo, SurfaceAnchor, SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec,
-};
+use triton_engine::{OutputInfo, SurfaceKeyboard, SurfaceLayer, SurfaceSpec};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PowerAction {
+    Suspend,
+    Restart,
+    ShutDown,
+}
+impl PowerAction {
+    pub fn run(self, mock: bool) {
+        let verb = match self {
+            Self::Suspend => "suspend",
+            Self::Restart => "reboot",
+            Self::ShutDown => "poweroff",
+        };
+        if mock {
+            tracing::info!(verb, "mock session power action");
+            return;
+        }
+        crate::util::run::detached("triton-session-power", "systemctl", [verb]);
+    }
+}
 
 /// Retain surface IDs and the first display's keyboard focus across hotplug.
 #[derive(Default)]
@@ -47,21 +66,12 @@ impl OutputList {
             .map(|(index, (id, name))| {
                 let spec = SurfaceSpec {
                     layer: SurfaceLayer::Top,
-                    anchor: SurfaceAnchor::TOP
-                        | SurfaceAnchor::BOTTOM
-                        | SurfaceAnchor::LEFT
-                        | SurfaceAnchor::RIGHT,
-                    sizing: SurfaceSize::Stretch,
                     keyboard: if index == 0 {
                         SurfaceKeyboard::Exclusive
                     } else {
                         SurfaceKeyboard::None
                     },
-                    namespace: namespace.to_owned(),
-                    exclusive_zone: -1,
-                    shaped_input: false,
-                    output: Some(name.clone()),
-                    ..SurfaceSpec::default()
+                    ..SurfaceSpec::fullscreen_overlay(namespace, name)
                 };
                 (*id, spec)
             })

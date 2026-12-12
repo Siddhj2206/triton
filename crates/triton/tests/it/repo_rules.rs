@@ -142,25 +142,13 @@ fn members_inherit_versions_and_lints() {
 /// Dependencies that keep their default features, each with why. Everything
 /// else in `[workspace.dependencies]` is `default-features = false`, and the
 /// member that needs a feature names it, so nobody pays for features they don't use.
-const DEFAULT_FEATURES_ON: [&str; 17] = [
+const DEFAULT_FEATURES_ON: [&str; 7] = [
     "jiff",       // its defaults are std, tz and tzdb, all used
     "clap",       // derive needs its defaults
     "libloading", // no features
     "serde_json", // std only
     "thiserror",  // std only
     "tracing",    // std and attributes, used
-    // triton-services' protocols and keyring crypto have always built with
-    // their defaults; trim them one at a time with a build to prove it.
-    "wayland-protocols",
-    "wayland-protocols-misc",
-    "wayland-protocols-wlr",
-    "wayland-server",
-    "aes",
-    "base64",
-    "cbc",
-    "getrandom",
-    "hkdf",
-    "sha2",
     "ttf-parser", // a test-only parser, as fontdb has it
 ];
 

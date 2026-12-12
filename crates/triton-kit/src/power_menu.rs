@@ -101,12 +101,12 @@ pub fn power_menu<M: 'static>(
         let (rest_bg, rest_fg) = power_tone_colors(item.tone, theme);
         // Only a destructive choice changes colour under focus.
         let strong = on && item.tone == PowerCellTone::Tertiary;
-        let bg = anim.color(
+        let bg = anim.animate(
             cell_key.child("power bg"),
             if strong { expanded_bg } else { rest_bg },
             Spring::EFFECTS,
         );
-        let fg = anim.color(
+        let fg = anim.animate(
             cell_key.child("power fg"),
             if strong { expanded_fg } else { rest_fg },
             Spring::EFFECTS,

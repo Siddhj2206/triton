@@ -56,7 +56,7 @@ impl TritonShell {
 
     /// The profiles on offer, as the Displays page opens.
     pub(super) fn read_color_profiles(&mut self) {
-        self.state.icc_profiles =
+        self.state.catalog.icc_profiles =
             triton_services::icc::display_profiles(&triton_services::icc::folders())
                 .into_iter()
                 .map(|(path, profile)| {

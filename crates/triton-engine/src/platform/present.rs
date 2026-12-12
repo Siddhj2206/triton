@@ -23,8 +23,16 @@ impl<A: ShellApp> Runtime<A> {
             )
         };
 
-        // 1. Build the declarative element tree safely.
-        let element = {
+        // Determine available layout constraints. Windows and lock
+        //    surfaces are compositor-sized.
+        let current = (logical.0 as f32, logical.1 as f32);
+        let avail = if is_layer {
+            sizing.avail(current)
+        } else {
+            (Some(current.0), Some(current.1))
+        };
+
+        let built = {
             let Some(host) = self.hosts.get_mut(&id) else {
                 return;
             };
@@ -39,34 +47,10 @@ impl<A: ShellApp> Runtime<A> {
                 images: &self.images,
             };
             let el = self.app.view(id, &mut ctx);
+            let built = host
+                .layout
+                .layout_and_paint(el, avail, &mut ctx, &mut self.draw_list);
             host.animator.end_frame();
-            el
-        };
-
-        // 2. Determine available layout constraints. Windows and lock
-        //    surfaces are compositor-sized.
-        let current = (logical.0 as f32, logical.1 as f32);
-        let avail = if is_layer {
-            sizing.avail(current)
-        } else {
-            (Some(current.0), Some(current.1))
-        };
-
-        // 3. Layout & paint into DrawList (retained layout tree per surface).
-        let built = {
-            let Some(host) = self.hosts.get_mut(&id) else {
-                return;
-            };
-            let built = host.layout.layout_and_paint(
-                element,
-                avail,
-                scale,
-                &host.interaction,
-                &mut host.animator,
-                &mut self.text,
-                &self.images,
-                &mut self.draw_list,
-            );
             built.commit_scroll(&mut host.interaction);
             // Glyphs left out for a full atlas are drawn by the next frame.
             if self.text.wants_another_frame() {

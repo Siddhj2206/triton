@@ -11,9 +11,8 @@ use triton_engine::{
 };
 use triton_kit::StateLayerExt;
 use triton_kit::{
-    ButtonSize, ButtonTone, IconButton, ListFill, ScrollAreaOptions, ScrollExtent, SliderOptions,
-    SliderSurface, icon_button, list_group, list_row, list_row_text, scroll_area, slider,
-    wavy_slider,
+    ButtonSize, ButtonTone, IconButton, ListFill, ScrollAreaOptions, ScrollExtent, SliderSurface,
+    icon_button, list_group, list_row, list_row_text, scroll_area, slider, wavy_slider,
 };
 use triton_services::{MediaAction, MediaPlayer, Repeat};
 
@@ -150,9 +149,16 @@ fn progress(
         .child(wave);
     if player.can_seek {
         let id = player.id.clone();
-        bar = bar.on_drag(move |x, _, rect| {
-            let at = ((x - rect.x) / rect.w.max(1.0)).clamp(0.0, 1.0);
-            ShellMessage::Media(MediaMsg::Seek(id.clone(), (at * 1000.0).round() as u16))
+        bar = bar.on_drag_gesture(move |event| {
+            matches!(
+                event.phase,
+                triton_engine::DragPhase::Start | triton_engine::DragPhase::Move
+            )
+            .then(|| {
+                let (x, rect) = (event.pos.0, event.rect);
+                let at = ((x - rect.x) / rect.w.max(1.0)).clamp(0.0, 1.0);
+                ShellMessage::Media(MediaMsg::Seek(id.clone(), (at * 1000.0).round() as u16))
+            })
         });
     }
     col().child(bar).child(
@@ -301,13 +307,12 @@ fn volume_row(
             theme.scheme.on_surface,
         ))
         .child(slider(
-            NodeKey::named("media-volume"),
-            f32::from(volume) / 100.0,
-            width - SIZE.icon_m - m::GAP,
-            SliderOptions {
-                surface: SliderSurface::OnGlass,
-                ..SliderOptions::default()
-            },
+            triton_kit::Slider::new(
+                NodeKey::named("media-volume"),
+                f32::from(volume) / 100.0,
+                width - SIZE.icon_m - m::GAP,
+            )
+            .surface(SliderSurface::OnGlass),
             theme,
             ctx.interaction,
             ctx.anim,
@@ -344,18 +349,13 @@ fn players(
                 theme,
                 ctx.interaction,
                 ctx.anim,
-                IconButton {
-                    key: NodeKey::named(&format!("media-row-play-{}", player.id)),
-                    icon: glyph,
-                    toggled: false,
-                    tone: ButtonTone::Text,
-                    size: ButtonSize::M,
-                    disabled: false,
-                    on_click: Some(send(MediaMsg::Act(
+                IconButton::new(format!("media-row-play-{}", player.id), glyph)
+                    .tone(ButtonTone::Text)
+                    .size(ButtonSize::M)
+                    .on_click(send(MediaMsg::Act(
                         player.id.clone(),
                         MediaAction::PlayPause,
                     ))),
-                },
             );
             list_row(
                 NodeKey::named(&format!("media-row-{}", player.id)),

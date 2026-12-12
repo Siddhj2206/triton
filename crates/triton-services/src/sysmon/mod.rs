@@ -9,7 +9,7 @@
 
 mod gpu;
 mod health;
-mod procs;
+pub(crate) mod procs;
 mod sensors;
 mod system;
 
@@ -278,17 +278,14 @@ impl Default for MonitorTools {
 }
 
 impl MonitorTools {
-    /// Run `program` with `args`, through `pkexec` unless it is all the
-    /// user's own.
-    async fn run(&self, program: &PathBuf, args: &[String], elevated: bool) -> bool {
-        let mut command = if elevated {
-            let mut command = tokio::process::Command::new(&self.elevate);
-            command.arg(program);
-            command
-        } else {
-            tokio::process::Command::new(program)
-        };
-        command.args(args);
+    async fn elevated(&self, program: &PathBuf, args: &[String]) -> bool {
+        let mut command = tokio::process::Command::new(&self.elevate);
+        command
+            .arg(program)
+            .args(args)
+            .kill_on_drop(true)
+            .stdin(std::process::Stdio::null())
+            .env("LC_ALL", "C");
         match command.status().await {
             Ok(status) => status.success(),
             Err(err) => {
@@ -461,14 +458,35 @@ async fn signal_process(
     let elevated = pids
         .iter()
         .any(|pid| procs::owner(&tools.proc, *pid).is_some_and(|uid| uid != me));
+    if !elevated {
+        use rustix::process::{Pid, Signal as Sig, kill_process};
+        let sig = match signal {
+            Signal::Term => Sig::TERM,
+            Signal::Kill => Sig::KILL,
+            Signal::Stop => Sig::STOP,
+            Signal::Cont => Sig::CONT,
+        };
+        let mut done = true;
+        for raw in pids {
+            let Some(pid) = i32::try_from(raw).ok().and_then(Pid::from_raw) else {
+                return false;
+            };
+            if kill_process(pid, sig).is_err() {
+                done = false;
+            } else if signal == Signal::Term {
+                let _ = kill_process(pid, Sig::CONT);
+            }
+        }
+        return done;
+    }
     let mut args = vec!["-s".to_owned(), signal.name().to_owned()];
     args.extend(pids.iter().map(u32::to_string));
-    let done = tools.run(&tools.kill, &args, elevated).await;
+    let done = tools.elevated(&tools.kill, &args).await;
     // A paused process asked to quit has to run to hear it.
     if done && signal == Signal::Term {
         let mut go = vec!["-s".to_owned(), "CONT".to_owned()];
         go.extend(pids.iter().map(u32::to_string));
-        let _ = tools.run(&tools.kill, &go, elevated).await;
+        let _ = tools.elevated(&tools.kill, &go).await;
     }
     done
 }
@@ -478,14 +496,24 @@ async fn set_priority(tools: &MonitorTools, me: u32, pid: u32, nice: i8) -> bool
     let mine = procs::owner(&tools.proc, pid) == Some(me);
     // Only a password makes a process more urgent than it was.
     let was = procs::nice(&tools.proc, pid).unwrap_or(0);
-    let elevated = !mine || nice < was;
+    if pid <= 2 {
+        return false;
+    }
+    if mine && nice >= was {
+        return i32::try_from(pid)
+            .ok()
+            .and_then(rustix::process::Pid::from_raw)
+            .is_some_and(|pid| {
+                rustix::process::setpriority_process(Some(pid), i32::from(nice)).is_ok()
+            });
+    }
     let args = [
         "-n".to_owned(),
         nice.to_string(),
         "-p".to_owned(),
         pid.to_string(),
     ];
-    tools.run(&tools.renice, &args, elevated).await
+    tools.elevated(&tools.renice, &args).await
 }
 
 #[cfg(test)]

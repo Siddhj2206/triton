@@ -80,6 +80,4 @@ pub use ui::{
     ScrollAlign, ScrollDelta, ScrollUpdate, ScrollbarStyle, TextAlign, TextOverflow, box_, col,
     icon, image, measure_tree, path, polyline, row, text,
 };
-pub use vector::{
-    ColorStop, FillRule, Gradient, GradientShape, LineCap, LineJoin, Paint, Path, Stroke,
-};
+pub use vector::{ColorStop, Gradient, LineJoin, Paint, Path, Stroke};

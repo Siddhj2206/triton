@@ -16,6 +16,27 @@ pub struct Rect {
 }
 
 impl Rect {
+    /// Center below this trigger, flip above if it fits better, and keep
+    /// the result inside the usable viewport, even on a tiny output.
+    pub fn popover(self, size: (f32, f32), viewport: Self) -> Self {
+        let w = size.0.clamp(0., viewport.w.max(0.));
+        let h = size.1.clamp(0., viewport.h.max(0.));
+        let x = (self.x + (self.w - w) * 0.5).round();
+        let below = self.y + self.h;
+        let bottom = viewport.y + viewport.h;
+        let y = if below + h > bottom && self.y - viewport.y > bottom - below {
+            self.y - h
+        } else {
+            below
+        };
+        Self::new(
+            x.clamp(viewport.x, viewport.x + (viewport.w - w).max(0.)),
+            y.clamp(viewport.y, viewport.y + (viewport.h - h).max(0.)),
+            w,
+            h,
+        )
+    }
+
     pub const fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
         Self { x, y, w, h }
     }
@@ -337,4 +358,19 @@ pub fn rotated_bounds(r: Rect, radians: f32) -> Rect {
     let ey = (s * hw).abs() + (c * hh).abs();
     let (cx, cy) = (r.x + hw, r.y + hh);
     Rect::new(cx - ex, cy - ey, ex * 2.0, ey * 2.0)
+}
+
+#[test]
+fn popover_flips_and_respects_insets() {
+    let viewport = Rect::new(8., 8., 84., 84.);
+    let trigger = Rect::new(85., 76., 10., 10.);
+    assert_eq!(
+        trigger.popover((40., 30.), viewport),
+        Rect::new(52., 46., 40., 30.)
+    );
+    assert_eq!(trigger.popover((200., 200.), viewport), viewport);
+    assert_eq!(
+        Rect::new(0., 10., 10., 10.).popover((30., 30.), viewport),
+        Rect::new(8., 20., 30., 30.)
+    );
 }

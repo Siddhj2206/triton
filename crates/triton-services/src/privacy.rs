@@ -102,19 +102,17 @@ impl Cameras {
 /// Follow `pw-dump --monitor`, starting it again a while after it ends.
 /// It is killed when this task is dropped, with the services.
 pub(crate) async fn watch_camera(pw_dump: PathBuf, sink: Sink) {
-    let mut wait = RETRY_FIRST;
+    let mut retry = crate::runtime::Backoff::new(RETRY_FIRST, RETRY_MOST);
     loop {
         let started = tokio::time::Instant::now();
         // Without pw-dump there is nothing to try again.
         if !follow_camera(&pw_dump, &sink).await {
             return;
         }
-        wait = if started.elapsed() >= RAN_WELL {
-            RETRY_FIRST
-        } else {
-            (wait * 2).min(RETRY_MOST)
-        };
-        tokio::time::sleep(wait).await;
+        if started.elapsed() >= RAN_WELL {
+            retry.reset();
+        }
+        tokio::time::sleep(retry.take()).await;
     }
 }
 
@@ -140,7 +138,7 @@ async fn follow_camera(pw_dump: &Path, sink: &Sink) -> bool {
     };
     let mut cameras = Cameras::default();
     let mut batches = Batches::default();
-    let mut shown = None;
+    let mut shown = crate::runtime::Shown::new(sink.clone(), Update::Camera);
     let mut chunk = vec![0_u8; 64 * 1024];
     loop {
         let read = match stdout.read(&mut chunk).await {
@@ -153,15 +151,7 @@ async fn follow_camera(pw_dump: &Path, sink: &Sink) -> bool {
         for batch in complete {
             cameras.apply(&batch);
         }
-        let in_use = cameras.in_use();
-        if shown != Some(in_use) {
-            shown = Some(in_use);
-            sink.update(Update::Camera(in_use));
-        }
-        if batches.is_overfull() {
-            debug!("pw-dump wrote more than a batch can be; starting it again");
-            break;
-        }
+        shown.show(cameras.in_use());
     }
     let _ = child.kill().await;
     sink.update(Update::Camera(false));
@@ -176,33 +166,50 @@ const MOST_PENDING: usize = 64 * 1024 * 1024;
 #[derive(Debug, Default)]
 struct Batches {
     pending: Vec<u8>,
+    depth: usize,
+    quoted: bool,
+    escaped: bool,
 }
 
 impl Batches {
     /// Take more output; the batches it completes, or `None` once it is not
     /// JSON.
     fn push(&mut self, bytes: &[u8]) -> Option<Vec<Vec<Object>>> {
-        self.pending.extend_from_slice(bytes);
-        let mut stream =
-            serde_json::Deserializer::from_slice(&self.pending).into_iter::<Vec<Object>>();
+        // Frame arrays incrementally. Serde validates each complete array once.
         let mut complete = Vec::new();
-        let mut used = 0;
-        loop {
-            match stream.next() {
-                Some(Ok(batch)) => {
-                    complete.push(batch);
-                    used = stream.byte_offset();
+        for &byte in bytes {
+            if self.depth == 0 {
+                if byte.is_ascii_whitespace() {
+                    continue;
                 }
-                None => {
-                    used = stream.byte_offset();
-                    break;
+                if byte != b'[' {
+                    return None;
                 }
-                // The rest of this batch has not come yet.
-                Some(Err(err)) if err.is_eof() => break,
-                Some(Err(_)) => return None,
+            }
+            self.pending.push(byte);
+            if self.is_overfull() {
+                return None;
+            }
+            if self.escaped {
+                self.escaped = false;
+            } else if self.quoted && byte == b'\\' {
+                self.escaped = true;
+            } else if byte == b'"' {
+                self.quoted = !self.quoted;
+            } else if !self.quoted {
+                match byte {
+                    b'[' => self.depth += 1,
+                    b']' => {
+                        self.depth -= 1;
+                        if self.depth == 0 {
+                            complete.push(serde_json::from_slice(&self.pending).ok()?);
+                            self.pending.clear();
+                        }
+                    }
+                    _ => {}
+                }
             }
         }
-        self.pending.drain(..used);
         Some(complete)
     }
 
@@ -279,6 +286,18 @@ mod tests {
         assert!(!cameras.in_use());
         assert!(batches.pending.iter().all(u8::is_ascii_whitespace));
         assert!(batches.push(b"not json").is_none());
+    }
+
+    #[test]
+    fn framing_handles_escape_sequences_and_nested_arrays_byte_by_byte() {
+        let mut batches = Batches::default();
+        let mut result = Vec::new();
+        for byte in br#"[{"id":1,"extra":["]","\\","\"["]}] []"# {
+            result.extend(batches.push(&[*byte]).expect("valid batch"));
+        }
+        assert_eq!(result.len(), 2);
+        assert_eq!(result[0][0].id, 1);
+        assert!(result[1].is_empty());
     }
 
     #[test]

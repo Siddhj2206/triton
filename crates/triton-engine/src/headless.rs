@@ -33,6 +33,7 @@ const BTN_LEFT: u32 = 272;
 /// Deterministic headless UI session owning a virtual clock, interaction state,
 /// animator, text engine, image store, draw list, and last built frame.
 pub struct HeadlessSession<M> {
+    output_size: (f32, f32),
     size: (f32, f32),
     scale: f32,
     now: Instant,
@@ -62,6 +63,7 @@ impl<M> HeadlessSession<M> {
     /// Create a new headless session at logical `size` and display `scale`.
     pub fn new(size: (f32, f32), scale: f32) -> Self {
         Self {
+            output_size: (size.0.max(1.0), size.1.max(1.0)),
             size: (size.0.max(1.0), size.1.max(1.0)),
             scale: scale.max(0.5),
             now: Instant::now(),
@@ -83,6 +85,7 @@ impl<M> HeadlessSession<M> {
 
     pub fn set_size(&mut self, size: (f32, f32)) {
         self.size = (size.0.max(1.0), size.1.max(1.0));
+        self.output_size = self.size;
     }
 
     pub fn scale(&self) -> f32 {
@@ -284,7 +287,9 @@ impl<M> HeadlessSession<M> {
             height: h,
         } = sizing
         {
-            self.set_size((w.max(1) as f32, h.max(1) as f32));
+            self.size = (w.max(1) as f32, h.max(1) as f32);
+        } else {
+            self.size = self.output_size;
         }
         let fit = matches!(sizing, SurfaceSize::FitContent { .. });
         self.render_with_avail(sizing.avail(self.size), fit, |ctx| app.view(id, ctx))
@@ -302,30 +307,20 @@ impl<M> HeadlessSession<M> {
             avail.0.unwrap_or(self.size.0).round().max(1.0) as u32,
             avail.1.unwrap_or(self.size.1).round().max(1.0) as u32,
         );
-        let elem = {
-            let mut ctx = ViewContext {
-                now: self.now,
-                logical_size,
-                scale: self.scale,
-                interaction: &self.interaction,
-                text: &mut self.text,
-                anim: &mut self.anim,
-                images: &self.images,
-            };
-            view(&mut ctx)
+        let mut ctx = ViewContext {
+            now: self.now,
+            logical_size,
+            scale: self.scale,
+            interaction: &self.interaction,
+            text: &mut self.text,
+            anim: &mut self.anim,
+            images: &self.images,
         };
+        let elem = view(&mut ctx);
+        self.frame = self
+            .layout
+            .layout_and_paint(elem, avail, &mut ctx, &mut self.draw_list);
         self.anim.end_frame();
-
-        self.frame = self.layout.layout_and_paint(
-            elem,
-            avail,
-            self.scale,
-            &self.interaction,
-            &mut self.anim,
-            &mut self.text,
-            &self.images,
-            &mut self.draw_list,
-        );
         self.frame.commit_scroll(&mut self.interaction);
         if adopt_content_size {
             self.size = (

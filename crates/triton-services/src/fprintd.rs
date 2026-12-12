@@ -52,52 +52,47 @@ impl Drop for EnrollHandle {
 pub fn spawn_enroll(
     username: String,
     finger: String,
-    on_update: impl Fn(Enroll) + Send + 'static,
-    on_error: impl Fn(String) + Send + 'static,
+    on_update: impl Fn(Enroll) + Send + Sync + 'static,
+    on_error: impl Fn(String) + Send + Sync + 'static,
 ) -> EnrollHandle {
     let (cancel_tx, mut cancel_rx) = tokio::sync::oneshot::channel::<()>();
-    std::thread::spawn(move || {
-        let Ok(rt) = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-        else {
-            on_error("Failed to start async runtime for fingerprint reader.".into());
+    let Ok(rt) = crate::runtime::background() else {
+        on_error("Failed to start async runtime for fingerprint reader.".into());
+        return EnrollHandle { cancel: None };
+    };
+    rt.spawn(async move {
+        let Ok(conn) = Connection::system().await else {
+            on_error("System bus unavailable for fingerprint reader.".into());
             return;
         };
-        rt.block_on(async {
-            let Ok(conn) = Connection::system().await else {
-                on_error("System bus unavailable for fingerprint reader.".into());
+        let mut session = match EnrollSession::start(&conn, &username, &finger).await {
+            Ok(session) => session,
+            Err(err) => {
+                on_error(format!("Could not start fingerprint enrollment: {err}"));
                 return;
-            };
-            let mut session = match EnrollSession::start(&conn, &username, &finger).await {
-                Ok(session) => session,
-                Err(err) => {
-                    on_error(format!("Could not start fingerprint enrollment: {err}"));
+            }
+        };
+        on_update(session.current().clone());
+        loop {
+            tokio::select! {
+                _ = &mut cancel_rx => {
+                    session.stop().await;
                     return;
                 }
-            };
-            on_update(session.current().clone());
-            loop {
-                tokio::select! {
-                    _ = &mut cancel_rx => {
+                next = session.next() => {
+                    let Some(status) = next else {
+                        session.stop().await;
+                        return;
+                    };
+                    let done = status.done;
+                    on_update(status);
+                    if done {
                         session.stop().await;
                         return;
                     }
-                    next = session.next() => {
-                        let Some(status) = next else {
-                            session.stop().await;
-                            return;
-                        };
-                        let done = status.done;
-                        on_update(status);
-                        if done {
-                            session.stop().await;
-                            return;
-                        }
-                    }
                 }
             }
-        });
+        }
     });
     EnrollHandle {
         cancel: Some(cancel_tx),

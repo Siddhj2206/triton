@@ -725,16 +725,10 @@ fn countdown(
         theme,
         ctx.interaction,
         ctx.anim,
-        Button {
-            key: NodeKey::named("power-cancel"),
-            label: "Cancel".to_owned(),
-            lead_icon: None,
-            trail_icon: None,
-            tone: ButtonTone::Veil,
-            size: ButtonSize::L,
-            disabled: false,
-            on_click: Some(send(PowerMsg::Cancel)),
-        },
+        Button::new("power-cancel", "Cancel")
+            .tone(ButtonTone::Veil)
+            .size(ButtonSize::L)
+            .on_click(send(PowerMsg::Cancel)),
     );
     col()
         .items_center()

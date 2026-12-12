@@ -3,7 +3,6 @@
 
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
-use triton_engine::ui::ClickHandler;
 
 use crate::metric;
 use crate::metric::wallpapers as m;
@@ -332,15 +331,11 @@ fn dock(
         theme,
         ctx.interaction,
         ctx.anim,
-        IconButton {
-            key: NodeKey::named("wallpapers-up"),
-            icon: Icon::ArrowBack,
-            toggled: false,
-            tone: ButtonTone::Veil,
-            size: ButtonSize::S,
-            disabled: listed.path.parent().is_none(),
-            on_click: Some(ClickHandler::new(|| send(WallpaperMsg::Up))),
-        },
+        IconButton::new("wallpapers-up", Icon::ArrowBack)
+            .tone(ButtonTone::Veil)
+            .size(ButtonSize::S)
+            .disabled(listed.path.parent().is_none())
+            .on_click(|| send(WallpaperMsg::Up)),
     );
     let header = row()
         .w_full()

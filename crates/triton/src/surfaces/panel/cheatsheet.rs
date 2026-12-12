@@ -12,9 +12,8 @@ use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
 use triton_engine::{Edges, Element, Key, NodeKey, ViewContext, col, icon, row, text};
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, CapPart, KeyHint, KeycapStyle, ScrollAreaOptions, ScrollExtent,
-    SearchField, SearchMode, TextInputState, Theme, button, keycap, panel, scroll_area,
-    search_field,
+    Button, ButtonSize, ButtonTone, CapPart, KeyHint, ScrollAreaOptions, ScrollExtent, SearchField,
+    TextInputState, Theme, button, keycap, panel, scroll_area, search_field,
 };
 
 use super::{Card, Effect, Placement};
@@ -253,12 +252,10 @@ fn sidebar(
     let search = search_field(
         theme,
         ctx.interaction,
-        ctx.text,
         &view.query,
         SearchField {
             key: search_key(),
             placeholder: "Search shortcuts".to_owned(),
-            mode: SearchMode::Search,
             keycap_hint: None,
             on_clear: None,
             on_event: None,
@@ -289,15 +286,11 @@ fn sidebar(
         theme,
         ctx.interaction,
         ctx.anim,
-        Button {
-            key: NodeKey::named("cheatsheet-edit"),
-            label: "Change shortcuts".to_owned(),
-            lead_icon: Some(Icon::Settings),
-            tone: ButtonTone::Veil,
-            size: ButtonSize::S,
-            on_click: Some(send(CheatMsg::Edit)),
-            ..Button::default()
-        },
+        Button::new("cheatsheet-edit", "Change shortcuts")
+            .lead_icon(Icon::Settings)
+            .tone(ButtonTone::Veil)
+            .size(ButtonSize::S)
+            .on_click(send(CheatMsg::Edit)),
     );
     col()
         .w(m::SIDEBAR)
@@ -312,7 +305,7 @@ fn sidebar(
 /// What a line does on the left, its keys on the right, each way to press
 /// it after the last.
 fn line(entry: &Line, theme: &Theme) -> Element<ShellMessage> {
-    let cap = |label: &String| keycap(label.clone(), KeycapStyle::Flat, theme);
+    let cap = |label: &String| keycap(label.clone(), theme);
     let between = |word: &str| {
         text(
             word.to_owned(),

@@ -161,7 +161,6 @@ pub(super) fn record_hit<M>(
             on_click: h.on_click,
             on_secondary_click: h.on_secondary_click,
             on_middle_click: h.on_middle_click,
-            on_drag: h.on_drag,
             on_drag_gesture: h.on_drag_gesture,
             on_key: h.on_key,
             on_surface_key: h.on_surface_key,

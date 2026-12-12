@@ -102,7 +102,7 @@ impl<M> StateLayerExt for Element<M> {
 }
 
 /// Composable micro-interaction helpers on any [`Element`] backed by
-/// [`triton_engine::Animator`]'s general `phase` and `impulse` primitives.
+/// [`triton_engine::Animator`]'s `phase` primitive.
 pub trait MotionExt: Sized {
     /// Continuously rotate this element while `active` is `true` at
     /// [`triton_design::motion::CYCLE_PERIOD`], coasting smoothly to complete
@@ -111,14 +111,6 @@ pub trait MotionExt: Sized {
         self,
         key: impl Into<triton_engine::ui::NodeKey>,
         active: bool,
-        anim: &mut triton_engine::anim::Animator,
-    ) -> Self;
-
-    /// Sample an [`triton_engine::Animator::impulse`] scalar track centered at
-    /// `1.0` and apply it as a uniform scale transform when moving.
-    fn impulse_scale(
-        self,
-        key: impl Into<triton_engine::ui::NodeKey>,
         anim: &mut triton_engine::anim::Animator,
     ) -> Self;
 }
@@ -138,23 +130,6 @@ impl<M> MotionExt for Element<M> {
         ) * std::f32::consts::TAU;
         if angle.abs() > 1e-4 {
             self.transform(triton_engine::style::SubtreeTransform::rotation(angle))
-        } else {
-            self
-        }
-    }
-
-    fn impulse_scale(
-        self,
-        key: impl Into<triton_engine::ui::NodeKey>,
-        anim: &mut triton_engine::anim::Animator,
-    ) -> Self {
-        let s = anim.animate(
-            key,
-            1.0_f32,
-            triton_design::motion::Spring::SPATIAL_EXPRESSIVE_FAST,
-        );
-        if (s - 1.0).abs() > 1e-4 {
-            self.transform(triton_engine::style::SubtreeTransform::scaling(s))
         } else {
             self
         }

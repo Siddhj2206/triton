@@ -24,9 +24,8 @@ use triton_engine::ui::{
 use triton_kit::Theme;
 use triton_kit::metric;
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, Chip, ChipKind, IconButton, PowerCellTone, PowerItem,
-    SegmentedItem, SegmentedStyle, ToggleTile, button, chip, icon_button, power_menu, segmented,
-    toggle_tile,
+    Button, ButtonSize, ButtonTone, Chip, IconButton, PowerCellTone, PowerItem, SegmentedItem,
+    SegmentedStyle, ToggleTile, button, chip, icon_button, power_menu, segmented, toggle_tile,
 };
 
 const EPS: f32 = 1e-3;
@@ -787,95 +786,6 @@ fn chip_filter_outlines_at_rest_and_fills_when_selected() {
     }
 }
 
-#[test]
-fn chip_status_kinds_paint_container_fills() {
-    let mut text = TextEngine::new();
-    let theme = Theme::dark();
-    let s = &theme.scheme;
-    for (kind, expected) in [
-        (ChipKind::StatusNeutral, s.surface_container_high),
-        (ChipKind::StatusWarm, s.tertiary_container),
-        (ChipKind::StatusError, s.error_container),
-    ] {
-        let mut dl = DrawList::default();
-        let frame = paint(
-            chip::<Msg>(
-                &theme,
-                Chip {
-                    key: "st".into(),
-                    label: "Status".into(),
-                    kind,
-                    ..Default::default()
-                },
-            ),
-            (160.0, 80.0),
-            1.0,
-            &InteractionState::default(),
-            &mut text,
-            &mut dl,
-        );
-        let q = quads(&dl)[0].2;
-        assert_rgba(q.fill, expected.to_array(), &format!("{kind:?} fill"));
-        assert!(q.misc[2].abs() < EPS, "status chip has no hairline");
-        // Status chips are read-only — no interactive hit entry.
-        assert!(!frame.hits.iter().any(|h| h.key == Some("st".into())));
-    }
-}
-
-#[test]
-fn chip_click_and_dismiss_are_separate_hit_areas() {
-    let mut text = TextEngine::new();
-    let mut dl = DrawList::default();
-    let mut interaction = InteractionState::default();
-    let theme = Theme::dark();
-
-    let frame = paint(
-        chip(
-            &theme,
-            Chip {
-                key: "in".into(),
-                label: "Tag".into(),
-                on_click: Some(ClickHandler::new(|| Msg::Click("chip"))),
-                on_dismiss: Some(ClickHandler::new(|| Msg::Click("dismiss"))),
-                ..Default::default()
-            },
-        ),
-        (200.0, 80.0),
-        1.0,
-        &interaction,
-        &mut text,
-        &mut dl,
-    );
-    let body = hit_rect(&frame, "in");
-    let dismiss = frame
-        .hits
-        .iter()
-        .find(|h| h.key.is_some() && h.key != Some("in".into()))
-        .expect("dismiss hit area")
-        .rect;
-
-    assert_eq!(
-        click(
-            &frame,
-            &mut interaction,
-            body.x + body.w * 0.4,
-            body.y + body.h * 0.5
-        ),
-        vec![Msg::Click("chip")],
-        "chip body click"
-    );
-    assert_eq!(
-        click(
-            &frame,
-            &mut interaction,
-            dismiss.x + dismiss.w * 0.5,
-            dismiss.y + dismiss.h * 0.5
-        ),
-        vec![Msg::Click("dismiss")],
-        "trailing close click"
-    );
-}
-
 // ── toggle_tile: r36↔r20 veil↔primary morph, sub-page chevron ────────────────
 
 fn tile(on: bool, anim: &mut Animator) -> Element<Msg> {
@@ -1239,50 +1149,6 @@ fn segmented_large_and_veil_styles() {
         theme.scheme.primary.to_array(),
         "selected over veil",
     );
-}
-
-#[test]
-fn segmented_large_veil_combines_large_metrics_and_veil_fill() {
-    let mut text = TextEngine::new();
-    for theme in [Theme::dark(), Theme::light()] {
-        let mut dl = DrawList::default();
-        paint(
-            seg(SegmentedStyle::LargeVeil, Some(1), &theme),
-            (400.0, 100.0),
-            1.0,
-            &InteractionState::default(),
-            &mut text,
-            &mut dl,
-        );
-        let cells: Vec<_> = quads(&dl)
-            .into_iter()
-            .map(|q| q.2)
-            .filter(|q| q.misc[0] == KIND_FILL && q.dst[3] >= metric::segmented::HEIGHT - EPS)
-            .collect();
-        assert_eq!(cells.len(), 3, "three LargeVeil cells");
-        // Large metrics: taller cells, full-pill ends.
-        assert!(
-            (cells[0].dst[3] - metric::segmented::HEIGHT_LARGE).abs() < EPS,
-            "LargeVeil height"
-        );
-        assert!(
-            (cells[0].radii[0] - metric::segmented::HEIGHT_LARGE * 0.5).abs() < EPS
-                && (cells[0].radii[3] - metric::segmented::HEIGHT_LARGE * 0.5).abs() < EPS,
-            "LargeVeil end radius"
-        );
-        assert!(
-            (cells[2].radii[1] - metric::segmented::HEIGHT_LARGE * 0.5).abs() < EPS
-                && (cells[2].radii[2] - metric::segmented::HEIGHT_LARGE * 0.5).abs() < EPS,
-            "LargeVeil last-cell end radius"
-        );
-        // Veil fill on unselected cells; selection still primary.
-        assert_rgba(cells[0].fill, theme.veil().to_array(), "LargeVeil cell");
-        assert_rgba(
-            cells[1].fill,
-            theme.scheme.primary.to_array(),
-            "LargeVeil selected",
-        );
-    }
 }
 
 // ── power_menu: expanding cell morph, compact corners, clicks ────────────────

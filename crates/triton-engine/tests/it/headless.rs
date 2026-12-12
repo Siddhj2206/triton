@@ -184,9 +184,16 @@ fn headless_session_key_input_helpers_and_virtual_clock() {
                         .w(200.0)
                         .h(28.0)
                         .bg(Rgba::BLACK)
-                        .on_drag(|x, _y, r| {
-                            let pct = ((x - r.x) / r.w).clamp(0.0, 1.0);
-                            Msg::Drag((pct * 100.0).round() as i32)
+                        .on_drag_gesture(|event| {
+                            matches!(
+                                event.phase,
+                                triton_engine::DragPhase::Start | triton_engine::DragPhase::Move
+                            )
+                            .then(|| {
+                                let (x, r) = (event.pos.0, event.rect);
+                                let pct = ((x - r.x) / r.w).clamp(0.0, 1.0);
+                                Msg::Drag((pct * 100.0).round() as i32)
+                            })
                         }),
                 )
                 .child(
@@ -786,15 +793,19 @@ fn a_frame_says_where_a_caret_was_drawn() {
     s.render(|_| col().child(box_().size(100.0, 20.0)));
     assert_eq!(s.frame().caret, None, "no field, no input method");
     s.render(|_| {
-        col()
-            .child(box_().size(100.0, 30.0))
-            .child(box_().size(100.0, 20.0).caret(10.0, 16.0, Rgba::WHITE))
+        col().child(box_().size(100.0, 30.0)).child(
+            box_()
+                .size(100.0, 20.0)
+                .child(triton_engine::text(
+                    "hello",
+                    triton_design::typography::TypeStyle::LABEL_M,
+                    Rgba::WHITE,
+                ))
+                .caret(0, 16.0, Rgba::WHITE),
+        )
     });
     let caret = s.frame().caret.expect("caret recorded");
-    assert_eq!(
-        (caret.x, caret.y, caret.w, caret.h),
-        (10.0, 32.0, 2.0, 16.0)
-    );
+    assert_eq!((caret.x, caret.y, caret.w, caret.h), (1.0, 32.0, 2.0, 16.0));
 }
 
 #[test]

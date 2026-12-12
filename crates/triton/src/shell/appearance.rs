@@ -50,7 +50,7 @@ impl TritonShell {
 
     /// What the Appearance page offers and holds.
     pub(super) fn read_themes(&mut self) {
-        self.state.themes = Installed::read();
+        self.state.catalog.themes = Installed::read();
         self.read_niri();
         if self.state.backend == BackendMode::RealServices {
             let names = triton_services::icons::Theme::current().names;

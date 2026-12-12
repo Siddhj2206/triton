@@ -111,7 +111,6 @@ fn pill(app: &LockApp, ctx: &mut ViewContext<'_>) -> Part {
         &app.theme,
         ctx.interaction,
         ctx.anim,
-        ctx.text,
         state,
         PasswordField {
             shake_trigger: app.failures.into(),

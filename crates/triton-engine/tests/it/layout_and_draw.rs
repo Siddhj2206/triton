@@ -654,7 +654,7 @@ fn wave_element_emits_kind_wave_quad() {
                 .w(48.0)
                 .h(48.0)
                 .bg(Rgba::from_rgba(0.2, 0.5, 1.0, 1.0))
-                .wave_animated(1.25, 0.04),
+                .wave(),
         );
 
     layout_and_paint(
@@ -682,7 +682,7 @@ fn wave_element_emits_kind_wave_quad() {
     assert_approx(anim_wave.misc[0], KIND_WAVE, "animated wave kind");
     assert_rect_approx(
         anim_wave.radii,
-        [1.25, 0.04, 9.0, 0.0],
+        [0.0, 0.075, 9.0, 0.0],
         "animated wave params",
     );
 }
@@ -936,12 +936,7 @@ fn image_rounded_wave_and_border_clips_without_spurious_quads() {
                 .smoothing(0.6),
         )
         .child(image(id_wave, ImageStyle::default()).w(60.0).h(60.0).wave())
-        .child(
-            image(id_anim, ImageStyle::default())
-                .w(60.0)
-                .h(60.0)
-                .wave_animated(1.25, 0.04),
-        )
+        .child(image(id_anim, ImageStyle::default()).w(60.0).h(60.0).wave())
         .child(
             image(id_border, ImageStyle::default())
                 .w(60.0)
@@ -982,7 +977,7 @@ fn image_rounded_wave_and_border_clips_without_spurious_quads() {
 
     let (_, _, _, _, anim) = images[2];
     assert_approx(anim.misc[0], IMAGE_CLIP_WAVE, "animated wave clip mode");
-    assert_rect_approx(anim.radii, [1.25, 0.04, 9.0, 0.0], "animated wave params");
+    assert_rect_approx(anim.radii, [0.0, 0.075, 9.0, 0.0], "animated wave params");
 
     let (_, _, _, _, bordered) = images[3];
     assert_approx(bordered.misc[0], IMAGE_CLIP_WAVE, "bordered wave clip mode");

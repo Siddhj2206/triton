@@ -406,10 +406,7 @@ fn slider_frame(
 ) -> BuiltFrame<Msg> {
     paint(
         slider(
-            "sld",
-            value,
-            SLIDER_W,
-            options,
+            triton_kit::Slider::new("sld", value, SLIDER_W).options(options),
             theme,
             interaction,
             anim,
@@ -640,48 +637,6 @@ fn slider_on_glass_track_contrast_differs_from_standard() {
             .expect("inactive track");
         assert_rgba(inactive.fill, expected, "{surface:?} inactive track");
     }
-}
-
-#[test]
-fn slider_disabled_suppresses_drag_and_greys_out() {
-    let mut text = TextEngine::new();
-    let mut interaction = InteractionState::default();
-    let mut anim = Animator::new();
-    let mut dl = DrawList::default();
-    let theme = Theme::dark();
-    anim.begin_frame(Instant::now(), false);
-
-    let frame = slider_frame(
-        0.5,
-        SliderOptions {
-            disabled: true,
-            ..SliderOptions::default()
-        },
-        &theme,
-        1.0,
-        &interaction,
-        &mut anim,
-        &mut text,
-        &mut dl,
-    );
-    let msgs = drag_from(&frame, &mut interaction, (60.0, 22.0), (180.0, 22.0));
-    assert_eq!(msgs, Vec::<Msg>::new(), "disabled slider emits nothing");
-    let on_surface = theme.scheme.on_surface;
-    let handle = quad_sized(&dl, HANDLE_W, HANDLE_H, 1.0, 0.01).expect("handle");
-    assert_rgba(
-        handle.fill,
-        on_surface.with_alpha(0.38).to_array(),
-        "disabled handle",
-    );
-    let inactive = quads(&dl)
-        .into_iter()
-        .find(|q| (q.dst[3] - TRACK).abs() < EPS && q.dst[0] > 0.0)
-        .expect("inactive track");
-    assert_rgba(
-        inactive.fill,
-        on_surface.with_alpha(0.12).to_array(),
-        "disabled inactive track",
-    );
 }
 
 #[test]

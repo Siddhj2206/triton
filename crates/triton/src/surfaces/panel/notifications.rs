@@ -147,16 +147,11 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
                 theme,
                 ctx.interaction,
                 ctx.anim,
-                Button {
-                    key: NodeKey::named("notes-new"),
-                    label: format!("{waiting} new"),
-                    lead_icon: Some(Icon::ArrowUpward),
-                    trail_icon: None,
-                    tone: ButtonTone::Text,
-                    size: ButtonSize::M,
-                    disabled: false,
-                    on_click: Some(send(NotifyMsg::ShowNew)),
-                },
+                Button::new("notes-new", format!("{waiting} new"))
+                    .lead_icon(Icon::ArrowUpward)
+                    .tone(ButtonTone::Text)
+                    .size(ButtonSize::M)
+                    .on_click(send(NotifyMsg::ShowNew)),
             )
         }))
         .child(button(
@@ -329,15 +324,10 @@ fn group_header(
             theme,
             ctx.interaction,
             ctx.anim,
-            IconButton {
-                key: NodeKey::named(&format!("notes-menu-{app}")),
-                icon: Icon::MoreHoriz,
-                toggled: false,
-                tone: ButtonTone::Text,
-                size: ButtonSize::S,
-                disabled: false,
-                on_click: Some(send(NotifyMsg::AppMenu(app.to_owned()))),
-            },
+            IconButton::new(format!("notes-menu-{app}"), Icon::MoreHoriz)
+                .tone(ButtonTone::Text)
+                .size(ButtonSize::S)
+                .on_click(send(NotifyMsg::AppMenu(app.to_owned()))),
         ));
     }
     header.child(text_button(
@@ -411,16 +401,10 @@ fn text_button(
         &state.theme,
         ctx.interaction,
         ctx.anim,
-        Button {
-            key: NodeKey::named(key),
-            label,
-            lead_icon: None,
-            trail_icon: None,
-            tone: ButtonTone::Text,
-            size: ButtonSize::S,
-            disabled: false,
-            on_click: Some(send(message)),
-        },
+        Button::new(key, label)
+            .tone(ButtonTone::Text)
+            .size(ButtonSize::S)
+            .on_click(send(message)),
     )
 }
 

@@ -10,7 +10,7 @@ use triton_design::shape::{CORNER_SMOOTHING, Point};
 
 use crate::image::{ImageId, ImageStyle};
 use crate::style::{Corners, DropShadow, Edges, FontSpec, Rect, Rgba, SubtreeTransform};
-use crate::vector::{FillRule, Gradient, LineCap, LineJoin, Paint, Path, Stroke};
+use crate::vector::{Gradient, LineJoin, Paint, Path, Stroke};
 
 /// How a single-line [`text`] leaf narrower than its content shows the overflow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -101,7 +101,6 @@ impl<M> std::fmt::Debug for ClickHandler<M> {
     }
 }
 
-pub type DragHandler<M> = Box<dyn Fn(f32, f32, Rect) -> M>;
 pub type DragGestureHandler<M> = Box<dyn Fn(DragEvent) -> Option<M>>;
 pub type KeyHandler<M> = Box<dyn Fn(&InputEvent) -> Option<M>>;
 pub type HoverHandler<M> = Box<dyn Fn(bool) -> M>;
@@ -115,7 +114,6 @@ pub struct Handlers<M> {
     pub on_secondary_click: Option<ClickHandler<M>>,
     /// Middle button click.
     pub on_middle_click: Option<ClickHandler<M>>,
-    pub on_drag: Option<DragHandler<M>>,
     pub on_drag_gesture: Option<DragGestureHandler<M>>,
     pub on_key: Option<KeyHandler<M>>,
     /// Keys nothing focused handled (see [`Element::on_surface_key`]).
@@ -130,7 +128,6 @@ impl<M> Default for Handlers<M> {
             on_click: None,
             on_secondary_click: None,
             on_middle_click: None,
-            on_drag: None,
             on_drag_gesture: None,
             on_key: None,
             on_surface_key: None,
@@ -144,9 +141,7 @@ impl<M> Handlers<M> {
     /// Whether a press of `button` on this element does anything.
     pub fn handles_button(&self, button: PointerButton) -> bool {
         match button {
-            PointerButton::Primary => {
-                self.on_click.is_some() || self.on_drag.is_some() || self.on_drag_gesture.is_some()
-            }
+            PointerButton::Primary => self.on_click.is_some() || self.on_drag_gesture.is_some(),
             PointerButton::Secondary => self.on_secondary_click.is_some(),
             PointerButton::Middle => self.on_middle_click.is_some(),
             PointerButton::Other(_) => false,
@@ -157,7 +152,6 @@ impl<M> Handlers<M> {
         self.on_click.is_some()
             || self.on_secondary_click.is_some()
             || self.on_middle_click.is_some()
-            || self.on_drag.is_some()
             || self.on_drag_gesture.is_some()
     }
 }
@@ -168,7 +162,6 @@ impl<M> std::fmt::Debug for Handlers<M> {
             .field("on_click", &self.on_click.is_some())
             .field("on_secondary_click", &self.on_secondary_click.is_some())
             .field("on_middle_click", &self.on_middle_click.is_some())
-            .field("on_drag", &self.on_drag.is_some())
             .field("on_drag_gesture", &self.on_drag_gesture.is_some())
             .field("on_key", &self.on_key.is_some())
             .field("on_surface_key", &self.on_surface_key.is_some())
@@ -198,8 +191,8 @@ pub struct VisualStyle {
     pub blur: bool,
     pub clip: bool,
     pub transform: SubtreeTransform,
-    /// Optional caret drawn inside a `TextInput` node `(x_offset_from_pad, height, color)`.
-    pub caret: Option<(f32, f32, Rgba)>,
+    /// Caret in the first text child, as a UTF-8 byte offset, height and colour.
+    pub caret: Option<(usize, f32, Rgba)>,
 }
 
 impl Default for VisualStyle {
@@ -255,10 +248,7 @@ pub enum ElementContent {
 pub struct PathContent {
     pub path: Path,
     pub fill: Option<Paint>,
-    pub fill_rule: FillRule,
     pub stroke: Option<(Stroke, Paint)>,
-    /// Visible fraction `(start, end)` of the path length.
-    pub trim: (f32, f32),
     /// Path coordinate space scaled (aspect-preserving, centered) into the
     /// element box; `None` draws path units 1:1 as logical px.
     pub view_box: Option<(f32, f32)>,
@@ -548,11 +538,6 @@ impl<M> Element<M> {
         self
     }
 
-    pub fn align_self_center(mut self) -> Self {
-        self.layout.align_self = Some(AlignSelf::CENTER);
-        self
-    }
-
     pub fn absolute(mut self) -> Self {
         self.layout.position = Position::Absolute;
         self
@@ -632,37 +617,10 @@ impl<M> Element<M> {
         }
     }
 
-    /// Path stroke end caps (no-op on non-path elements).
-    pub fn stroke_cap(mut self, cap: LineCap) -> Self {
-        if let Some((s, _)) = self.path_stroke_mut() {
-            s.cap = cap;
-        }
-        self
-    }
-
     /// Path stroke joins (no-op on non-path elements).
     pub fn stroke_join(mut self, join: LineJoin) -> Self {
         if let Some((s, _)) = self.path_stroke_mut() {
             s.join = join;
-        }
-        self
-    }
-
-    /// Dash the path stroke: alternating dash / gap lengths in path units,
-    /// shifted by `offset` (animate `offset` for marching ants).
-    pub fn dash(mut self, pattern: &[f32], offset: f32) -> Self {
-        if let Some((s, _)) = self.path_stroke_mut() {
-            s.dash = pattern.to_vec();
-            s.dash_offset = offset;
-        }
-        self
-    }
-
-    /// Show only the part of the path between fractions `start` and `end` of
-    /// its length (`trim(0.0, t)` animates a draw-on).
-    pub fn trim(mut self, start: f32, end: f32) -> Self {
-        if let ElementContent::Path(p) = &mut self.content {
-            p.trim = (start.clamp(0.0, 1.0), end.clamp(0.0, 1.0));
         }
         self
     }
@@ -706,13 +664,6 @@ impl<M> Element<M> {
             && !other.is_empty()
         {
             p.cut = Some((other, gap));
-        }
-        self
-    }
-
-    pub fn fill_rule(mut self, rule: FillRule) -> Self {
-        if let ElementContent::Path(p) = &mut self.content {
-            p.fill_rule = rule;
         }
         self
     }
@@ -829,18 +780,13 @@ impl<M> Element<M> {
         self
     }
 
-    pub fn caret(mut self, x_offset: f32, height: f32, color: impl Into<Rgba>) -> Self {
-        self.visual.caret = Some((x_offset, height, color.into()));
+    pub fn caret(mut self, byte: usize, height: f32, color: impl Into<Rgba>) -> Self {
+        self.visual.caret = Some((byte, height, color.into()));
         self
     }
 
     pub fn wave(mut self) -> Self {
         self.wave = Some((0.0, 0.075));
-        self
-    }
-
-    pub fn wave_animated(mut self, phase: f32, amp_ratio: f32) -> Self {
-        self.wave = Some((phase, amp_ratio));
         self
     }
 
@@ -868,12 +814,6 @@ impl<M> Element<M> {
     /// Middle-button click.
     pub fn on_middle_click(mut self, f: impl Into<ClickHandler<M>>) -> Self {
         self.handlers.on_middle_click = Some(f.into());
-        self.captures_input = true;
-        self
-    }
-
-    pub fn on_drag(mut self, f: impl Fn(f32, f32, Rect) -> M + 'static) -> Self {
-        self.handlers.on_drag = Some(Box::new(f));
         self.captures_input = true;
         self
     }
@@ -1020,7 +960,7 @@ pub fn icon<M>(glyph: Icon, style: IconStyle, size: f32, color: impl Into<Rgba>)
 /// album art, avatars, live screencopy previews).
 ///
 /// Supports the standard layout/visual builders: `.w()`, `.h()`, `.size()`,
-/// `.rounded()`, `.smoothing()`, `.wave()`, `.wave_animated()`, `.opacity()`,
+/// `.rounded()`, `.smoothing()`, `.wave()`, `.opacity()`,
 /// `.shadow()`, `.border()`, `.transform()`, `.edge_fade()`, `.on_click()`.
 pub fn image<M>(id: ImageId, style: ImageStyle) -> Element<M> {
     Element::with_content(ElementContent::Image { id, style }, Style::default())
@@ -1058,23 +998,7 @@ fn path_natural_size(path: &Path, view_box: Option<(f32, f32)>) -> (f32, f32) {
 /// The element is sized to the path's extent from its origin (or to
 /// `.view_box(w, h)`); `.size(..)` overrides it and the view box scales to
 /// fit. Paths are rasterized once and cached, so moving, fading, scaling or
-/// rotating them through [`SubtreeTransform`] is cheap; changing `trim`,
-/// dashes or the geometry re-rasterizes that path only.
-///
-/// ```
-/// use std::f32::consts::PI;
-/// use triton_engine::{Element, Gradient, LineCap, Path, Rgba, path};
-///
-/// // A 64 px progress ring at 70 %, round caps, gradient stroke.
-/// let ring: Element<()> = path(Path::arc(32.0, 32.0, 26.0, -PI / 2.0, 2.0 * PI))
-///     .view_box(64.0, 64.0)
-///     .stroke(6.0, Gradient::conic(-PI / 2.0).colors([
-///         Rgba::from_rgba(0.4, 0.6, 1.0, 1.0),
-///         Rgba::from_rgba(0.8, 0.4, 1.0, 1.0),
-///     ]))
-///     .stroke_cap(LineCap::Round)
-///     .trim(0.0, 0.7);
-///
+/// rotating them through [`SubtreeTransform`] is cheap.
 /// // A filled icon from SVG path data, scaled from its 24×24 canvas to 18 px.
 /// let check: Element<()> = path(Path::svg("M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"))
 ///     .view_box(24.0, 24.0)
@@ -1088,9 +1012,7 @@ pub fn path<M>(path: Path) -> Element<M> {
         ElementContent::Path(Box::new(PathContent {
             path,
             fill: None,
-            fill_rule: FillRule::NonZero,
             stroke: None,
-            trim: (0.0, 1.0),
             view_box: None,
             stretch: false,
             cut: None,
@@ -1261,9 +1183,16 @@ mod tests {
             .w(100.0)
             .h(30.0)
             .bg(Rgba::WHITE)
-            .on_drag(|x, _y, rect| {
-                let pct = ((x - rect.x) / rect.w).clamp(0.0, 1.0);
-                Msg::Dragged((pct * 100.0).round() as i32)
+            .on_drag_gesture(|event| {
+                matches!(
+                    event.phase,
+                    crate::DragPhase::Start | crate::DragPhase::Move
+                )
+                .then(|| {
+                    let (x, rect) = (event.pos.0, event.rect);
+                    let pct = ((x - rect.x) / rect.w).clamp(0.0, 1.0);
+                    Msg::Dragged((pct * 100.0).round() as i32)
+                })
             });
 
         let frame = layout_and_paint(

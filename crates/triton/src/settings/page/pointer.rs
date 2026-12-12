@@ -8,7 +8,7 @@ use crate::shell::ShellMessage;
 use crate::state::ShellState;
 use triton_design::{Material, TypeStyle};
 use triton_engine::{Element, NodeKey, ScrollDelta, ViewContext, box_, col, text};
-use triton_kit::{SliderOptions, slider};
+use triton_kit::slider;
 
 type Message = Element<ShellMessage>;
 
@@ -25,10 +25,11 @@ fn speed(
     ctx: &mut ViewContext<'_>,
 ) -> Message {
     let control = slider(
-        NodeKey::named(key),
-        f32::from(held + 10) / 20.0,
-        width - 2.0 * m::ROW_PAD,
-        SliderOptions::default(),
+        triton_kit::Slider::new(
+            NodeKey::named(key),
+            f32::from(held + 10) / 20.0,
+            width - 2.0 * m::ROW_PAD,
+        ),
         &state.theme,
         ctx.interaction,
         ctx.anim,
@@ -50,10 +51,11 @@ fn scroll_speed(
 ) -> Message {
     let span = f32::from(SCROLL_MAX - SCROLL_MIN);
     let control = slider(
-        NodeKey::named(key),
-        f32::from(held.saturating_sub(SCROLL_MIN)) / span,
-        width - 2.0 * m::ROW_PAD,
-        SliderOptions::default(),
+        triton_kit::Slider::new(
+            NodeKey::named(key),
+            f32::from(held.saturating_sub(SCROLL_MIN)) / span,
+            width - 2.0 * m::ROW_PAD,
+        ),
         &state.theme,
         ctx.interaction,
         ctx.anim,
@@ -91,10 +93,6 @@ fn test_area(state: &ShellState) -> Message {
     col().p(m::ROW_PAD).child(area)
 }
 
-#[allow(
-    clippy::too_many_arguments,
-    reason = "a page view takes the window context positionally, like a kit widget"
-)]
 fn switch_row(
     key: &'static str,
     title: &str,

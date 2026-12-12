@@ -15,11 +15,10 @@ use std::collections::HashMap;
 
 use draw_list::MAX_INSTANCE_ATTR;
 pub use draw_list::{
-    AtlasKind, DrawBatch, DrawList, DrawMark, EdgeFade, GRADIENT_CONIC, GRADIENT_LINEAR,
-    GRADIENT_RADIAL, GlyphInstance, IMAGE_CLIP_ROUNDED, IMAGE_CLIP_WAVE, ImageInstance,
-    KIND_CAPSULE, KIND_FILL, KIND_SHADOW, KIND_TOP_HIGHLIGHT, KIND_WAVE, MASK_COLOR_BITMAP,
-    MASK_GRADIENT_CONIC, MASK_GRADIENT_LINEAR, MASK_GRADIENT_RADIAL, MASK_SOLID, QuadInstance,
-    RoundClip, ScissorRect,
+    AtlasKind, DrawBatch, DrawList, DrawMark, EdgeFade, GRADIENT_LINEAR, GlyphInstance,
+    IMAGE_CLIP_ROUNDED, IMAGE_CLIP_WAVE, ImageInstance, KIND_CAPSULE, KIND_FILL, KIND_SHADOW,
+    KIND_TOP_HIGHLIGHT, KIND_WAVE, MASK_COLOR_BITMAP, MASK_GRADIENT_LINEAR, MASK_SOLID,
+    QuadInstance, RoundClip, ScissorRect,
 };
 
 use glow::HasContext;

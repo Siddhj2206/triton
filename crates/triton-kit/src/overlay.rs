@@ -1,4 +1,4 @@
-//! The concentric [`menu`], with nested submenus.
+//! The concentric [`menu`].
 
 use crate::Theme;
 use crate::metric;
@@ -10,7 +10,7 @@ use triton_design::typography::TypeStyle;
 use triton_engine::style::Edges;
 use triton_engine::ui::{ClickHandler, Element, NodeKey, box_, icon, row, text};
 
-use crate::surface::{DividerStyle, Orientation, divider, panel};
+use crate::surface::{Orientation, divider, panel};
 
 // ── Menu ─────────────────────────────────────────────────────────────────────
 
@@ -21,9 +21,6 @@ const MENU_PAD: f32 = metric::menu::PAD;
 const MENU_HOVER_ALPHA: f32 = metric::menu::HOVER_ALPHA;
 /// Press tint sits one state-layer step stronger than hover.
 const MENU_PRESS_ALPHA: f32 = metric::menu::PRESS_ALPHA;
-/// Gap between a parent menu's right edge and an open submenu panel.
-const SUBMENU_GAP: f32 = metric::menu::SUBMENU_GAP;
-
 /// Content and behavior of a [`menu`] panel.
 #[derive(Debug)]
 pub struct Menu<M> {
@@ -34,9 +31,6 @@ pub struct Menu<M> {
     /// concern (labels should stay short per the board grammar).
     pub width: f32,
     pub entries: Vec<MenuEntry<M>>,
-    /// Key of the [`MenuItem`] whose `submenu` is currently expanded; when set
-    /// the secondary Glass menu renders beside its row.
-    pub open_submenu: Option<NodeKey>,
 }
 
 impl<M> Default for Menu<M> {
@@ -45,7 +39,6 @@ impl<M> Default for Menu<M> {
             key: crate::unkeyed(),
             width: metric::menu::WIDTH,
             entries: Vec::new(),
-            open_submenu: None,
         }
     }
 }
@@ -63,22 +56,15 @@ pub enum MenuEntry<M> {
 /// Content and behavior of a single `.mi` menu row.
 #[derive(Debug)]
 pub struct MenuItem<M> {
-    /// Hit-test key — also matches against [`Menu::open_submenu`].
+    /// Hit-test key.
     pub key: NodeKey,
     /// Optional leading glyph (`on_surface_variant` per `.mi .t-ms`).
     pub icon: Option<Icon>,
     pub label: String,
-    /// Right-aligned shortcut hint (`.mi .k`: JetBrains Mono,
-    /// `on_surface_variant`).
-    pub shortcut: Option<String>,
     /// Muted content and no click — M3 disabled alpha throughout.
     pub disabled: bool,
     /// Destructive entry (`error` content — the board's "Move to Trash" row).
     pub danger: bool,
-    /// Nested menu spec; renders the secondary Glass panel beside this row
-    /// when [`Menu::open_submenu`] names this item's `key`. Always paints the
-    /// trailing `chevron_right` indicator.
-    pub submenu: Option<Box<Menu<M>>>,
     /// Paints the chevron without a nested panel: the row leads to more that
     /// its owner shows in place (the tray's dbusmenu levels).
     pub leads_on: bool,
@@ -96,10 +82,8 @@ impl<M> Default for MenuItem<M> {
             key: crate::unkeyed(),
             icon: None,
             label: String::new(),
-            shortcut: None,
             disabled: false,
             danger: false,
-            submenu: None,
             leads_on: false,
             checked: None,
             highlighted: false,
@@ -113,10 +97,7 @@ impl<M> Default for MenuItem<M> {
 /// `primary` at 16% and press a step stronger.
 ///
 /// The panel is [`Element::input_opaque`]: clicks on its padding cannot bleed
-/// through to whatever the menu floats above. Nest menus by giving a
-/// [`MenuItem`] a `submenu` spec and naming its key in
-/// [`Menu::open_submenu`] — the secondary panel is the same widget, so submenus
-/// compose to any depth.
+/// through to whatever the menu floats above.
 pub fn menu<M: 'static>(theme: &Theme, spec: Menu<M>) -> Element<M> {
     crate::require_key(spec.key, "menu");
     let width = spec.width;
@@ -125,18 +106,12 @@ pub fn menu<M: 'static>(theme: &Theme, spec: Menu<M>) -> Element<M> {
         .w(width)
         .p(Edges::all(MENU_PAD))
         .input_opaque()
-        .children(menu_rows(theme, width, spec.open_submenu, spec.entries))
+        .children(menu_rows(theme, spec.entries))
 }
 
 /// A [`menu`]'s rows without its panel, for a card that holds a menu among
-/// other things (the tray). `width` is the holder's, where an open submenu
-/// panel goes; rows are pills as they would be `menu.pad` inside a menu.
-pub fn menu_rows<M: 'static>(
-    theme: &Theme,
-    width: f32,
-    open_submenu: Option<NodeKey>,
-    entries: Vec<MenuEntry<M>>,
-) -> Vec<Element<M>> {
+/// other things (the tray).
+pub fn menu_rows<M: 'static>(theme: &Theme, entries: Vec<MenuEntry<M>>) -> Vec<Element<M>> {
     let row_radius = nested(metric::menu::RADIUS, MENU_PAD);
     entries
         .into_iter()
@@ -145,31 +120,19 @@ pub fn menu_rows<M: 'static>(
                 .w_full()
                 .px(metric::menu::SEPARATOR_X)
                 .py(metric::menu::SEPARATOR_Y)
-                .child(divider(
-                    Orientation::Horizontal,
-                    DividerStyle::OnGlass,
-                    theme,
-                )),
-            MenuEntry::Item(item) => menu_row(item, open_submenu, width, row_radius, theme),
+                .child(divider(Orientation::Horizontal, theme)),
+            MenuEntry::Item(item) => menu_row(item, row_radius, theme),
         })
         .collect()
 }
 
-fn menu_row<M: 'static>(
-    item: MenuItem<M>,
-    open_submenu: Option<NodeKey>,
-    menu_width: f32,
-    row_radius: f32,
-    theme: &Theme,
-) -> Element<M> {
+fn menu_row<M: 'static>(item: MenuItem<M>, row_radius: f32, theme: &Theme) -> Element<M> {
     let MenuItem {
         key,
         icon: lead,
         label,
-        shortcut,
         disabled,
         danger,
-        submenu,
         leads_on,
         checked,
         highlighted,
@@ -177,15 +140,13 @@ fn menu_row<M: 'static>(
     } = item;
     crate::require_key(key, "menu item");
     let s = &theme.scheme;
-    let has_submenu = submenu.is_some();
-    let trail = if has_submenu || leads_on {
+    let trail = if leads_on {
         Some(Icon::ChevronRight)
     } else if checked == Some(true) {
         Some(Icon::Check)
     } else {
         None
     };
-    let is_open = has_submenu && open_submenu == Some(key);
 
     let (label_c, detail_c) = if disabled {
         let muted = s.on_surface.with_alpha(STATE_LAYER.disabled_content);
@@ -213,7 +174,6 @@ fn menu_row<M: 'static>(
                 .min_w(0.0)
                 .child(text(label, TypeStyle::LABEL_M, label_c).truncate()),
         )
-        .child_opt(shortcut.map(|sc| text(sc, TypeStyle::MONO, detail_c)))
         .child_opt(trail.map(|glyph| icon(glyph, IconStyle::Outlined, SIZE.icon_m, detail_c)));
 
     let hover = s.primary.with_alpha(MENU_HOVER_ALPHA);
@@ -222,7 +182,7 @@ fn menu_row<M: 'static>(
     }
     if !disabled {
         // `input_opaque` keeps the row hit-visible for hover/press feedback
-        // even without a click handler (submenu parents), and a press started
+        // even without a click handler, and a press started
         // on it can never release onto content beneath the menu.
         el = el
             .input_opaque()
@@ -233,14 +193,5 @@ fn menu_row<M: 'static>(
         }
     }
 
-    if is_open {
-        // `submenu` presence is implied by `is_open`; `let-else` keeps the
-        // invariant local instead of reaching for `Option` unwraps.
-        let Some(sub) = submenu else { return el };
-        let sub_panel = menu(theme, *sub)
-            .absolute()
-            .inset_xy(menu_width - MENU_PAD + SUBMENU_GAP, -MENU_PAD);
-        return box_().w_full().child(el).child(sub_panel);
-    }
     el
 }

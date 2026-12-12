@@ -19,9 +19,8 @@ use triton_engine::{
 };
 use triton_kit::{
     Button, ButtonSize, ButtonTone, ListFill, NavItem, PillStatus, ScrollAreaOptions, ScrollExtent,
-    SearchField, SearchMode, SectionStyle, TagSize, TextInputState, Theme, button, list_group,
-    list_row, list_row_text, nav_item, page_heading, panel, scroll_area, search_field,
-    section_header, tag,
+    SearchField, SectionStyle, TagSize, TextInputState, Theme, button, list_group, list_row,
+    list_row_text, nav_item, page_heading, panel, scroll_area, search_field, section_header, tag,
 };
 
 use crate::keys::KeyPress;
@@ -45,19 +44,6 @@ pub enum BannerTone {
     Info,
     Warning,
     Error,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PowerAction {
-    Restart,
-}
-
-impl PowerAction {
-    pub fn verb(self) -> &'static str {
-        match self {
-            Self::Restart => "reboot",
-        }
-    }
 }
 
 /// Read the OS display name from `/etc/os-release` (`NAME=...`), falling back
@@ -95,15 +81,6 @@ fn parse_os_name(os_release: &str) -> Option<String> {
     None
 }
 
-/// Trigger reboot or poweroff via systemd (no-op when `mock` is true).
-pub fn run_power_action(action: PowerAction, mock: bool) {
-    if mock {
-        tracing::info!(action = action.verb(), "mock setup power action");
-        return;
-    }
-    crate::util::run::detached("triton-setup-power", "systemctl", [action.verb()]);
-}
-
 /// Load the kept greeter theme when available, falling back to Triton's
 /// default dark theme, without decoding a wallpaper texture.
 pub(crate) fn load_theme() -> Theme {
@@ -120,17 +97,8 @@ pub(crate) fn load_theme() -> Theme {
 /// Triton's default dark theme.
 pub(crate) fn load_theme_and_backdrop() -> (Theme, Backdrop) {
     let dir = Path::new(backdrop::GREETER_DIR);
-    let kept_theme = backdrop::kept_theme(dir);
-    let mut theme = kept_theme.unwrap_or_default();
-    let backdrop = if let Some(kept) = backdrop::kept_wallpaper(dir, None) {
-        if kept_theme.is_none() {
-            theme = backdrop::theme_from(kept.image.seed);
-        }
-        Backdrop::Pending(kept.image.data)
-    } else {
-        Backdrop::None
-    };
-    (theme, backdrop)
+    let (theme, backdrop) = backdrop::initial(&[dir], None, false);
+    (theme.unwrap_or_default(), backdrop)
 }
 
 /// One step entry in the left setup rail.
@@ -423,14 +391,10 @@ pub(crate) fn searchable_picker<M: 'static>(
         theme,
         ctx.interaction,
         ctx.anim,
-        Button {
-            key: spec.button_key,
-            label: if spec.open { "Done" } else { "Change" }.to_owned(),
-            tone: ButtonTone::Tonal,
-            size: ButtonSize::S,
-            on_click: Some(spec.on_toggle),
-            ..Button::default()
-        },
+        Button::new(spec.button_key, if spec.open { "Done" } else { "Change" })
+            .tone(ButtonTone::Tonal)
+            .size(ButtonSize::S)
+            .on_click(spec.on_toggle),
     );
 
     let line = row()
@@ -458,12 +422,10 @@ pub(crate) fn searchable_picker<M: 'static>(
         let field = search_field(
             theme,
             ctx.interaction,
-            ctx.text,
             spec.query,
             SearchField {
                 key: spec.search_key,
                 placeholder: spec.placeholder.to_owned(),
-                mode: SearchMode::Search,
                 keycap_hint: None,
                 on_clear: None,
                 on_event: Some(spec.on_search_event),

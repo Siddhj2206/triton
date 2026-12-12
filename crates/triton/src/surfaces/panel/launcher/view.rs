@@ -11,10 +11,9 @@ use triton_engine::{
     Edges, Element, ImageStyle, NodeKey, Rgba, ViewContext, box_, col, icon, image, row, text,
 };
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, CapPart, Chip, ChipKind, DividerStyle, KeyHint, KeycapStyle,
-    Orientation, PickerRow, ScrollAreaOptions, ScrollExtent, SearchHeader, SegmentedItem,
-    SegmentedStyle, button, chip, divider, keycap, panel, picker_disc, picker_row, row_inks,
-    scroll_area, search_header,
+    Button, ButtonSize, ButtonTone, CapPart, KeyHint, Orientation, PickerRow, ScrollAreaOptions,
+    ScrollExtent, SearchHeader, SegmentedItem, SegmentedStyle, button, divider, keycap, panel,
+    picker_disc, picker_row, row_inks, scroll_area, search_header,
 };
 use triton_kit::{SectionStyle, section_header};
 
@@ -59,7 +58,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         m::WIDTH_NARROW
     };
     let rows = results::rows(&view.query.value, view.scope, state);
-    let line = || divider(Orientation::Horizontal, DividerStyle::OnGlass, theme).flex_shrink(0.0);
+    let line = || divider(Orientation::Horizontal, theme).flex_shrink(0.0);
     let body = match mode {
         Mode::Calc => calc(view, state, ctx),
         Mode::Apps | Mode::Commands => list_body(view, &rows, state, ctx),
@@ -90,28 +89,16 @@ fn header(
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
     let theme = &state.theme;
-    let tag = |label: &str, kind, selected, on_click| {
-        chip(
-            theme,
-            Chip {
-                key: NodeKey::named(&format!("launcher-scope-{label}")),
-                label: label.to_owned(),
-                kind,
-                selected,
-                on_click,
-                ..Chip::default()
-            },
-        )
-    };
+
     let filters: Vec<Element<ShellMessage>> = match mode {
         Mode::Apps => {
             let selected = Scope::ALL.iter().position(|&s| s == view.scope);
             let items = Scope::ALL
                 .into_iter()
-                .map(|scope| SegmentedItem {
-                    icon: None,
-                    label: Some(scope.label().to_owned()),
-                    on_click: Some(send(LauncherMsg::Scope(scope))),
+                .map(|scope| {
+                    SegmentedItem::new()
+                        .label(scope.label())
+                        .on_click(send(LauncherMsg::Scope(scope)))
                 })
                 .collect();
             vec![
@@ -128,13 +115,18 @@ fn header(
                     )),
             ]
         }
-        Mode::Commands => vec![tag("Commands", ChipKind::StatusWarm, true, None)],
+        Mode::Commands => vec![triton_kit::tag(
+            "Commands",
+            None,
+            triton_kit::PillStatus::Attention,
+            triton_kit::TagSize::M,
+            theme,
+        )],
         Mode::Calc => Vec::new(),
     };
     search_header(
         theme,
         ctx.interaction,
-        ctx.text,
         &view.query,
         SearchHeader {
             key: search_key(),
@@ -174,16 +166,12 @@ fn calc(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<
             theme,
             ctx.interaction,
             ctx.anim,
-            Button {
-                key: NodeKey::named("launcher-copy"),
-                label: "Copy".to_owned(),
-                lead_icon: Some(Icon::ContentCopy),
-                trail_icon: None,
-                tone: ButtonTone::Filled,
-                size: ButtonSize::L,
-                disabled: result.is_none(),
-                on_click: Some(send(LauncherMsg::Copy)),
-            },
+            Button::new("launcher-copy", "Copy")
+                .lead_icon(Icon::ContentCopy)
+                .tone(ButtonTone::Filled)
+                .size(ButtonSize::L)
+                .disabled(result.is_none())
+                .on_click(send(LauncherMsg::Copy)),
         )
     });
     row()
@@ -424,8 +412,7 @@ fn result_row(
             title: result.title.clone(),
             below,
             selected,
-            trailing: (selected && chosen.is_none())
-                .then(|| keycap("Enter", KeycapStyle::Flat, theme)),
+            trailing: (selected && chosen.is_none()).then(|| keycap("Enter", theme)),
             on_click: Some(send(LauncherMsg::Run { row: at, action: 0 })),
         },
     )

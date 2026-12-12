@@ -305,7 +305,6 @@ pub(crate) fn power<M: Clone + 'static>(
             key: NodeKey::named(&format!("{key}-menu")),
             width: m::MENU,
             entries,
-            open_submenu: None,
         },
     );
     // Standing on the button, however tall it is.

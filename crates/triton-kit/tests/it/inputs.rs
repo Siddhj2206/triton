@@ -21,8 +21,8 @@ use triton_engine::ui::{
 use triton_kit::Theme;
 use triton_kit::metric;
 use triton_kit::{
-    PasswordField, PasswordStatus, PasswordStyle, SearchField, SearchMode, TextInput,
-    TextInputAction, TextInputState, password_field, search_field, text_input,
+    PasswordField, PasswordStatus, PasswordStyle, SearchField, TextInput, TextInputAction,
+    TextInputState, password_field, search_field, text_input,
 };
 
 const EPS: f32 = 1e-3;
@@ -162,7 +162,7 @@ fn text_input_shows_placeholder_dimmed_and_value_solid() {
     // Empty: placeholder paints `on_surface_variant` at reduced alpha.
     let state = TextInputState::default();
     paint(
-        text_input(&theme, &interaction, &mut text, &state, ti_spec()),
+        text_input(&theme, &interaction, &state, ti_spec()),
         (400.0, 80.0),
         1.0,
         &interaction,
@@ -188,7 +188,7 @@ fn text_input_shows_placeholder_dimmed_and_value_solid() {
     let state = TextInputState::new("hello");
     let mut dl = DrawList::default();
     paint(
-        text_input(&theme, &interaction, &mut text, &state, ti_spec()),
+        text_input(&theme, &interaction, &state, ti_spec()),
         (400.0, 80.0),
         1.0,
         &interaction,
@@ -216,7 +216,7 @@ fn text_input_focus_ring_swaps_hairline_for_primary_2px() {
         let mut dl = DrawList::default();
         let state = TextInputState::new("query");
         let frame = paint(
-            text_input(&theme, &interaction, &mut text, &state, ti_spec()),
+            text_input(&theme, &interaction, &state, ti_spec()),
             (400.0, 80.0),
             scale,
             &interaction,
@@ -242,7 +242,7 @@ fn text_input_focus_ring_swaps_hairline_for_primary_2px() {
         let state = TextInputState::new("query");
         let mut dl = DrawList::default();
         paint(
-            text_input(&theme, &interaction, &mut text, &state, ti_spec()),
+            text_input(&theme, &interaction, &state, ti_spec()),
             (400.0, 80.0),
             scale,
             &interaction,
@@ -274,7 +274,7 @@ fn text_input_keyboard_routes_events_and_caret_tracks_cursor() {
 
     // Focus the field, then type a multibyte char.
     let frame = paint(
-        text_input(&theme, &interaction, &mut text, &state, ti_spec()),
+        text_input(&theme, &interaction, &state, ti_spec()),
         (400.0, 80.0),
         1.0,
         &interaction,
@@ -294,7 +294,7 @@ fn text_input_keyboard_routes_events_and_caret_tracks_cursor() {
 
     let mut dl = DrawList::default();
     paint(
-        text_input(&theme, &interaction, &mut text, &state, ti_spec()),
+        text_input(&theme, &interaction, &state, ti_spec()),
         (400.0, 80.0),
         1.0,
         &interaction,
@@ -313,7 +313,7 @@ fn text_input_keyboard_routes_events_and_caret_tracks_cursor() {
 
     // Enter and Escape surface as actions, not edits.
     let frame = paint(
-        text_input(&theme, &interaction, &mut text, &state, ti_spec()),
+        text_input(&theme, &interaction, &state, ti_spec()),
         (400.0, 80.0),
         1.0,
         &interaction,
@@ -342,7 +342,6 @@ fn text_input_error_paints_error_border_and_inline_text() {
             text_input(
                 &theme,
                 &interaction,
-                &mut text,
                 &state,
                 TextInput::<Msg> {
                     key: NodeKey::named("ti"),
@@ -400,45 +399,27 @@ fn wave_disc(dl: &DrawList, scale: f32) -> Option<QuadInstance> {
 }
 
 #[test]
-fn search_field_paints_mode_aware_wave_disc() {
+fn search_field_paints_wave_disc() {
     let mut text = TextEngine::new();
     let interaction = InteractionState::default();
     let theme = Theme::dark();
 
-    // Mode → glyph mapping is part of the launcher grammar.
-    assert_eq!(SearchMode::Search.icon(), Icon::Search);
-    assert_eq!(SearchMode::Math.icon(), Icon::Calculate);
-    assert_eq!(SearchMode::Command.icon(), Icon::Terminal);
-    assert_eq!(SearchMode::File.icon(), Icon::Folder);
-
     for scale in [1.0_f32, 1.75] {
-        for (mode, expected) in [
-            (SearchMode::Search, theme.scheme.primary_container),
-            (SearchMode::Math, theme.scheme.tertiary_container),
-            (SearchMode::Command, theme.scheme.secondary_container),
-            (SearchMode::File, theme.scheme.surface_container_highest),
-        ] {
-            let state = TextInputState::default();
-            let mut dl = DrawList::default();
-            paint(
-                search_field(
-                    &theme,
-                    &interaction,
-                    &mut text,
-                    &state,
-                    SearchField::<Msg> { mode, ..sf_spec() },
-                ),
-                (420.0, 80.0),
-                scale,
-                &interaction,
-                &mut text,
-                &mut dl,
-            );
-            let disc = wave_disc(&dl, scale).unwrap_or_else(|| panic!("wave disc {mode:?}"));
-            // 9-lobe wave: radii slot 2 carries the lobe count.
-            assert_eq!(disc.radii[2], 9.0, "9 lobes @ {scale}x");
-            assert_rgba(disc.fill, expected.to_array(), "disc tint");
-        }
+        let expected = theme.scheme.primary_container;
+        let state = TextInputState::default();
+        let mut dl = DrawList::default();
+        paint(
+            search_field(&theme, &interaction, &state, sf_spec()),
+            (420.0, 80.0),
+            scale,
+            &interaction,
+            &mut text,
+            &mut dl,
+        );
+        let disc = wave_disc(&dl, scale).expect("wave disc");
+        // 9-lobe wave: radii slot 2 carries the lobe count.
+        assert_eq!(disc.radii[2], 9.0, "9 lobes @ {scale}x");
+        assert_rgba(disc.fill, expected.to_array(), "disc tint");
     }
 }
 
@@ -452,7 +433,7 @@ fn search_field_is_a_pill_with_primary_focus_ring() {
         let mut interaction = InteractionState::default();
         let mut dl = DrawList::default();
         let frame = paint(
-            search_field(&theme, &interaction, &mut text, &state, sf_spec()),
+            search_field(&theme, &interaction, &state, sf_spec()),
             (420.0, 80.0),
             scale,
             &interaction,
@@ -473,7 +454,7 @@ fn search_field_is_a_pill_with_primary_focus_ring() {
 
         let mut dl = DrawList::default();
         paint(
-            search_field(&theme, &interaction, &mut text, &state, sf_spec()),
+            search_field(&theme, &interaction, &state, sf_spec()),
             (420.0, 80.0),
             scale,
             &interaction,
@@ -500,7 +481,6 @@ fn search_field_keycap_hint_and_clear_button() {
         search_field(
             &theme,
             &interaction,
-            &mut text,
             &state,
             SearchField {
                 keycap_hint: Some("Tab".to_owned()),
@@ -539,7 +519,6 @@ fn search_field_keycap_hint_and_clear_button() {
         search_field(
             &theme,
             &interaction,
-            &mut text,
             &state,
             SearchField {
                 keycap_hint: Some("Tab".to_owned()),
@@ -576,7 +555,7 @@ fn search_field_edits_utf8_through_event_routing() {
     let mut dl = DrawList::default();
 
     let frame = paint(
-        search_field(&theme, &interaction, &mut text, &state, sf_spec()),
+        search_field(&theme, &interaction, &state, sf_spec()),
         (420.0, 80.0),
         1.0,
         &interaction,
@@ -629,7 +608,7 @@ fn pw_frame<'a>(
     size: (f32, f32),
 ) -> BuiltFrame<Msg> {
     paint(
-        password_field(theme, interaction, anim, text, state, spec),
+        password_field(theme, interaction, anim, state, spec),
         size,
         1.0,
         interaction,
@@ -900,8 +879,8 @@ fn password_field_caps_lock_chip() {
     );
     let chip_quad = quads(&dl)
         .into_iter()
-        .find(|q| rgba_eq(q.fill, warm) && (q.dst[3] - metric::chip::HEIGHT).abs() < 0.5)
-        .expect("StatusWarm caps-lock chip");
+        .find(|q| rgba_eq(q.fill, warm) && (q.dst[3] - metric::tag::M).abs() < 0.5)
+        .expect("warm caps-lock tag");
     assert!(chip_quad.dst[1] > PASSWORD_H, "chip sits below the field");
 
     // Explicit override forces the chip even when caps lock is off.
@@ -923,7 +902,7 @@ fn password_field_caps_lock_chip() {
     assert!(
         quads(&dl)
             .iter()
-            .any(|q| rgba_eq(q.fill, warm) && (q.dst[3] - metric::chip::HEIGHT).abs() < 0.5),
+            .any(|q| rgba_eq(q.fill, warm) && (q.dst[3] - metric::tag::M).abs() < 0.5),
         "override shows the chip"
     );
 }

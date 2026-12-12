@@ -432,6 +432,30 @@ pub(crate) fn kept_theme(dir: &Path) -> Option<Theme> {
     kept_seed(dir).map(theme_from)
 }
 
+/// Use the first saved accent independently of the wallpaper cache. Lock
+/// screens require a matching choice. A greeter may use any kept wallpaper.
+pub(crate) fn initial(
+    dirs: &[&Path],
+    path: Option<&Path>,
+    require_choice: bool,
+) -> (Option<Theme>, Backdrop) {
+    let accent = dirs.iter().find_map(|dir| kept_theme(dir));
+    if require_choice && path.is_none() {
+        return (accent, Backdrop::None);
+    }
+    let expected = if require_choice { path } else { None };
+    if let Some(kept) = dirs.iter().find_map(|dir| kept_wallpaper(dir, expected)) {
+        return (
+            accent.or_else(|| Some(theme_from(kept.image.seed))),
+            Backdrop::Pending(kept.image.data),
+        );
+    }
+    if let Some((image, theme)) = path.and_then(decode) {
+        return (accent.or(Some(theme)), Backdrop::Pending(image));
+    }
+    (accent, Backdrop::None)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

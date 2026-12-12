@@ -139,7 +139,6 @@ fn field(
         &state.theme,
         ctx.interaction,
         ctx.anim,
-        ctx.text,
         &view.input,
         PasswordField {
             shake_trigger: request.failures.into(),
@@ -196,13 +195,9 @@ fn dialog(
         &state.theme,
         ctx.interaction,
         ctx.anim,
-        Button {
-            key: NodeKey::named("auth-cancel"),
-            label: "Cancel".to_owned(),
-            tone: ButtonTone::Tonal,
-            on_click: Some(send(AuthMsg::Cancel)),
-            ..Button::default()
-        },
+        Button::new("auth-cancel", "Cancel")
+            .tone(ButtonTone::Tonal)
+            .on_click(send(AuthMsg::Cancel)),
     );
     let field = match &request.kind {
         PromptKind::Password => Some(field(view, request, state, ctx)),
