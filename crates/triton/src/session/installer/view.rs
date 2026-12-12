@@ -209,11 +209,13 @@ fn disk_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
                 box_().size(SIZE.icon_m, SIZE.icon_m)
             });
             list_row(
-                NodeKey::named(&format!("installer-disk-row-{idx}")),
-                ListFill::Container,
-                selected,
+                triton_kit::ListRow {
+                    key: Some(NodeKey::named(&format!("installer-disk-row-{idx}"))),
+                    selected,
+                    on_click: Some(ClickHandler::new(move || InstallerMsg::SelectDisk(idx))),
+                    below: None,
+                },
                 &app.theme,
-                Some(ClickHandler::new(move || InstallerMsg::SelectDisk(idx))),
                 row_items,
             )
         });
@@ -229,8 +231,7 @@ fn disk_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
             use triton_kit::MotionExt as _;
             icon_button(
                 &app.theme,
-                ctx.interaction,
-                ctx.anim,
+                ctx.widgets(),
                 IconButton::new("installer-refresh-disks", Icon::Sync)
                     .tone(ButtonTone::Neutral)
                     .size(ButtonSize::S)
@@ -343,11 +344,13 @@ fn encryption_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
     let mut body = col().w_full().gap(18.0);
 
     let toggle_row = list_row(
-        NodeKey::named("installer-encrypt-row"),
-        ListFill::Container,
-        false,
+        triton_kit::ListRow {
+            key: Some(NodeKey::named("installer-encrypt-row")),
+            selected: false,
+            on_click: Some(ClickHandler::new(|| InstallerMsg::ToggleEncrypt)),
+            below: None,
+        },
         &app.theme,
-        Some(ClickHandler::new(|| InstallerMsg::ToggleEncrypt)),
         [
             icon(
                 Icon::Lock,
@@ -372,12 +375,13 @@ fn encryption_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
                 &app.theme,
             ),
             switch(
-                NodeKey::named("installer-encrypt-switch"),
-                app.encrypt,
-                false,
+                triton_kit::Switch {
+                    key: NodeKey::named("installer-encrypt-switch"),
+                    checked: app.encrypt,
+                    disabled: false,
+                },
                 &app.theme,
-                ctx.interaction,
-                ctx.anim,
+                ctx.widgets(),
                 || InstallerMsg::ToggleEncrypt,
             ),
         ],
@@ -401,8 +405,7 @@ fn encryption_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
             .gap(10.0)
             .child(password_field(
                 &app.theme,
-                ctx.interaction,
-                ctx.anim,
+                ctx.widgets(),
                 &app.passphrase,
                 PasswordField {
                     key: passphrase_key(),
@@ -421,8 +424,7 @@ fn encryption_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
             ))
             .child(password_field(
                 &app.theme,
-                ctx.interaction,
-                ctx.anim,
+                ctx.widgets(),
                 &app.confirm,
                 PasswordField {
                     key: confirm_key(),
@@ -490,11 +492,13 @@ fn encryption_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
             enc_label
         );
         let confirm_row = list_row(
-            NodeKey::named("installer-confirm-erase-row"),
-            ListFill::Container,
-            false,
+            triton_kit::ListRow {
+                key: Some(NodeKey::named("installer-confirm-erase-row")),
+                selected: false,
+                on_click: Some(ClickHandler::new(|| InstallerMsg::ToggleConfirmErase)),
+                below: None,
+            },
             &app.theme,
-            Some(ClickHandler::new(|| InstallerMsg::ToggleConfirmErase)),
             [
                 icon(
                     Icon::Warning,
@@ -515,12 +519,13 @@ fn encryption_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
                     &app.theme,
                 ),
                 switch(
-                    NodeKey::named("installer-confirm-erase-switch"),
-                    app.confirm_erase,
-                    false,
+                    triton_kit::Switch {
+                        key: NodeKey::named("installer-confirm-erase-switch"),
+                        checked: app.confirm_erase,
+                        disabled: false,
+                    },
                     &app.theme,
-                    ctx.interaction,
-                    ctx.anim,
+                    ctx.widgets(),
                     || InstallerMsg::ToggleConfirmErase,
                 ),
             ],
@@ -649,11 +654,13 @@ fn progress_step(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> Part {
             s.on_surface_variant
         };
         list_row(
-            NodeKey::named(&format!("installer-stage-{id}")),
-            ListFill::Container,
-            active,
+            triton_kit::ListRow {
+                key: Some(NodeKey::named(&format!("installer-stage-{id}"))),
+                selected: active,
+                on_click: None,
+                below: None,
+            },
             &app.theme,
-            None,
             [
                 box_()
                     .size(20.0, 20.0)
@@ -751,8 +758,7 @@ fn footer_buttons(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> (Vec<Part>, 
         Step::Disk => (
             vec![button(
                 &app.theme,
-                ctx.interaction,
-                ctx.anim,
+                ctx.widgets(),
                 Button::new("installer-try", format!("Try {}", app.os_name))
                     .tone(ButtonTone::Text)
                     .size(ButtonSize::M)
@@ -760,8 +766,7 @@ fn footer_buttons(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> (Vec<Part>, 
             )],
             vec![button(
                 &app.theme,
-                ctx.interaction,
-                ctx.anim,
+                ctx.widgets(),
                 Button::new("installer-next", "Continue")
                     .trail_icon(Icon::ArrowForward)
                     .tone(ButtonTone::Filled)
@@ -773,8 +778,7 @@ fn footer_buttons(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> (Vec<Part>, 
         Step::Encryption => (
             vec![button(
                 &app.theme,
-                ctx.interaction,
-                ctx.anim,
+                ctx.widgets(),
                 Button::new("installer-back", "Back")
                     .lead_icon(Icon::ArrowBack)
                     .tone(ButtonTone::Text)
@@ -783,8 +787,7 @@ fn footer_buttons(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> (Vec<Part>, 
             )],
             vec![button(
                 &app.theme,
-                ctx.interaction,
-                ctx.anim,
+                ctx.widgets(),
                 Button::new("installer-start", "Erase & Install")
                     .lead_icon(Icon::Download)
                     .tone(ButtonTone::Destructive)
@@ -799,8 +802,7 @@ fn footer_buttons(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> (Vec<Part>, 
             } else {
                 vec![button(
                     &app.theme,
-                    ctx.interaction,
-                    ctx.anim,
+                    ctx.widgets(),
                     Button::new("installer-retry-back", "Back")
                         .lead_icon(Icon::ArrowBack)
                         .tone(ButtonTone::Tonal)
@@ -814,8 +816,7 @@ fn footer_buttons(app: &InstallerApp, ctx: &mut ViewContext<'_>) -> (Vec<Part>, 
             Vec::new(),
             vec![button(
                 &app.theme,
-                ctx.interaction,
-                ctx.anim,
+                ctx.widgets(),
                 Button {
                     key: NodeKey::named("installer-restart"),
                     label: if app.mock {

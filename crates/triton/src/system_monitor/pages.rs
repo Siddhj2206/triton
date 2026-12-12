@@ -777,8 +777,7 @@ fn system(state: &ShellState, width: f32, ctx: &mut ViewContext<'_>) -> Vec<Elem
         ))
         .child(button(
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             Button::new("monitor-copy-report", "Copy")
                 .lead_icon(Icon::ContentCopy)
                 .tone(ButtonTone::Tonal)
@@ -841,16 +840,17 @@ pub(super) fn device(
         return loading_state("Reading…", theme, ctx.anim);
     }
     scroll_area(
-        NodeKey::named("monitor-page"),
-        ScrollExtent::Fill,
-        ScrollAreaOptions {
-            gap: m::SECTION_GAP,
-            bleed: m::PAD,
-            ..ScrollAreaOptions::default()
+        triton_kit::ScrollArea {
+            key: NodeKey::named("monitor-page"),
+            extent: ScrollExtent::Fill,
+            options: ScrollAreaOptions {
+                gap: m::SECTION_GAP,
+                bleed: m::PAD,
+                ..ScrollAreaOptions::default()
+            },
         },
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         items,
     )
 }

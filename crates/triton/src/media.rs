@@ -192,8 +192,7 @@ fn transport(
 ) -> Element<ShellMessage> {
     icon_button(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         IconButton::new(key, glyph)
             .tone(tone)
             .size(ButtonSize::S)

@@ -157,8 +157,7 @@ fn arrangements(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
             }
             let forget = button(
                 &state.theme,
-                ctx.interaction,
-                ctx.anim,
+                ctx.widgets(),
                 Button::new(format!("settings-arrangement-{at}"), "Forget")
                     .tone(ButtonTone::Text)
                     .size(ButtonSize::S)
@@ -247,8 +246,7 @@ fn night_light(
             width - 2.0 * m::ROW_PAD,
         ),
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         move |v| {
             let steps = (v.clamp(0.0, 1.0) * span / 100.0).round() as u32;
             ShellMessage::Settings(SettingsMsg::NightTemperature(high - steps * 100))
@@ -272,8 +270,7 @@ fn apply_bar(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMess
     let mut answer = |key: &str, label: &str, tone, msg| {
         button(
             &state.theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             Button::new(key, label)
                 .tone(tone)
                 .on_click(display_msg(msg)),
@@ -431,8 +428,7 @@ fn screen(
         // the orientation row insensitive while auto-rotate is on).
         let held = button(
             &state.theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             Button::new("settings-pick-Orientation", setup.transform.label())
                 .tone(ButtonTone::Tonal)
                 .size(ButtonSize::S)

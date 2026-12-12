@@ -230,6 +230,15 @@ pub fn wavy_progress<M>(
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct WavySlider {
+    pub key: NodeKey,
+    pub width: f32,
+    pub stroke: f32,
+    pub value: f32,
+    pub waving: bool,
+}
+
 /// The wavy slider, for a position that can be dragged: the wave, a gap, an
 /// upright handle, a gap and the flat track.
 ///
@@ -237,16 +246,14 @@ pub fn wavy_progress<M>(
 /// rest (0fps) when `waving` is false (paused or held) and ripples with `value`
 /// while scrubbed; when `waving` is true (actively playing media), it travels
 /// smoothly along the track.
-pub fn wavy_slider<M>(
-    key: impl Into<NodeKey>,
-    width: f32,
-    stroke: f32,
-    value: f32,
-    waving: bool,
-    theme: &Theme,
-    anim: &mut Animator,
-) -> Element<M> {
-    let key = key.into();
+pub fn wavy_slider<M>(spec: WavySlider, theme: &Theme, anim: &mut Animator) -> Element<M> {
+    let WavySlider {
+        key,
+        width,
+        stroke,
+        value,
+        waving,
+    } = spec;
     let tall = stroke * 4.0;
     let line = Line::new(width, stroke, tall, theme);
     let clamped = value.clamp(0.0, 1.0);

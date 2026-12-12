@@ -86,12 +86,13 @@ pub(super) fn view(
         // At the foot, and scrolling when there are more than fit.
         let rows = players(player, state, ctx).flex_shrink(0.0);
         let list = scroll_area(
-            NodeKey::named("media-players"),
-            ScrollExtent::AtMost(m::LIST_MAX),
-            ScrollAreaOptions::default(),
+            triton_kit::ScrollArea {
+                key: NodeKey::named("media-players"),
+                extent: ScrollExtent::AtMost(m::LIST_MAX),
+                options: ScrollAreaOptions::default(),
+            },
             &state.theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             [rows],
         );
         body = body.child(box_().flex_1()).child(list);
@@ -133,11 +134,13 @@ fn progress(
     // Still while paused, and while the handle is held.
     let waving = player.playing && !ctx.interaction.is_pressed(seek);
     let wave = wavy_slider(
-        NodeKey::named("media-wave"),
-        width,
-        metric::toast::PROGRESS_STROKE,
-        fraction,
-        waving,
+        triton_kit::WavySlider {
+            key: NodeKey::named("media-wave"),
+            width,
+            stroke: metric::toast::PROGRESS_STROKE,
+            value: fraction,
+            waving,
+        },
         theme,
         ctx.anim,
     );
@@ -194,8 +197,7 @@ fn control(
 ) -> Element<ShellMessage> {
     icon_button(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         IconButton {
             key: NodeKey::named(control.key),
             icon: control.glyph,
@@ -314,8 +316,7 @@ fn volume_row(
             )
             .surface(SliderSurface::OnGlass),
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             move |value| {
                 let percent = (value.clamp(0.0, 1.0) * 100.0).round() as u8;
                 ShellMessage::Media(MediaMsg::Volume(id.clone(), percent))
@@ -347,8 +348,7 @@ fn players(
             };
             let toggle = icon_button(
                 theme,
-                ctx.interaction,
-                ctx.anim,
+                ctx.widgets(),
                 IconButton::new(format!("media-row-play-{}", player.id), glyph)
                     .tone(ButtonTone::Text)
                     .size(ButtonSize::M)
@@ -358,11 +358,13 @@ fn players(
                     ))),
             );
             list_row(
-                NodeKey::named(&format!("media-row-{}", player.id)),
-                ListFill::Veil,
-                selected,
+                triton_kit::ListRow {
+                    key: Some(NodeKey::named(&format!("media-row-{}", player.id))),
+                    selected,
+                    on_click: Some(send(MediaMsg::Choose(player.id.clone()))),
+                    below: None,
+                },
                 theme,
-                Some(send(MediaMsg::Choose(player.id.clone()))),
                 [
                     media::art(player, m::BAR_ART, state),
                     box_().flex_1().min_w(0.0).child(list_row_text(

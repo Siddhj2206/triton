@@ -577,9 +577,11 @@ fn programs(stats: &Stats, view: &State, state: &ShellState) -> Option<Element<S
             }))
             .collect();
         table_row(
-            NodeKey::named(&format!("stats-proc-{pid}")),
-            TableDensity::Compact,
-            picked,
+            triton_kit::TableRow {
+                key: NodeKey::named(&format!("stats-proc-{pid}")),
+                density: TableDensity::Compact,
+                selected: picked,
+            },
             theme,
             Some(ClickHandler::new(move || {
                 ShellMessage::Stats(StatsMsg::Select(pid))
@@ -655,8 +657,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
                 )
                 .child(button(
                     theme,
-                    ctx.interaction,
-                    ctx.anim,
+                    ctx.widgets(),
                     Button {
                         key: NodeKey::named("stats-end"),
                         label: "End process".to_owned(),
@@ -679,8 +680,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
     };
     let open = button(
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         Button::new("stats-monitor", "System monitor")
             .tone(ButtonTone::Veil)
             .on_click(|| ShellMessage::Stats(StatsMsg::Monitor)),

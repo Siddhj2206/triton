@@ -255,9 +255,11 @@ fn process_row(
         }))
         .collect();
     table_row(
-        NodeKey::named(&format!("monitor-row-{pid}")),
-        TableDensity::Regular,
-        picked,
+        triton_kit::TableRow {
+            key: NodeKey::named(&format!("monitor-row-{pid}")),
+            density: TableDensity::Regular,
+            selected: picked,
+        },
         &state.theme,
         Some(ClickHandler::new(send(MonitorMsg::Select(pid)))),
         cells,
@@ -356,8 +358,7 @@ fn detail(
     let mut act = |key: &str, label: &str, glyph: Icon, tone, msg: MonitorMsg| {
         button(
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             Button::new(key, label)
                 .lead_icon(glyph)
                 .tone(tone)
@@ -581,15 +582,16 @@ pub(super) fn page(
             );
         }
         scroll_area(
-            list_key,
-            ScrollExtent::Fill,
-            ScrollAreaOptions {
-                bleed: m::PAD,
-                ..ScrollAreaOptions::default()
+            triton_kit::ScrollArea {
+                key: list_key,
+                extent: ScrollExtent::Fill,
+                options: ScrollAreaOptions {
+                    bleed: m::PAD,
+                    ..ScrollAreaOptions::default()
+                },
             },
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             items,
         )
     };

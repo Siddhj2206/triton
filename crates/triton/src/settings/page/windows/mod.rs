@@ -24,14 +24,13 @@ use draft::{
     RuleField, WindowRuleMsg, WindowRulesModal,
 };
 use triton_design::icon::{Icon, IconStyle};
-use triton_design::shape::{RADII, SIZE};
+use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
 use triton_engine::{Element, InputEvent, NodeKey, ViewContext, col, icon, text};
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, ConfirmDialog, ListFill, SearchField, SegmentedItem,
-    SegmentedStyle, TextInput, button, confirm_dialog, list_group, list_row, list_row_text,
-    search_field, segmented, slider, text_input,
+    ButtonTone, ListFill, SearchField, SegmentedItem, SegmentedStyle, list_group, list_row,
+    list_row_text, search_field, segmented, slider,
 };
 use triton_services::apps::{App, find_by_app_id};
 
@@ -64,15 +63,14 @@ fn rule_btn(
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
 ) -> Message {
-    button(
-        &state.theme,
-        ctx.interaction,
-        ctx.anim,
-        Button::new(key, label)
-            .tone(tone)
-            .size(ButtonSize::S)
-            .disabled(disabled)
-            .on_click(rule_msg(on)),
+    crate::settings::blocks::editor_button(
+        key,
+        (label, None),
+        tone,
+        disabled,
+        SettingsMsg::WindowRule(on),
+        state,
+        ctx,
     )
 }
 
@@ -94,23 +92,14 @@ fn field_input(
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
 ) -> Message {
-    text_input(
-        &state.theme,
-        ctx.interaction,
+    crate::settings::blocks::editor_input(
+        key,
         value,
-        TextInput {
-            key: NodeKey::named(key),
-            placeholder: placeholder.to_owned(),
-            lead_icon: None,
-            radius: RADII.sm,
-            error: None,
-            on_event: Some(Box::new(move |event: &InputEvent| {
-                let press = KeyPress::from_event(event)?;
-                Some(ShellMessage::Settings(SettingsMsg::WindowRule(
-                    WindowRuleMsg::Typed(field, press),
-                )))
-            })),
-        },
+        placeholder,
+        None,
+        move |press| SettingsMsg::WindowRule(WindowRuleMsg::Typed(field, press)),
+        state,
+        ctx,
     )
 }
 
@@ -188,8 +177,7 @@ fn pixels(
             width - 2.0 * m::ROW_PAD,
         ),
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         move |v| {
             let value = low + (v.clamp(0.0, 1.0) * span).round() as u16;
             ShellMessage::Settings(with(&layout, |values| set(values, value)))
@@ -484,13 +472,15 @@ fn app_picker_panel(editor: &RuleEditor, state: &ShellState, ctx: &mut ViewConte
     if query.is_empty() {
         let all_selected = editor.app_id.value.trim().is_empty();
         rows.push(list_row(
-            NodeKey::named("rule-pick-all-windows"),
-            ListFill::Raised,
-            all_selected,
+            triton_kit::ListRow {
+                key: Some(NodeKey::named("rule-pick-all-windows")),
+                selected: all_selected,
+                on_click: Some(ClickHandler::new(rule_msg(WindowRuleMsg::PickApp(
+                    String::new(),
+                )))),
+                below: None,
+            },
             theme,
-            Some(ClickHandler::new(rule_msg(WindowRuleMsg::PickApp(
-                String::new(),
-            )))),
             [list_row_text(
                 "All windows",
                 Some("Match every window"),
@@ -517,14 +507,16 @@ fn app_picker_panel(editor: &RuleEditor, state: &ShellState, ctx: &mut ViewConte
             };
             let selected = !editor.regex && editor.app_id.value == app_id;
             rows.push(list_row(
-                NodeKey::named(&format!("rule-pick-win-{i}")),
-                ListFill::Raised,
-                selected,
+                triton_kit::ListRow {
+                    key: Some(NodeKey::named(&format!("rule-pick-win-{i}"))),
+                    selected,
+                    on_click: Some(ClickHandler::new(rule_msg(WindowRuleMsg::PickWindow {
+                        app_id: app_id.to_owned(),
+                        title: win.title.clone(),
+                    }))),
+                    below: None,
+                },
                 theme,
-                Some(ClickHandler::new(rule_msg(WindowRuleMsg::PickWindow {
-                    app_id: app_id.to_owned(),
-                    title: win.title.clone(),
-                }))),
                 [
                     icon(
                         Icon::WebAsset,
@@ -570,13 +562,15 @@ fn app_picker_panel(editor: &RuleEditor, state: &ShellState, ctx: &mut ViewConte
             .to_owned();
         let selected = !editor.regex && editor.app_id.value == target_id;
         rows.push(list_row(
-            NodeKey::named(&format!("rule-pick-app-{i}")),
-            ListFill::Raised,
-            selected,
+            triton_kit::ListRow {
+                key: Some(NodeKey::named(&format!("rule-pick-app-{i}"))),
+                selected,
+                on_click: Some(ClickHandler::new(rule_msg(WindowRuleMsg::PickApp(
+                    target_id,
+                )))),
+                below: None,
+            },
             theme,
-            Some(ClickHandler::new(rule_msg(WindowRuleMsg::PickApp(
-                target_id,
-            )))),
             [list_row_text(&app.name, None, selected, theme)],
         ));
     }
@@ -822,8 +816,7 @@ fn rule_editor_body(
         let width_slider = slider(
             triton_kit::Slider::new(NodeKey::named("rule-field-width-px"), frac, slider_width),
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             move |v| {
                 let raw = FIXED_WIDTH_MIN + (v.clamp(0.0, 1.0) * span).round() as u16;
                 let snapped = ((raw + 5) / 10) * 10;
@@ -856,8 +849,7 @@ fn rule_editor_body(
             let height_slider = slider(
                 triton_kit::Slider::new(NodeKey::named("rule-field-height-px"), frac, slider_width),
                 theme,
-                ctx.interaction,
-                ctx.anim,
+                ctx.widgets(),
                 move |v| {
                     let raw = FIXED_HEIGHT_MIN + (v.clamp(0.0, 1.0) * span).round() as u16;
                     let snapped = ((raw + 5) / 10) * 10;
@@ -906,8 +898,7 @@ fn rule_editor_body(
                 slider_width,
             ),
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             |v| {
                 let value = (v.clamp(0.0, 1.0) * 32.0).round() as u16;
                 ShellMessage::Settings(SettingsMsg::WindowRule(WindowRuleMsg::SetRadius(Some(
@@ -934,8 +925,7 @@ fn rule_editor_body(
         let opacity_slider = slider(
             triton_kit::Slider::new(NodeKey::named("rule-field-opacity-pct"), frac, slider_width),
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             |v| {
                 let value = 20 + (v.clamp(0.0, 1.0) * 80.0).round() as u8;
                 ShellMessage::Settings(SettingsMsg::WindowRule(WindowRuleMsg::SetOpacity(Some(
@@ -1013,22 +1003,16 @@ pub(super) fn modal(
     ) {
         return None;
     }
-    Some(confirm_dialog(
-        &state.theme,
-        ctx.interaction,
-        ctx.anim,
-        ConfirmDialog {
-            key: NodeKey::named("settings-rules-reset-confirm"),
-            icon: Some(Icon::RestartAlt),
-            title: "Reset window rules?".to_owned(),
-            body: "This restores Triton's default window rules and removes your custom rules."
-                .to_owned(),
-            cancel_label: "Cancel".to_owned(),
-            confirm_label: "Reset".to_owned(),
-            destructive: true,
-            on_cancel: ClickHandler::new(rule_msg(WindowRuleMsg::Dismiss)),
-            on_dismiss: Some(ClickHandler::new(rule_msg(WindowRuleMsg::Dismiss))),
-            on_confirm: ClickHandler::new(rule_msg(WindowRuleMsg::ConfirmReset)),
+    Some(crate::settings::blocks::reset_dialog(
+        crate::settings::blocks::ResetDialog {
+            key: "settings-rules-reset-confirm",
+            title: "Reset window rules?",
+            body: "This restores Triton's default window rules and removes your custom rules.",
+            confirm: "Reset",
+            cancel: SettingsMsg::WindowRule(WindowRuleMsg::Dismiss),
+            accept: SettingsMsg::WindowRule(WindowRuleMsg::ConfirmReset),
         },
+        state,
+        ctx,
     ))
 }

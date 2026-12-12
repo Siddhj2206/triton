@@ -9,7 +9,6 @@
 //! hairline at rest.
 
 use crate::metric;
-use crate::theme::StateLayerExt;
 use crate::{MaterialExt, Theme};
 use std::time::Duration;
 use triton_design::icon::{Icon, IconStyle};
@@ -531,17 +530,13 @@ pub fn search_field<M: 'static>(
         && let Some(on_clear) = spec.on_clear
     {
         let fg = theme.scheme.on_surface_variant;
-        field = field.child(
-            box_()
-                .id(spec.key.child("search clear"))
-                .size(metric::search::CLEAR, metric::search::CLEAR)
-                .items_center()
-                .justify_center()
-                .pill(metric::search::CLEAR)
-                .state_layers(Rgba::TRANSPARENT, fg)
-                .on_click(on_clear)
-                .child(icon(Icon::Close, IconStyle::Outlined, SIZE.icon_s, fg)),
-        );
+        field = field.child(crate::button::close_button(
+            spec.key.child("search clear"),
+            metric::search::CLEAR,
+            fg,
+            fg,
+            on_clear,
+        ));
     }
     if let Some(hint) = spec.keycap_hint {
         field = field.child(keycap(hint, theme));
@@ -811,8 +806,7 @@ fn password_trailing<M: 'static>(
     let eye = spec.on_toggle_reveal.take().map(|on_click| {
         icon_button(
             theme,
-            interaction,
-            anim,
+            triton_engine::WidgetContext { interaction, anim },
             IconButton {
                 key: key.child("eye"),
                 icon: if masked {
@@ -830,8 +824,7 @@ fn password_trailing<M: 'static>(
     let submit = spec.on_submit.take().map(|on_click| {
         icon_button(
             theme,
-            interaction,
-            anim,
+            triton_engine::WidgetContext { interaction, anim },
             IconButton {
                 key: key.child("submit"),
                 icon: Icon::ArrowForward,
@@ -868,11 +861,11 @@ pub fn caps_lock_chip<M: 'static>(key: impl Into<NodeKey>, theme: &Theme) -> Ele
 /// pill, ringed only by what there is to say.
 pub fn password_field<M: 'static>(
     theme: &Theme,
-    interaction: &InteractionState,
-    anim: &mut Animator,
+    ctx: triton_engine::WidgetContext<'_>,
     state: &TextInputState,
     mut spec: PasswordField<M>,
 ) -> Element<M> {
+    let triton_engine::WidgetContext { interaction, anim } = ctx;
     crate::require_key(spec.key, "password_field");
     let s = &theme.scheme;
     let focused = interaction.is_focused(spec.key);

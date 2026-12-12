@@ -132,16 +132,17 @@ pub fn window_sidebar<M: 'static>(
     crate::require_key(spec.key, "window sidebar");
     let pad = metric::window_sidebar::PAD;
     let nav = scroll_area(
-        spec.key,
-        ScrollExtent::Fill,
-        ScrollAreaOptions {
-            gap: spec.item_gap,
-            bleed: pad,
-            ..ScrollAreaOptions::default()
+        crate::ScrollArea {
+            key: spec.key,
+            extent: ScrollExtent::Fill,
+            options: ScrollAreaOptions {
+                gap: spec.item_gap,
+                bleed: pad,
+                ..ScrollAreaOptions::default()
+            },
         },
         theme,
-        interaction,
-        anim,
+        triton_engine::WidgetContext { interaction, anim },
         spec.items,
     );
     col()

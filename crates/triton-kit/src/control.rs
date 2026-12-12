@@ -74,6 +74,13 @@ fn state_layer_alpha(
 
 // ── Switch ───────────────────────────────────────────────────────────────────
 
+#[derive(Debug, Clone, Copy)]
+pub struct Switch {
+    pub key: NodeKey,
+    pub checked: bool,
+    pub disabled: bool,
+}
+
 /// Material 3 switch on a `SIZE.switch` pill track.
 ///
 /// `Components.dc.html` `.t-switch`: off = `surface_container_highest` + 2px
@@ -82,15 +89,17 @@ fn state_layer_alpha(
 /// thumb slide/diameter and the M3 hover/press state layer behind the
 /// thumb all animate through `anim` — no per-widget animation state needed.
 pub fn switch<M: 'static>(
-    key: impl Into<NodeKey>,
-    checked: bool,
-    disabled: bool,
+    spec: Switch,
     theme: &Theme,
-    interaction: &InteractionState,
-    anim: &mut Animator,
+    ctx: triton_engine::WidgetContext<'_>,
     on_toggle: impl Fn() -> M + 'static,
 ) -> Element<M> {
-    let key = key.into();
+    let triton_engine::WidgetContext { interaction, anim } = ctx;
+    let Switch {
+        key,
+        checked,
+        disabled,
+    } = spec;
     let (track_w, track_h) = SIZE.switch;
     let t = checked_progress(key, checked, anim);
     let halo_a = state_layer_alpha(key, disabled, interaction, anim);
@@ -287,10 +296,10 @@ fn stop_dots<M>(
 pub fn slider<M: 'static>(
     spec: Slider,
     theme: &Theme,
-    interaction: &InteractionState,
-    anim: &mut Animator,
+    ctx: triton_engine::WidgetContext<'_>,
     on_change: impl Fn(f32) -> M + 'static,
 ) -> Element<M> {
+    let triton_engine::WidgetContext { interaction, anim } = ctx;
     let Slider {
         key,
         value,

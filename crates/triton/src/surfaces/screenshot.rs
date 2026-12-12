@@ -175,8 +175,7 @@ fn round(
 ) -> Element<ShellMessage> {
     icon_button(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         IconButton::new(key(which), icon)
             .tone(ButtonTone::Veil)
             .size(size)
@@ -231,8 +230,7 @@ fn heading(shot: &Shot, state: &ShellState, ctx: &mut ViewContext<'_>) -> Elemen
 fn actions(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
     let open = button(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         Button::new(key("open"), "Open")
             .lead_icon(Icon::OpenInNew)
             .on_click(send(ShotMsg::Open)),

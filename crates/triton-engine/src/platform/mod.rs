@@ -34,8 +34,8 @@ use surfaces::{Role, rebuffer_host};
 
 pub use app::{
     AppCommand, EventReceiver, EventSender, OutputInfo, SessionLockEvent, ShellApp, SurfaceKind,
-    SurfaceMargin, SurfaceMetrics, SurfaceSize, SurfaceSpec, ViewContext, WindowSpec,
-    event_channel,
+    SurfaceMargin, SurfaceMetrics, SurfaceSize, SurfaceSpec, ViewContext, WidgetContext,
+    WindowSpec, event_channel,
 };
 pub use outputs::Placement;
 

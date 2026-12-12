@@ -231,8 +231,7 @@ pub(super) fn view(
     if calendars.is_empty() {
         let add = button(
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             Button {
                 key: NodeKey::named("calendar-add"),
                 label: "Add a calendar".to_owned(),
@@ -267,12 +266,13 @@ pub(super) fn view(
         .iter()
         .find(|c| matches!(c.state, CalendarState::Failed | CalendarState::NotPublic));
     let list = scroll_area(
-        NodeKey::named("calendar-events"),
-        ScrollExtent::Fill,
-        ScrollAreaOptions::default(),
+        triton_kit::ScrollArea {
+            key: NodeKey::named("calendar-events"),
+            extent: ScrollExtent::Fill,
+            options: ScrollAreaOptions::default(),
+        },
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         [days],
     );
     col()

@@ -117,8 +117,10 @@ fn text_font(el: &Element<Msg>) -> &triton_engine::style::FontSpec {
 fn plain_button(tone: ButtonTone, size: ButtonSize, theme: &Theme) -> Element<Msg> {
     button(
         theme,
-        &InteractionState::default(),
-        &mut Animator::new(),
+        triton_engine::WidgetContext {
+            interaction: &InteractionState::default(),
+            anim: &mut Animator::new(),
+        },
         Button {
             key: "b".into(),
             label: "Go".into(),
@@ -258,8 +260,10 @@ fn button_click_dispatches_and_disabled_suppresses() {
     let frame = paint(
         button(
             &theme,
-            &interaction,
-            &mut Animator::new(),
+            triton_engine::WidgetContext {
+                interaction: &interaction,
+                anim: &mut Animator::new(),
+            },
             Button {
                 key: "dis".into(),
                 label: "Nope".into(),
@@ -327,8 +331,10 @@ fn a_pressed_button_shrinks_at_once_and_lets_go() {
         anim.begin_frame(Instant::now(), false);
         let el = button(
             &theme,
-            interaction,
-            &mut anim,
+            triton_engine::WidgetContext {
+                interaction,
+                anim: &mut anim,
+            },
             Button {
                 key: "press".into(),
                 label: "Hold".into(),
@@ -375,8 +381,7 @@ fn button_hover_and_press_apply_state_layers() {
     let build = |interaction: &InteractionState, anim: &mut Animator| {
         button(
             &theme,
-            interaction,
-            anim,
+            triton_engine::WidgetContext { interaction, anim },
             Button {
                 key: "hp".into(),
                 label: "Hi".into(),
@@ -490,8 +495,7 @@ fn hovering_a_transparent_icon_button_shows_its_ink_not_a_shadow() {
 fn icon_btn(toggled: bool, interaction: &InteractionState, anim: &mut Animator) -> Element<Msg> {
     icon_button(
         &Theme::dark(),
-        interaction,
-        anim,
+        triton_engine::WidgetContext { interaction, anim },
         IconButton {
             key: "ib".into(),
             icon: Icon::Settings,
@@ -636,8 +640,10 @@ fn icon_button_disabled_suppresses_click() {
     let frame = paint(
         icon_button(
             &theme,
-            &interaction,
-            &mut Animator::new(),
+            triton_engine::WidgetContext {
+                interaction: &interaction,
+                anim: &mut Animator::new(),
+            },
             IconButton {
                 key: "ibd".into(),
                 icon: Icon::Lock,
@@ -678,8 +684,10 @@ fn icon_button_disabled_outlined_keeps_hairline_border() {
     paint(
         icon_button(
             &theme,
-            &interaction,
-            &mut Animator::new(),
+            triton_engine::WidgetContext {
+                interaction: &interaction,
+                anim: &mut Animator::new(),
+            },
             IconButton {
                 key: "ibo".into(),
                 icon: Icon::Lock,
@@ -1404,8 +1412,10 @@ fn a_button_without_a_key_is_caught() {
     let mut anim = Animator::new();
     let _: Element<Msg> = button(
         &Theme::dark(),
-        &InteractionState::default(),
-        &mut anim,
+        triton_engine::WidgetContext {
+            interaction: &InteractionState::default(),
+            anim: &mut anim,
+        },
         Button {
             label: "Shared".into(),
             ..Default::default()

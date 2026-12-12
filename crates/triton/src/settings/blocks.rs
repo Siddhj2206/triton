@@ -9,11 +9,11 @@ use crate::surfaces::panel::quick_settings::{Host, QsMessage};
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::shape::SIZE;
 use triton_engine::ui::ClickHandler;
-use triton_engine::{Edges, Element, NodeKey, ViewContext, col, icon, row};
+use triton_engine::{Element, NodeKey, ViewContext, col, icon, row};
 use triton_kit::{
     Button, ButtonSize, ButtonTone, IconButton, ListFill, SectionStyle, SegmentedItem,
-    SegmentedStyle, StateLayerExt, button, empty_state, icon_button, list_group, list_row,
-    list_row_text, page_heading, row_inks, section, segmented, slider, switch,
+    SegmentedStyle, button, empty_state, icon_button, list_group, list_row, list_row_text,
+    page_heading, row_inks, section, segmented, slider, switch,
 };
 
 type Message = Element<ShellMessage>;
@@ -83,39 +83,29 @@ impl Setting {
     pub(super) fn build(self, state: &ShellState) -> Element<ShellMessage> {
         let theme = &state.theme;
         let (ink, _) = row_inks(self.selected, theme);
-        let mut line = row()
-            .min_h(m::ROW_HEIGHT)
-            .py(m::HEADING_GAP)
-            .gap(m::ROW_GAP)
-            .items_center();
-        if let Some(glyph) = self.glyph {
-            line = line.child(icon(glyph, IconStyle::Outlined, SIZE.icon_m, ink));
-        }
-        line = line
-            .child(row().flex_1().min_w(0.0).child(list_row_text(
-                &self.title,
-                self.subtitle.as_deref(),
-                self.selected,
-                theme,
-            )))
-            .child_opt(self.control);
-        let mut el = col().px(m::ROW_PAD).child(line);
-        if let Some(below) = self.below {
-            el = el.child(col().p(Edges::new(0.0, 0.0, m::ROW_PAD, 0.0)).child(below));
-        }
-        // The group's fill, unless picked; set here so the state layers lie on it.
-        let fill = if self.selected {
-            theme.scheme.secondary_container
-        } else {
-            theme.scheme.surface_container
-        };
-        if self.selected || self.click.is_some() {
-            el = el.bg(fill);
-        }
-        if let Some((key, msg)) = self.click {
-            el = el.id(key).state_layers(fill, ink).on_click(send(msg));
-        }
-        el
+        let glyph = self
+            .glyph
+            .map(|g| icon(g, IconStyle::Outlined, SIZE.icon_m, ink));
+        let text = row().flex_1().min_w(0.).child(list_row_text(
+            &self.title,
+            self.subtitle.as_deref(),
+            self.selected,
+            theme,
+        ));
+        let (key, on_click) = self
+            .click
+            .map(|(key, msg)| (key, ClickHandler::new(send(msg))))
+            .unzip();
+        list_row(
+            triton_kit::ListRow {
+                key,
+                selected: self.selected,
+                on_click,
+                below: self.below,
+            },
+            theme,
+            glyph.into_iter().chain([text]).chain(self.control),
+        )
     }
 }
 
@@ -164,12 +154,13 @@ pub(super) fn toggle(
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
     switch(
-        NodeKey::named(key),
-        on,
-        false,
+        triton_kit::Switch {
+            key: NodeKey::named(key),
+            checked: on,
+            disabled: false,
+        },
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         msg,
     )
 }
@@ -191,8 +182,7 @@ pub(super) fn level(
             width,
         ),
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         move |v| {
             let percent = (v.clamp(0.0, 1.0) * max).round() as u8;
             ShellMessage::QuickSettings(msg(percent))
@@ -237,8 +227,7 @@ pub(super) fn picker_or(
         .map_or_else(|| unset.to_owned(), |(label, ..)| label.clone());
     let value = button(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         Button::new(format!("settings-pick-{title}"), held)
             .tone(ButtonTone::Tonal)
             .size(ButtonSize::S)
@@ -259,11 +248,13 @@ pub(super) fn options(
     let theme = &state.theme;
     let rows = options.into_iter().map(|(label, held, msg)| {
         list_row(
-            NodeKey::named(&format!("settings-option-{label}")),
-            ListFill::Raised,
-            held,
+            triton_kit::ListRow {
+                key: Some(NodeKey::named(&format!("settings-option-{label}"))),
+                selected: held,
+                on_click: Some(ClickHandler::new(send(msg))),
+                below: None,
+            },
             theme,
-            Some(ClickHandler::new(send(msg))),
             [list_row_text(&label, None, held, theme)],
         )
     });
@@ -289,8 +280,7 @@ pub(super) fn time_of_day(
         )
         .stepped(STEPS as u32),
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         move |v| {
             let at = (v.clamp(0.0, 1.0) * STEPS).round() as u16 * 30;
             ShellMessage::Settings(with(at))
@@ -356,8 +346,7 @@ pub(super) fn small(
 ) -> Message {
     button(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         Button::new(key, label)
             .tone(tone)
             .size(ButtonSize::S)
@@ -373,12 +362,13 @@ pub(super) fn flip(
     ctx: &mut ViewContext<'_>,
 ) -> Message {
     switch(
-        NodeKey::named(key),
-        on,
-        false,
+        triton_kit::Switch {
+            key: NodeKey::named(key),
+            checked: on,
+            disabled: false,
+        },
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         send(to),
     )
 }
@@ -421,8 +411,7 @@ pub(super) fn subpage_header(
 ) -> Message {
     let back = icon_button(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         IconButton::new(key, Icon::ArrowBack)
             .tone(ButtonTone::Text)
             .size(ButtonSize::M)
@@ -440,4 +429,95 @@ pub(super) fn subpage_header(
                 .child(page_heading(title, None, &state.theme)),
         )
         .child_opt(trailing)
+}
+
+pub(super) fn editor_button(
+    key: &str,
+    (label, lead_icon): (&str, Option<Icon>),
+    tone: ButtonTone,
+    disabled: bool,
+    on: SettingsMsg,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Message {
+    let mut spec = Button::new(key, label)
+        .tone(tone)
+        .size(ButtonSize::S)
+        .disabled(disabled)
+        .on_click(send(on));
+    if let Some(icon) = lead_icon {
+        spec = spec.lead_icon(icon);
+    }
+    button(&state.theme, ctx.widgets(), spec)
+}
+
+pub(super) fn editor_input(
+    key: &str,
+    value: &triton_kit::TextInputState,
+    hint: &str,
+    lead_icon: Option<Icon>,
+    typed: impl Fn(crate::keys::KeyPress) -> SettingsMsg + 'static,
+    state: &ShellState,
+    ctx: &ViewContext<'_>,
+) -> Message {
+    let mut spec = triton_kit::TextInput::new(key, hint)
+        .radius(triton_design::shape::RADII.sm)
+        .on_event(move |event| {
+            Some(ShellMessage::Settings(typed(
+                crate::keys::KeyPress::from_event(event)?,
+            )))
+        });
+    if let Some(icon) = lead_icon {
+        spec = spec.lead_icon(icon);
+    }
+    triton_kit::text_input(&state.theme, ctx.interaction, value, spec)
+}
+
+pub(super) fn switch_row(
+    key: &str,
+    title: &str,
+    subtitle: Option<&str>,
+    on: bool,
+    msg: SettingsMsg,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Message {
+    let mut row = Setting::new(title);
+    if let Some(subtitle) = subtitle {
+        row = row.subtitle(subtitle);
+    }
+    row.control(toggle(key, on, send(msg), state, ctx))
+        .build(state)
+}
+
+pub(super) struct ResetDialog {
+    pub key: &'static str,
+    pub title: &'static str,
+    pub body: &'static str,
+    pub confirm: &'static str,
+    pub cancel: SettingsMsg,
+    pub accept: SettingsMsg,
+}
+
+pub(super) fn reset_dialog(
+    spec: ResetDialog,
+    state: &ShellState,
+    ctx: &mut ViewContext<'_>,
+) -> Message {
+    triton_kit::confirm_dialog(
+        &state.theme,
+        ctx.widgets(),
+        triton_kit::ConfirmDialog {
+            key: NodeKey::named(spec.key),
+            icon: Some(Icon::RestartAlt),
+            title: spec.title.to_owned(),
+            body: spec.body.to_owned(),
+            cancel_label: "Cancel".to_owned(),
+            confirm_label: spec.confirm.to_owned(),
+            destructive: true,
+            on_cancel: ClickHandler::new(send(spec.cancel.clone())),
+            on_dismiss: Some(ClickHandler::new(send(spec.cancel))),
+            on_confirm: ClickHandler::new(send(spec.accept)),
+        },
+    )
 }

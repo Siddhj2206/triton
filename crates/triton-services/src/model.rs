@@ -3,6 +3,9 @@
 //! Every type here is plain data: no D-Bus, Wayland or runtime types leak out,
 //! so the fake and real backends are interchangeable.
 
+mod behavior;
+mod network;
+
 use std::fmt;
 use std::sync::Arc;
 
@@ -75,26 +78,6 @@ pub struct WifiShare {
     pub password: Option<Secret>,
 }
 
-impl WifiShare {
-    /// The `WIFI:` text phones read from a QR code.
-    pub fn qr_text(&self) -> String {
-        let escape = |text: &str| {
-            text.chars().fold(String::new(), |mut out, c| {
-                if matches!(c, '\\' | ';' | ',' | ':' | '"') {
-                    out.push('\\');
-                }
-                out.push(c);
-                out
-            })
-        };
-        let password = self
-            .password
-            .as_ref()
-            .map_or_else(String::new, |p| format!("P:{};", escape(p.expose())));
-        format!("WIFI:T:{};S:{};{password};", self.kind, escape(&self.ssid))
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Network {
     /// A network service is answering.
@@ -141,15 +124,6 @@ pub struct LinkSettings {
     pub metered: Metered,
     pub ipv4: IpConfig,
     pub ipv6: IpConfig,
-}
-
-impl LinkSettings {
-    /// What is wrong with it, if it cannot be saved as it is.
-    pub fn problem(&self) -> Option<IpProblem> {
-        self.ipv4
-            .problem(Family::V4)
-            .or_else(|| self.ipv6.problem(Family::V6))
-    }
 }
 
 /// Whether the connection has a data limit, so updates and the like wait.
@@ -201,13 +175,6 @@ pub enum IpMethod {
     Disabled,
 }
 
-fn is_ip(text: &str, family: Family) -> bool {
-    match family {
-        Family::V4 => text.parse::<std::net::Ipv4Addr>().is_ok(),
-        Family::V6 => text.parse::<std::net::Ipv6Addr>().is_ok(),
-    }
-}
-
 /// Why an address setting cannot be saved; the shell words it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IpProblem {
@@ -215,34 +182,6 @@ pub enum IpProblem {
     Address(Family),
     Gateway(Family),
     NameServer(Family),
-}
-
-impl IpConfig {
-    /// What is wrong with it, if anything.
-    pub fn problem(&self, family: Family) -> Option<IpProblem> {
-        let bits = match family {
-            Family::V4 => 32,
-            Family::V6 => 128,
-        };
-        if self.method == IpMethod::Manual {
-            let (address, prefix) = self.address.split_once('/').unwrap_or((&self.address, ""));
-            let prefix_ok = prefix
-                .trim()
-                .parse::<u8>()
-                .is_ok_and(|p| (1..=bits).contains(&p));
-            if !is_ip(address.trim(), family) || !prefix_ok {
-                return Some(IpProblem::Address(family));
-            }
-            let gateway = self.gateway.trim();
-            if !gateway.is_empty() && !is_ip(gateway, family) {
-                return Some(IpProblem::Gateway(family));
-            }
-        }
-        if self.method != IpMethod::Disabled && self.dns.iter().any(|d| !is_ip(d, family)) {
-            return Some(IpProblem::NameServer(family));
-        }
-        None
-    }
 }
 
 /// How applications reach the web, as GNOME keeps it
@@ -300,35 +239,6 @@ pub enum WifiSecurity {
     },
 }
 
-impl Network {
-    /// The Wi-Fi network currently connected or connecting.
-    pub fn active_wifi(&self) -> Option<&AccessPoint> {
-        self.access_points
-            .iter()
-            .find(|ap| ap.state != LinkState::Idle)
-    }
-
-    /// `true` when any link carries traffic.
-    pub fn online(&self) -> bool {
-        self.wired_connected
-            || self
-                .access_points
-                .iter()
-                .any(|ap| ap.state == LinkState::Connected)
-    }
-
-    /// Order networks the way they are listed.
-    pub fn sort(&mut self) {
-        self.access_points.sort_by(|a, b| {
-            (b.state != LinkState::Idle)
-                .cmp(&(a.state != LinkState::Idle))
-                .then(b.saved.cmp(&a.saved))
-                .then(b.strength.cmp(&a.strength))
-                .then_with(|| a.ssid.cmp(&b.ssid))
-        });
-    }
-}
-
 /// What a Bluetooth device is, for its icon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DeviceKind {
@@ -367,23 +277,6 @@ pub struct Bluetooth {
     pub discovering: bool,
     /// Connected first, then paired, then by name.
     pub devices: Vec<BluetoothDevice>,
-}
-
-impl Bluetooth {
-    pub fn connected(&self) -> impl Iterator<Item = &BluetoothDevice> {
-        self.devices
-            .iter()
-            .filter(|d| d.state == LinkState::Connected)
-    }
-
-    pub fn sort(&mut self) {
-        self.devices.sort_by(|a, b| {
-            (b.state != LinkState::Idle)
-                .cmp(&(a.state != LinkState::Idle))
-                .then(b.paired.cmp(&a.paired))
-                .then_with(|| a.name.cmp(&b.name))
-        });
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -482,85 +375,6 @@ pub struct Audio {
     /// How loud alert and event sounds play, in percent.
     pub alert_volume: u8,
     pub cards: Vec<AudioCard>,
-}
-
-impl Audio {
-    pub fn default_output(&self) -> Option<&AudioDevice> {
-        self.outputs.iter().find(|d| d.is_default)
-    }
-
-    /// Take in what `command` asks of the sound server, as it will answer.
-    pub(crate) fn take(&mut self, command: &Command) {
-        match command {
-            Command::SetVolume(percent) => {
-                self.volume = (*percent).min(150);
-                self.muted = false;
-            }
-            Command::SetMuted(muted) => self.muted = *muted,
-            Command::SetMicVolume(percent) => {
-                self.mic_volume = (*percent).min(150);
-                self.mic_muted = false;
-            }
-            Command::SetMicMuted(muted) => self.mic_muted = *muted,
-            Command::SetBalance(balance) => self.balance = (*balance).clamp(-100, 100),
-            Command::SetAlertVolume(percent) => self.alert_volume = (*percent).min(100),
-            Command::SetOutput(id) => {
-                for device in &mut self.outputs {
-                    device.is_default = device.id == *id;
-                }
-            }
-            Command::SetInput(id) => {
-                for device in &mut self.inputs {
-                    device.is_default = device.id == *id;
-                }
-            }
-            Command::SetStreamVolume(index, volume) => {
-                if let Some(s) = self.streams.iter_mut().find(|s| s.index == *index) {
-                    s.volume = *volume;
-                }
-            }
-            Command::SetStreamMuted(index, muted) => {
-                if let Some(s) = self.streams.iter_mut().find(|s| s.index == *index) {
-                    s.muted = *muted;
-                }
-            }
-            Command::SetCardProfile { card, profile } => {
-                for c in self.cards.iter_mut().filter(|c| c.name == *card) {
-                    c.active.clone_from(profile);
-                }
-            }
-            Command::SetPort {
-                input,
-                device,
-                port,
-            } => {
-                let devices = if *input {
-                    &mut self.inputs
-                } else {
-                    &mut self.outputs
-                };
-                for d in devices.iter_mut().filter(|d| d.id == *device) {
-                    d.port = Some(port.clone());
-                }
-            }
-            _ => {}
-        }
-    }
-
-    /// The card a device belongs to.
-    pub fn card_of(&self, device: &AudioDevice) -> Option<&AudioCard> {
-        let name = device.card.as_ref()?;
-        self.cards.iter().find(|c| &c.name == name)
-    }
-
-    /// The sound card of a Bluetooth device, by its address.
-    pub fn bluetooth_card(&self, address: &str) -> Option<&AudioCard> {
-        self.cards.iter().find(|c| {
-            c.bluetooth
-                .as_deref()
-                .is_some_and(|a| a.eq_ignore_ascii_case(address))
-        })
-    }
 }
 
 /// One application's sound.
@@ -687,34 +501,6 @@ pub enum PowerProfile {
     PowerSaver,
     Balanced,
     Performance,
-}
-
-impl PowerProfile {
-    /// The `power-profiles-daemon` name.
-    pub const fn wire_name(self) -> &'static str {
-        match self {
-            Self::PowerSaver => "power-saver",
-            Self::Balanced => "balanced",
-            Self::Performance => "performance",
-        }
-    }
-
-    pub fn from_wire(name: &str) -> Option<Self> {
-        match name {
-            "power-saver" => Some(Self::PowerSaver),
-            "balanced" => Some(Self::Balanced),
-            "performance" => Some(Self::Performance),
-            _ => None,
-        }
-    }
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::PowerSaver => "Power saver",
-            Self::Balanced => "Balanced",
-            Self::Performance => "Performance",
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1078,58 +864,6 @@ pub struct PromptId {
     pub serial: u64,
 }
 
-impl SystemState {
-    /// What the system will say after `command`, for the commands whose
-    /// outcome is certain enough to show before it does: sliders and
-    /// switches follow the finger. Only the part touched is copied.
-    pub fn predict(&self, command: &Command) -> Vec<Update> {
-        match command {
-            Command::SetVolume(_)
-            | Command::SetMuted(_)
-            | Command::SetMicVolume(_)
-            | Command::SetMicMuted(_)
-            | Command::SetOutput(_)
-            | Command::SetInput(_)
-            | Command::SetStreamVolume(..)
-            | Command::SetStreamMuted(..)
-            | Command::SetBalance(_)
-            | Command::SetAlertVolume(_) => {
-                let mut audio = self.audio.clone();
-                audio.take(command);
-                if audio == self.audio {
-                    Vec::new()
-                } else {
-                    vec![Update::Audio(audio)]
-                }
-            }
-            Command::SetBrightness(percent) => {
-                let next = self.brightness.map(|_| (*percent).min(100));
-                if next == self.brightness {
-                    Vec::new()
-                } else {
-                    vec![Update::Brightness(next)]
-                }
-            }
-            Command::SetPowerProfile(profile) if self.power.active_profile != Some(*profile) => {
-                let mut power = self.power.clone();
-                power.active_profile = Some(*profile);
-                vec![Update::Power(power)]
-            }
-            _ => Vec::new(),
-        }
-    }
-
-    /// The password prompt that should be on screen.
-    pub fn prompt(&self) -> Option<&AuthRequest> {
-        self.auth
-            .as_ref()
-            .or(self.network_auth.as_ref())
-            .or(self.bluetooth_auth.as_ref())
-            .or(self.drive_auth.as_ref())
-            .or(self.keyring_auth.as_ref())
-    }
-}
-
 /// What a prompt wants of the user.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum PromptKind {
@@ -1181,40 +915,6 @@ pub enum SessionAction {
     LogOut,
     Restart,
     PowerOff,
-}
-
-impl Command {
-    /// `true` when a newer command of the same kind makes this one pointless.
-    pub fn supersedes(&self, older: &Self) -> bool {
-        if let (Self::SetStreamVolume(new, _), Self::SetStreamVolume(old, _)) = (self, older) {
-            return new == old;
-        }
-        if let (Self::SetMonitorBrightness(new, _), Self::SetMonitorBrightness(old, _)) =
-            (self, older)
-        {
-            return new == old;
-        }
-        // The same player's, not another's.
-        match (self, older) {
-            (Self::SeekMedia(new, _), Self::SeekMedia(old, _))
-            | (Self::SetMediaVolume(new, _), Self::SetMediaVolume(old, _)) => return new == old,
-            _ => {}
-        }
-        matches!(
-            (self, older),
-            (Self::SetVolume(_), Self::SetVolume(_))
-                | (
-                    Self::SetNightLightTemperature(_),
-                    Self::SetNightLightTemperature(_)
-                )
-                | (Self::SetMicVolume(_), Self::SetMicVolume(_))
-                | (Self::SetBalance(_), Self::SetBalance(_))
-                | (Self::SetAlertVolume(_), Self::SetAlertVolume(_))
-                | (Self::WatchMicLevel(_), Self::WatchMicLevel(_))
-                | (Self::SetBrightness(_), Self::SetBrightness(_))
-                | (Self::SetKeyboardLight(_), Self::SetKeyboardLight(_))
-        )
-    }
 }
 
 /// One calendar followed by its link.

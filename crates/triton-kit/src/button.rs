@@ -14,9 +14,25 @@ use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE, connected_corners};
 use triton_design::typography::TypeStyle;
 use triton_engine::anim::Animator;
 use triton_engine::style::{Corners, Edges, Rgba};
-use triton_engine::ui::{
-    ClickHandler, Element, InteractionState, NodeKey, box_, col, icon, row, text,
-};
+use triton_engine::ui::{ClickHandler, Element, NodeKey, box_, col, icon, row, text};
+
+pub(crate) fn close_button<M: 'static>(
+    key: NodeKey,
+    size: f32,
+    ink: Rgba,
+    fg: Rgba,
+    click: ClickHandler<M>,
+) -> Element<M> {
+    box_()
+        .id(key)
+        .size(size, size)
+        .items_center()
+        .justify_center()
+        .pill(size)
+        .state_layers(Rgba::TRANSPARENT, ink)
+        .on_click(click)
+        .child(icon(Icon::Close, IconStyle::Outlined, SIZE.icon_s, fg))
+}
 
 // ── Tones & sizes ────────────────────────────────────────────────────────────
 
@@ -210,10 +226,10 @@ impl<M> Default for Button<M> {
 /// and M3 disabled alphas.
 pub fn button<M: 'static>(
     theme: &Theme,
-    interaction: &InteractionState,
-    anim: &mut Animator,
+    ctx: triton_engine::WidgetContext<'_>,
     spec: Button<M>,
 ) -> Element<M> {
+    let triton_engine::WidgetContext { interaction, anim } = ctx;
     crate::require_key(spec.key, "button");
     let h = spec.size.height();
     let interactive = !spec.disabled && spec.on_click.is_some();
@@ -348,10 +364,10 @@ impl<M> Default for IconButton<M> {
 /// `Spring::SPATIAL_FAST` (the `.t-btn` press affordance).
 pub fn icon_button<M: 'static>(
     theme: &Theme,
-    interaction: &InteractionState,
-    anim: &mut Animator,
+    ctx: triton_engine::WidgetContext<'_>,
     spec: IconButton<M>,
 ) -> Element<M> {
+    let triton_engine::WidgetContext { interaction, anim } = ctx;
     crate::require_key(spec.key, "icon_button");
     let d = spec.size.height();
     let p = anim.spring(

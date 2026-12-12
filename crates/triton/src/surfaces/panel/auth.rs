@@ -137,8 +137,7 @@ fn field(
     };
     password_field(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         &view.input,
         PasswordField {
             shake_trigger: request.failures.into(),
@@ -193,8 +192,7 @@ fn dialog(
         .map(|info| text(info, TypeStyle::BODY_S, muted).text_wrap());
     let cancel = button(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         Button::new("auth-cancel", "Cancel")
             .tone(ButtonTone::Tonal)
             .on_click(send(AuthMsg::Cancel)),
@@ -213,8 +211,7 @@ fn dialog(
     let confirm = matches!(request.kind, PromptKind::Confirm(_)).then(|| {
         button(
             &state.theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             Button {
                 key: NodeKey::named("auth-confirm"),
                 label: if request.id.asker == Asker::Bluetooth {

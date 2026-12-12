@@ -136,8 +136,7 @@ fn pane_view(
     if narrow {
         column = column.child(row().child(icon_button(
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             IconButton {
                 key: NodeKey::named("settings-back"),
                 icon: Icon::ArrowBack,
@@ -172,15 +171,16 @@ fn pane_view(
 
     // Each page keeps its own place.
     scroll_area(
-        NodeKey::named(&key),
-        ScrollExtent::Fixed(height),
-        ScrollAreaOptions {
-            padding: Edges::all(m::PAD),
-            ..ScrollAreaOptions::default()
+        triton_kit::ScrollArea {
+            key: NodeKey::named(&key),
+            extent: ScrollExtent::Fixed(height),
+            options: ScrollAreaOptions {
+                padding: Edges::all(m::PAD),
+                ..ScrollAreaOptions::default()
+            },
         },
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         [row()
             .w_full()
             .flex_shrink(0.0)
@@ -205,13 +205,15 @@ fn results(settings: &State, state: &ShellState) -> Element<ShellMessage> {
     let rows = found.into_iter().map(|hit| {
         let page = hit.page;
         list_row(
-            NodeKey::named(&format!("settings-hit-{}", hit.title)),
-            triton_kit::ListFill::Container,
-            false,
+            triton_kit::ListRow {
+                key: Some(NodeKey::named(&format!("settings-hit-{}", hit.title))),
+                selected: false,
+                on_click: Some(ClickHandler::new(move || {
+                    ShellMessage::Settings(SettingsMsg::Show(page))
+                })),
+                below: None,
+            },
             theme,
-            Some(ClickHandler::new(move || {
-                ShellMessage::Settings(SettingsMsg::Show(page))
-            })),
             [
                 icon(
                     page.icon(),

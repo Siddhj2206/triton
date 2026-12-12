@@ -115,12 +115,13 @@ fn switch_frame(
 ) -> BuiltFrame<Msg> {
     paint(
         switch(
-            "sw",
-            checked,
-            disabled,
+            triton_kit::Switch {
+                key: ("sw").into(),
+                checked,
+                disabled,
+            },
             &Theme::dark(),
-            interaction,
-            anim,
+            triton_engine::WidgetContext { interaction, anim },
             || Msg::Toggled,
         ),
         (80.0, 60.0),
@@ -408,8 +409,7 @@ fn slider_frame(
         slider(
             triton_kit::Slider::new("sld", value, SLIDER_W).options(options),
             theme,
-            interaction,
-            anim,
+            triton_engine::WidgetContext { interaction, anim },
             Msg::Changed,
         ),
         (SLIDER_W, 60.0),

@@ -118,8 +118,10 @@ fn status_pill_paints_bar_height_per_status() {
                 .gap(4.0)
                 .children(expect.iter().enumerate().map(|(i, (status, _))| {
                     status_pill(
-                        NodeKey::from_pair("sp", i),
-                        *status,
+                        triton_kit::StatusPill {
+                            key: NodeKey::from_pair("sp", i),
+                            status: *status,
+                        },
                         &theme,
                         &mut anim,
                         None,
@@ -161,8 +163,10 @@ fn status_pill_click_dispatches() {
 
     let frame = paint(
         status_pill(
-            "stat",
-            PillStatus::Urgent,
+            triton_kit::StatusPill {
+                key: ("stat").into(),
+                status: PillStatus::Urgent,
+            },
             &theme,
             &mut anim,
             Some(ClickHandler::new(|| Msg::Open)),

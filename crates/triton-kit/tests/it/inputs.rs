@@ -608,7 +608,12 @@ fn pw_frame<'a>(
     size: (f32, f32),
 ) -> BuiltFrame<Msg> {
     paint(
-        password_field(theme, interaction, anim, state, spec),
+        password_field(
+            theme,
+            triton_engine::WidgetContext { interaction, anim },
+            state,
+            spec,
+        ),
         size,
         1.0,
         interaction,

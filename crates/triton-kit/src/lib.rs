@@ -44,10 +44,10 @@ pub use button::{
 };
 pub use chart::{area_chart, chart_card};
 pub use chrome::{
-    Badge, CapPart, KeyHint, PillStatus, TagSize, badge, badged, hint_strip, keycap, overflow_pill,
-    status_pill, tag, wave_avatar, wave_avatar_image,
+    Badge, CapPart, KeyHint, PillStatus, StatusPill, TagSize, badge, badged, hint_strip, keycap,
+    overflow_pill, status_pill, tag, wave_avatar, wave_avatar_image,
 };
-pub use control::{Slider, SliderMode, SliderOptions, SliderSurface, slider, switch};
+pub use control::{Slider, SliderMode, SliderOptions, SliderSurface, Switch, slider, switch};
 pub use input::{
     CapsHint, PasswordField, PasswordStatus, PasswordStyle, SearchField, SearchHeader, TextInput,
     TextInputAction, TextInputState, caps_lock_chip, password_field, search_field, search_header,
@@ -56,14 +56,14 @@ pub use input::{
 pub use overlay::{Menu, MenuEntry, MenuItem, menu, menu_rows};
 pub use picker::{PickerRow, picker_disc, picker_row};
 pub use power_menu::{PowerCellTone, PowerItem, power_menu};
-pub use progress::{Progress, level_meter, wavy_progress, wavy_ring, wavy_slider};
+pub use progress::{Progress, WavySlider, level_meter, wavy_progress, wavy_ring, wavy_slider};
 pub use surface::{
-    ConfirmDialog, DialogCard, ListFill, Orientation, ReflowStack, ScrollAreaOptions, ScrollExtent,
-    SectionStyle, card, confirm_dialog, dialog_card, divider, empty_state, island, list_group,
-    list_row, list_row_text, loading_state, panel, row_inks, scrim, scroll_area, section,
-    section_header, shadow_gutter,
+    ConfirmDialog, DialogCard, ListFill, ListRow, Orientation, ReflowStack, ScrollArea,
+    ScrollAreaOptions, ScrollExtent, SectionStyle, card, confirm_dialog, dialog_card, divider,
+    empty_state, island, list_group, list_row, list_row_text, loading_state, panel, row_inks,
+    scrim, scroll_area, section, section_header, shadow_gutter,
 };
-pub use table::{SortDir, TableColumn, TableDensity, table_header, table_row};
+pub use table::{SortDir, TableColumn, TableDensity, TableRow, table_header, table_row};
 pub use theme::{MaterialExt, MotionExt, StateLayerExt, Theme};
 pub use toast::{ToastCard, ToastIdentity, ToastVariant, toast_card};
 pub use window::{NavItem, WindowSidebar, nav_item, page_heading, window_sidebar};

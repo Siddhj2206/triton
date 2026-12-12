@@ -69,17 +69,7 @@ fn words(app: &LockApp) -> (String, Rgba, Weight) {
 
 /// A round thing to click, `size` across, holding `glyph`.
 fn round(key: &str, size: f32, glyph: Part, msg: LockMsg, hover: Rgba) -> Part {
-    box_()
-        .id(NodeKey::named(key))
-        .size(size, size)
-        .items_center()
-        .justify_center()
-        .rounded(size / 2.0)
-        .smoothing(0.0)
-        .hover_bg(hover)
-        .child(glyph)
-        .press_scale(triton_design::motion::PRESS_SCALE)
-        .on_click(move || msg.clone())
+    face::backdrop_button(box_().w(size).child(glyph), key, size, hover, msg)
 }
 
 /// The password in one Glass pill: what reads the finger or locks, the
@@ -109,8 +99,7 @@ fn pill(app: &LockApp, ctx: &mut ViewContext<'_>) -> Part {
     };
     password_field(
         &app.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         state,
         PasswordField {
             shake_trigger: app.failures.into(),

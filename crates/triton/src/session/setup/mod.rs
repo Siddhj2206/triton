@@ -206,16 +206,17 @@ fn setup_pane<M: Clone + 'static>(
     }));
 
     let nav_list = scroll_area(
-        NodeKey::named(root_key).child("rail-scroll"),
-        ScrollExtent::Fill,
-        ScrollAreaOptions {
-            gap: 4.0,
-            bleed: 14.0,
-            ..ScrollAreaOptions::default()
+        triton_kit::ScrollArea {
+            key: NodeKey::named(root_key).child("rail-scroll"),
+            extent: ScrollExtent::Fill,
+            options: ScrollAreaOptions {
+                gap: 4.0,
+                bleed: 14.0,
+                ..ScrollAreaOptions::default()
+            },
         },
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         nav_items,
     );
 
@@ -243,16 +244,17 @@ fn setup_pane<M: Clone + 'static>(
     stage_items.push(shell.body);
 
     let body_scroll = scroll_area(
-        NodeKey::named(root_key).child("body-scroll"),
-        ScrollExtent::Fill,
-        ScrollAreaOptions {
-            gap: 16.0,
-            bleed: STAGE_PAD_X,
-            ..ScrollAreaOptions::default()
+        triton_kit::ScrollArea {
+            key: NodeKey::named(root_key).child("body-scroll"),
+            extent: ScrollExtent::Fill,
+            options: ScrollAreaOptions {
+                gap: 16.0,
+                bleed: STAGE_PAD_X,
+                ..ScrollAreaOptions::default()
+            },
         },
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         stage_items,
     );
 
@@ -389,8 +391,7 @@ pub(crate) fn searchable_picker<M: 'static>(
     let s = &theme.scheme;
     let toggle = button(
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         Button::new(spec.button_key, if spec.open { "Done" } else { "Change" })
             .tone(ButtonTone::Tonal)
             .size(ButtonSize::S)
@@ -443,11 +444,13 @@ pub(crate) fn searchable_picker<M: 'static>(
                     .selected
                     .then(|| icon(Icon::CheckCircle, IconStyle::Filled, SIZE.icon_m, s.primary));
                 list_row(
-                    m.key,
-                    ListFill::Raised,
-                    m.selected,
+                    triton_kit::ListRow {
+                        key: Some(m.key),
+                        selected: m.selected,
+                        on_click: Some(m.on_click),
+                        below: None,
+                    },
                     theme,
-                    Some(m.on_click),
                     [list_row_text(
                         &m.label,
                         m.supporting.as_deref(),
@@ -481,11 +484,13 @@ pub fn summary_row<M: 'static>(
 ) -> Element<M> {
     let s = &theme.scheme;
     list_row(
-        key,
-        ListFill::Container,
-        false,
+        triton_kit::ListRow {
+            key: Some(key),
+            selected: false,
+            on_click: None,
+            below: None,
+        },
         theme,
-        None,
         [
             icon(row_icon, IconStyle::Outlined, SIZE.icon_m, s.primary),
             list_row_text(label, None, false, theme),

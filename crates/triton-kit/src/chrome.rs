@@ -95,17 +95,22 @@ pub fn tag<M>(
         .child(text(label, font, fg))
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct StatusPill {
+    pub key: NodeKey,
+    pub status: PillStatus,
+}
+
 /// `.stat` bar status pill: a bar-item-high pill (icons + battery cluster). Children are arbitrary rows/icons/text;
 /// passing `on_click` adds the hover/press state layer and hit target.
 pub fn status_pill<M: 'static>(
-    key: impl Into<NodeKey>,
-    status: PillStatus,
+    spec: StatusPill,
     theme: &Theme,
     anim: &mut Animator,
     on_click: Option<ClickHandler<M>>,
     children: impl IntoIterator<Item = Element<M>>,
 ) -> Element<M> {
-    let key = key.into();
+    let StatusPill { key, status } = spec;
     let (bg_t, fg_t) = status.colors(theme);
     let bg = anim.animate(key.child("stat bg"), bg_t, Spring::EFFECTS_FAST);
 

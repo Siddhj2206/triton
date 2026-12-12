@@ -279,8 +279,7 @@ fn reply_field(
     );
     let send_button = icon_button(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         IconButton::new(format!("note-send-{id}"), Icon::Send)
             .tone(ButtonTone::Filled)
             .size(ButtonSize::M)

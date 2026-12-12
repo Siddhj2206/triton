@@ -20,14 +20,13 @@ use crate::shell::ShellMessage;
 use crate::state::ShellState;
 use crate::util::fuzzy;
 use triton_design::icon::Icon;
-use triton_design::shape::RADII;
+
 use triton_design::typography::TypeStyle;
 use triton_engine::ui::ClickHandler;
 use triton_engine::{Element, InputEvent, NodeKey, ViewContext, col, row, text};
 use triton_kit::{
-    Button, ButtonSize, ButtonTone, ConfirmDialog, ListFill, SearchField, SegmentedItem,
-    SegmentedStyle, TextInput, TextInputState, button, confirm_dialog, keycap, list_group,
-    list_row, list_row_text, search_field, segmented, text_input,
+    ButtonTone, ListFill, SearchField, SegmentedItem, SegmentedStyle, TextInputState, keycap,
+    list_group, list_row, list_row_text, search_field, segmented,
 };
 
 type Message = Element<ShellMessage>;
@@ -72,20 +71,14 @@ fn action_btn(
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
 ) -> Message {
-    button(
-        &state.theme,
-        ctx.interaction,
-        ctx.anim,
-        Button {
-            key: NodeKey::named(key),
-            label: label.to_owned(),
-            lead_icon,
-            tone,
-            size: ButtonSize::S,
-            disabled,
-            on_click: Some(ClickHandler::new(msg(on))),
-            ..Button::default()
-        },
+    crate::settings::blocks::editor_button(
+        key,
+        (label, lead_icon),
+        tone,
+        disabled,
+        SettingsMsg::Shortcut(on),
+        state,
+        ctx,
     )
 }
 
@@ -125,22 +118,14 @@ fn field_input(
     state: &ShellState,
     ctx: &mut ViewContext<'_>,
 ) -> Message {
-    text_input(
-        &state.theme,
-        ctx.interaction,
+    crate::settings::blocks::editor_input(
+        key,
         value,
-        TextInput {
-            key: NodeKey::named(key),
-            placeholder: hint.to_owned(),
-            lead_icon,
-            radius: RADII.sm,
-            error: None,
-            on_event: Some(Box::new(move |event: &InputEvent| {
-                let press = KeyPress::from_event(event)?;
-                let typed = ShortcutMsg::Typed(which, press);
-                Some(ShellMessage::Settings(SettingsMsg::Shortcut(typed)))
-            })),
-        },
+        hint,
+        lead_icon,
+        move |press| SettingsMsg::Shortcut(ShortcutMsg::Typed(which, press)),
+        state,
+        ctx,
     )
 }
 
@@ -526,14 +511,19 @@ fn action_picker_list(specs: &[ActionSpec], form: &Form, state: &ShellState) -> 
             let label = spec.label.to_owned();
             let action_kdl = spec.action_kdl.to_owned();
             list_row(
-                NodeKey::named(&format!("settings-shortcut-pick-{}", spec.action_kdl)),
-                ListFill::Raised,
-                selected,
+                triton_kit::ListRow {
+                    key: Some(NodeKey::named(&format!(
+                        "settings-shortcut-pick-{}",
+                        spec.action_kdl
+                    ))),
+                    selected,
+                    on_click: Some(ClickHandler::new(msg(ShortcutMsg::PickAction {
+                        label,
+                        action_kdl,
+                    }))),
+                    below: None,
+                },
                 theme,
-                Some(ClickHandler::new(msg(ShortcutMsg::PickAction {
-                    label,
-                    action_kdl,
-                }))),
                 [list_row_text(
                     spec.label,
                     Some(spec.action_kdl.trim_end_matches(';')),
@@ -910,22 +900,16 @@ pub(super) fn modal(
     if !settings.shortcuts.confirm_reset_all {
         return None;
     }
-    Some(confirm_dialog(
-        &state.theme,
-        ctx.interaction,
-        ctx.anim,
-        ConfirmDialog {
-            key: NodeKey::named("settings-shortcuts-reset-all-dialog"),
-            icon: Some(Icon::RestartAlt),
-            title: "Reset all shortcuts?".to_owned(),
-            body: "This restores Triton's default shortcuts and removes your custom bindings."
-                .to_owned(),
-            cancel_label: "Cancel".to_owned(),
-            confirm_label: "Reset all".to_owned(),
-            destructive: true,
-            on_cancel: ClickHandler::new(msg(ShortcutMsg::CancelResetAll)),
-            on_dismiss: Some(ClickHandler::new(msg(ShortcutMsg::CancelResetAll))),
-            on_confirm: ClickHandler::new(msg(ShortcutMsg::ConfirmResetAll)),
+    Some(crate::settings::blocks::reset_dialog(
+        crate::settings::blocks::ResetDialog {
+            key: "settings-shortcuts-reset-all-dialog",
+            title: "Reset all shortcuts?",
+            body: "This restores Triton's default shortcuts and removes your custom bindings.",
+            confirm: "Reset all",
+            cancel: SettingsMsg::Shortcut(ShortcutMsg::CancelResetAll),
+            accept: SettingsMsg::Shortcut(ShortcutMsg::ConfirmResetAll),
         },
+        state,
+        ctx,
     ))
 }

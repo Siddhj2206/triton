@@ -14,7 +14,7 @@ use triton_design::typography::TypeStyle;
 use triton_engine::anim::Animator;
 use triton_engine::style::{Corners, DropShadow, Edges, Rgba};
 use triton_engine::ui::{
-    ClickHandler, Element, InteractionState, NodeKey, ScrollbarStyle, box_, col, icon, row, text,
+    ClickHandler, Element, NodeKey, ScrollbarStyle, box_, col, icon, row, text,
 };
 
 // ── Panels & islands ─────────────────────────────────────────────────────────
@@ -232,16 +232,15 @@ pub struct ConfirmDialog<M> {
 /// confirm button (destructive or filled), with optional scrim-click dismiss.
 pub fn confirm_dialog<M: 'static>(
     theme: &Theme,
-    interaction: &InteractionState,
-    anim: &mut Animator,
+    ctx: triton_engine::WidgetContext<'_>,
     spec: ConfirmDialog<M>,
 ) -> Element<M> {
+    let triton_engine::WidgetContext { interaction, anim } = ctx;
     crate::require_key(spec.key, "confirm_dialog");
     let actions = vec![
         crate::button(
             theme,
-            interaction,
-            anim,
+            triton_engine::WidgetContext { interaction, anim },
             crate::Button {
                 key: spec.key.child("cancel"),
                 label: spec.cancel_label,
@@ -252,8 +251,7 @@ pub fn confirm_dialog<M: 'static>(
         ),
         crate::button(
             theme,
-            interaction,
-            anim,
+            triton_engine::WidgetContext { interaction, anim },
             crate::Button {
                 key: spec.key.child("confirm"),
                 label: spec.confirm_label,
@@ -443,48 +441,58 @@ pub fn list_group<M>(
             row.visual.radii = Corners(list_corners(i, count));
             if row.visual.fill.is_none() {
                 row.visual.fill = Some(fill_color);
+                if row.handlers.on_click.is_some() && row.visual.hover_fill.is_none() {
+                    row = row.state_layers(fill_color, theme.scheme.on_surface);
+                }
             }
             row
         }))
 }
 
-/// `.t-li` list row: `SIZE.list_row_min` tall, centered items.
-///
-/// Standalone it gets only-child corners; inside [`list_group`] its
-/// radii are reassigned by position. `fill` must be the group's: the row
-/// paints it and lays its state layers over it, so the group's own fill
-/// (which is only for rows that have none) never applies. `selected` paints the
-/// `secondary_container`/`on_secondary_container` `.on` state; `on_click` adds
-/// the interactive state layer.
+/// Content and interaction for one grouped row. The group supplies its
+/// background and state layers unless selection overrides them.
+#[derive(Debug)]
+pub struct ListRow<M> {
+    pub key: Option<NodeKey>,
+    pub selected: bool,
+    pub on_click: Option<ClickHandler<M>>,
+    pub below: Option<Element<M>>,
+}
+
 pub fn list_row<M: 'static>(
-    key: impl Into<NodeKey>,
-    fill: ListFill,
-    selected: bool,
+    spec: ListRow<M>,
     theme: &Theme,
-    on_click: Option<ClickHandler<M>>,
     children: impl IntoIterator<Item = Element<M>>,
 ) -> Element<M> {
-    let bg = if selected {
-        theme.scheme.secondary_container
-    } else {
-        fill.color(theme)
-    };
-    let (fg, _) = row_inks(selected, theme);
-
-    let mut el = row()
-        .id(key)
+    let line = row()
         .min_h(SIZE.list_row_min)
-        .px(metric::list::PAD_X)
         .py(metric::list::PAD_Y)
         .gap(metric::list::GAP)
         .items_center()
-        .rounded(Corners(list_corners(0, 1)))
-        .smoothing(CORNER_SMOOTHING)
-        .bg(bg)
         .children(children);
-
-    if let Some(click) = on_click {
-        el = el.state_layers(bg, fg).on_click(click);
+    let mut el = if let Some(below) = spec.below {
+        col().child(line).child(
+            col()
+                .p(Edges::new(0., 0., metric::list::PAD_X, 0.))
+                .child(below),
+        )
+    } else {
+        line
+    };
+    el = el
+        .px(metric::list::PAD_X)
+        .rounded(Corners(list_corners(0, 1)))
+        .smoothing(CORNER_SMOOTHING);
+    el.key = spec.key;
+    if spec.selected {
+        let bg = theme.scheme.secondary_container;
+        el = el.bg(bg);
+        if spec.on_click.is_some() {
+            el = el.state_layers(bg, theme.scheme.on_secondary_container);
+        }
+    }
+    if let Some(click) = spec.on_click {
+        el = el.on_click(click);
     }
     el
 }
@@ -548,6 +556,13 @@ pub struct ScrollAreaOptions {
     pub bleed: f32,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct ScrollArea {
+    pub key: NodeKey,
+    pub extent: ScrollExtent,
+    pub options: ScrollAreaOptions,
+}
+
 /// Clipped vertical scroll container with wheel scrolling, an optional edge
 /// fade, and the board scrollbar: a thin `on_surface@.5` thumb at rest that
 /// widens to `@.75` while the pointer is over the viewport
@@ -556,15 +571,17 @@ pub struct ScrollAreaOptions {
 /// The morph runs through `anim` (`Spring::EFFECTS`), so `reduce_motion`
 /// degrades it to the standard 120ms fade automatically.
 pub fn scroll_area<M>(
-    key: impl Into<NodeKey>,
-    extent: ScrollExtent,
-    options: ScrollAreaOptions,
+    spec: ScrollArea,
     theme: &Theme,
-    interaction: &InteractionState,
-    anim: &mut Animator,
+    ctx: triton_engine::WidgetContext<'_>,
     children: impl IntoIterator<Item = Element<M>>,
 ) -> Element<M> {
-    let key = key.into();
+    let triton_engine::WidgetContext { interaction, anim } = ctx;
+    let ScrollArea {
+        key,
+        extent,
+        options,
+    } = spec;
     let active = interaction.is_scroll_hovered(key)
         || interaction.is_scrollbar_dragging(key)
         || interaction.is_dragging(key);

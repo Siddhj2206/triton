@@ -25,12 +25,13 @@ pub(crate) fn bluetooth_content(
     let bt = &state.system.bluetooth;
     let theme = &state.theme;
     let trailing = vec![switch(
-        NodeKey::named("qs-bluetooth-switch"),
-        bt.powered,
-        false,
+        triton_kit::Switch {
+            key: NodeKey::named("qs-bluetooth-switch"),
+            checked: bt.powered,
+            disabled: false,
+        },
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         message(QsMessage::ToggleBluetooth),
     )];
     let body = if !bt.powered {
@@ -58,7 +59,7 @@ pub(crate) fn bluetooth_content(
         let rows = bt
             .devices
             .iter()
-            .map(|d| device_row(d, theme, host.fill, ctx))
+            .map(|d| device_row(d, theme, ctx))
             .collect();
         list("qs-bluetooth-list", rows, host, theme, ctx)
     };
@@ -113,17 +114,18 @@ fn device_details(
         false,
         QsMessage::ToggleDevice(id.clone()),
         theme,
-        host.fill,
     )];
     if device.paired {
         let trusted = device.trusted;
         let toggle = QsMessage::TrustDevice(id.clone(), !trusted);
         rows.push(list_row(
-            NodeKey::named("qs-device-trust"),
-            host.fill,
-            false,
+            triton_kit::ListRow {
+                key: Some(NodeKey::named("qs-device-trust")),
+                selected: false,
+                on_click: Some(ClickHandler::new(message(toggle.clone()))),
+                below: None,
+            },
             theme,
-            Some(ClickHandler::new(message(toggle.clone()))),
             [
                 icon(
                     Icon::Sync,
@@ -138,12 +140,13 @@ fn device_details(
                     theme,
                 )),
                 switch(
-                    NodeKey::named("qs-device-trust-switch"),
-                    trusted,
-                    false,
+                    triton_kit::Switch {
+                        key: NodeKey::named("qs-device-trust-switch"),
+                        checked: trusted,
+                        disabled: false,
+                    },
                     theme,
-                    ctx.interaction,
-                    ctx.anim,
+                    ctx.widgets(),
                     message(toggle),
                 ),
             ],
@@ -162,14 +165,13 @@ fn device_details(
         body = body.child(section("Sound", host, theme)).child(list_group(
             host.fill,
             theme,
-            profile_rows(card, theme, host.fill),
+            profile_rows(card, theme),
         ));
     }
     if device.paired {
         let forget = button(
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             Button::new("qs-device-forget", "Forget this device")
                 .lead_icon(Icon::Delete)
                 .tone(ButtonTone::Destructive)
@@ -210,7 +212,6 @@ fn device_status(device: &BluetoothDevice) -> String {
 fn device_row(
     device: &BluetoothDevice,
     theme: &Theme,
-    fill: ListFill,
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
     let connected = device.state == LinkState::Connected;
@@ -238,8 +239,7 @@ fn device_row(
     let more = device.paired.then(|| {
         icon_button(
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             IconButton::new(format!("qs-device-more-{}", device.id), Icon::ChevronRight)
                 .tone(ButtonTone::Text)
                 .size(ButtonSize::S)
@@ -258,13 +258,15 @@ fn device_row(
     children.extend(connected.then(|| icon(Icon::Check, IconStyle::Outlined, SIZE.icon_m, color)));
     children.extend(more);
     list_row(
-        NodeKey::named(&format!("qs-device-{}", device.id)),
-        fill,
-        connected,
+        triton_kit::ListRow {
+            key: Some(NodeKey::named(&format!("qs-device-{}", device.id))),
+            selected: connected,
+            on_click: Some(ClickHandler::new(message(QsMessage::ToggleDevice(
+                device.id.clone(),
+            )))),
+            below: None,
+        },
         theme,
-        Some(ClickHandler::new(message(QsMessage::ToggleDevice(
-            device.id.clone(),
-        )))),
         children,
     )
 }
