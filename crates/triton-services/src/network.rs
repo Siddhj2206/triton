@@ -155,7 +155,7 @@ fn is_enterprise(props: &dbus::Props) -> bool {
     // The 802.1X key management bit.
     let flags = dbus::unsigned(props, "WpaFlags").unwrap_or(0)
         | dbus::unsigned(props, "RsnFlags").unwrap_or(0);
-    flags & 0x200 != 0
+    flags & KEY_MGMT_8021X != 0
 }
 
 /// Each VPN, and whether it is up.
@@ -596,19 +596,14 @@ fn hotspot_key() -> Result<String, getrandom::Error> {
 
 /// What the machine is called, as GNOME names its hotspot.
 async fn device_name(conn: &Connection) -> String {
-    const HOSTNAME: &str = "org.freedesktop.hostname1";
-    let props = dbus::get_all(conn, HOSTNAME, "/org/freedesktop/hostname1", HOSTNAME)
+    if let Some(name) = crate::host::device_name(conn).await {
+        return name;
+    }
+    tokio::fs::read_to_string("/etc/hostname")
         .await
-        .unwrap_or_default();
-    let text = |name| dbus::string(&props, name).filter(|s| !s.trim().is_empty());
-    text("PrettyHostname")
-        .or_else(|| text("StaticHostname"))
-        .or_else(|| {
-            std::fs::read_to_string("/etc/hostname")
-                .ok()
-                .map(|h| h.trim().to_owned())
-                .filter(|h| !h.is_empty())
-        })
+        .ok()
+        .map(|h| h.trim().to_owned())
+        .filter(|h| !h.is_empty())
         .unwrap_or_else(|| "Triton".to_owned())
 }
 
@@ -826,13 +821,14 @@ async fn set_wired(conn: &Connection, snapshot: &Snapshot, on: bool) -> zbus::Re
 
 /// Add the connection a file describes, by the plugin that reads its kind.
 async fn import_vpn(path: &std::path::Path) -> std::io::Result<()> {
-    let head = std::fs::read_to_string(path)?;
+    let head = tokio::fs::read_to_string(path).await?;
     let kind = if head.contains("[Interface]") {
         "wireguard"
     } else {
         "openvpn"
     };
     let output = tokio::process::Command::new("nmcli")
+        .kill_on_drop(true)
         .args(["connection", "import", "type", kind, "file"])
         .arg(path)
         .env("LC_ALL", "C")
@@ -870,7 +866,7 @@ async fn run_command(
             .await
             .map(drop)
         }
-        Command::DisconnectWifi => {
+        Command::DisconnectWifi | Command::SetHotspot(false) => {
             let Some(device) = snapshot.wifi_device.as_deref() else {
                 return Ok(());
             };
@@ -891,14 +887,6 @@ async fn run_command(
             Ok(())
         }
         Command::SetHotspot(true) => start_hotspot(conn, snapshot).await,
-        Command::SetHotspot(false) => {
-            let Some(device) = snapshot.wifi_device.as_deref() else {
-                return Ok(());
-            };
-            conn.call_method(Some(SERVICE), device, Some(DEVICE), "Disconnect", &())
-                .await
-                .map(drop)
-        }
         Command::SetVpn(id, on) => set_vpn(conn, id, *on).await,
         Command::SetLink(id, settings) => {
             let Some((profile, device)) = snapshot.link_paths.get(id) else {
@@ -1062,9 +1050,10 @@ pub(crate) async fn run(conn: Connection, mut commands: mpsc::Receiver<Command>,
                         }
                         if let Err(err) = run_command(&conn, &snapshot, &command).await {
                             warn!(%err, ?command, "NetworkManager command failed");
-                            publisher.stop_scan();
                             // Scans are also asked for on our own account.
-                            if command != Command::ScanWifi {
+                            if command == Command::ScanWifi {
+                                publisher.stop_scan();
+                            } else {
                                 sink.event(Event::Failed(Failure::Network));
                             }
                         }

@@ -941,78 +941,121 @@ pub struct TrayMenu {
     pub entries: Vec<TrayEntry>,
 }
 
-/// Everything the services know, in one snapshot.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct SystemState {
-    pub network: Network,
-    pub bluetooth: Bluetooth,
-    pub audio: Audio,
-    pub power: Power,
+// Keep snapshot storage, service messages and fake updates in the same order.
+// Network alone is boxed in transit to keep the update enum small.
+macro_rules! system_state {
+    ($($(#[$doc:meta])* $field:ident: $ty:ty => $variant:ident,)+) => {
+        /// Everything the services know, in one snapshot.
+        #[derive(Debug, Clone, PartialEq, Eq, Default)]
+        pub struct SystemState {
+            pub network: Network,
+            $($(#[$doc])* pub $field: $ty,)+
+        }
+
+        /// A change reported by a service.
+        #[derive(Debug, Clone, PartialEq, Eq)]
+        pub enum Update {
+            Network(Box<Network>),
+            $($variant($ty),)+
+        }
+
+        impl SystemState {
+            /// Fold one update in. Returns true if anything changed.
+            pub fn apply(&mut self, update: Update) -> bool {
+                fn set<T: PartialEq>(slot: &mut T, value: T) -> bool {
+                    let changed = *slot != value;
+                    *slot = value;
+                    changed
+                }
+                match update {
+                    Update::Network(v) => set(&mut self.network, *v),
+                    $(Update::$variant(v) => set(&mut self.$field, v),)+
+                }
+            }
+
+            pub(crate) fn diff(&self, next: Self) -> Vec<Update> {
+                let mut changes = Vec::new();
+                if self.network != next.network {
+                    changes.push(Update::Network(Box::new(next.network)));
+                }
+                $(if self.$field != next.$field {
+                    changes.push(Update::$variant(next.$field));
+                })+
+                changes
+            }
+        }
+    };
+}
+
+system_state! {
+    bluetooth: Bluetooth => Bluetooth,
+    audio: Audio => Audio,
+    power: Power => Power,
     /// Backlight level in percent; `None` without a controllable backlight.
-    pub brightness: Option<u8>,
+    brightness: Option<u8> => Brightness,
     /// External monitors that answer over DDC.
-    pub monitors: Vec<Monitor>,
+    monitors: Vec<Monitor> => Monitors,
     /// Every player with something to show, in a stable order.
-    pub media: Vec<MediaPlayer>,
-    pub session: SessionCaps,
+    media: Vec<MediaPlayer> => Media,
+    session: SessionCaps => Session,
     /// `None` when the compositor offers no gamma control.
-    pub night_light: Option<bool>,
+    night_light: Option<bool> => NightLight,
     /// Every radio blocked. `None` on a machine without one.
-    pub airplane: Option<bool>,
+    airplane: Option<bool> => Airplane,
     /// What has been copied, newest first. `None` when the compositor does
     /// not let the clipboard be watched.
-    pub clipboard: Option<Vec<ClipEntry>>,
+    clipboard: Option<Vec<ClipEntry>> => Clipboard,
     /// Background apps that want to be seen, in the order they appeared.
-    pub tray: Vec<TrayItem>,
+    tray: Vec<TrayItem> => Tray,
     /// The menu last asked for.
-    pub tray_menu: Option<TrayMenu>,
+    tray_menu: Option<TrayMenu> => TrayMenu,
     /// The password prompt polkit wants on screen.
-    pub auth: Option<AuthRequest>,
+    auth: Option<AuthRequest> => Auth,
     /// The one `NetworkManager` wants.
-    pub network_auth: Option<AuthRequest>,
+    network_auth: Option<AuthRequest> => NetworkAuth,
     /// The one pairing a Bluetooth device wants.
-    pub bluetooth_auth: Option<AuthRequest>,
+    bluetooth_auth: Option<AuthRequest> => BluetoothAuth,
     /// The passphrase an encrypted drive wants.
-    pub drive_auth: Option<AuthRequest>,
-    pub keyring_auth: Option<AuthRequest>,
+    drive_auth: Option<AuthRequest> => DriveAuth,
+    keyring_auth: Option<AuthRequest> => KeyringAuth,
     /// Which way up the machine is; `None` without an accelerometer.
-    pub orientation: Option<Orientation>,
+    orientation: Option<Orientation> => Orientation,
     /// What blocks shutdown, as of the last [`Command::Refresh`].
-    pub blockers: Vec<Inhibitor>,
+    blockers: Vec<Inhibitor> => Blockers,
     /// What keeps the machine from sleeping or going idle, as of then.
-    pub kept_awake: Vec<Inhibitor>,
+    kept_awake: Vec<Inhibitor> => KeptAwake,
     /// Other people signed in to this machine, as of then.
-    pub others: Vec<String>,
+    others: Vec<String> => Others,
     /// Where a restart can go besides the usual system, as of the last
     /// [`Command::ReadRestartTargets`].
-    pub restart_targets: Vec<RestartTarget>,
+    restart_targets: Vec<RestartTarget> => RestartTargets,
     /// An application has the camera streaming.
-    pub camera_in_use: bool,
+    camera_in_use: bool => Camera,
     /// An application is being told where this machine is.
-    pub location_in_use: bool,
+    location_in_use: bool => Location,
     /// Caps Lock and Num Lock.
-    pub locks: Locks,
+    locks: Locks => Locks,
     /// The network asked for with [`Command::ShareWifi`].
-    pub wifi_share: Option<WifiShare>,
-    pub account: Option<Account>,
-    pub enroll: Option<Enroll>,
-    pub time: Option<TimeState>,
-    pub host: Option<Host>,
+    wifi_share: Option<WifiShare> => WifiShare,
+    account: Option<Account> => Account,
+    enroll: Option<Enroll> => Enroll,
+    time: Option<TimeState> => Time,
+    host: Option<Host> => Host,
     /// `None` while CUPS is not running.
-    pub printers: Option<Printers>,
+    printers: Option<Printers> => Printers,
     /// `None` unless watched.
-    pub stats: Option<Box<Stats>>,
+    stats: Option<Box<Stats>> => Stats,
     /// `None` unless watched.
-    pub processes: Option<Vec<Process>>,
+    processes: Option<Vec<Process>> => Processes,
     /// The process being looked at.
-    pub process_detail: Option<ProcessDetail>,
+    process_detail: Option<ProcessDetail> => ProcessDetail,
     /// Each drive's SMART readings, while the monitor is open.
-    pub drive_health: Option<Vec<DriveHealth>>,
+    drive_health: Option<Vec<DriveHealth>> => DriveHealth,
     /// In the order of the links last given.
-    pub calendars: Vec<Calendar>,
+    calendars: Vec<Calendar> => Calendars,
     /// `None` until a place is given and answered for.
-    pub weather: Option<Weather>,
-    pub places: Option<Places>,
+    weather: Option<Weather> => Weather,
+    places: Option<Places> => Places,
 }
 
 /// Who is asking.
@@ -1122,147 +1165,6 @@ pub struct AuthRequest {
     pub failures: u32,
     /// An answer is being checked, or the question has not arrived.
     pub busy: bool,
-}
-
-/// A change reported by a service.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Update {
-    Network(Box<Network>),
-    Bluetooth(Bluetooth),
-    Audio(Audio),
-    Power(Power),
-    Brightness(Option<u8>),
-    Monitors(Vec<Monitor>),
-    Media(Vec<MediaPlayer>),
-    Session(SessionCaps),
-    NightLight(Option<bool>),
-    Airplane(Option<bool>),
-    Clipboard(Option<Vec<ClipEntry>>),
-    Tray(Vec<TrayItem>),
-    TrayMenu(Option<TrayMenu>),
-    Auth(Option<AuthRequest>),
-    NetworkAuth(Option<AuthRequest>),
-    BluetoothAuth(Option<AuthRequest>),
-    DriveAuth(Option<AuthRequest>),
-    KeyringAuth(Option<AuthRequest>),
-    Orientation(Option<Orientation>),
-    Blockers(Vec<Inhibitor>),
-    KeptAwake(Vec<Inhibitor>),
-    Others(Vec<String>),
-    WifiShare(Option<WifiShare>),
-    Camera(bool),
-    Location(bool),
-    Locks(Locks),
-    RestartTargets(Vec<RestartTarget>),
-    Account(Option<Account>),
-    Enroll(Option<Enroll>),
-    Time(Option<TimeState>),
-    Host(Option<Host>),
-    Printers(Option<Printers>),
-    Stats(Option<Box<Stats>>),
-    Processes(Option<Vec<Process>>),
-    ProcessDetail(Option<ProcessDetail>),
-    DriveHealth(Option<Vec<DriveHealth>>),
-    Calendars(Vec<Calendar>),
-    Weather(Option<Weather>),
-    Places(Option<Places>),
-}
-
-impl SystemState {
-    /// Fold one update in. Returns `true` if anything changed.
-    pub fn apply(&mut self, update: Update) -> bool {
-        fn set<T: PartialEq>(slot: &mut T, value: T) -> bool {
-            let changed = *slot != value;
-            *slot = value;
-            changed
-        }
-        match update {
-            Update::Account(v) => set(&mut self.account, v),
-            Update::Enroll(v) => set(&mut self.enroll, v),
-            Update::Time(v) => set(&mut self.time, v),
-            Update::Host(v) => set(&mut self.host, v),
-            Update::Printers(v) => set(&mut self.printers, v),
-            Update::Stats(v) => set(&mut self.stats, v),
-            Update::Processes(v) => set(&mut self.processes, v),
-            Update::ProcessDetail(v) => set(&mut self.process_detail, v),
-            Update::DriveHealth(v) => set(&mut self.drive_health, v),
-            Update::Calendars(v) => set(&mut self.calendars, v),
-            Update::Weather(v) => set(&mut self.weather, v),
-            Update::Places(v) => set(&mut self.places, v),
-            Update::Network(v) => set(&mut self.network, *v),
-            Update::Bluetooth(v) => set(&mut self.bluetooth, v),
-            Update::Audio(v) => set(&mut self.audio, v),
-            Update::Power(v) => set(&mut self.power, v),
-            Update::Brightness(v) => set(&mut self.brightness, v),
-            Update::Monitors(v) => set(&mut self.monitors, v),
-            Update::Media(v) => set(&mut self.media, v),
-            Update::Session(v) => set(&mut self.session, v),
-            Update::NightLight(v) => set(&mut self.night_light, v),
-            Update::Airplane(v) => set(&mut self.airplane, v),
-            Update::Clipboard(v) => set(&mut self.clipboard, v),
-            Update::Tray(v) => set(&mut self.tray, v),
-            Update::TrayMenu(v) => set(&mut self.tray_menu, v),
-            Update::Auth(v) => set(&mut self.auth, v),
-            Update::NetworkAuth(v) => set(&mut self.network_auth, v),
-            Update::BluetoothAuth(v) => set(&mut self.bluetooth_auth, v),
-            Update::DriveAuth(v) => set(&mut self.drive_auth, v),
-            Update::KeyringAuth(v) => set(&mut self.keyring_auth, v),
-            Update::Orientation(v) => set(&mut self.orientation, v),
-            Update::Blockers(v) => set(&mut self.blockers, v),
-            Update::KeptAwake(v) => set(&mut self.kept_awake, v),
-            Update::Others(v) => set(&mut self.others, v),
-            Update::WifiShare(v) => set(&mut self.wifi_share, v),
-            Update::Camera(v) => set(&mut self.camera_in_use, v),
-            Update::Location(v) => set(&mut self.location_in_use, v),
-            Update::Locks(v) => set(&mut self.locks, v),
-            Update::RestartTargets(v) => set(&mut self.restart_targets, v),
-        }
-    }
-
-    /// Whether `update` would change anything.
-    pub(crate) fn differs(&self, update: &Update) -> bool {
-        match update {
-            Update::Account(v) => *v != self.account,
-            Update::Enroll(v) => *v != self.enroll,
-            Update::Time(v) => *v != self.time,
-            Update::Host(v) => *v != self.host,
-            Update::Printers(v) => *v != self.printers,
-            Update::Stats(v) => *v != self.stats,
-            Update::Processes(v) => *v != self.processes,
-            Update::ProcessDetail(v) => *v != self.process_detail,
-            Update::DriveHealth(v) => *v != self.drive_health,
-            Update::Calendars(v) => *v != self.calendars,
-            Update::Weather(v) => *v != self.weather,
-            Update::Places(v) => *v != self.places,
-            Update::Network(v) => **v != self.network,
-            Update::Bluetooth(v) => *v != self.bluetooth,
-            Update::Audio(v) => *v != self.audio,
-            Update::Power(v) => *v != self.power,
-            Update::Brightness(v) => *v != self.brightness,
-            Update::Monitors(v) => *v != self.monitors,
-            Update::Media(v) => *v != self.media,
-            Update::Session(v) => *v != self.session,
-            Update::NightLight(v) => *v != self.night_light,
-            Update::Airplane(v) => *v != self.airplane,
-            Update::Clipboard(v) => *v != self.clipboard,
-            Update::Tray(v) => *v != self.tray,
-            Update::TrayMenu(v) => *v != self.tray_menu,
-            Update::Auth(v) => *v != self.auth,
-            Update::NetworkAuth(v) => *v != self.network_auth,
-            Update::BluetoothAuth(v) => *v != self.bluetooth_auth,
-            Update::DriveAuth(v) => *v != self.drive_auth,
-            Update::KeyringAuth(v) => *v != self.keyring_auth,
-            Update::Orientation(v) => *v != self.orientation,
-            Update::Blockers(v) => *v != self.blockers,
-            Update::KeptAwake(v) => *v != self.kept_awake,
-            Update::Others(v) => *v != self.others,
-            Update::WifiShare(v) => *v != self.wifi_share,
-            Update::Camera(v) => *v != self.camera_in_use,
-            Update::Location(v) => *v != self.location_in_use,
-            Update::Locks(v) => *v != self.locks,
-            Update::RestartTargets(v) => *v != self.restart_targets,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1779,6 +1681,21 @@ pub enum Event {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changed_fields_round_trip_through_updates() {
+        let mut state = SystemState::default();
+        let mut next = crate::fake::state();
+        next.network.available = true;
+        next.camera_in_use = true;
+        next.location_in_use = true;
+        for change in state.diff(next.clone()) {
+            assert!(state.apply(change.clone()));
+            assert!(!state.apply(change));
+        }
+        assert_eq!(state, next);
+        assert!(state.diff(next).is_empty());
+    }
 
     #[test]
     fn a_slider_is_predicted_and_a_switch_waits() {

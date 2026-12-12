@@ -147,7 +147,10 @@ type InhibitorRow = (String, String, String, String, u32, u32);
 async fn inhibitors(conn: &Connection) -> (Vec<Inhibitor>, Vec<Inhibitor>) {
     let rows: zbus::Result<Vec<InhibitorRow>> =
         dbus::call(conn, SERVICE, PATH, MANAGER, "ListInhibitors", &()).await;
-    let rows = rows.unwrap_or_default();
+    group_inhibitors(&rows.unwrap_or_default())
+}
+
+fn group_inhibitors(rows: &[InhibitorRow]) -> (Vec<Inhibitor>, Vec<Inhibitor>) {
     let holding = |kinds: &[&str]| -> Vec<Inhibitor> {
         let mut list: Vec<Inhibitor> = rows
             .iter()
@@ -159,6 +162,7 @@ async fn inhibitors(conn: &Connection) -> (Vec<Inhibitor>, Vec<Inhibitor>) {
                 why: why.clone(),
             })
             .collect();
+        list.sort_unstable_by(|a, b| a.who.cmp(&b.who).then_with(|| a.why.cmp(&b.why)));
         list.dedup();
         list
     };
@@ -635,6 +639,28 @@ async fn handle(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inhibitors_merge_nonadjacent_duplicates_per_group() {
+        let row = |what: &str, why: &str| {
+            (
+                what.to_owned(),
+                "app".into(),
+                why.to_owned(),
+                "block".into(),
+                1,
+                2,
+            )
+        };
+        let (shutdown, awake) = group_inhibitors(&[
+            row("shutdown:sleep", "saving"),
+            row("shutdown", "printing"),
+            row("shutdown:idle", "saving"),
+        ]);
+        assert_eq!(shutdown.len(), 2);
+        assert_eq!(awake.len(), 1);
+        assert_eq!(awake[0].why, "saving");
+    }
 
     fn backlight(root: &Path, name: &str, raw: u32, max: u32) {
         let dir = root.join(name);

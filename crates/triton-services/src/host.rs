@@ -47,6 +47,13 @@ async fn read(conn: &Connection, start: bool) -> Option<Host> {
     })
 }
 
+pub(crate) async fn device_name(conn: &Connection) -> Option<String> {
+    read(conn, true)
+        .await
+        .map(|host| host.name)
+        .filter(|name| !name.trim().is_empty())
+}
+
 /// GNOME's `pretty_hostname_to_static`: a valid host name is kept as it is;
 /// anything else becomes lower-case letters, digits and single dashes.
 pub(crate) fn static_name(pretty: &str) -> String {
