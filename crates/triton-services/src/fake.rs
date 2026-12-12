@@ -3,6 +3,8 @@
 //! It is the default for development and for every headless test, so each
 //! command has the same visible effect a real service would report.
 
+pub mod mercury;
+
 use std::time::{Duration, SystemTime};
 
 use jiff::Timestamp;

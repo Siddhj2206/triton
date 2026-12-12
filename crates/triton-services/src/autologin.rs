@@ -5,23 +5,20 @@
 
 use std::path::PathBuf;
 
+use sha2::{Digest, Sha256};
+use tokio::io::AsyncWriteExt;
+use toml_edit::DocumentMut;
 use tracing::warn;
 
-/// `$1` the config, `$2` the user or nothing to switch it off, `$3` the
-/// session command. The old section goes, whatever it said.
-const SCRIPT: &str = r#"set -e
-new="$1.triton"
-awk '
-    /^[[:space:]]*\[/ { skip = ($0 ~ /^[[:space:]]*\[initial_session\]/) }
-    skip { next }
-    /^[[:space:]]*$/ { blank = blank $0 "\n"; next }
-    { printf "%s", blank; blank = ""; print }
-' "$1" > "$new"
-if [ -n "$2" ]; then
-    printf '\n[initial_session]\ncommand = "%s"\nuser = "%s"\n' "$3" "$2" >> "$new"
-fi
+/// Only replace the file we read. The elevated command receives data on
+/// stdin and compares the original digest after authentication.
+const SCRIPT: &str = r#"set -eu
+new=$(mktemp "$1.triton.XXXXXX")
+trap 'rm -f "$new"' EXIT
+cat > "$new"
 chmod --reference="$1" "$new"
 chown --reference="$1" "$new"
+[ "$(sha256sum < "$1")" = "$2  -" ]
 mv "$new" "$1""#;
 
 /// Where greetd's settings are and how they are written.
@@ -49,43 +46,59 @@ impl AutoLogin {
     /// its file cannot be read.
     pub(crate) fn read(&self, user: &str) -> Option<bool> {
         let text = std::fs::read_to_string(&self.config).ok()?;
-        Some(initial_user(&text).as_deref() == Some(user))
+        let doc = text.parse::<DocumentMut>().ok()?;
+        Some(
+            doc.get("initial_session")
+                .and_then(|s| s.get("user"))
+                .and_then(toml_edit::Item::as_str)
+                == Some(user),
+        )
     }
 
     /// Ask for it on or off; the user may be prompted for a password.
     pub(crate) async fn write(&self, user: &str, on: bool) -> bool {
-        if !self.config.is_file() {
+        let Ok(text) = tokio::fs::read_to_string(&self.config).await else {
             return false;
+        };
+        let Ok(mut doc) = text.parse::<DocumentMut>() else {
+            return false;
+        };
+        doc.remove("initial_session");
+        if on {
+            let mut session = toml_edit::Table::new();
+            session["command"] = toml_edit::value(&self.session);
+            session["user"] = toml_edit::value(user);
+            doc["initial_session"] = toml_edit::Item::Table(session);
         }
-        let status = tokio::process::Command::new(&self.elevate)
+        let updated = doc.to_string();
+        if updated == text {
+            return true;
+        }
+        let Ok(mut child) = tokio::process::Command::new(&self.elevate)
+            .kill_on_drop(true)
+            .stdin(std::process::Stdio::piped())
+            .env("LC_ALL", "C")
             .args(["sh", "-c", SCRIPT, "sh"])
             .arg(&self.config)
-            .arg(if on { user } else { "" })
-            .arg(&self.session)
-            .status()
-            .await;
+            .arg(format!("{:x}", Sha256::digest(text.as_bytes())))
+            .spawn()
+        else {
+            return false;
+        };
+        let Some(mut stdin) = child.stdin.take() else {
+            return false;
+        };
+        if stdin.write_all(updated.as_bytes()).await.is_err() {
+            return false;
+        }
+        drop(stdin);
+        let status = child.wait().await;
         let set = status.as_ref().is_ok_and(std::process::ExitStatus::success);
         if !set {
             warn!(?status, "automatic login was not changed");
         }
         set
     }
-}
-
-/// The `user` of the `[initial_session]` table.
-fn initial_user(toml: &str) -> Option<String> {
-    let mut inside = false;
-    for line in toml.lines().map(str::trim) {
-        if line.starts_with('[') {
-            inside = line == "[initial_session]";
-        } else if inside
-            && let Some((key, value)) = line.split_once('=')
-            && key.trim() == "user"
-        {
-            return Some(value.trim().trim_matches('"').to_owned());
-        }
-    }
-    None
 }
 
 #[cfg(test)]
@@ -119,6 +132,8 @@ mod tests {
         assert_eq!(text.matches("[initial_session]").count(), 1, "{text}");
         assert!(text.contains("command = \"niri-session\""));
 
+        assert!(auto.write("name\"quoted", true).await);
+        assert_eq!(auto.read("name\"quoted"), Some(true));
         assert!(auto.write("sid", false).await);
         let text = std::fs::read_to_string(&config).expect("read");
         assert_eq!(text, GREETD);

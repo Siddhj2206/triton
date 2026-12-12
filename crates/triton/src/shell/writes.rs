@@ -92,9 +92,9 @@ impl TritonShell {
             work: Box::new(move |_| work()),
             failed,
         };
-        let Some(writer) = &self.writes.writer else {
-            self.writes.last += 1;
-            let number = self.writes.last;
+        let Some(writer) = &self.runtime.writes.writer else {
+            self.runtime.writes.last += 1;
+            let number = self.runtime.writes.last;
             self.mark(kind, number);
             let failed = (job.work)(number).err().map(|err| {
                 warn!(error = %err, path = %job.key.display(), "{failed}");
@@ -123,8 +123,8 @@ impl TritonShell {
 
     const fn mark(&mut self, kind: Target, number: u64) {
         match kind {
-            Target::Niri => self.writes.niri = number,
-            Target::Prefs => self.writes.prefs = number,
+            Target::Niri => self.runtime.writes.niri = number,
+            Target::Prefs => self.runtime.writes.prefs = number,
             Target::Other => {}
         }
     }
@@ -150,19 +150,19 @@ impl TritonShell {
     /// file may be reloaded now, which can change what is on screen.
     pub(super) fn written(&mut self, written: Written, now: Instant) -> Commands {
         self.ran(written);
-        if self.writes.reload_prefs && !self.writes.prefs_pending() {
-            self.writes.reload_prefs = false;
+        if self.runtime.writes.reload_prefs && !self.runtime.writes.prefs_pending() {
+            self.runtime.writes.reload_prefs = false;
             return self.reload_prefs(now);
         }
         Vec::new()
     }
 
     fn ran(&mut self, written: Written) {
-        self.writes.done = self.writes.done.max(written.job);
+        self.runtime.writes.done = self.runtime.writes.done.max(written.job);
         if let Some(failed) = written.failed {
             self.unsaid.push(failed);
             // Settings shows what the files really hold again.
-            self.writes.read_niri = true;
+            self.runtime.writes.read_niri = true;
         }
         self.maybe_read_niri();
     }
@@ -170,20 +170,22 @@ impl TritonShell {
     /// Read niri's files again, for Settings, once Triton's writes to them
     /// are done.
     pub(super) fn read_niri(&mut self) {
-        self.writes.read_niri = true;
+        self.runtime.writes.read_niri = true;
         self.maybe_read_niri();
     }
 
     fn maybe_read_niri(&mut self) {
-        if !self.writes.read_niri || self.writes.done < self.writes.niri {
+        if !self.runtime.writes.read_niri || self.runtime.writes.done < self.runtime.writes.niri {
             return;
         }
-        self.writes.read_niri = false;
+        self.runtime.writes.read_niri = false;
         let Some(dir) = self.niri_dir() else {
             return;
         };
-        let (Some(writer), Some(events)) = (&self.writes.writer, &self.event_sender) else {
-            self.niri_read(self.writes.niri, NiriFiles::read(&dir));
+        let (Some(writer), Some(events)) =
+            (&self.runtime.writes.writer, &self.runtime.event_sender)
+        else {
+            self.niri_read(self.runtime.writes.niri, NiriFiles::read(&dir));
             return;
         };
         let events = events.clone();
@@ -208,7 +210,9 @@ impl TritonShell {
         let Some(dir) = self.niri_dir() else {
             return;
         };
-        let (Some(writer), Some(events)) = (&self.writes.writer, &self.event_sender) else {
+        let (Some(writer), Some(events)) =
+            (&self.runtime.writes.writer, &self.runtime.event_sender)
+        else {
             self.unsaid.push("niri kept its old settings");
             return;
         };
@@ -231,7 +235,7 @@ impl TritonShell {
 
     /// niri's files as read by job `job`.
     pub(super) fn niri_read(&mut self, job: u64, files: NiriFiles) {
-        if self.writes.niri > job {
+        if self.runtime.writes.niri > job {
             // A newer write overtook it: read once that is done.
             self.read_niri();
             return;
@@ -291,8 +295,8 @@ mod tests {
         let mut input = shell.state.input.clone();
         pointer::change(&mut input, Device::Mouse, pointer::Change::Speed(7));
         shell.state.input = input.clone();
-        shell.writes.niri = shell.writes.done + 2;
-        let ahead = shell.writes.niri;
+        shell.runtime.writes.niri = shell.runtime.writes.done + 2;
+        let ahead = shell.runtime.writes.niri;
         shell.niri_read(ahead - 1, before);
         assert_eq!(shell.state.input, input, "the change is not undone");
 
@@ -327,8 +331,8 @@ mod tests {
         let mut shell = shell(root.path());
         shell.set_prefs_file(file.clone());
         assert!(shell.state.prefs.key_hints);
-        shell.writes.prefs = shell.writes.done + 1;
-        let job = shell.writes.prefs;
+        shell.runtime.writes.prefs = shell.runtime.writes.done + 1;
+        let job = shell.runtime.writes.prefs;
 
         // The watcher fires for a write still on its way: what the file
         // holds now is not the choice the user just made.

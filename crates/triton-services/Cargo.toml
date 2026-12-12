@@ -16,10 +16,11 @@ jiff.workspace = true
 futures-util = { workspace = true, features = ["std"] }
 rustix = { workspace = true, features = ["std", "event", "fs", "param", "process"] }
 serde = { workspace = true, features = ["derive", "std"] }
+toml_edit = { workspace = true, features = ["parse", "display"] }
 serde_json.workspace = true
 thiserror.workspace = true
 tempfile.workspace = true
-tokio = { workspace = true, features = ["fs", "rt", "macros", "sync", "time", "process", "io-util", "net"] }
+tokio = { workspace = true, features = ["fs", "rt-multi-thread", "macros", "sync", "time", "process", "io-util", "net"] }
 tracing.workspace = true
 wayland-client.workspace = true
 wayland-protocols = { workspace = true, features = ["client", "staging"] }
@@ -37,7 +38,6 @@ procfs.workspace = true
 
 [dev-dependencies]
 futures-util = { workspace = true, features = ["std"] }
-tokio = { workspace = true, features = ["rt-multi-thread"] }
 wayland-protocols = { workspace = true, features = ["client", "server", "staging"] }
 wayland-protocols-misc = { workspace = true, features = ["client", "server"] }
 wayland-protocols-wlr = { workspace = true, features = ["client", "server"] }

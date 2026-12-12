@@ -98,7 +98,7 @@ fn color_profile(
         held.is_none(),
         SettingsMsg::ColorProfile(screen.clone(), None),
     )];
-    for (path, name, _) in &state.icc_profiles {
+    for (path, name, _) in &state.catalog.icc_profiles {
         let pick = SettingsMsg::ColorProfile(screen.clone(), Some(path.clone()));
         options.push((name.clone(), held == Some(path), pick));
     }
@@ -114,6 +114,7 @@ fn color_profile(
     );
     let calibrated = held.map(|path| {
         state
+            .catalog
             .icc_profiles
             .iter()
             .any(|(p, _, curves)| p == path && *curves)

@@ -6,6 +6,7 @@ use std::process::Stdio;
 /// Run `gsettings` with `args` and return what it printed.
 async fn gsettings(args: &[&str]) -> std::io::Result<String> {
     let output = tokio::process::Command::new("gsettings")
+        .kill_on_drop(true)
         .args(args)
         .stdin(Stdio::null())
         .output()
@@ -34,6 +35,10 @@ pub(crate) async fn set(schema: &str, key: &str, value: &str) -> std::io::Result
     if held == value || held.strip_prefix('\'').and_then(|h| h.strip_suffix('\'')) == Some(value) {
         return Ok(());
     }
+    write(schema, key, value).await
+}
+
+pub(crate) async fn write(schema: &str, key: &str, value: &str) -> std::io::Result<()> {
     gsettings(&["set", schema, key, value]).await.map(drop)
 }
 

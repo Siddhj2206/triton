@@ -167,7 +167,7 @@ impl TritonShell {
             .panel
             .as_ref()
             .is_some_and(|p| p.is_open() && p.output == preview.output);
-        match self.name_to_key.get(&preview.output) {
+        match self.registry.name_to_key.get(&preview.output) {
             Some(&key) if held || !panel => self.bar.set_held(key, held, now),
             _ => Vec::new(),
         }

@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use futures_util::StreamExt;
 use tokio::sync::{mpsc, oneshot};
@@ -56,9 +56,7 @@ struct Waiting {
 #[derive(Default)]
 struct Shared(Option<Waiting>);
 
-fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
-    shared.lock().unwrap_or_else(PoisonError::into_inner)
-}
+use crate::lock;
 
 fn text<'a>(connection: &'a SettingsMap, setting: &str, key: &str) -> Option<&'a str> {
     connection

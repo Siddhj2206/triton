@@ -363,6 +363,25 @@ pub struct DisplayCheck {
     pub due: bool,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct SettingsCatalog {
+    /// The themes there are to choose from.
+    pub(crate) themes: Installed,
+    /// The display profiles installed: where, what each is called, and
+    /// whether it carries a calibration.
+    pub icc_profiles: Vec<(std::path::PathBuf, String, bool)>,
+    /// The application chosen for each kind, by desktop id.
+    pub default_apps: Vec<(Kind, Option<String>)>,
+    pub autostart: Vec<Autostart>,
+    /// The time zones to choose from.
+    pub(crate) zones: Vec<String>,
+    /// The pictures offered for the account.
+    pub(crate) faces: Vec<PathBuf>,
+    pub(crate) locales: Locales,
+    /// The alert sounds to choose from.
+    pub(crate) alerts: Vec<(String, PathBuf)>,
+}
+
 /// Complete domain state owned by [`crate::TritonShell`].
 #[derive(Debug, Clone)]
 pub struct ShellState {
@@ -382,11 +401,11 @@ pub struct ShellState {
     pub overview_open: bool,
     /// Screen captures in progress, as niri reports them.
     pub casts: Vec<ScreenCast>,
-    /// The card for the screenshot just taken.
     /// The workspace preview, while it shows or leaves.
     pub preview: Option<crate::surfaces::preview::Preview>,
     /// The window switcher, while it is up or leaving.
     pub switcher: Option<crate::surfaces::switcher::Switcher>,
+    /// The card for the screenshot just taken.
     pub screenshot: Option<crate::surfaces::screenshot::Shot>,
     /// What the wallpaper picker offers.
     pub wallpapers: Folder,
@@ -409,9 +428,10 @@ pub struct ShellState {
     /// The colours everything is drawn in: `prefs.variant` with the scheme
     /// the accent and the wallpaper give.
     pub theme: Theme,
-    /// What the user chose, kept in `config.kdl`. The one copy: Settings
+    /// What the user chose, kept in `config.json`. The one copy: Settings
     /// reads and writes it here.
     pub prefs: Prefs,
+    pub catalog: SettingsCatalog,
     /// The last two minutes of them, for the graphs.
     pub monitor: crate::monitor::History,
     /// The reading the stats popout last showed, which it opens on again.
@@ -419,8 +439,6 @@ pub struct ShellState {
     /// The cursor niri draws, theme and size.
     pub cursor: (String, u8),
     pub icon_theme: Option<String>,
-    /// The themes there are to choose from.
-    pub(crate) themes: Installed,
     /// The preset Caffeinate was last turned on for, in minutes, so its
     /// picker can show it while that time runs.
     pub keep_awake_chosen: Option<u32>,
@@ -430,9 +448,6 @@ pub struct ShellState {
     pub dnd_chosen: Option<crate::surfaces::notifications::card::DndFor>,
     /// Each screen's colour profile, by connector.
     pub color_profiles: std::collections::BTreeMap<String, std::path::PathBuf>,
-    /// The display profiles installed: where, what each is called, and
-    /// whether it carries a calibration.
-    pub icc_profiles: Vec<(std::path::PathBuf, String, bool)>,
     /// The middle button pastes what is selected, as GNOME's setting says.
     pub middle_paste: bool,
     /// GNOME's accessibility settings, as last read or set.
@@ -443,9 +458,6 @@ pub struct ShellState {
     pub window_layout: layout::Layout,
     /// Triton's window rules and any external window rules.
     pub window_rules: window_rules::WindowRulesConfig,
-    /// The application chosen for each kind, by desktop id.
-    pub default_apps: Vec<(Kind, Option<String>)>,
-    pub autostart: Vec<Autostart>,
     /// The Settings window, while it is open.
     pub settings: Option<crate::settings::State>,
     /// The System Monitor window, while it is open.
@@ -475,13 +487,6 @@ pub struct ShellState {
     pub weather: WeatherPrefs,
     /// The locale measures in Fahrenheit and miles.
     pub imperial: bool,
-    /// The time zones to choose from.
-    pub(crate) zones: Vec<String>,
-    /// The pictures offered for the account.
-    pub(crate) faces: Vec<PathBuf>,
-    pub(crate) locales: Locales,
-    /// The alert sounds to choose from, and the one chosen.
-    pub(crate) alerts: Vec<(String, PathBuf)>,
     pub(crate) alert: Option<PathBuf>,
 }
 
@@ -550,19 +555,16 @@ impl ShellState {
             monitor: crate::monitor::History::default(),
             cursor: ("default".to_owned(), 24),
             icon_theme: None,
-            themes: Installed::default(),
+            catalog: SettingsCatalog::default(),
             keep_awake_chosen: None,
             dnd_chosen: None,
             dnd_until: None,
             color_profiles: std::collections::BTreeMap::new(),
-            icc_profiles: Vec::new(),
             middle_paste: true,
             a11y: crate::accessibility::A11y::default(),
             notice_apps: NoticeApps::default(),
             window_layout: layout::Layout::default(),
             window_rules: window_rules::WindowRulesConfig::default(),
-            default_apps: Vec::new(),
-            autostart: Vec::new(),
             settings: None,
             system_monitor: None,
             displays: if backend == BackendMode::Fake {
@@ -588,10 +590,6 @@ impl ShellState {
             week_start: 1,
             weather: WeatherPrefs::default(),
             imperial: false,
-            zones: Vec::new(),
-            faces: Vec::new(),
-            locales: Locales::default(),
-            alerts: Vec::new(),
             alert: None,
         }
     }

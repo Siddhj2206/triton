@@ -15,6 +15,7 @@ use triton_services::defaults::Kind;
 pub(super) fn body(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
     let held = |kind: Kind| {
         state
+            .catalog
             .default_apps
             .iter()
             .find(|(k, _)| *k == kind)
@@ -49,6 +50,7 @@ pub(super) fn body(settings: &State, state: &ShellState, ctx: &mut ViewContext<'
     let mut page = vec![group("Default apps", rows, state)];
 
     let mut starts: Elements = state
+        .catalog
         .autostart
         .iter()
         .map(|entry| {
@@ -76,7 +78,7 @@ pub(super) fn body(settings: &State, state: &ShellState, ctx: &mut ViewContext<'
     let options = state
         .apps
         .iter()
-        .filter(|app| !state.autostart.iter().any(|a| a.id == app.id))
+        .filter(|app| !state.catalog.autostart.iter().any(|a| a.id == app.id))
         .map(|app| {
             let to = SettingsMsg::Apps(AppChoice::AddAutostart(app.id.clone()));
             (app.name.clone(), false, to)

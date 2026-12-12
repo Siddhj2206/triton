@@ -109,15 +109,15 @@ fn themes(
 ) -> Element<ShellMessage> {
     let (cursor, _) = &state.cursor;
     // What is in use is shown even if it is not among those found.
-    let unlisted = (!state.themes.cursors.contains(cursor)).then_some(cursor);
+    let unlisted = (!state.catalog.themes.cursors.contains(cursor)).then_some(cursor);
     let cursors = unlisted
         .into_iter()
-        .chain(&state.themes.cursors)
+        .chain(&state.catalog.themes.cursors)
         .map(|name| {
             let msg = SettingsMsg::CursorTheme(name.clone());
             (name.clone(), name == cursor, msg)
         });
-    let icons = state.themes.icons.iter().map(|name| {
+    let icons = state.catalog.themes.icons.iter().map(|name| {
         let msg = SettingsMsg::IconTheme(name.clone());
         (name.clone(), Some(name) == state.icon_theme.as_ref(), msg)
     });

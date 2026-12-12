@@ -54,6 +54,12 @@ pub mod printers;
 mod privacy;
 mod proxy;
 mod runtime;
+
+fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 mod session;
 mod sounds;
 pub mod sysmon;
@@ -84,7 +90,7 @@ pub use model::{
 };
 pub use night_light::wayland_socket_from_env;
 pub use polkit::Helper as PolkitHelper;
-pub use runtime::{Config, ServiceHandle, spawn};
+pub use runtime::{Config, Mode, ServiceHandle, spawn};
 pub use sysmon::{DriveHealth, Process, ProcessDetail, Signal, Stats};
 pub use watch::watch_files;
 pub use weather::WeatherSource;

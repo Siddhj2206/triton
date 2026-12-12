@@ -505,25 +505,13 @@ fn with_alert_volume(entry: Option<&str>, percent: u8) -> String {
     value.to_string()
 }
 
-async fn run_tool(program: &str, args: &[&str]) -> std::io::Result<String> {
-    let output = tokio::process::Command::new(program)
-        .args(args)
-        .env("LC_ALL", "C")
-        .stdin(Stdio::null())
-        .kill_on_drop(true)
-        .output()
-        .await?;
-    if output.status.success() {
-        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
-    } else {
-        Err(std::io::Error::other(
-            String::from_utf8_lossy(&output.stderr).trim().to_owned(),
-        ))
-    }
-}
-
 async fn alert_listing() -> std::io::Result<String> {
-    run_tool("pw-metadata", &["-n", "route-settings", "0", ALERT_KEY]).await
+    run_tool(
+        Path::new("pw-metadata"),
+        &["-n", "route-settings", "0", ALERT_KEY],
+    )
+    .await
+    .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// Full volume when nothing was ever set, as for any new stream.
@@ -548,29 +536,7 @@ async fn set_alert_volume(percent: u8) -> std::io::Result<()> {
         &entry,
         "Spa:String:JSON",
     ];
-    run_tool("pw-metadata", &args).await.map(drop)
-}
-
-const SOUNDS: &str = "/usr/share/sounds/freedesktop/stereo";
-
-/// Say which speaker plays, on that speaker alone, as GNOME's test does.
-fn test_speaker(position: &str) -> std::io::Result<()> {
-    let named = Path::new(SOUNDS).join(format!("audio-channel-{position}.oga"));
-    let sound = if named.exists() {
-        named
-    } else {
-        Path::new(SOUNDS).join("audio-test-signal.oga")
-    };
-    // The sounds are mono: mapped to one position, only that speaker plays.
-    tokio::process::Command::new("paplay")
-        .arg(format!("--channel-map={position}"))
-        .arg("--property=media.role=test")
-        .arg(sound)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map(drop)
+    run_tool(Path::new("pw-metadata"), &args).await.map(drop)
 }
 
 /// What the level meter's own recording is called, so it is not taken for an
@@ -655,7 +621,7 @@ async fn next_level(meter: &mut Option<Meter>) -> Option<u8> {
     }
 }
 
-async fn run_pactl(pactl: &Path, args: &[&str]) -> std::io::Result<Vec<u8>> {
+async fn run_tool(pactl: &Path, args: &[&str]) -> std::io::Result<Vec<u8>> {
     // Awaited on the services thread, never the UI thread.
     let output = tokio::process::Command::new(pactl)
         .args(args)
@@ -804,7 +770,7 @@ impl Lists {
             if self.holds(list) {
                 continue;
             }
-            let taken = match run_pactl(pactl, list.args()).await {
+            let taken = match run_tool(pactl, list.args()).await {
                 Ok(reply) => self.take(list, &reply),
                 Err(err) => {
                     debug!(%err, "audio unavailable");
@@ -848,7 +814,7 @@ async fn set_spread(
         .collect();
     let mut args = vec!["set-sink-volume", "@DEFAULT_SINK@"];
     args.extend(values.iter().map(String::as_str));
-    run_pactl(pactl, &args).await.map(drop)
+    run_tool(pactl, &args).await.map(drop)
 }
 
 /// `sink_muted` is whether the default output may be muted: setting its
@@ -870,32 +836,32 @@ async fn run_command(
             set_spread(pactl, positions, percent, *balance).await
         }
         Command::SetAlertVolume(percent) => set_alert_volume(*percent).await,
-        Command::TestSpeaker(position) => test_speaker(position),
+        Command::TestSpeaker(position) => crate::sounds::test_speaker(position).await,
         // Kept by the loop that runs the meter.
         Command::WatchMicLevel(_) => Ok(()),
         // Setting a volume on a muted device should be audible, and keeps
         // the balance.
         Command::SetVolume(percent) if balance != 0 && balances(positions) => {
             if sink_muted {
-                run_pactl(pactl, &["set-sink-mute", "@DEFAULT_SINK@", "0"]).await?;
+                run_tool(pactl, &["set-sink-mute", "@DEFAULT_SINK@", "0"]).await?;
             }
             set_spread(pactl, positions, *percent, balance).await
         }
         Command::SetStreamVolume(index, v) => {
             let (index, v) = (index.to_string(), format!("{v}%"));
-            run_pactl(pactl, &["set-sink-input-volume", &index, &v])
+            run_tool(pactl, &["set-sink-input-volume", &index, &v])
                 .await
                 .map(drop)
         }
         Command::SetStreamMuted(index, muted) => {
             let (index, muted) = (index.to_string(), if *muted { "1" } else { "0" });
-            run_pactl(pactl, &["set-sink-input-mute", &index, muted])
+            run_tool(pactl, &["set-sink-input-mute", &index, muted])
                 .await
                 .map(drop)
         }
-        Command::SetOutput(id) => run_pactl(pactl, &["set-default-sink", id]).await.map(drop),
+        Command::SetOutput(id) => run_tool(pactl, &["set-default-sink", id]).await.map(drop),
         Command::SetCardProfile { card, profile } => {
-            run_pactl(pactl, &["set-card-profile", card, profile])
+            run_tool(pactl, &["set-card-profile", card, profile])
                 .await
                 .map(drop)
         }
@@ -909,12 +875,12 @@ async fn run_command(
             } else {
                 "set-sink-port"
             };
-            run_pactl(pactl, &[verb, device, port]).await.map(drop)
+            run_tool(pactl, &[verb, device, port]).await.map(drop)
         }
         Command::UseJack { card, what } => {
             let mut fresh = Lists::default();
             for list in [List::Sinks, List::Sources, List::Cards] {
-                let reply = run_pactl(pactl, list.args()).await?;
+                let reply = run_tool(pactl, list.args()).await?;
                 fresh.take(list, &reply).map_err(std::io::Error::other)?;
             }
             let (Some(sinks), Some(sources), Some(cards)) =
@@ -924,26 +890,24 @@ async fn run_command(
             };
             for call in use_jack(cards, sinks, sources, card, *what) {
                 let args: Vec<&str> = call.iter().map(String::as_str).collect();
-                run_pactl(pactl, &args).await?;
+                run_tool(pactl, &args).await?;
             }
             Ok(())
         }
-        Command::SetInput(id) => run_pactl(pactl, &["set-default-source", id])
-            .await
-            .map(drop),
+        Command::SetInput(id) => run_tool(pactl, &["set-default-source", id]).await.map(drop),
         // Setting a volume on a muted device should be audible.
         Command::SetVolume(_) => {
             if sink_muted {
-                run_pactl(pactl, &["set-sink-mute", "@DEFAULT_SINK@", "0"]).await?;
+                run_tool(pactl, &["set-sink-mute", "@DEFAULT_SINK@", "0"]).await?;
             }
             let [a, b, c] = arguments(command).unwrap_or_default();
-            run_pactl(pactl, &[&a, &b, &c]).await.map(drop)
+            run_tool(pactl, &[&a, &b, &c]).await.map(drop)
         }
         _ => {
             let Some([a, b, c]) = arguments(command) else {
                 return Ok(());
             };
-            run_pactl(pactl, &[&a, &b, &c]).await.map(drop)
+            run_tool(pactl, &[&a, &b, &c]).await.map(drop)
         }
     }
 }
@@ -1018,9 +982,9 @@ const RETRY_MAX: Duration = Duration::from_secs(30);
 
 pub(crate) async fn run(pactl: PathBuf, mut commands: mpsc::Receiver<Command>, sink: Sink) {
     let mut subscription = None;
-    let mut retry = RETRY_FIRST;
+    let mut retry = crate::runtime::Backoff::new(RETRY_FIRST, RETRY_MAX);
     let mut retry_at = Some(tokio::time::Instant::now());
-    let mut state: Option<Audio> = None;
+    let mut state = crate::runtime::Shown::new(sink.clone(), Update::Audio);
     let mut lists = Lists::default();
     let mut alert_volume = None;
     let mut meter = None;
@@ -1043,8 +1007,7 @@ pub(crate) async fn run(pactl: PathBuf, mut commands: mpsc::Receiver<Command>, s
                     }
                     Err(err) => {
                         warn!(%err, "cannot watch audio");
-                        retry_at = Some(tokio::time::Instant::now() + retry);
-                        retry = (retry * 2).min(RETRY_MAX);
+                        retry_at = Some(tokio::time::Instant::now() + retry.take());
                     }
                 }
             }
@@ -1054,12 +1017,11 @@ pub(crate) async fn run(pactl: PathBuf, mut commands: mpsc::Receiver<Command>, s
                     warn!(?retry, "pactl subscribe ended; trying again");
                     subscription = None;
                     alert_volume = None;
-                    retry_at = Some(tokio::time::Instant::now() + retry);
-                    retry = (retry * 2).min(RETRY_MAX);
+                    retry_at = Some(tokio::time::Instant::now() + retry.take());
                     lists.forget_all();
                     continue;
                 };
-                retry = RETRY_FIRST;
+                retry.reset();
                 named.iter().for_each(|list| lists.forget(*list));
                 let deadline = tokio::time::Instant::now() + dbus::SETTLE;
                 while let Ok(Some(named)) =
@@ -1082,14 +1044,14 @@ pub(crate) async fn run(pactl: PathBuf, mut commands: mpsc::Receiver<Command>, s
             command = commands.recv() => {
                 let Some(command) = command else { return };
                 // Unknown until read: then unmuting is not skipped.
-                let mut sink_muted = state.as_ref().is_none_or(|a| a.muted);
+                let mut sink_muted = state.current().is_none_or(|a| a.muted);
                 for command in drain_latest(command, &mut commands) {
                     match command {
                         Command::WatchMicLevel(on) => metering = on,
                         Command::SetAlertVolume(_) => alert_volume = None,
                         _ => {}
                     }
-                    let ran = run_command(&pactl, &command, state.as_ref(), sink_muted).await;
+                    let ran = run_command(&pactl, &command, state.current(), sink_muted).await;
                     sink_muted = muted_after(&command, sink_muted, ran.is_ok());
                     if let Err(err) = ran {
                         warn!(%err, ?command, "audio command failed");
@@ -1116,10 +1078,7 @@ pub(crate) async fn run(pactl: PathBuf, mut commands: mpsc::Receiver<Command>, s
             };
             next.alert_volume = alert;
         }
-        if state.as_ref() != Some(&next) {
-            state = Some(next.clone());
-            sink.update(Update::Audio(next));
-        }
+        state.show(next);
     }
 }
 

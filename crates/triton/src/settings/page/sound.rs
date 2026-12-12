@@ -85,10 +85,10 @@ pub(super) fn body(
         page.push(group("Applications", rows, state));
     }
     let mut alerts = Elements::new();
-    if !state.alerts.is_empty() {
+    if !state.catalog.alerts.is_empty() {
         let held = state.alert.as_ref();
         let none = ("None".to_owned(), held.is_none(), SettingsMsg::Alert(None));
-        let sounds = state.alerts.iter().map(|(name, path)| {
+        let sounds = state.catalog.alerts.iter().map(|(name, path)| {
             let msg = SettingsMsg::Alert(Some(path.clone()));
             (name.clone(), held == Some(path), msg)
         });
