@@ -54,8 +54,8 @@ impl Line {
             width,
             height: height.max(LINEAR_AMPLITUDE.mul_add(2.0, stroke + 2.0)),
             stroke,
-            active: Rgba::from_color(theme.scheme.primary),
-            track: Rgba::from_color(theme.scheme.secondary_container),
+            active: theme.scheme.primary,
+            track: theme.scheme.secondary_container,
         }
     }
 
@@ -230,6 +230,15 @@ pub fn wavy_progress<M>(
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct WavySlider {
+    pub key: NodeKey,
+    pub width: f32,
+    pub stroke: f32,
+    pub value: f32,
+    pub waving: bool,
+}
+
 /// The wavy slider, for a position that can be dragged: the wave, a gap, an
 /// upright handle, a gap and the flat track.
 ///
@@ -237,16 +246,14 @@ pub fn wavy_progress<M>(
 /// rest (0fps) when `waving` is false (paused or held) and ripples with `value`
 /// while scrubbed; when `waving` is true (actively playing media), it travels
 /// smoothly along the track.
-pub fn wavy_slider<M>(
-    key: impl Into<NodeKey>,
-    width: f32,
-    stroke: f32,
-    value: f32,
-    waving: bool,
-    theme: &Theme,
-    anim: &mut Animator,
-) -> Element<M> {
-    let key = key.into();
+pub fn wavy_slider<M>(spec: WavySlider, theme: &Theme, anim: &mut Animator) -> Element<M> {
+    let WavySlider {
+        key,
+        width,
+        stroke,
+        value,
+        waving,
+    } = spec;
     let tall = stroke * 4.0;
     let line = Line::new(width, stroke, tall, theme);
     let clamped = value.clamp(0.0, 1.0);
@@ -326,13 +333,13 @@ pub fn wavy_ring<M>(
     if progress < 1.0 && to > from {
         root = root.child(stroked(
             arc_points(center, wave_r, from, to),
-            Rgba::from_color(theme.scheme.secondary_container),
+            theme.scheme.secondary_container,
         ));
     }
     if progress > f32::EPSILON {
         root = root.child(stroked(
             wave::wavy_ring(center, wave_r * 2.0, progress, phase(anim)),
-            Rgba::from_color(theme.scheme.primary),
+            theme.scheme.primary,
         ));
     }
     root
@@ -360,7 +367,7 @@ pub fn level_meter<M>(
         [0.3, 1.0, 2.0].map(|i| 0.3 + 0.55 * (0.5 + 0.5 * (t * (2.4 + i * 1.1) + i * 2.1).sin()))
     };
 
-    let fill = Rgba::from_color(theme.scheme.primary);
+    let fill = theme.scheme.primary;
     row()
         .w(w)
         .h(h)

@@ -14,9 +14,25 @@ use triton_design::shape::{CORNER_SMOOTHING, RADII, SIZE, connected_corners};
 use triton_design::typography::TypeStyle;
 use triton_engine::anim::Animator;
 use triton_engine::style::{Corners, Edges, Rgba};
-use triton_engine::ui::{
-    ClickHandler, Element, InteractionState, NodeKey, box_, col, icon, row, text,
-};
+use triton_engine::ui::{ClickHandler, Element, NodeKey, box_, col, icon, row, text};
+
+pub(crate) fn close_button<M: 'static>(
+    key: NodeKey,
+    size: f32,
+    ink: Rgba,
+    fg: Rgba,
+    click: ClickHandler<M>,
+) -> Element<M> {
+    box_()
+        .id(key)
+        .size(size, size)
+        .items_center()
+        .justify_center()
+        .pill(size)
+        .state_layers(Rgba::TRANSPARENT, ink)
+        .on_click(click)
+        .child(icon(Icon::Close, IconStyle::Outlined, SIZE.icon_s, fg))
+}
 
 // ── Tones & sizes ────────────────────────────────────────────────────────────
 
@@ -102,29 +118,14 @@ impl ButtonSize {
 fn tone_colors(tone: ButtonTone, theme: &Theme) -> (Rgba, Rgba) {
     let s = &theme.scheme;
     match tone {
-        ButtonTone::Filled => (Rgba::from_color(s.primary), Rgba::from_color(s.on_primary)),
-        ButtonTone::Tonal => (
-            Rgba::from_color(s.secondary_container),
-            Rgba::from_color(s.on_secondary_container),
-        ),
-        ButtonTone::Outlined | ButtonTone::Text => (Rgba::TRANSPARENT, Rgba::from_color(s.primary)),
-        ButtonTone::Neutral => (
-            Rgba::from_color(s.surface_container_highest),
-            Rgba::from_color(s.on_surface_variant),
-        ),
-        ButtonTone::Veil => (theme.veil(), Rgba::from_color(s.on_surface)),
-        ButtonTone::Destructive => (
-            Rgba::from_color(s.error_container),
-            Rgba::from_color(s.on_error_container),
-        ),
-        ButtonTone::Accept => (
-            Rgba::from_color(s.tertiary),
-            Rgba::from_color(s.on_tertiary),
-        ),
-        ButtonTone::Inverse => (
-            Rgba::from_color(s.on_error_container),
-            Rgba::from_color(s.error_container),
-        ),
+        ButtonTone::Filled => (s.primary, s.on_primary),
+        ButtonTone::Tonal => (s.secondary_container, s.on_secondary_container),
+        ButtonTone::Outlined | ButtonTone::Text => (Rgba::TRANSPARENT, s.primary),
+        ButtonTone::Neutral => (s.surface_container_highest, s.on_surface_variant),
+        ButtonTone::Veil => (theme.veil(), s.on_surface),
+        ButtonTone::Destructive => (s.error_container, s.on_error_container),
+        ButtonTone::Accept => (s.tertiary, s.on_tertiary),
+        ButtonTone::Inverse => (s.on_error_container, s.error_container),
     }
 }
 
@@ -134,9 +135,7 @@ fn tone_colors(tone: ButtonTone, theme: &Theme) -> (Rgba, Rgba) {
 fn icon_tone_colors(tone: ButtonTone, theme: &Theme) -> (Rgba, Rgba) {
     let s = &theme.scheme;
     match tone {
-        ButtonTone::Outlined | ButtonTone::Text => {
-            (Rgba::TRANSPARENT, Rgba::from_color(s.on_surface_variant))
-        }
+        ButtonTone::Outlined | ButtonTone::Text => (Rgba::TRANSPARENT, s.on_surface_variant),
         _ => tone_colors(tone, theme),
     }
 }
@@ -144,7 +143,7 @@ fn icon_tone_colors(tone: ButtonTone, theme: &Theme) -> (Rgba, Rgba) {
 /// M3 disabled treatment: `on_surface` at the state-layer alphas. Outlined and
 /// Text keep a transparent container; Outlined keeps its hairline.
 fn disabled_colors(tone: ButtonTone, theme: &Theme) -> (Option<Rgba>, Rgba, Option<Rgba>) {
-    let on_surface = Rgba::from_color(theme.scheme.on_surface);
+    let on_surface = theme.scheme.on_surface;
     let content = on_surface.with_alpha(STATE_LAYER.disabled_content);
     let container = match tone {
         ButtonTone::Outlined | ButtonTone::Text => None,
@@ -227,10 +226,10 @@ impl<M> Default for Button<M> {
 /// and M3 disabled alphas.
 pub fn button<M: 'static>(
     theme: &Theme,
-    interaction: &InteractionState,
-    anim: &mut Animator,
+    ctx: triton_engine::WidgetContext<'_>,
     spec: Button<M>,
 ) -> Element<M> {
+    let triton_engine::WidgetContext { interaction, anim } = ctx;
     crate::require_key(spec.key, "button");
     let h = spec.size.height();
     let interactive = !spec.disabled && spec.on_click.is_some();
@@ -240,8 +239,7 @@ pub fn button<M: 'static>(
         (container.unwrap_or(Rgba::TRANSPARENT), content, outline)
     } else {
         let (bg, fg) = tone_colors(spec.tone, theme);
-        let outline =
-            (spec.tone == ButtonTone::Outlined).then(|| Rgba::from_color(theme.scheme.outline));
+        let outline = (spec.tone == ButtonTone::Outlined).then_some(theme.scheme.outline);
         (bg, fg, outline)
     };
 
@@ -252,7 +250,7 @@ pub fn button<M: 'static>(
     } else {
         rest
     };
-    let corners = anim.corners(
+    let corners = anim.animate(
         spec.key.child("corner"),
         Corners::all(target_r),
         Spring::SPATIAL_FAST,
@@ -366,10 +364,10 @@ impl<M> Default for IconButton<M> {
 /// `Spring::SPATIAL_FAST` (the `.t-btn` press affordance).
 pub fn icon_button<M: 'static>(
     theme: &Theme,
-    interaction: &InteractionState,
-    anim: &mut Animator,
+    ctx: triton_engine::WidgetContext<'_>,
     spec: IconButton<M>,
 ) -> Element<M> {
+    let triton_engine::WidgetContext { interaction, anim } = ctx;
     crate::require_key(spec.key, "icon_button");
     let d = spec.size.height();
     let p = anim.spring(
@@ -388,15 +386,10 @@ pub fn icon_button<M: 'static>(
         let (container, content, outline) = disabled_colors(spec.tone, theme);
         (container.unwrap_or(Rgba::TRANSPARENT), content, outline)
     } else if spec.toggled {
-        (
-            Rgba::from_color(theme.scheme.primary),
-            Rgba::from_color(theme.scheme.on_primary),
-            None,
-        )
+        (theme.scheme.primary, theme.scheme.on_primary, None)
     } else {
         let (bg, fg) = icon_tone_colors(spec.tone, theme);
-        let outline =
-            (spec.tone == ButtonTone::Outlined).then(|| Rgba::from_color(theme.scheme.outline));
+        let outline = (spec.tone == ButtonTone::Outlined).then_some(theme.scheme.outline);
         (bg, fg, outline)
     };
 
@@ -483,17 +476,11 @@ pub fn chip<M: 'static>(theme: &Theme, spec: Chip<M>) -> Element<M> {
     let s = &theme.scheme;
 
     let (bg, fg, outlined) = match spec.kind {
-        ChipKind::Filter | ChipKind::Tag if spec.selected => (
-            Rgba::from_color(s.secondary_container),
-            Rgba::from_color(s.on_secondary_container),
-            false,
-        ),
-        ChipKind::Filter => (
-            Rgba::TRANSPARENT,
-            Rgba::from_color(s.on_surface_variant),
-            true,
-        ),
-        ChipKind::Tag => (Rgba::TRANSPARENT, Rgba::from_color(s.on_surface), true),
+        ChipKind::Filter | ChipKind::Tag if spec.selected => {
+            (s.secondary_container, s.on_secondary_container, false)
+        }
+        ChipKind::Filter => (Rgba::TRANSPARENT, s.on_surface_variant, true),
+        ChipKind::Tag => (Rgba::TRANSPARENT, s.on_surface, true),
     };
 
     // A selected filter chip leads with the check mark (`.t-chip.on` + board
@@ -531,7 +518,7 @@ pub fn chip<M: 'static>(theme: &Theme, spec: Chip<M>) -> Element<M> {
         } else {
             s.outline
         };
-        el = el.border(1.0, Rgba::from_color(line));
+        el = el.border(1.0, line);
     }
     if let Some(click) = spec.on_click {
         el = el
@@ -588,18 +575,14 @@ pub fn toggle_tile<M: 'static>(
     let h = metric::tile::HEIGHT;
     let (target_bg, target_fg, target_sub) = if spec.on {
         (
-            Rgba::from_color(s.primary),
-            Rgba::from_color(s.on_primary),
-            Rgba::from_color(s.on_primary).with_alpha(metric::ink::SECONDARY),
+            s.primary,
+            s.on_primary,
+            s.on_primary.with_alpha(metric::ink::SECONDARY),
         )
     } else {
-        (
-            theme.veil(),
-            Rgba::from_color(s.on_surface),
-            Rgba::from_color(s.on_surface_variant),
-        )
+        (theme.veil(), s.on_surface, s.on_surface_variant)
     };
-    let corners = anim.corners(
+    let corners = anim.animate(
         spec.key.child("tile corner"),
         Corners::all(if spec.on {
             metric::tile::ON_RADIUS
@@ -608,8 +591,8 @@ pub fn toggle_tile<M: 'static>(
         }),
         Spring::SPATIAL,
     );
-    let bg = anim.color(spec.key.child("tile bg"), target_bg, Spring::EFFECTS);
-    let fg = anim.color(spec.key.child("tile fg"), target_fg, Spring::EFFECTS);
+    let bg = anim.animate(spec.key.child("tile bg"), target_bg, Spring::EFFECTS);
+    let fg = anim.animate(spec.key.child("tile fg"), target_fg, Spring::EFFECTS);
 
     let mut texts = col()
         .flex_1()
@@ -617,7 +600,7 @@ pub fn toggle_tile<M: 'static>(
         .min_w(0.0)
         .child(text(spec.title, TypeStyle::LABEL_L, fg).truncate());
     if let Some(sub) = spec.subtitle {
-        let color = anim.color(spec.key.child("tile subtitle"), target_sub, Spring::EFFECTS);
+        let color = anim.animate(spec.key.child("tile subtitle"), target_sub, Spring::EFFECTS);
         texts = texts.child(text(sub, TypeStyle::BODY_S, color).truncate());
     }
 
@@ -707,7 +690,7 @@ impl SegmentedStyle {
     fn cell_fill(self, theme: &Theme) -> Rgba {
         match self {
             Self::Veil => theme.veil(),
-            _ => Rgba::from_color(theme.scheme.surface_container_high),
+            _ => theme.scheme.surface_container_high,
         }
     }
 }
@@ -799,16 +782,16 @@ fn segment_group<M: 'static>(
         let cell_key = group_key.child(("seg cell", i));
         let on = selected == Some(i);
         let (target_bg, target_fg) = if on {
-            (Rgba::from_color(s.primary), Rgba::from_color(s.on_primary))
+            (s.primary, s.on_primary)
         } else {
-            (style.cell_fill(theme), Rgba::from_color(s.on_surface))
+            (style.cell_fill(theme), s.on_surface)
         };
         let connected = Corners(connected_corners(i, count, end));
         let (bg, fg, corners) = if let Some(anim) = animator.as_deref_mut() {
             let target_corners = if on { Corners::all(h * 0.5) } else { connected };
-            let bg = anim.color(cell_key.child("seg bg"), target_bg, Spring::EFFECTS);
-            let fg = anim.color(cell_key.child("seg fg"), target_fg, Spring::EFFECTS);
-            let corners = anim.corners(
+            let bg = anim.animate(cell_key.child("seg bg"), target_bg, Spring::EFFECTS);
+            let fg = anim.animate(cell_key.child("seg fg"), target_fg, Spring::EFFECTS);
+            let corners = anim.animate(
                 cell_key.child("seg corner"),
                 target_corners,
                 Spring::SPATIAL_EXPRESSIVE_FAST,

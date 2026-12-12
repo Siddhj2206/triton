@@ -1,77 +1,9 @@
 //! Core geometry, color, typography, and material styling primitives.
 
-use triton_design::color::{Color, over};
-use triton_design::material::ShadowToken;
+pub use triton_design::color::Color as Rgba;
+pub use triton_design::material::ShadowToken as DropShadow;
+pub use triton_design::shape::Edges;
 use triton_design::typography::{Family, TypeStyle, Weight};
-
-/// RGBA color in straight (non-premultiplied) 0.0..=1.0 float channels.
-#[must_use]
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct Rgba {
-    pub r: f32,
-    pub g: f32,
-    pub b: f32,
-    pub a: f32,
-}
-
-impl Rgba {
-    pub const TRANSPARENT: Self = Self::new(0.0, 0.0, 0.0, 0.0);
-    pub const WHITE: Self = Self::new(1.0, 1.0, 1.0, 1.0);
-    pub const BLACK: Self = Self::new(0.0, 0.0, 0.0, 1.0);
-
-    pub const fn new(r: f32, g: f32, b: f32, a: f32) -> Self {
-        Self { r, g, b, a }
-    }
-
-    pub const fn from_color(c: Color) -> Self {
-        Self {
-            r: c.r,
-            g: c.g,
-            b: c.b,
-            a: c.a,
-        }
-    }
-
-    pub const fn with_alpha(self, alpha: f32) -> Self {
-        Self {
-            a: self.a * alpha,
-            ..self
-        }
-    }
-
-    pub const fn to_array(self) -> [f32; 4] {
-        [self.r, self.g, self.b, self.a]
-    }
-
-    pub fn lerp(self, other: Self, t: f32) -> Self {
-        let t = t.clamp(0.0, 1.0);
-        Self {
-            r: self.r + (other.r - self.r) * t,
-            g: self.g + (other.g - self.g) * t,
-            b: self.b + (other.b - self.b) * t,
-            a: self.a + (other.a - self.a) * t,
-        }
-    }
-
-    /// Composite `overlay` over `self` at `opacity`.
-    pub fn over(self, overlay: Self, opacity: f32) -> Self {
-        let base = Color::from_rgba(self.r, self.g, self.b, self.a);
-        let top = Color::from_rgba(overlay.r, overlay.g, overlay.b, overlay.a);
-        Self::from_color(over(base, top, opacity))
-    }
-}
-
-impl From<Color> for Rgba {
-    fn from(c: Color) -> Self {
-        Self::from_color(c)
-    }
-}
-
-impl From<[f32; 4]> for Rgba {
-    fn from([r, g, b, a]: [f32; 4]) -> Self {
-        Self { r, g, b, a }
-    }
-}
 
 /// Logical-pixel axis-aligned rectangle.
 #[must_use]
@@ -84,6 +16,27 @@ pub struct Rect {
 }
 
 impl Rect {
+    /// Center below this trigger, flip above if it fits better, and keep
+    /// the result inside the usable viewport, even on a tiny output.
+    pub fn popover(self, size: (f32, f32), viewport: Self) -> Self {
+        let w = size.0.clamp(0., viewport.w.max(0.));
+        let h = size.1.clamp(0., viewport.h.max(0.));
+        let x = (self.x + (self.w - w) * 0.5).round();
+        let below = self.y + self.h;
+        let bottom = viewport.y + viewport.h;
+        let y = if below + h > bottom && self.y - viewport.y > bottom - below {
+            self.y - h
+        } else {
+            below
+        };
+        Self::new(
+            x.clamp(viewport.x, viewport.x + (viewport.w - w).max(0.)),
+            y.clamp(viewport.y, viewport.y + (viewport.h - h).max(0.)),
+            w,
+            h,
+        )
+    }
+
     pub const fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
         Self { x, y, w, h }
     }
@@ -144,55 +97,9 @@ impl From<[f32; 4]> for Corners {
     }
 }
 
-/// Edge insets (padding / margin) in logical px.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct Edges {
-    pub top: f32,
-    pub right: f32,
-    pub bottom: f32,
-    pub left: f32,
-}
-
-impl Edges {
-    pub const ZERO: Self = Self::all(0.0);
-
-    pub const fn all(v: f32) -> Self {
-        Self {
-            top: v,
-            right: v,
-            bottom: v,
-            left: v,
-        }
-    }
-
-    pub const fn xy(horizontal: f32, vertical: f32) -> Self {
-        Self {
-            top: vertical,
-            right: horizontal,
-            bottom: vertical,
-            left: horizontal,
-        }
-    }
-
-    pub const fn new(top: f32, right: f32, bottom: f32, left: f32) -> Self {
-        Self {
-            top,
-            right,
-            bottom,
-            left,
-        }
-    }
-}
-
-impl From<f32> for Edges {
-    fn from(v: f32) -> Self {
-        Self::all(v)
-    }
-}
-
 /// Font styling for a text run.
 #[must_use]
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FontSpec {
     pub family: &'static str,
     pub size: f32,
@@ -274,43 +181,6 @@ impl FontSpec {
 impl From<TypeStyle> for FontSpec {
     fn from(ts: TypeStyle) -> Self {
         Self::from_type_style(ts)
-    }
-}
-
-/// Drop shadow specification for SDF shadow quads.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct DropShadow {
-    pub offset_x: f32,
-    pub offset_y: f32,
-    pub blur: f32,
-    pub spread: f32,
-    pub color: Rgba,
-}
-
-impl DropShadow {
-    /// Minimum transparent gutter (`Edges`) around a caster so the drop shadow
-    /// reaches zero alpha cleanly without clipping against a layer surface edge.
-    #[must_use]
-    pub fn gutter(self) -> Edges {
-        let pad = (self.blur * 2.0 + self.spread).max(0.0);
-        Edges::new(
-            (pad - self.offset_y).max(0.0).ceil(),
-            (pad + self.offset_x).max(0.0).ceil(),
-            (pad + self.offset_y).max(0.0).ceil(),
-            (pad - self.offset_x).max(0.0).ceil(),
-        )
-    }
-}
-
-impl From<ShadowToken> for DropShadow {
-    fn from(tok: ShadowToken) -> Self {
-        Self {
-            offset_x: tok.x,
-            offset_y: tok.y,
-            blur: tok.blur,
-            spread: tok.spread,
-            color: Rgba::from_color(tok.color),
-        }
     }
 }
 
@@ -488,4 +358,19 @@ pub fn rotated_bounds(r: Rect, radians: f32) -> Rect {
     let ey = (s * hw).abs() + (c * hh).abs();
     let (cx, cy) = (r.x + hw, r.y + hh);
     Rect::new(cx - ex, cy - ey, ex * 2.0, ey * 2.0)
+}
+
+#[test]
+fn popover_flips_and_respects_insets() {
+    let viewport = Rect::new(8., 8., 84., 84.);
+    let trigger = Rect::new(85., 76., 10., 10.);
+    assert_eq!(
+        trigger.popover((40., 30.), viewport),
+        Rect::new(52., 46., 40., 30.)
+    );
+    assert_eq!(trigger.popover((200., 200.), viewport), viewport);
+    assert_eq!(
+        Rect::new(0., 10., 10., 10.).popover((30., 30.), viewport),
+        Rect::new(8., 20., 30., 30.)
+    );
 }

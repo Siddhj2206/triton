@@ -49,7 +49,6 @@ pub(super) fn line(
     text_input(
         &state.theme,
         ctx.interaction,
-        ctx.text,
         value,
         TextInput::new(format!("settings-{field:?}"), hint)
             .on_event(move |event: &InputEvent| typed(field, event)),
@@ -77,18 +76,13 @@ pub(super) fn initials(name: &str) -> String {
 // ── Date & Time, Region ──────────────────────────────────────────────────────
 
 /// A row holding one of a long list, which opens to be searched.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "a page view takes the window context positionally, like a kit widget"
-)]
 pub(super) fn searched<'a>(
     field: Field,
     title: &str,
     held: String,
     all: impl Iterator<Item = (&'a str, String)>,
     with: impl Fn(&str) -> SettingsMsg,
-    settings: &State,
-    state: &ShellState,
+    (settings, state): (&State, &ShellState),
     ctx: &mut ViewContext<'_>,
 ) -> Message {
     let open = settings.list == Some(OpenList::System(field));
@@ -113,11 +107,13 @@ pub(super) fn searched<'a>(
             .take(MATCHES)
             .map(|(code, name)| {
                 list_row(
-                    NodeKey::named(&format!("settings-found-{code}")),
-                    ListFill::Raised,
-                    false,
+                    triton_kit::ListRow {
+                        key: Some(NodeKey::named(&format!("settings-found-{code}"))),
+                        selected: false,
+                        on_click: Some(ClickHandler::new(send(with(code)))),
+                        below: None,
+                    },
                     theme,
-                    Some(ClickHandler::new(send(with(code)))),
                     [list_row_text(&name, None, false, theme)],
                 )
             })

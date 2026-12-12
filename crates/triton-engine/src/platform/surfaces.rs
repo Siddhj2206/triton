@@ -291,8 +291,7 @@ impl<A: ShellApp> Runtime<A> {
             return Ok(());
         }
         let initial_scale = self.initial_scale_for(target_output.as_ref());
-        let initial_logical =
-            self.compute_initial_size(id, &spec, target_output.as_ref(), initial_scale);
+        let initial_logical = self.compute_initial_size(&spec, target_output.as_ref());
         let wl = self.compositor.create_surface(qh);
         let role = match &spec.kind {
             SurfaceKind::Layer => {
@@ -431,15 +430,12 @@ impl<A: ShellApp> Runtime<A> {
             .unwrap_or(1.0)
     }
 
-    /// Pre-measure content-sized surfaces before initial `layer.commit()` so
-    /// the compositor configures the exact final width/height on frame 1 (zero
-    /// 1-frame flash or clipping!).
-    pub(super) fn compute_initial_size(
-        &mut self,
-        id: A::SurfaceId,
+    /// A content-sized layer uses the smallest legal initial configure.
+    /// The first real layout resizes its buffer before the first swap.
+    fn compute_initial_size(
+        &self,
         spec: &SurfaceSpec,
         target_output: Option<&wl_output::WlOutput>,
-        initial_scale: f32,
     ) -> (u32, u32) {
         let output_logical = || {
             target_output
@@ -467,29 +463,7 @@ impl<A: ShellApp> Runtime<A> {
                 height: h,
             } => (w.max(1), h.max(1)),
             SurfaceSize::Stretch => output_logical(),
-            SurfaceSize::FitContent { max_w, max_h } => {
-                let now = Instant::now();
-                let interaction = InteractionState::default();
-                let mut anim = Animator::new();
-                anim.begin_frame(now, self.reduce_motion);
-                let mut ctx = ViewContext {
-                    now,
-                    logical_size: (max_w.unwrap_or(1200), max_h.unwrap_or(800)),
-                    scale: initial_scale,
-                    interaction: &interaction,
-                    text: &mut self.text,
-                    anim: &mut anim,
-                    images: &self.images,
-                };
-                let tree = self.app.view(id, &mut ctx);
-                anim.end_frame();
-                let (w, h) = measure_tree(
-                    &tree,
-                    (max_w.map(|v| v as f32), max_h.map(|v| v as f32)),
-                    &mut self.text,
-                );
-                (w.ceil().max(1.0) as u32, h.ceil().max(1.0) as u32)
-            }
+            SurfaceSize::FitContent { .. } => (1, 1),
         }
     }
 

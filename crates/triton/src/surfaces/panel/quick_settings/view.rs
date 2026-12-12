@@ -103,8 +103,7 @@ fn header(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage
     let mut button = |key: &'static str, glyph, msg| {
         icon_button(
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             IconButton::new(key, glyph)
                 .tone(ButtonTone::Veil)
                 .size(ButtonSize::M)
@@ -446,8 +445,7 @@ fn level_icon(glyph: Icon, theme: &Theme) -> Element<ShellMessage> {
 fn mute_button(muted: bool, theme: &Theme, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
     icon_button(
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         IconButton {
             key: NodeKey::named("qs-mute"),
             icon: if muted {
@@ -487,8 +485,7 @@ fn level_row(
             )
             .surface(SliderSurface::OnGlass),
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             move |v| {
                 let percent = (v.clamp(0.0, 1.0) * max).round() as u8;
                 ShellMessage::QuickSettings(msg(percent))

@@ -7,7 +7,7 @@ use crate::metric::notification_center as m;
 use triton_design::icon::{Icon, IconStyle};
 use triton_design::shape::SIZE;
 use triton_design::typography::TypeStyle;
-use triton_engine::{Edges, Element, Key, NodeKey, Rgba, ViewContext, box_, col, icon, row, text};
+use triton_engine::{Edges, Element, Key, NodeKey, ViewContext, box_, col, icon, row, text};
 use triton_kit::{
     Button, ButtonSize, ButtonTone, Chip, ChipKind, IconButton, ScrollAreaOptions, SegmentedItem,
     SegmentedStyle, button, chip, icon_button, scroll_area, segmented,
@@ -145,8 +145,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         .child_opt((waiting > 0).then(|| {
             button(
                 theme,
-                ctx.interaction,
-                ctx.anim,
+                ctx.widgets(),
                 Button::new("notes-new", format!("{waiting} new"))
                     .lead_icon(Icon::ArrowUpward)
                     .tone(ButtonTone::Text)
@@ -156,8 +155,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         }))
         .child(button(
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             Button {
                 key: NodeKey::named("notes-dnd"),
                 label: state
@@ -180,8 +178,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
         ))
         .child(icon_button(
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             IconButton {
                 key: NodeKey::named("notes-dnd-menu"),
                 icon: if view.dnd_menu {
@@ -228,15 +225,16 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
             rendered.push(reflow.place(group, key, ctx));
         }
         scroll_area(
-            NodeKey::named("notes-scroll"),
-            triton_kit::ScrollExtent::Fill,
-            ScrollAreaOptions {
-                bleed: m::PAD,
-                ..ScrollAreaOptions::default()
+            triton_kit::ScrollArea {
+                key: NodeKey::named("notes-scroll"),
+                extent: triton_kit::ScrollExtent::Fill,
+                options: ScrollAreaOptions {
+                    bleed: m::PAD,
+                    ..ScrollAreaOptions::default()
+                },
             },
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             [col().gap(m::GAP).children(rendered)],
         )
     };
@@ -270,7 +268,7 @@ fn group_header(
     ctx: &mut ViewContext<'_>,
 ) -> Element<ShellMessage> {
     let theme = &state.theme;
-    let quiet = Rgba::from_color(theme.scheme.on_surface_variant);
+    let quiet = theme.scheme.on_surface_variant;
     let disc = box_()
         .size(m::DISC, m::DISC)
         .flex_shrink(0.0)
@@ -282,7 +280,7 @@ fn group_header(
             Icon::Notifications,
             IconStyle::Outlined,
             SIZE.icon_m,
-            Rgba::from_color(theme.scheme.on_surface),
+            theme.scheme.on_surface,
         ));
     let mut header = row()
         .h(SIZE.control_m)
@@ -301,8 +299,7 @@ fn group_header(
     if count > 1 {
         header = header.child(icon_button(
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             IconButton {
                 key: NodeKey::named(&format!("notes-fold-{app}")),
                 icon: if folded {
@@ -322,8 +319,7 @@ fn group_header(
     if app != "System" {
         header = header.child(icon_button(
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             IconButton::new(format!("notes-menu-{app}"), Icon::MoreHoriz)
                 .tone(ButtonTone::Text)
                 .size(ButtonSize::S)
@@ -399,8 +395,7 @@ fn text_button(
 ) -> Element<ShellMessage> {
     button(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         Button::new(key, label)
             .tone(ButtonTone::Text)
             .size(ButtonSize::S)

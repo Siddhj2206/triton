@@ -17,9 +17,7 @@ use crate::surfaces::panel::quick_settings::QsMessage;
 use triton_design::icon::Icon;
 use triton_design::typography::TypeStyle;
 
-use triton_engine::{
-    DragEvent, DragPhase, Element, NodeKey, Rgba, ViewContext, box_, col, row, text,
-};
+use triton_engine::{DragEvent, DragPhase, Element, NodeKey, ViewContext, box_, col, row, text};
 use triton_kit::{
     Button, ButtonSize, ButtonTone, SegmentedItem, SegmentedStyle, button, segmented, slider,
 };
@@ -159,8 +157,7 @@ fn arrangements(state: &ShellState, ctx: &mut ViewContext<'_>) -> Elements {
             }
             let forget = button(
                 &state.theme,
-                ctx.interaction,
-                ctx.anim,
+                ctx.widgets(),
                 Button::new(format!("settings-arrangement-{at}"), "Forget")
                     .tone(ButtonTone::Text)
                     .size(ButtonSize::S)
@@ -249,8 +246,7 @@ fn night_light(
             width - 2.0 * m::ROW_PAD,
         ),
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         move |v| {
             let steps = (v.clamp(0.0, 1.0) * span / 100.0).round() as u32;
             ShellMessage::Settings(SettingsMsg::NightTemperature(high - steps * 100))
@@ -274,8 +270,7 @@ fn apply_bar(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMess
     let mut answer = |key: &str, label: &str, tone, msg| {
         button(
             &state.theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             Button::new(key, label)
                 .tone(tone)
                 .on_click(display_msg(msg)),
@@ -320,7 +315,7 @@ fn arrangement(
         .h(m::ARRANGE)
         .flex_shrink(0.0)
         .rounded(m::HERO_RADIUS)
-        .bg(Rgba::from_color(s.surface_container_low));
+        .bg(s.surface_container_low);
     for display in shown.iter().filter(|d| d.setup.on) {
         let (x, y, w, h) = display.area();
         let held = display.name == selected.name;
@@ -351,7 +346,7 @@ fn arrangement(
             .justify_center()
             .px(m::HEADING_GAP)
             .rounded(m::ARRANGE_RADIUS)
-            .bg(Rgba::from_color(fill))
+            .bg(fill)
             .child(
                 row()
                     .max_w((w as f32 * fit.scale - 2.0 * m::ROW_PAD).max(0.0))
@@ -433,8 +428,7 @@ fn screen(
         // the orientation row insensitive while auto-rotate is on).
         let held = button(
             &state.theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             Button::new("settings-pick-Orientation", setup.transform.label())
                 .tone(ButtonTone::Tonal)
                 .size(ButtonSize::S)

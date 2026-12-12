@@ -27,8 +27,7 @@ pub(super) fn body(settings: &State, state: &ShellState, ctx: &mut ViewContext<'
             locales.name(&locales.language),
             all(),
             |code| SettingsMsg::Locale(code.to_owned(), locales.formats.clone()),
-            settings,
-            state,
+            (settings, state),
             ctx,
         ),
         searched(
@@ -37,8 +36,7 @@ pub(super) fn body(settings: &State, state: &ShellState, ctx: &mut ViewContext<'
             locales.name(&locales.formats),
             all(),
             |code| SettingsMsg::Locale(locales.language.clone(), code.to_owned()),
-            settings,
-            state,
+            (settings, state),
             ctx,
         ),
     ];

@@ -34,8 +34,8 @@ use surfaces::{Role, rebuffer_host};
 
 pub use app::{
     AppCommand, EventReceiver, EventSender, OutputInfo, SessionLockEvent, ShellApp, SurfaceKind,
-    SurfaceMargin, SurfaceMetrics, SurfaceSize, SurfaceSpec, ViewContext, WindowSpec,
-    event_channel,
+    SurfaceMargin, SurfaceMetrics, SurfaceSize, SurfaceSpec, ViewContext, WidgetContext,
+    WindowSpec, event_channel,
 };
 pub use outputs::Placement;
 
@@ -99,9 +99,7 @@ use crate::platform::egl::{Egl, EglSurface};
 use crate::platform::wl_egl::{EglWindow, WlEgl};
 use crate::text::TextEngine;
 use crate::timer::TimerScheduler;
-use crate::ui::{
-    BlurRect, BuiltFrame, InputEvent, InteractionState, Key, LayoutTree, Modifiers, measure_tree,
-};
+use crate::ui::{BlurRect, BuiltFrame, InputEvent, InteractionState, Key, LayoutTree, Modifiers};
 
 /// Re-exported layer-shell enums for safe consumer use without importing SCTK directly.
 pub use smithay_client_toolkit::shell::wlr_layer::{

@@ -11,7 +11,7 @@ use triton_design::icon::Icon;
 use triton_design::material::{Material, ShadowToken};
 use triton_design::typography::TypeStyle;
 use triton_engine::{
-    Edges, Element, ImageFit, ImageStyle, NodeKey, Rgba, SubtreeTransform, SurfaceAnchor,
+    Edges, Element, ImageFit, ImageStyle, NodeKey, SubtreeTransform, SurfaceAnchor,
     SurfaceKeyboard, SurfaceLayer, SurfaceSize, SurfaceSpec, ViewContext, box_, col, image, row,
     text,
 };
@@ -175,8 +175,7 @@ fn round(
 ) -> Element<ShellMessage> {
     icon_button(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         IconButton::new(key(which), icon)
             .tone(ButtonTone::Veil)
             .size(size)
@@ -187,7 +186,7 @@ fn round(
 /// The name and size, with "Copied" or, under the pointer, a close button.
 fn heading(shot: &Shot, state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
     let s = &state.theme.scheme;
-    let muted = Rgba::from_color(s.on_surface_variant);
+    let muted = s.on_surface_variant;
     let line = match (&shot.path, shot.details) {
         (None, _) => Some("Not saved to a file".to_owned()),
         (Some(_), details) => details.map(ShotDetails::line),
@@ -195,14 +194,7 @@ fn heading(shot: &Shot, state: &ShellState, ctx: &mut ViewContext<'_>) -> Elemen
     let names = col()
         .flex_grow(1.0)
         .min_w(0.0)
-        .child(
-            text(
-                shot.title.clone(),
-                TypeStyle::LABEL_L,
-                Rgba::from_color(s.on_surface),
-            )
-            .truncate(),
-        )
+        .child(text(shot.title.clone(), TypeStyle::LABEL_L, s.on_surface).truncate())
         .child_opt(line.map(|line| text(line, TypeStyle::MONO, muted).truncate()));
     let trailing = if ctx.interaction.is_hovered_within(key("card")) {
         round(
@@ -238,8 +230,7 @@ fn heading(shot: &Shot, state: &ShellState, ctx: &mut ViewContext<'_>) -> Elemen
 fn actions(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
     let open = button(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         Button::new(key("open"), "Open")
             .lead_icon(Icon::OpenInNew)
             .on_click(send(ShotMsg::Open)),
@@ -275,12 +266,12 @@ fn countdown(left: f32, state: &ShellState) -> Element<ShellMessage> {
         row()
             .size(width, m::PROGRESS)
             .rounded(m::PROGRESS / 2.0)
-            .bg(Rgba::from_color(s.secondary_container))
+            .bg(s.secondary_container)
             .child(
                 box_()
                     .size(width * left, m::PROGRESS)
                     .rounded(m::PROGRESS / 2.0)
-                    .bg(Rgba::from_color(s.primary)),
+                    .bg(s.primary),
             ),
     )
 }
@@ -296,7 +287,7 @@ pub fn view(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessa
         let frame = box_()
             .size(inner, m::THUMB)
             .rounded(m::THUMB_RADIUS)
-            .bg(Rgba::from_color(s.surface_container_highest))
+            .bg(s.surface_container_highest)
             .clip();
         match state.pictures.get(&picture) {
             Some(id) => frame.child(

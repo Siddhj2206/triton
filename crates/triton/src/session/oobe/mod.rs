@@ -191,8 +191,7 @@ pub struct OobeApp {
     finish: FinishState,
     // Shared UI
     pub(super) error: Option<String>,
-    outputs: Vec<(u32, String)>,
-    next_output: u32,
+    outputs: super::OutputList,
     pub(super) theme: Theme,
     pub(super) backdrop: Backdrop,
     dispatch: TaskDispatch,
@@ -310,8 +309,7 @@ impl OobeApp {
                 finish_result: None,
             },
             error: None,
-            outputs: Vec::new(),
-            next_output: 0,
+            outputs: super::OutputList::default(),
             theme,
             backdrop,
             dispatch,
@@ -573,8 +571,8 @@ impl OobeApp {
             }
             _ => None,
         };
-        match (self.outputs.first(), target) {
-            (Some(&(id, _)), Some(key)) => vec![AppCommand::Focus(id, key)],
+        match (self.outputs.primary(), target) {
+            (Some(id), Some(key)) => vec![AppCommand::Focus(id, key)],
             _ => Vec::new(),
         }
     }
@@ -842,7 +840,7 @@ impl ShellApp for OobeApp {
     type Timer = ();
 
     fn surfaces(&self) -> Vec<(u32, SurfaceSpec)> {
-        setup::surface_specs(NAMESPACE, &self.outputs)
+        self.outputs.surface_specs(NAMESPACE)
     }
 
     fn view(&self, _id: u32, ctx: &mut ViewContext<'_>) -> Element<OobeMsg> {
@@ -931,14 +929,7 @@ impl ShellApp for OobeApp {
     }
 
     fn on_outputs_changed(&mut self, outputs: &[OutputInfo], _now: Instant) -> Commands {
-        self.outputs
-            .retain(|(_, name)| outputs.iter().any(|o| o.name == *name));
-        for output in outputs {
-            if self.outputs.iter().all(|(_, name)| *name != output.name) {
-                self.outputs.push((self.next_output, output.name.clone()));
-                self.next_output += 1;
-            }
-        }
+        self.outputs.reconcile(outputs);
         let mut cmds = self.focus_cmd();
         cmds.push(AppCommand::RedrawAll);
         cmds

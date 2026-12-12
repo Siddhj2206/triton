@@ -54,8 +54,7 @@ pub(super) fn body(settings: &State, state: &ShellState, ctx: &mut ViewContext<'
                 held,
                 all,
                 |zone| service(Command::SetTimezone(zone.to_owned())),
-                settings,
-                state,
+                (settings, state),
                 ctx,
             ));
         }

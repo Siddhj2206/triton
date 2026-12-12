@@ -100,16 +100,13 @@ fn status_pill_paints_bar_height_per_status() {
         (PillStatus::Neutral, theme.veil().to_array()),
         (
             PillStatus::Primary,
-            Rgba::from_color(theme.scheme.primary_container).to_array(),
+            theme.scheme.primary_container.to_array(),
         ),
         (
             PillStatus::Attention,
-            Rgba::from_color(theme.scheme.tertiary_container).to_array(),
+            theme.scheme.tertiary_container.to_array(),
         ),
-        (
-            PillStatus::Urgent,
-            Rgba::from_color(theme.scheme.error_container).to_array(),
-        ),
+        (PillStatus::Urgent, theme.scheme.error_container.to_array()),
     ];
 
     for scale in [1.0_f32, 1.75] {
@@ -121,8 +118,10 @@ fn status_pill_paints_bar_height_per_status() {
                 .gap(4.0)
                 .children(expect.iter().enumerate().map(|(i, (status, _))| {
                     status_pill(
-                        NodeKey::from_pair("sp", i),
-                        *status,
+                        triton_kit::StatusPill {
+                            key: NodeKey::from_pair("sp", i),
+                            status: *status,
+                        },
                         &theme,
                         &mut anim,
                         None,
@@ -164,8 +163,10 @@ fn status_pill_click_dispatches() {
 
     let frame = paint(
         status_pill(
-            "stat",
-            PillStatus::Urgent,
+            triton_kit::StatusPill {
+                key: ("stat").into(),
+                status: PillStatus::Urgent,
+            },
             &theme,
             &mut anim,
             Some(ClickHandler::new(|| Msg::Open)),
@@ -266,10 +267,7 @@ fn wave_avatar_emits_wave_quad_not_circle() {
         assert!(wave.radii[0].abs() < EPS, "static phase 0");
         assert!(wave.radii[1] > 0.0, "amplitude ratio set");
         assert!((wave.radii[2] - 9.0).abs() < EPS, "9 lobes");
-        assert_eq!(
-            wave.fill,
-            Rgba::from_color(theme.scheme.tertiary_container).to_array()
-        );
+        assert_eq!(wave.fill, theme.scheme.tertiary_container.to_array());
         assert!((wave.dst[2] - 48.0 * scale).abs() < EPS, "48px avatar");
         assert!(glyph_count(&dl) >= 2, "initials glyphs");
     }
@@ -315,7 +313,7 @@ fn badge_dot_is_tertiary_with_surface_ring() {
     let mut text = TextEngine::new();
     let mut dl = DrawList::default();
     let theme = Theme::dark();
-    let ring = Rgba::from_color(theme.scheme.surface);
+    let ring = theme.scheme.surface;
     paint::<Msg>(
         badge(Badge::Dot(ring), &theme),
         (60.0, 60.0),
@@ -333,7 +331,7 @@ fn badge_dot_is_tertiary_with_surface_ring() {
             .iter()
             .all(|&r| (r - outer * 0.5 * 1.75).abs() < EPS)
     );
-    assert_eq!(q.fill, Rgba::from_color(theme.scheme.tertiary).to_array());
+    assert_eq!(q.fill, theme.scheme.tertiary.to_array());
     assert_eq!(q.border, ring.to_array(), "ring uses parent surface color");
     assert!(
         (q.misc[2] - metric::badge::RING * 1.75).abs() < EPS,
@@ -368,7 +366,7 @@ fn badge_count_pill_min_width_and_clamp() {
                 .all(|&r| (r - metric::badge::COUNT * 0.5).abs() < EPS),
             "radius"
         );
-        assert_eq!(q.fill, Rgba::from_color(theme.scheme.tertiary).to_array());
+        assert_eq!(q.fill, theme.scheme.tertiary.to_array());
         assert!(
             glyph_count(&dl) >= min_glyphs,
             "count {count} renders digits"
@@ -487,8 +485,8 @@ fn wavy_progress_keeps_the_track_clear_of_the_wave() {
     let mut anim = Animator::new();
     let theme = Theme::dark();
     let t0 = Instant::now();
-    let rail = Rgba::from_color(theme.scheme.secondary_container).to_array();
-    let primary = Rgba::from_color(theme.scheme.primary).to_array();
+    let rail = theme.scheme.secondary_container.to_array();
+    let primary = theme.scheme.primary.to_array();
 
     for scale in [1.0_f32, 1.75] {
         let mut dl = DrawList::default();
@@ -551,7 +549,7 @@ fn wavy_progress_complete_renders_flat_line() {
         &mut text,
         &mut dl,
     );
-    let primary = Rgba::from_color(theme.scheme.primary).to_array();
+    let primary = theme.scheme.primary.to_array();
     let played: Vec<_> = capsules(&dl)
         .into_iter()
         .filter(|q| fill_is(q, primary))
@@ -566,7 +564,7 @@ fn wavy_progress_indeterminate_travels_and_freezes_under_reduce_motion() {
     let mut anim = Animator::new();
     let theme = Theme::dark();
     let t0 = Instant::now();
-    let primary = Rgba::from_color(theme.scheme.primary).to_array();
+    let primary = theme.scheme.primary.to_array();
 
     let played_min_x = |dl: &DrawList| -> f32 {
         capsules(dl)
@@ -637,7 +635,7 @@ fn wavy_ring_drains_clockwise_from_top() {
     let mut text = TextEngine::new();
     let mut anim = Animator::new();
     let theme = Theme::dark();
-    let primary = Rgba::from_color(theme.scheme.primary).to_array();
+    let primary = theme.scheme.primary.to_array();
     let t0 = Instant::now();
 
     for scale in [1.0_f32, 1.75] {
@@ -957,7 +955,7 @@ fn a_tag_is_a_pill_in_its_tone_at_either_size() {
             &mut text,
             &mut dl,
         );
-        let fill = Rgba::from_color(theme.scheme.tertiary_container).to_array();
+        let fill = theme.scheme.tertiary_container.to_array();
         let pill = quads(&dl)
             .into_iter()
             .find(|q| fill_is(q, fill))

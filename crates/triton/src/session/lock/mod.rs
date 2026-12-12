@@ -87,15 +87,14 @@ pub enum LockError {
 type Check = Box<dyn FnMut(Secret)>;
 type Watch = Box<dyn FnMut()>;
 type PlayerCommand = Box<dyn FnMut(Command)>;
-type PowerAction = Box<dyn FnMut(SessionAction)>;
+type PowerHandler = Box<dyn FnMut(SessionAction)>;
 type Commands = Vec<AppCommand<u32, NextMinute>>;
 
 /// The lock screen's state, one surface of it on every output.
 pub struct LockApp {
     user: User,
     /// Outputs by a number that stays theirs.
-    outputs: Vec<(u32, String)>,
-    next_output: u32,
+    outputs: super::OutputList,
     input: TextInputState,
     revealed: bool,
     failures: u32,
@@ -138,7 +137,7 @@ pub struct LockApp {
     layouts: Vec<String>,
     layout: usize,
     power_open: bool,
-    power: Option<PowerAction>,
+    power: Option<PowerHandler>,
     reduce_motion: bool,
 }
 
@@ -162,8 +161,7 @@ impl LockApp {
     pub fn new(user: User, clock: Clock, check: Check) -> Self {
         Self {
             user,
-            outputs: Vec::new(),
-            next_output: 0,
+            outputs: super::OutputList::default(),
             input: TextInputState::default(),
             revealed: false,
             failures: 0,
@@ -420,6 +418,7 @@ impl LockApp {
 
     fn focus_fields(&self) -> Commands {
         self.outputs
+            .entries
             .iter()
             .map(|&(id, _)| AppCommand::Focus(id, field_key()))
             .collect()
@@ -442,6 +441,7 @@ impl ShellApp for LockApp {
             return Vec::new();
         }
         self.outputs
+            .entries
             .iter()
             .map(|(id, name)| {
                 (
@@ -491,14 +491,7 @@ impl ShellApp for LockApp {
     }
 
     fn on_outputs_changed(&mut self, outputs: &[OutputInfo], _now: Instant) -> Commands {
-        self.outputs
-            .retain(|(_, name)| outputs.iter().any(|o| o.name == *name));
-        for output in outputs {
-            if self.outputs.iter().all(|(_, name)| *name != output.name) {
-                self.outputs.push((self.next_output, output.name.clone()));
-                self.next_output += 1;
-            }
-        }
+        self.outputs.reconcile(outputs);
         let mut cmds = self.focus_fields();
         cmds.push(AppCommand::RedrawAll);
         cmds
@@ -541,30 +534,13 @@ fn open_as_kept(app: &mut LockApp) {
     let Some(dir) = triton_services::xdg::state_home().map(|state| state.join("triton")) else {
         return;
     };
-    if let Some(theme) = backdrop::kept_theme(&dir) {
+    let path = wallpaper_library::load_choice(&dir.join("wallpaper"));
+    let (theme, image) = backdrop::initial(&[&dir], path.as_deref(), true);
+    if let Some(theme) = theme {
         app.theme = theme;
         app.theme_kept = true;
     }
-    let Some(path) = wallpaper_library::load_choice(&dir.join("wallpaper")) else {
-        return;
-    };
-    if let Some(kept) = backdrop::kept_wallpaper(&dir, Some(&path)) {
-        if !app.theme_kept {
-            app.theme = backdrop::theme_from(kept.image.seed);
-            app.theme_kept = true;
-        }
-        app.backdrop = Backdrop::Pending(kept.image.data);
-        return;
-    }
-    // Cache was missing or stale: decode synchronously before frame 1 so the
-    // lock screen never flashes a blank surface or the default theme.
-    if let Some((image, theme)) = backdrop::decode(&path) {
-        if !app.theme_kept {
-            app.theme = theme;
-            app.theme_kept = true;
-        }
-        app.backdrop = Backdrop::Pending(image);
-    }
+    app.backdrop = image;
 }
 
 /// What the status row shows, from services that only watch.
@@ -627,13 +603,14 @@ fn watch_notes(file: PathBuf, events: EventSender<LockEvent>) {
 
 /// Sleep, restart or shut down, through logind.
 fn act_on_machine(action: SessionAction) {
-    let verb = match action {
-        SessionAction::Suspend => "suspend",
-        SessionAction::Restart => "reboot",
-        SessionAction::PowerOff => "poweroff",
+    use super::PowerAction;
+    match action {
+        SessionAction::Suspend => PowerAction::Suspend,
+        SessionAction::Restart => PowerAction::Restart,
+        SessionAction::PowerOff => PowerAction::ShutDown,
         SessionAction::Lock | SessionAction::LogOut => return,
-    };
-    crate::util::run::detached("triton-lock-power", "systemctl", [verb]);
+    }
+    .run(false);
 }
 
 /// Lock the session and stay until the password is given. With `fake_auth`

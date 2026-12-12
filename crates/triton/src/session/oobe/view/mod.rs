@@ -19,7 +19,7 @@ use triton_services::LinkState;
 
 use super::{OobeApp, OobeMsg, OobeStep, WelcomePicker};
 use crate::keys::KeyPress;
-use crate::session::face::rgba;
+
 use crate::session::passwd;
 use crate::session::setup::{
     self, BannerTone, PickerMatch, RAIL_WIDTH, SHEET_WIDTH, STAGE_PAD_X, SearchablePicker,
@@ -159,8 +159,7 @@ fn footer_buttons(app: &OobeApp, ctx: &mut ViewContext<'_>) -> (Vec<Part>, Vec<P
     {
         left.push(button(
             &app.theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             Button::new("oobe-back", "Back")
                 .lead_icon(Icon::ArrowBack)
                 .tone(ButtonTone::Text)
@@ -173,8 +172,7 @@ fn footer_buttons(app: &OobeApp, ctx: &mut ViewContext<'_>) -> (Vec<Part>, Vec<P
         OobeStep::Wifi | OobeStep::Fingerprint => {
             right.push(button(
                 &app.theme,
-                ctx.interaction,
-                ctx.anim,
+                ctx.widgets(),
                 Button::new("oobe-skip", "Skip")
                     .tone(ButtonTone::Text)
                     .size(ButtonSize::M)
@@ -182,8 +180,7 @@ fn footer_buttons(app: &OobeApp, ctx: &mut ViewContext<'_>) -> (Vec<Part>, Vec<P
             ));
             right.push(button(
                 &app.theme,
-                ctx.interaction,
-                ctx.anim,
+                ctx.widgets(),
                 Button::new("oobe-next", "Continue")
                     .trail_icon(Icon::ArrowForward)
                     .tone(ButtonTone::Filled)
@@ -200,8 +197,7 @@ fn footer_buttons(app: &OobeApp, ctx: &mut ViewContext<'_>) -> (Vec<Part>, Vec<P
             };
             right.push(button(
                 &app.theme,
-                ctx.interaction,
-                ctx.anim,
+                ctx.widgets(),
                 Button::new("oobe-next", label)
                     .trail_icon(Icon::ArrowForward)
                     .tone(ButtonTone::Filled)
@@ -217,8 +213,7 @@ fn footer_buttons(app: &OobeApp, ctx: &mut ViewContext<'_>) -> (Vec<Part>, Vec<P
             {
                 right.push(button(
                     &app.theme,
-                    ctx.interaction,
-                    ctx.anim,
+                    ctx.widgets(),
                     Button::new("oobe-done", format!("Start {}", app.os_name))
                         .lead_icon(Icon::RocketLaunch)
                         .tone(ButtonTone::Filled)

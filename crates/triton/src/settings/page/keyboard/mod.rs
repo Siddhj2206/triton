@@ -40,8 +40,7 @@ fn small(
 ) -> Message {
     icon_button(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         IconButton::new(key, glyph)
             .tone(ButtonTone::Text)
             .size(ButtonSize::S)
@@ -92,8 +91,7 @@ fn add(
     let toggle = msg(KeyboardMsg::Open(KeyboardPart::AddLayout));
     let control = button(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         Button::new("settings-layout-add", if open { "Cancel" } else { "Add" })
             .tone(ButtonTone::Tonal)
             .size(ButtonSize::S)
@@ -105,7 +103,6 @@ fn add(
         let field = search_field(
             theme,
             ctx.interaction,
-            ctx.text,
             &draft.search,
             SearchField {
                 key: NodeKey::named("settings-layout-search"),
@@ -129,11 +126,15 @@ fn add(
                 .map(|(layout, name)| {
                     let key = format!("settings-layout-{}-{}", layout.code, layout.variant);
                     list_row(
-                        NodeKey::named(&key),
-                        ListFill::Raised,
-                        false,
+                        triton_kit::ListRow {
+                            key: Some(NodeKey::named(&key)),
+                            selected: false,
+                            on_click: Some(ClickHandler::new(send(change(Change::Add(
+                                layout.clone(),
+                            ))))),
+                            below: None,
+                        },
                         theme,
-                        Some(ClickHandler::new(send(change(Change::Add(layout.clone()))))),
                         [list_row_text(name, None, false, theme)],
                     )
                 })
@@ -182,10 +183,6 @@ fn choose(
 }
 
 /// A slider over `range` (first, last, step).
-#[allow(
-    clippy::too_many_arguments,
-    reason = "a page view takes the window context positionally, like a kit widget"
-)]
 fn stepped(
     key: &str,
     title: &str,
@@ -193,10 +190,9 @@ fn stepped(
     said: String,
     range: (u32, u32, u32),
     with: fn(u32) -> Change,
-    width: f32,
-    state: &ShellState,
-    ctx: &mut ViewContext<'_>,
+    page: crate::settings::blocks::PageCtx<'_, '_>,
 ) -> Message {
+    let crate::settings::blocks::PageCtx { width, state, ctx } = page;
     let (low, high, step) = range;
     let span = (high - low) as f32;
     let control = slider(
@@ -206,8 +202,7 @@ fn stepped(
             width - 2.0 * m::ROW_PAD,
         ),
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         move |v| {
             let steps = (v.clamp(0.0, 1.0) * span / step as f32).round() as u32;
             ShellMessage::Settings(change(with((low + steps * step).min(high))))
@@ -263,9 +258,7 @@ pub(super) fn body(
         format!("{} ms", keyboard.repeat_delay),
         DELAY_RANGE,
         Change::RepeatDelay,
-        width,
-        state,
-        ctx,
+        crate::settings::blocks::PageCtx { width, state, ctx },
     );
     let rate = stepped(
         "settings-repeat-rate",
@@ -274,9 +267,7 @@ pub(super) fn body(
         format!("{} per second", keyboard.repeat_rate),
         RATE_RANGE,
         Change::RepeatRate,
-        width,
-        state,
-        ctx,
+        crate::settings::blocks::PageCtx { width, state, ctx },
     );
     let on = keyboard.numlock;
     let numlock = send(change(Change::NumLock(!on)));

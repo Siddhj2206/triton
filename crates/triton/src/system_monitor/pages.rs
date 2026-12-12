@@ -30,30 +30,27 @@ use crate::state::ShellState;
 const ROW_PAD: f32 = crate::metric::list::PAD_X;
 
 fn ink(theme: &Theme) -> (Rgba, Rgba) {
-    (
-        Rgba::from_color(theme.scheme.on_surface),
-        Rgba::from_color(theme.scheme.on_surface_variant),
-    )
+    (theme.scheme.on_surface, theme.scheme.on_surface_variant)
 }
 
 /// Each device keeps one colour, in the sidebar and on its page.
 fn hue(page: &Page, theme: &Theme) -> Rgba {
     let s = &theme.scheme;
-    Rgba::from_color(match page {
+    match page {
         Page::Memory => s.tertiary,
         Page::Graphics => s.secondary,
         Page::Drive(_) => s.signal_warn,
         Page::Network(_) => s.signal_info,
         Page::Processes | Page::Processor | Page::System => s.primary,
-    })
+    }
 }
 
 fn level_tone(level: Level, theme: &Theme) -> Rgba {
-    Rgba::from_color(match level {
+    match level {
         Level::Calm => theme.scheme.primary,
         Level::Warn => theme.scheme.tertiary,
         Level::Danger => theme.scheme.error,
-    })
+    }
 }
 
 fn ghz(mhz: u32) -> String {
@@ -288,7 +285,7 @@ fn threads(state: &ShellState, width: f32) -> Option<Element<ShellMessage>> {
                 .p(Edges::all(ROW_PAD))
                 .gap(m::CHART_GAP)
                 .rounded(RADII.lg)
-                .bg(Rgba::from_color(theme.scheme.surface_container))
+                .bg(theme.scheme.surface_container)
                 .child(chart_card(
                     &[&monitor::shares(list)],
                     &[color],
@@ -481,7 +478,7 @@ fn meter(share: u16, width: f32, color: Rgba, theme: &Theme) -> Element<ShellMes
         .h(m::BAR)
         .flex_shrink(0.0)
         .rounded(m::BAR / 2.0)
-        .bg(Rgba::from_color(theme.scheme.surface_container_highest))
+        .bg(theme.scheme.surface_container_highest)
         .clip()
         .child(
             box_()
@@ -780,8 +777,7 @@ fn system(state: &ShellState, width: f32, ctx: &mut ViewContext<'_>) -> Vec<Elem
         ))
         .child(button(
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             Button::new("monitor-copy-report", "Copy")
                 .lead_icon(Icon::ContentCopy)
                 .tone(ButtonTone::Tonal)
@@ -844,16 +840,17 @@ pub(super) fn device(
         return loading_state("Reading…", theme, ctx.anim);
     }
     scroll_area(
-        NodeKey::named("monitor-page"),
-        ScrollExtent::Fill,
-        ScrollAreaOptions {
-            gap: m::SECTION_GAP,
-            bleed: m::PAD,
-            ..ScrollAreaOptions::default()
+        triton_kit::ScrollArea {
+            key: NodeKey::named("monitor-page"),
+            extent: ScrollExtent::Fill,
+            options: ScrollAreaOptions {
+                gap: m::SECTION_GAP,
+                bleed: m::PAD,
+                ..ScrollAreaOptions::default()
+            },
         },
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         items,
     )
 }

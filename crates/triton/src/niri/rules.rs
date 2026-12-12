@@ -3,7 +3,7 @@
 
 use std::fmt::Write as _;
 
-use triton_design::color::{Color, Scheme, Variant, with_alpha};
+use triton_design::color::{Color, Scheme, Variant};
 use triton_design::material::Material;
 
 use super::owned::GENERATED_HEADER;
@@ -32,7 +32,7 @@ fn render_colors_body(out: &mut String, scheme: &Scheme) {
     let active = hex8(scheme.primary);
     let inactive = hex8(scheme.outline);
     let urgent = hex8(scheme.error);
-    let hint = hex8(with_alpha(scheme.primary, 0.5));
+    let hint = hex8(scheme.primary.with_alpha(0.5));
     let shadow = Material::Glass
         .shadow()
         .map_or_else(|| hex8(Color::BLACK), |token| hex8(token.color));

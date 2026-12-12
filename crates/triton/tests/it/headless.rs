@@ -112,3 +112,39 @@ fn headless_script_replays_input_events() {
     let doc: serde_json::Value = serde_json::from_str(&text).expect("valid tree JSON");
     assert!(doc.get("nodes").is_some());
 }
+
+#[test]
+fn standalone_apps_write_distinct_nonempty_trees() {
+    let dir = TempDir::new().expect("temp dir");
+    let surfaces = vec![
+        SurfaceRole::Greeter,
+        SurfaceRole::Lock,
+        SurfaceRole::Installer,
+        SurfaceRole::Oobe,
+    ];
+    let report = headless::run(&HeadlessArgs {
+        tree: Some(dir.path().to_owned()),
+        surfaces: surfaces.clone(),
+        ..HeadlessArgs::default()
+    })
+    .expect("standalone trees");
+    for role in surfaces {
+        let prefix = format!("{}-", role.as_str());
+        let path = report
+            .trees
+            .iter()
+            .find(|path| {
+                path.file_name()
+                    .is_some_and(|name| name.to_string_lossy().starts_with(&prefix))
+            })
+            .expect("tree for each role");
+        let doc: serde_json::Value =
+            serde_json::from_slice(&fs::read(path).expect("tree")).expect("valid JSON");
+        assert!(
+            doc["nodes"]
+                .as_array()
+                .is_some_and(|nodes| !nodes.is_empty()),
+            "{role:?}"
+        );
+    }
+}

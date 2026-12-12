@@ -103,8 +103,7 @@ fn small(
 ) -> Element<ShellMessage> {
     button(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         Button::new(key, label)
             .tone(tone)
             .size(ButtonSize::S)
@@ -150,7 +149,6 @@ pub(super) fn links(
     let field = text_input(
         &state.theme,
         ctx.interaction,
-        ctx.text,
         &draft.link,
         TextInput {
             key: NodeKey::named("settings-calendar-link"),

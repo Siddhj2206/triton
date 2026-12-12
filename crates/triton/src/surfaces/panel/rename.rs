@@ -75,7 +75,6 @@ fn dialog(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Elemen
     let field = text_input(
         &state.theme,
         ctx.interaction,
-        ctx.text,
         &view.input,
         TextInput {
             key: field_key(),
@@ -89,8 +88,7 @@ fn dialog(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Elemen
     let mut answer = |key: &str, label: &str, tone, msg| {
         button(
             &state.theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             Button::new(key, label).tone(tone).on_click(send(msg)),
         )
     };

@@ -146,12 +146,11 @@ fn hero(width: f32, state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<Sh
     let picture = hero_key(state).and_then(|key| state.pictures.get(&key));
     let back = match picture {
         Some(id) => image(id, ImageStyle::default()),
-        None => box_().bg(Rgba::from_color(theme.scheme.surface_container_high)),
+        None => box_().bg(theme.scheme.surface_container_high),
     };
     let change = button(
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         Button::new("settings-wallpaper", "Change wallpaper")
             .lead_icon(Icon::Wallpaper)
             .tone(ButtonTone::Tonal)
@@ -185,14 +184,14 @@ fn accents(state: &ShellState) -> Element<ShellMessage> {
     let theme = &state.theme;
     let current = state.prefs.accent;
     let swatch = |accent: Accent, label: &str, color: Color, glyph: Option<Icon>| {
-        let (fill, bright) = (Rgba::from_color(color), luminance(color) > 0.4);
+        let (fill, bright) = (color, luminance(color) > 0.4);
         let selected = accent == current;
         let mark = if selected { Some(Icon::Check) } else { glyph };
-        let ink = Rgba::from_color(if bright {
+        let ink = if bright {
             triton_design::swatch::INK_ON_BRIGHT
         } else {
             triton_design::swatch::INK_ON_DARK
-        });
+        };
         col()
             .id(NodeKey::named(&format!("settings-accent-{label}")))
             .flex_1()
@@ -200,7 +199,7 @@ fn accents(state: &ShellState) -> Element<ShellMessage> {
             .gap(m::HEADING_GAP)
             .items_center()
             .rounded(m::NAV_HEIGHT * 0.5)
-            .state_layers(Rgba::TRANSPARENT, Rgba::from_color(theme.scheme.on_surface))
+            .state_layers(Rgba::TRANSPARENT, theme.scheme.on_surface)
             .press_scale(triton_design::motion::PRESS_SCALE)
             .on_click(send(SettingsMsg::Accent(accent)))
             .child(

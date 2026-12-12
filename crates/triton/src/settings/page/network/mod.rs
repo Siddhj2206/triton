@@ -72,7 +72,6 @@ fn line(
     text_input(
         &state.theme,
         ctx.interaction,
-        ctx.text,
         value,
         TextInput {
             key: NodeKey::named(key),
@@ -96,8 +95,7 @@ fn action(
 ) -> Message {
     button(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         Button::new(key, label)
             .tone(tone)
             .size(ButtonSize::S)
@@ -157,9 +155,7 @@ fn other(settings: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Mes
     if form.security != Security::Open {
         below = below.child(password_field(
             &state.theme,
-            ctx.interaction,
-            ctx.anim,
-            ctx.text,
+            ctx.widgets(),
             &form.password,
             PasswordField {
                 key: NodeKey::named("settings-wifi-password"),

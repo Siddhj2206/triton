@@ -117,8 +117,10 @@ fn text_font(el: &Element<Msg>) -> &triton_engine::style::FontSpec {
 fn plain_button(tone: ButtonTone, size: ButtonSize, theme: &Theme) -> Element<Msg> {
     button(
         theme,
-        &InteractionState::default(),
-        &mut Animator::new(),
+        triton_engine::WidgetContext {
+            interaction: &InteractionState::default(),
+            anim: &mut Animator::new(),
+        },
         Button {
             key: "b".into(),
             label: "Go".into(),
@@ -173,18 +175,12 @@ fn button_tones_paint_expected_fills() {
     for theme in [Theme::dark(), Theme::light()] {
         let s = &theme.scheme;
         let cases: [(ButtonTone, Option<Rgba>); 6] = [
-            (ButtonTone::Filled, Some(Rgba::from_color(s.primary))),
-            (
-                ButtonTone::Tonal,
-                Some(Rgba::from_color(s.secondary_container)),
-            ),
+            (ButtonTone::Filled, Some(s.primary)),
+            (ButtonTone::Tonal, Some(s.secondary_container)),
             (ButtonTone::Outlined, None),
             (ButtonTone::Text, None),
             (ButtonTone::Veil, Some(theme.veil())),
-            (
-                ButtonTone::Destructive,
-                Some(Rgba::from_color(s.error_container)),
-            ),
+            (ButtonTone::Destructive, Some(s.error_container)),
         ];
         for (tone, fill) in cases {
             let mut dl = DrawList::default();
@@ -211,11 +207,7 @@ fn button_tones_paint_expected_fills() {
                             q.fill
                         );
                         assert!((q.misc[2] - 1.0).abs() < EPS, "outlined 1px border");
-                        assert_rgba(
-                            q.border,
-                            Rgba::from_color(s.outline).to_array(),
-                            "outlined border",
-                        );
+                        assert_rgba(q.border, s.outline.to_array(), "outlined border");
                     } else {
                         assert!(
                             qs.is_empty(),
@@ -229,7 +221,7 @@ fn button_tones_paint_expected_fills() {
                     DrawBatch::Glyphs { instances, .. } => instances.iter().all(|g| {
                         g.color
                             .iter()
-                            .zip(Rgba::from_color(s.on_error_container).to_array())
+                            .zip(s.on_error_container.to_array())
                             .all(|(a, e)| (a - e).abs() <= EPS)
                     }),
                     _ => false,
@@ -268,8 +260,10 @@ fn button_click_dispatches_and_disabled_suppresses() {
     let frame = paint(
         button(
             &theme,
-            &interaction,
-            &mut Animator::new(),
+            triton_engine::WidgetContext {
+                interaction: &interaction,
+                anim: &mut Animator::new(),
+            },
             Button {
                 key: "dis".into(),
                 label: "Nope".into(),
@@ -297,7 +291,9 @@ fn button_click_dispatches_and_disabled_suppresses() {
     let q = quads(&dl)[0].2;
     assert_rgba(
         q.fill,
-        Rgba::from_color(theme.scheme.on_surface)
+        theme
+            .scheme
+            .on_surface
             .with_alpha(STATE_LAYER.disabled_container)
             .to_array(),
         "disabled container",
@@ -335,8 +331,10 @@ fn a_pressed_button_shrinks_at_once_and_lets_go() {
         anim.begin_frame(Instant::now(), false);
         let el = button(
             &theme,
-            interaction,
-            &mut anim,
+            triton_engine::WidgetContext {
+                interaction,
+                anim: &mut anim,
+            },
             Button {
                 key: "press".into(),
                 label: "Hold".into(),
@@ -377,14 +375,13 @@ fn button_hover_and_press_apply_state_layers() {
     let mut anim = Animator::new();
     let theme = Theme::dark();
     let t0 = Instant::now();
-    let bg = Rgba::from_color(theme.scheme.primary);
-    let fg = Rgba::from_color(theme.scheme.on_primary);
+    let bg = theme.scheme.primary;
+    let fg = theme.scheme.on_primary;
 
     let build = |interaction: &InteractionState, anim: &mut Animator| {
         button(
             &theme,
-            interaction,
-            anim,
+            triton_engine::WidgetContext { interaction, anim },
             Button {
                 key: "hp".into(),
                 label: "Hi".into(),
@@ -459,7 +456,7 @@ fn hovering_a_transparent_icon_button_shows_its_ink_not_a_shadow() {
     let mut interaction = InteractionState::default();
     let mut anim = Animator::new();
     let theme = Theme::dark();
-    let ink = Rgba::from_color(theme.scheme.on_surface_variant);
+    let ink = theme.scheme.on_surface_variant;
 
     anim.begin_frame(Instant::now(), false);
     let frame = paint(
@@ -498,8 +495,7 @@ fn hovering_a_transparent_icon_button_shows_its_ink_not_a_shadow() {
 fn icon_btn(toggled: bool, interaction: &InteractionState, anim: &mut Animator) -> Element<Msg> {
     icon_button(
         &Theme::dark(),
-        interaction,
-        anim,
+        triton_engine::WidgetContext { interaction, anim },
         IconButton {
             key: "ib".into(),
             icon: Icon::Settings,
@@ -585,7 +581,7 @@ fn icon_button_springs_circle_to_squircle_and_swaps_glyph_style() {
     );
     assert_rgba(
         done.fill,
-        Rgba::from_color(theme.scheme.primary).to_array(),
+        theme.scheme.primary.to_array(),
         "toggled primary fill",
     );
 }
@@ -644,8 +640,10 @@ fn icon_button_disabled_suppresses_click() {
     let frame = paint(
         icon_button(
             &theme,
-            &interaction,
-            &mut Animator::new(),
+            triton_engine::WidgetContext {
+                interaction: &interaction,
+                anim: &mut Animator::new(),
+            },
             IconButton {
                 key: "ibd".into(),
                 icon: Icon::Lock,
@@ -686,8 +684,10 @@ fn icon_button_disabled_outlined_keeps_hairline_border() {
     paint(
         icon_button(
             &theme,
-            &interaction,
-            &mut Animator::new(),
+            triton_engine::WidgetContext {
+                interaction: &interaction,
+                anim: &mut Animator::new(),
+            },
             IconButton {
                 key: "ibo".into(),
                 icon: Icon::Lock,
@@ -708,7 +708,9 @@ fn icon_button_disabled_outlined_keeps_hairline_border() {
     assert!((q.misc[2] - 1.0).abs() < EPS, "1px border width");
     assert_rgba(
         q.border,
-        Rgba::from_color(theme.scheme.on_surface)
+        theme
+            .scheme
+            .on_surface
             .with_alpha(STATE_LAYER.disabled_container)
             .to_array(),
         "disabled outlined border",
@@ -747,11 +749,7 @@ fn chip_filter_outlines_at_rest_and_fills_when_selected() {
             );
             assert!(q.fill[3] < EPS, "unselected chip is transparent");
             assert!((q.misc[2] - scale).abs() < EPS, "1px outline border");
-            assert_rgba(
-                q.border,
-                Rgba::from_color(theme.scheme.outline).to_array(),
-                "chip hairline",
-            );
+            assert_rgba(q.border, theme.scheme.outline.to_array(), "chip hairline");
             for r in q.radii {
                 assert!(
                     (r - metric::chip::RADIUS * scale).abs() < EPS,
@@ -786,7 +784,7 @@ fn chip_filter_outlines_at_rest_and_fills_when_selected() {
             let q = quads(&dl)[0].2;
             assert_rgba(
                 q.fill,
-                Rgba::from_color(theme.scheme.secondary_container).to_array(),
+                theme.scheme.secondary_container.to_array(),
                 "selected chip fill",
             );
             assert!(q.misc[2].abs() < EPS, "selected chip drops hairline");
@@ -886,7 +884,7 @@ fn toggle_tile_springs_veil_pill_to_primary_squircle() {
     );
     assert_rgba(
         done.fill,
-        Rgba::from_color(theme.scheme.primary).to_array(),
+        theme.scheme.primary.to_array(),
         "on primary fill",
     );
 }
@@ -981,7 +979,7 @@ fn toggle_tile_morph_respects_reduce_motion() {
     );
     assert_rgba(
         q.fill,
-        Rgba::from_color(theme.scheme.primary).to_array(),
+        theme.scheme.primary.to_array(),
         "reduce_motion primary fill",
     );
 }
@@ -1046,12 +1044,12 @@ fn segmented_cells_get_connected_corners_and_selection_fill() {
         // Selected cell 1 = primary; rest = surface_container_high.
         assert_rgba(
             cells[1].fill,
-            Rgba::from_color(theme.scheme.primary).to_array(),
+            theme.scheme.primary.to_array(),
             "selected cell",
         );
         assert_rgba(
             cells[0].fill,
-            Rgba::from_color(theme.scheme.surface_container_high).to_array(),
+            theme.scheme.surface_container_high.to_array(),
             "unselected cell",
         );
         // Cells separated by the join gap.
@@ -1156,7 +1154,7 @@ fn segmented_large_and_veil_styles() {
     assert_rgba(cells[0].fill, theme.veil().to_array(), "veil cell");
     assert_rgba(
         cells[2].fill,
-        Rgba::from_color(theme.scheme.primary).to_array(),
+        theme.scheme.primary.to_array(),
         "selected over veil",
     );
 }
@@ -1255,7 +1253,7 @@ fn power_menu_focused_cell_expands_into_labeled_pill() {
     // Secondary cell fill + no floating shadow anywhere at rest.
     assert_rgba(
         cells[1].fill,
-        Rgba::from_color(theme.scheme.secondary_container).to_array(),
+        theme.scheme.secondary_container.to_array(),
         "secondary cell",
     );
     assert!(
@@ -1315,7 +1313,7 @@ fn power_menu_focused_cell_expands_into_labeled_pill() {
     }
     assert_rgba(
         done[2].fill,
-        Rgba::from_color(theme.scheme.tertiary).to_array(),
+        theme.scheme.tertiary.to_array(),
         "expanded tertiary fill",
     );
     assert!(
@@ -1414,8 +1412,10 @@ fn a_button_without_a_key_is_caught() {
     let mut anim = Animator::new();
     let _: Element<Msg> = button(
         &Theme::dark(),
-        &InteractionState::default(),
-        &mut anim,
+        triton_engine::WidgetContext {
+            interaction: &InteractionState::default(),
+            anim: &mut anim,
+        },
         Button {
             label: "Shared".into(),
             ..Default::default()

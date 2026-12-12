@@ -98,8 +98,7 @@ pub(crate) fn card(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) 
 fn search(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessage> {
     let clear = icon_button(
         &state.theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         IconButton::new("clipboard-clear", Icon::DeleteSweep)
             .tone(ButtonTone::Veil)
             .size(ButtonSize::M)
@@ -109,7 +108,6 @@ fn search(view: &State, state: &ShellState, ctx: &mut ViewContext<'_>) -> Elemen
     let field = search_field(
         &state.theme,
         ctx.interaction,
-        ctx.text,
         &view.query,
         SearchField {
             key: search_key(),
@@ -169,16 +167,16 @@ fn list(
         items.push(item.child_opt(header).child(line));
     }
     scroll_area(
-        NodeKey::named("clipboard-list"),
-        ScrollExtent::Fill,
-        // The thumb sits in the gap before the preview.
-        ScrollAreaOptions {
-            bleed: m::PAD,
-            ..ScrollAreaOptions::default()
+        triton_kit::ScrollArea {
+            key: NodeKey::named("clipboard-list"),
+            extent: ScrollExtent::Fill,
+            options: ScrollAreaOptions {
+                bleed: m::PAD,
+                ..ScrollAreaOptions::default()
+            },
         },
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         items,
     )
 }
@@ -253,8 +251,8 @@ fn countdown(
 /// The content itself, on a veil.
 fn stage(clip: &ClipEntry, unmasked: bool, state: &ShellState) -> Element<ShellMessage> {
     let theme = &state.theme;
-    let on = Rgba::from_color(theme.scheme.on_surface);
-    let quiet = Rgba::from_color(theme.scheme.on_surface_variant);
+    let on = theme.scheme.on_surface;
+    let quiet = theme.scheme.on_surface_variant;
     let stage = col()
         .w_full()
         .flex_1()
@@ -323,8 +321,7 @@ fn preview(
     let id = clip.id;
     let paste = button(
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         Button::new("clipboard-paste", "Paste")
             .lead_icon(Icon::ContentPaste)
             .tone(ButtonTone::Filled)
@@ -334,8 +331,7 @@ fn preview(
     let mut tool = |key: &str, glyph, toggled, disabled, message| {
         icon_button(
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             IconButton::new(key, glyph)
                 .toggled(toggled)
                 .tone(ButtonTone::Veil)
@@ -376,18 +372,11 @@ fn preview(
                     text(
                         entry::title(clip),
                         TypeStyle::LABEL_L,
-                        Rgba::from_color(theme.scheme.on_surface),
+                        theme.scheme.on_surface,
                     )
                     .truncate(),
                 )
-                .child(
-                    text(
-                        from,
-                        TypeStyle::BODY_S,
-                        Rgba::from_color(theme.scheme.on_surface_variant),
-                    )
-                    .truncate(),
-                ),
+                .child(text(from, TypeStyle::BODY_S, theme.scheme.on_surface_variant).truncate()),
         )
         .child(
             row()
@@ -419,13 +408,13 @@ fn message_column(title: &str, body: &str, theme: &Theme) -> Element<ShellMessag
         .child(text(
             title.to_owned(),
             TypeStyle::HEADLINE_M,
-            Rgba::from_color(theme.scheme.on_surface),
+            theme.scheme.on_surface,
         ))
         .child(
             text(
                 body.to_owned(),
                 TypeStyle::BODY_M,
-                Rgba::from_color(theme.scheme.on_surface_variant),
+                theme.scheme.on_surface_variant,
             )
             .max_w(PREVIEW_WIDTH - 2.0 * m::PAD),
         )
@@ -451,8 +440,7 @@ fn confirm(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<ShellMessag
     let mut choice = |key: &str, label: &str, tone, message| {
         button(
             theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             Button::new(key, label)
                 .tone(tone)
                 .size(ButtonSize::M)

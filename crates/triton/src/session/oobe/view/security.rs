@@ -7,15 +7,17 @@ pub(super) fn security_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
 
     if app.caps.has_luks_root && app.caps.has_tpm2 {
         rows.push(list_row(
-            NodeKey::named("oobe-sec-tpm2"),
-            ListFill::Container,
-            false,
+            triton_kit::ListRow {
+                key: Some(NodeKey::named("oobe-sec-tpm2")),
+                selected: false,
+                on_click: Some(ClickHandler::new(|| {
+                    OobeMsg::Security(SecurityMsg::ToggleTpm2)
+                })),
+                below: None,
+            },
             &app.theme,
-            Some(ClickHandler::new(|| {
-                OobeMsg::Security(SecurityMsg::ToggleTpm2)
-            })),
             [
-                icon(Icon::Key, IconStyle::Outlined, SIZE.icon_m, rgba(s.primary)),
+                icon(Icon::Key, IconStyle::Outlined, SIZE.icon_m, s.primary),
                 list_row_text(
                     "TPM2 automatic unlock",
                     Some("Bind LUKS2 unlock to your TPM2 chip (PCR 7) at startup."),
@@ -23,12 +25,13 @@ pub(super) fn security_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
                     &app.theme,
                 ),
                 switch(
-                    NodeKey::named("oobe-sec-tpm2-switch"),
-                    app.security.enroll_tpm2,
-                    false,
+                    triton_kit::Switch {
+                        key: NodeKey::named("oobe-sec-tpm2-switch"),
+                        checked: app.security.enroll_tpm2,
+                        disabled: false,
+                    },
                     &app.theme,
-                    ctx.interaction,
-                    ctx.anim,
+                    ctx.widgets(),
                     || OobeMsg::Security(SecurityMsg::ToggleTpm2),
                 ),
             ],
@@ -37,20 +40,17 @@ pub(super) fn security_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
 
     if app.caps.is_uefi && !app.caps.secure_boot_enabled {
         rows.push(list_row(
-            NodeKey::named("oobe-sec-sb"),
-            ListFill::Container,
-            false,
+            triton_kit::ListRow {
+                key: Some(NodeKey::named("oobe-sec-sb")),
+                selected: false,
+                on_click: Some(ClickHandler::new(|| {
+                    OobeMsg::Security(SecurityMsg::ToggleSecureBoot)
+                })),
+                below: None,
+            },
             &app.theme,
-            Some(ClickHandler::new(|| {
-                OobeMsg::Security(SecurityMsg::ToggleSecureBoot)
-            })),
             [
-                icon(
-                    Icon::Lock,
-                    IconStyle::Outlined,
-                    SIZE.icon_m,
-                    rgba(s.primary),
-                ),
+                icon(Icon::Lock, IconStyle::Outlined, SIZE.icon_m, s.primary),
                 list_row_text(
                     "Enroll Secure Boot keys",
                     Some("Enroll signing keys into firmware (requires Setup Mode)."),
@@ -58,12 +58,13 @@ pub(super) fn security_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
                     &app.theme,
                 ),
                 switch(
-                    NodeKey::named("oobe-sec-sb-switch"),
-                    app.security.enroll_secure_boot,
-                    false,
+                    triton_kit::Switch {
+                        key: NodeKey::named("oobe-sec-sb-switch"),
+                        checked: app.security.enroll_secure_boot,
+                        disabled: false,
+                    },
                     &app.theme,
-                    ctx.interaction,
-                    ctx.anim,
+                    ctx.widgets(),
                     || OobeMsg::Security(SecurityMsg::ToggleSecureBoot),
                 ),
             ],
@@ -83,9 +84,7 @@ pub(super) fn security_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part {
             SectionStyle::Group,
             password_field(
                 &app.theme,
-                ctx.interaction,
-                ctx.anim,
-                ctx.text,
+                ctx.widgets(),
                 &app.security.luks_passphrase,
                 PasswordField {
                     key: NodeKey::named("oobe-luks-pass"),

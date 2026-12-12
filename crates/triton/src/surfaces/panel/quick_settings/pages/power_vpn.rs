@@ -16,7 +16,6 @@ pub(crate) fn power(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<Sh
                 active,
                 QsMessage::SelectPowerProfile(profile),
                 theme,
-                PANEL.fill,
             )
         })
         .collect();
@@ -39,12 +38,13 @@ pub(crate) fn caffeinate(state: &ShellState, ctx: &mut ViewContext<'_>) -> Eleme
     let theme = &state.theme;
     let awake = state.prefs.keep_awake;
     let trailing = vec![switch(
-        NodeKey::named("qs-caffeinate-switch"),
-        awake.on(),
-        false,
+        triton_kit::Switch {
+            key: NodeKey::named("qs-caffeinate-switch"),
+            checked: awake.on(),
+            disabled: false,
+        },
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         message(QsMessage::ToggleKeepAwake),
     )];
     let status = super::super::awake_status(state)
@@ -80,7 +80,6 @@ pub(crate) fn caffeinate(state: &ShellState, ctx: &mut ViewContext<'_>) -> Eleme
         false,
         QsMessage::KeepAwakeLid(!state.prefs.keep_awake_lid),
         theme,
-        PANEL.fill,
     )];
     let body = col()
         .gap(m::GAP)
@@ -120,7 +119,6 @@ pub(crate) fn vpn(state: &ShellState, ctx: &mut ViewContext<'_>) -> Element<Shel
                 on,
                 QsMessage::SelectVpn(vpn.id.clone()),
                 theme,
-                PANEL.fill,
             )
         })
         .collect();

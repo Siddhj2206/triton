@@ -57,7 +57,7 @@ pub(super) fn fingerprint_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part
                 IconStyle::Outlined
             },
             44.0,
-            rgba(s.primary),
+            s.primary,
         ));
 
     let mut enroll_card = card(&app.theme)
@@ -83,14 +83,13 @@ pub(super) fn fingerprint_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part
         .child(text(
             status_text,
             FontSpec::from_type_style(TypeStyle::TITLE_M).weight(Weight::Medium),
-            rgba(s.on_surface),
+            s.on_surface,
         ));
 
     if app.mock && !done {
         enroll_card = enroll_card.child(button(
             &app.theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             Button {
                 key: NodeKey::named("oobe-fprint-mock-touch"),
                 label: "Simulate touch".to_owned(),
@@ -106,8 +105,7 @@ pub(super) fn fingerprint_step(app: &OobeApp, ctx: &mut ViewContext<'_>) -> Part
     } else if !app.fingerprint.enroll_active && !done {
         enroll_card = enroll_card.child(button(
             &app.theme,
-            ctx.interaction,
-            ctx.anim,
+            ctx.widgets(),
             Button {
                 key: NodeKey::named("oobe-fprint-retry"),
                 label: "Try again".to_owned(),

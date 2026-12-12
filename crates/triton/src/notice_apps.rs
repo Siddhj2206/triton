@@ -4,7 +4,6 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use kdl::{KdlDocument, KdlValue};
 use serde_json::{Map, Value};
 use triton_services::Urgency;
 
@@ -71,7 +70,7 @@ const fn urgency_word(urgency: Urgency) -> &'static str {
     }
 }
 
-fn urgency_from(word: &str) -> Option<Urgency> {
+pub(crate) fn urgency_from(word: &str) -> Option<Urgency> {
     [Urgency::Low, Urgency::Normal, Urgency::Critical]
         .into_iter()
         .find(|u| urgency_word(*u) == word)
@@ -171,34 +170,6 @@ fn render_into_config(file: &Path, apps: &[NoticeApp]) -> io::Result<String> {
     Ok(text)
 }
 
-/// Read a legacy `triton/notifications.kdl` file, for v1 migration.
-pub(crate) fn load_legacy_kdl(path: &Path) -> Vec<NoticeApp> {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|text| text.parse::<KdlDocument>().ok())
-        .map_or_else(Vec::new, |doc| read_kdl(&doc))
-}
-
-fn read_kdl(doc: &KdlDocument) -> Vec<NoticeApp> {
-    doc.nodes()
-        .iter()
-        .filter(|node| node.name().value() == "app")
-        .filter_map(|node| {
-            let flag = |key| node.get(key).and_then(KdlValue::as_bool) != Some(false);
-            Some(NoticeApp {
-                name: node.get(0)?.as_string()?.to_owned(),
-                enabled: flag("enabled"),
-                banners: flag("banners"),
-                history: flag("history"),
-                urgency: node
-                    .get("urgency")
-                    .and_then(KdlValue::as_string)
-                    .and_then(urgency_from),
-            })
-        })
-        .collect()
-}
-
 /// What the lock screen is told: each application with something waiting, and
 /// how many.
 pub fn lock_file(runtime_dir: &Path) -> PathBuf {
@@ -263,7 +234,7 @@ mod tests {
             "app \"Firefox\" enabled=#true banners=#false history=#true urgency=\"critical\"\n",
         )
         .expect("write");
-        let apps = load_legacy_kdl(&path);
+        let apps = crate::migrate::load_legacy_notices_kdl(&path);
         assert_eq!(apps.len(), 1);
         assert_eq!(apps[0].name, "Firefox");
         assert!(apps[0].enabled);

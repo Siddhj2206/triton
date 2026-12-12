@@ -336,7 +336,7 @@ fn send(message: PowerMsg) -> ClickHandler<ShellMessage> {
 }
 
 pub(crate) fn scrim() -> Rgba {
-    Rgba::new(m::SCRIM_RED, m::SCRIM_GREEN, m::SCRIM_BLUE, m::SCRIM_ALPHA)
+    Rgba::from_rgba(m::SCRIM_RED, m::SCRIM_GREEN, m::SCRIM_BLUE, m::SCRIM_ALPHA)
 }
 
 /// One part's entrance: from `offset` below and `scale`, over its own slice
@@ -496,12 +496,12 @@ fn note(glyph: Icon, line: String, theme: &Theme) -> Element<ShellMessage> {
             glyph,
             IconStyle::Filled,
             SIZE.icon_s,
-            Rgba::from_color(s.tertiary),
+            s.tertiary,
         ))
         .child(
             row()
                 .min_w(0.0)
-                .child(text(line, TypeStyle::BODY_M, Rgba::from_color(s.on_surface)).truncate()),
+                .child(text(line, TypeStyle::BODY_M, s.on_surface).truncate()),
         )
 }
 
@@ -565,14 +565,14 @@ fn menu(
         ctx.anim,
         items,
     );
-    let quiet = Rgba::from_color(theme.scheme.on_surface_variant);
+    let quiet = theme.scheme.on_surface_variant;
     let heading = col()
         .items_center()
         .gap(m::TEXT_GAP)
         .child(text(
             view.greeting.headline.clone(),
             TypeStyle::DISPLAY,
-            Rgba::from_color(theme.scheme.on_surface),
+            theme.scheme.on_surface,
         ))
         .child(text(
             view.greeting.uptime.clone(),
@@ -678,7 +678,7 @@ fn targets(
             .child(text(
                 "Restart into",
                 TypeStyle::LABEL_L,
-                Rgba::from_color(theme.scheme.on_surface_variant),
+                theme.scheme.on_surface_variant,
             ))
             // As wide as its targets, centred even when wider than the screen.
             .child(row().flex_shrink(0.0).child(group)),
@@ -703,8 +703,8 @@ fn countdown(
 ) -> Element<ShellMessage> {
     let left = COUNTDOWN.saturating_sub(ctx.now.saturating_duration_since(since));
     let share = left.as_secs_f32() / COUNTDOWN.as_secs_f32();
-    let ink = Rgba::from_color(theme.scheme.on_surface);
-    let quiet = Rgba::from_color(theme.scheme.on_surface_variant);
+    let ink = theme.scheme.on_surface;
+    let quiet = theme.scheme.on_surface_variant;
     // The ring drains while it is watched.
     ctx.anim.request_continuous_frame();
     let ring = box_()
@@ -723,8 +723,7 @@ fn countdown(
         ));
     let cancel = button(
         theme,
-        ctx.interaction,
-        ctx.anim,
+        ctx.widgets(),
         Button::new("power-cancel", "Cancel")
             .tone(ButtonTone::Veil)
             .size(ButtonSize::L)
